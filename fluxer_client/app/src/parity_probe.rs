@@ -13,11 +13,12 @@ use std::collections::HashMap;
 use std::panic::Location;
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
     App, Bounds, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, OperatingSystem, ParentElement, Pixels, PlatformInput, Styled, Window,
-    AbsoluteLength, Div, StyleRefinement, canvas, point, px, size,
+    AbsoluteLength, Div, ScrollDelta, ScrollEvent, StyleRefinement, TouchPhase, canvas, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -75,6 +76,7 @@ thread_local! {
 /// Finishes the previous frame (its entries become the inspectable snapshot).
 pub fn begin_frame() {
     SCOPES.with(|s| s.borrow_mut().clear());
+    SCROLL_TARGETS.with_borrow_mut(HashMap::clear);
     if let Ok(mut reg) = REGISTRY.lock() {
         reg.begin_frame();
     }
@@ -149,7 +151,125 @@ pub fn snapshot() -> Vec<Entry> {
 /// First child of the root element: its prepaint (which runs before every
 /// later sibling's) starts a new frame, independent of which views re-render.
 pub fn frame_marker() -> impl IntoElement {
-    canvas(|_, _, _| begin_frame(), |_, (), _, _| {}).absolute().size_0()
+    canvas(
+        |_, _, _| {
+            begin_frame();
+            SCROLL_TRACE.with_borrow_mut(|trace| {
+                if let Some(trace) = trace {
+                    trace.anchors.clear();
+                }
+            });
+        },
+        |_, (), _, _| SCROLL_TRACE.with_borrow_mut(|trace| {
+            if let Some(trace) = trace {
+                trace.record_frame();
+            }
+        }),
+    )
+    .absolute()
+    .size_0()
+}
+
+thread_local! {
+    static SCROLL_TRACE: RefCell<Option<ScrollTrace>> = const { RefCell::new(None) };
+    static SCROLL_TARGETS: RefCell<HashMap<&'static str, (f32, f32)>> = RefCell::new(HashMap::new());
+}
+
+fn inspect_enabled() -> bool {
+    enabled() && SCROLL_TRACE.with_borrow(Option::is_none)
+}
+
+#[derive(Default)]
+struct ScrollTrace {
+    target: String,
+    started: Option<Instant>,
+    inputs: Vec<f64>,
+    frames: Vec<ScrollFrame>,
+    anchors: HashMap<usize, f32>,
+    last_anchors: HashMap<usize, f32>,
+    offset: f32,
+    disconnected: bool,
+}
+
+#[derive(serde::Serialize)]
+struct ScrollFrame {
+    ms: f64,
+    offset: f32,
+}
+
+impl ScrollTrace {
+    fn record_frame(&mut self) {
+        // A virtual list has no global pixel offset. Stitch consecutive frames
+        // using one shared row and reject traces that jump beyond the overlap.
+        if self.anchors.is_empty() {
+            return;
+        }
+        if !self.last_anchors.is_empty() {
+            if let Some((_, before, after)) = self.anchors.iter().filter_map(|(id, after)| {
+                self.last_anchors.get(id).map(|before| (id, before, after))
+            }).min_by_key(|(id, _, _)| *id) {
+                self.offset += before - after;
+            } else {
+                self.disconnected = true;
+            }
+        }
+        std::mem::swap(&mut self.anchors, &mut self.last_anchors);
+        if self.started.is_some() && let Some(frame) = self.frames.last_mut() {
+            frame.offset = self.offset;
+        }
+    }
+}
+
+fn sample_scroll_frames(window: &Window) {
+    window.on_next_frame(|window, _| {
+        let active = SCROLL_TRACE.with_borrow_mut(|trace| {
+            let Some(trace) = trace.as_mut() else { return false };
+            let Some(started) = trace.started else { return false };
+            trace.frames.push(ScrollFrame {
+                ms: started.elapsed().as_secs_f64() * 1000.0,
+                offset: trace.offset,
+            });
+            true
+        });
+        if active {
+            sample_scroll_frames(window);
+        }
+    });
+}
+
+pub fn scroll_anchor(target: &'static str, row: usize) -> Option<impl IntoElement> {
+    enabled().then(|| {
+        canvas(
+            move |bounds, _, _| SCROLL_TRACE.with_borrow_mut(|trace| {
+                if let Some(trace) = trace.as_mut().filter(|trace| trace.target == target) {
+                    trace.anchors.insert(row, bounds.origin.y.as_f32());
+                }
+            }),
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .size_0()
+    })
+}
+
+/// A scroll viewport without a geometry tag in the screenshot contract.
+pub fn scroll_viewport(target: &'static str) -> Option<impl IntoElement> {
+    enabled().then(|| {
+        canvas(
+            move |bounds, _, _| {
+                let center = bounds.center();
+                SCROLL_TARGETS.with_borrow_mut(|targets| {
+                    targets.insert(target, (center.x.as_f32(), center.y.as_f32()));
+                });
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    })
 }
 
 /// Repo-relative forward-slash path of a `Location::caller()` file plus line.
@@ -213,7 +333,7 @@ pub trait FlxExt: ParentElement + Styled + Sized + 'static {
 
     #[track_caller]
     fn flx(mut self, id: &'static str) -> Self {
-        if !enabled() {
+        if !inspect_enabled() {
             return self;
         }
         let loc = std::panic::Location::caller();
@@ -233,7 +353,7 @@ pub trait FlxExt: ParentElement + Styled + Sized + 'static {
 
     #[track_caller]
     fn flx_text(mut self, id: &'static str, text: impl Into<String>) -> Self {
-        if !enabled() {
+        if !inspect_enabled() {
             return self;
         }
         let loc = std::panic::Location::caller();
@@ -320,6 +440,7 @@ pub enum ProbeRequest {
     RightClick(Target),
     DoubleClick(Target),
     Drag { from: Target, to: (f32, f32), steps: usize },
+    Scroll { flx: String, dy: f32, pixels: bool, count: u32, interval_ms: u64 },
     Hover(Target),
     Key(String),
 }
@@ -363,6 +484,23 @@ pub fn parse_request(action: &str, val: &Value) -> Option<ProbeRequest> {
             })
         }
         "probe_hover" => parse_target(val).map(ProbeRequest::Hover),
+        "probe_scroll" => {
+            let flx = val.get("flx")?.as_str()?.to_owned();
+            let dy = val.get("dy")?.as_f64()? as f32;
+            let pixels = match val.get("unit").and_then(Value::as_str).unwrap_or("lines") {
+                "lines" => false,
+                "pixels" => true,
+                _ => return None,
+            };
+            let count = val.get("count").map(Value::as_u64).unwrap_or(Some(1))?;
+            let interval_ms = val.get("interval_ms").map(Value::as_u64).unwrap_or(Some(60))?;
+            (dy.is_finite()
+                && dy != 0.0
+                && (1..=30).contains(&count)
+                && interval_ms <= 1200
+                && (count - 1) * interval_ms <= 1200)
+                .then_some(ProbeRequest::Scroll { flx, dy, pixels, count: count as u32, interval_ms })
+        }
         "probe_key" => {
             let k = val.get("keystroke").and_then(Value::as_str)?;
             (!k.is_empty() && k.len() <= 64).then(|| ProbeRequest::Key(k.to_owned()))
@@ -395,6 +533,90 @@ fn error_reply(msg: &str) -> String {
 /// the next frame for input/resize requests, immediately for inspect).
 pub fn execute(req: ProbeRequest, window: &mut Window, cx: &mut App, reply: Sender<String>) {
     match req {
+        ProbeRequest::Scroll { flx, dy, pixels, count, interval_ms } => {
+            let viewport = SCROLL_TARGETS.with_borrow(|targets| targets.get(flx.as_str()).copied());
+            let Some((x, y)) = viewport.or_else(|| resolve(&Target::Flx { flx: flx.clone(), index: 0 })) else {
+                let _ = reply.send(error_reply("scroll viewport not found"));
+                return;
+            };
+            let installed = SCROLL_TRACE.with_borrow_mut(|trace| {
+                if trace.is_some() {
+                    return false;
+                }
+                *trace = Some(ScrollTrace { target: flx, ..Default::default() });
+                true
+            });
+            if !installed {
+                let _ = reply.send(error_reply("scroll probe already running"));
+                return;
+            }
+            dispatch_move(window, cx, x, y);
+            window.refresh();
+            window.spawn(cx, async move |cx| {
+                let executor = cx.background_executor().clone();
+                executor.timer(Duration::from_millis(80)).await;
+                let started = Instant::now();
+                let ready = SCROLL_TRACE.with_borrow_mut(|trace| {
+                    let Some(trace) = trace.as_mut().filter(|trace| !trace.last_anchors.is_empty()) else {
+                        return false;
+                    };
+                    trace.started = Some(started);
+                    trace.frames.push(ScrollFrame { ms: 0.0, offset: trace.offset });
+                    true
+                });
+                if !ready {
+                    SCROLL_TRACE.take();
+                    let _ = cx.update(|window, _| window.refresh());
+                    let _ = reply.send(error_reply("scroll viewport has no measurement anchors"));
+                    return;
+                }
+                let delta = if pixels {
+                    ScrollDelta::Pixels(point(px(0.0), px(-dy)))
+                } else {
+                    ScrollDelta::Lines(point(0.0, -dy))
+                };
+                for index in 0..count {
+                    if index > 0 {
+                        let deadline = started + Duration::from_millis(u64::from(index) * interval_ms);
+                        executor.timer(deadline.saturating_duration_since(Instant::now())).await;
+                    }
+                    if cx.update(|window, cx| {
+                        SCROLL_TRACE.with_borrow_mut(|trace| {
+                            if let Some(trace) = trace {
+                                trace.inputs.push(started.elapsed().as_secs_f64() * 1000.0);
+                            }
+                        });
+                        window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+                            position: point(px(x), px(y)),
+                            delta,
+                            touch_phase: TouchPhase::Moved,
+                            ..Default::default()
+                        }), cx);
+                        if index == 0 {
+                            sample_scroll_frames(window);
+                        }
+                    }).is_err() {
+                        break;
+                    }
+                }
+                executor.timer(Duration::from_millis(650)).await;
+                let response = match SCROLL_TRACE.take() {
+                    Some(trace) if !trace.disconnected => json!({
+                        "ok": true, "at": [x, y], "input_ms": trace.inputs, "frames": trace.frames,
+                    }).to_string(),
+                    _ => error_reply("consecutive scroll frames have no shared row"),
+                };
+                // Restore geometry before acknowledging so the next probe sees the real tree.
+                let _ = cx.update(|window, _| {
+                    window.refresh();
+                    window.on_next_frame(move |window, _| {
+                        window.on_next_frame(move |_, _| {
+                            let _ = reply.send(response);
+                        });
+                    });
+                });
+            }).detach();
+        }
         ProbeRequest::Inspect => {
             let entries = snapshot();
             let parents = resolve_parents(&entries);

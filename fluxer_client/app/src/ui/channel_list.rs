@@ -373,6 +373,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         .pt(px(if view.place == Place::Home { 0. } else { 11. }))
         .pb(px(if view.place == Place::Home { 0. } else { 8. }))
         .gap(px(1.))
+        .children(crate::parity_probe::scroll_anchor("app.channel-list-content.channel-list-scroller", 0))
         .when(view.place == Place::Home, |d| {
             d.px(px(8.)).flx("channel.direct-message.dm-list.scroller-content")
         });
@@ -540,7 +541,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             d.flx("channel.direct-message.dm-list.dm-list-container")
         })
         .child(header_bar)
-        .child(scroller.child(list))
+        .child(
+            div().flex_1().min_h_0().flex().flex_col()
+                .children(crate::parity_probe::scroll_viewport("app.channel-list-content.channel-list-scroller"))
+                .child(super::message_list::smooth_wheel("channel-list-wheel", false))
+                .child(scroller.child(list)),
+        )
         .into_any_element()
 }
 

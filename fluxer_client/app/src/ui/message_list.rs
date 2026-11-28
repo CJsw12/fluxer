@@ -1,13 +1,17 @@
 //! Message list: the virtual scroller (or a placeholder), and per row the
 //! channel-start header, the date / "NEW" dividers and system messages.
 
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
+use std::rc::{Rc, Weak};
+use std::time::Instant;
 
 use gpui_kit::component::message_scroller::MessageScroller;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, App, FontWeight, HighlightStyle, Hsla, MouseButton, SharedString, StyleRefinement, StyledText,
-    WeakEntity, div, prelude::*, px,
+    AnyElement, App, DispatchPhase, ElementId, FontWeight, HighlightStyle, Hitbox, HitboxBehavior, Hsla,
+    MouseButton, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, SharedString, StyleRefinement,
+    StyledText, WeakEntity, Window, canvas, div, point, prelude::*, px,
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
@@ -109,6 +113,7 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
         };
         render_group(
             group_rows,
+            ix,
             is_first_group,
             has_next_group,
             &theme,
@@ -134,6 +139,10 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
         .flx("channel.messages.messages-wrapper")
         .flx("channel.messages.scroller-container")
         .flx("channel.messages.scroller")
+        .child(smooth_wheel(
+            ("message-wheel", view.selected_channel.map_or(0, |id| id.0)),
+            true,
+        ))
         .on_hover(move |hovered, _, cx| {
             if !*hovered {
                 let _ = leave.update(cx, |v, cx| v.hover_message(None, cx));
@@ -149,12 +158,161 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
         .into_any_element()
 }
 
+const WHEEL_MS: f32 = 190.0;
+const WHEEL_PX_PER_LINE: f32 = 100.0 / 3.0;
+
+thread_local! {
+    static REPLAYING_WHEEL: Cell<bool> = const { Cell::new(false) };
+}
+
+struct WheelStep {
+    started: Instant,
+    pixels: f32,
+    applied: f32,
+}
+
+#[derive(Default)]
+struct WheelAnimation {
+    hitbox: Option<Hitbox>,
+    pending: Vec<WheelStep>,
+    scheduled: bool,
+}
+
+/// Capture line-based wheel impulses and feed their animation through the
+/// existing scroller so its scroll limits, tail following and handlers stay active.
+pub(super) fn smooth_wheel(id: impl Into<ElementId>, retain_lines: bool) -> impl IntoElement {
+    let id = id.into();
+    canvas(
+        move |bounds, window, cx| {
+            let state = window.use_keyed_state(id, cx, |_, _| Rc::new(RefCell::new(WheelAnimation::default())));
+            let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+            (hitbox, state.read(cx).clone())
+        },
+        move |_, (hitbox, state), window, _| {
+            state.borrow_mut().hitbox = Some(hitbox.clone());
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture || REPLAYING_WHEEL.get()
+                    || !hitbox.should_handle_scroll(window)
+                {
+                    return;
+                }
+                let ScrollDelta::Lines(delta) = event.delta else {
+                    state.borrow_mut().pending.clear();
+                    return;
+                };
+                if event.source != ScrollSource::Pointer || event.modifiers.modified()
+                    || delta.x != 0.0 || delta.y == 0.0 || !delta.y.is_finite()
+                {
+                    return;
+                }
+                let mut animation = state.borrow_mut();
+                if animation.pending.last().is_some_and(|step| step.pixels.signum() != delta.y.signum()) {
+                    animation.pending.clear();
+                }
+                let pixels = delta.y * WHEEL_PX_PER_LINE;
+                let reduced = cx.reduce_motion();
+                let initial = if reduced { pixels } else { wheel_position(pixels, 0.0, retain_lines) };
+                if !reduced {
+                    animation.pending.push(WheelStep {
+                        started: Instant::now(),
+                        pixels,
+                        applied: initial,
+                    });
+                    if !animation.scheduled {
+                        animation.scheduled = true;
+                        next_wheel_frame(window, Rc::downgrade(&state), retain_lines);
+                    }
+                }
+                cx.stop_propagation();
+                window.defer(cx, move |window, cx| replay_wheel(initial, retain_lines, window, cx));
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+fn next_wheel_frame(window: &Window, state: Weak<RefCell<WheelAnimation>>, retain_lines: bool) {
+    window.on_next_frame(move |window, cx| {
+        let Some(animation) = state.upgrade() else { return };
+        let mut animation = animation.borrow_mut();
+        if !animation.hitbox.as_ref().is_some_and(|hitbox| hitbox.should_handle_scroll(window)) {
+            animation.pending.clear();
+        }
+        let now = Instant::now();
+        let mut delta = 0.0;
+        animation.pending.retain_mut(|step| {
+            let t = (now.duration_since(step.started).as_secs_f32() * 1000.0 / WHEEL_MS).min(1.0);
+            let position = wheel_position(step.pixels, t, retain_lines);
+            delta += position - step.applied;
+            step.applied = position;
+            t < 1.0
+        });
+        animation.scheduled = !animation.pending.is_empty();
+        if animation.scheduled {
+            next_wheel_frame(window, state, retain_lines);
+        }
+        drop(animation);
+        if delta != 0.0 {
+            replay_wheel(delta, retain_lines, window, cx);
+        }
+    });
+}
+
+fn wheel_progress(t: f32) -> f32 {
+    // Preserve a small immediate movement, then follow the sampled CDP curve.
+    0.02 + 0.98 * (t * t * (3.0 - 2.0 * t))
+}
+
+fn wheel_position(distance: f32, t: f32, retain_lines: bool) -> f32 {
+    // Round cumulative positions so virtual-list layout cannot accumulate
+    // a rounding error from every subpixel step.
+    let position = (distance * wheel_progress(t)).round();
+    if retain_lines {
+        // ListState resumes tail following within one pixel of the bottom.
+        position.abs().max(2.0).min(distance.round().abs()).copysign(distance)
+    } else {
+        position
+    }
+}
+
+fn replay_wheel(pixels: f32, retain_lines: bool, window: &mut Window, cx: &mut App) {
+    let delta = if retain_lines {
+        // MessageScroller's ScrollBounce converts lines using the window text style.
+        ScrollDelta::Lines(point(0.0, pixels / window.line_height().as_f32()))
+    } else {
+        ScrollDelta::Pixels(point(px(0.0), px(pixels)))
+    };
+    REPLAYING_WHEEL.set(true);
+    window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+        position: window.mouse_position(),
+        modifiers: window.modifiers(),
+        delta,
+        ..Default::default()
+    }), cx);
+    REPLAYING_WHEEL.set(false);
+}
+
+#[cfg(test)]
+#[test]
+fn wheel_curve_starts_immediately_and_settles_at_full_distance() {
+    assert_eq!(wheel_progress(0.0), 0.02);
+    assert_eq!(wheel_progress(1.0), 1.0);
+    assert!(wheel_progress(0.75) - wheel_progress(0.5) > 1.0 - wheel_progress(0.75));
+    assert_eq!(wheel_position(-100.0, 0.0, true), -2.0);
+    assert_eq!(wheel_position(100.0 / 3.0, 0.0, true), 2.0);
+    assert_eq!(wheel_position(-100.0, 1.0, true), -100.0);
+}
+
 /// One scroller item: a group of consecutive user messages (or a single system
 /// message) with the channel-start header, the date separator and the "NEW"
 /// divider above it when they apply.
 #[allow(clippy::too_many_arguments)]
 fn render_group(
     group_rows: &[MessageRow],
+    index: usize,
     is_first_group: bool,
     has_next_group: bool,
     theme: &Theme,
@@ -179,7 +337,8 @@ fn render_group(
             })
             .child(part)
     };
-    let mut column = div().flex().flex_col().w_full();
+    let mut column = div().flex().flex_col().w_full()
+        .children(crate::parity_probe::scroll_anchor("channel.messages.scroller", index));
     if let Some(name) = &first.channel_start {
         column = column.child(no_message(channel_start(name, theme)));
     }

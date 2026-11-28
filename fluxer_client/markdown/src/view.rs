@@ -6,8 +6,9 @@
 //! selection (drag across messages, copy) and syntax-highlighted code
 //! blocks (gpui-component's syntect highlighter, installed with the theme).
 
+use std::cell::RefCell;
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::{
@@ -110,6 +111,14 @@ pub struct MessageMarkdown {
     spoilers: Option<Entity<SpoilerReveals>>,
 }
 
+struct LoweredMessage {
+    document: Weak<Document>,
+    revealed: HashSet<SpoilerId>,
+    revealed_color: Hsla,
+    segments: Arc<[(bool, SharedString)]>,
+    objects: Arc<Vec<InlineObject>>,
+}
+
 impl MessageMarkdown {
     /// `id` must be unique among its siblings (e.g. the message id); the
     /// revealed spoilers are kept under it while the element is drawn.
@@ -160,12 +169,31 @@ impl RenderOnce for MessageMarkdown {
                 window.use_keyed_state(state_id, cx, |_, _| SpoilerReveals::default())
             }
         };
-        let lowered = {
-            let state = reveals.read(cx);
-            write(&self.document, &|id| state.is_revealed(id), &hex_color(self.style.spoiler_revealed))
+        let (segments, objects) = {
+            let cache_id = ElementId::NamedChild(Arc::new(self.id.clone()), "lowered-markdown".into());
+            let cached = window.use_keyed_state(cache_id, cx, |_, _| RefCell::new(None::<LoweredMessage>));
+            let mut cached = cached.read(cx).borrow_mut();
+            let reveals = reveals.read(cx);
+            let document = Arc::downgrade(&self.document);
+            let revealed_color = self.style.spoiler_revealed;
+            if cached.as_ref().is_none_or(|entry| {
+                !entry.document.ptr_eq(&document)
+                    || entry.revealed != reveals.revealed
+                    || entry.revealed_color != revealed_color
+            }) {
+                let lowered = write(&self.document, &|id| reveals.is_revealed(id), &hex_color(revealed_color));
+                *cached = Some(LoweredMessage {
+                    document,
+                    revealed: reveals.revealed.clone(),
+                    revealed_color,
+                    segments: lowered.segments.into_iter().map(|segment| (segment.subtext, segment.source.into())).collect(),
+                    objects: Arc::new(lowered.objects),
+                });
+            }
+            cached.as_ref().map(|entry| (entry.segments.clone(), entry.objects.clone())).unwrap_or_default()
         };
         let plugin = ObjectPlugin {
-            objects: Arc::new(lowered.objects),
+            objects,
             reveals,
             style: self.style.clone(),
             jumbo: self.document.jumbo,
@@ -184,14 +212,16 @@ impl RenderOnce for MessageMarkdown {
             .border_1()
             .border_color(block_style.code_border)
             .px(px(2.4));
-        div().id(self.id).flex().flex_col().min_w_0().children(lowered.segments.into_iter().enumerate().map(
-            move |(i, segment)| {
-                let mut view = TextView::markdown(ElementId::named_usize("fluxer-md-segment", i), segment.source)
+        let quote_style = blockquote_refinement(&block_style);
+        let list_style = StyleRefinement::default().text_color(block_style.list_marker);
+        div().id(self.id).flex().flex_col().min_w_0().children(segments.iter().enumerate().map(
+            move |(i, (is_subtext, source))| {
+                let mut view = TextView::markdown(ElementId::named_usize("fluxer-md-segment", i), source.clone())
                     .markdown_extensions(extensions.clone())
                     .style(text_style.clone())
                     .inline_code_style(inline_code.clone())
-                    .blockquote_style(blockquote_refinement(&block_style))
-                    .list_style(StyleRefinement::default().text_color(block_style.list_marker))
+                    .blockquote_style(quote_style.clone())
+                    .list_style(list_style.clone())
                     // Official code blocks show no language label; an
                     // (empty) actions slot suppresses TextView's own.
                     .code_block_actions(|_, _, _| div())
@@ -199,7 +229,7 @@ impl RenderOnce for MessageMarkdown {
                 if let Some(handler) = on_link_click.clone() {
                     view = view.on_link_click(move |url, _, window, cx| handler(url, window, cx));
                 }
-                if segment.subtext {
+                if *is_subtext {
                     div().text_xs().text_color(subtext).child(view).into_any_element()
                 } else {
                     view.into_any_element()

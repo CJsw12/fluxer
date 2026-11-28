@@ -256,6 +256,9 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .map(|ix| {
                 let row = if panel.loaded { u32::try_from(ix).ok().and_then(|i| panel.rows.get(&i)) } else { None };
                 render_row(ix, row, guild_id, &weak, &theme)
+                    .children(crate::parity_probe::scroll_anchor(
+                        "channel.member-list-container.member-list-container", ix,
+                    ))
                     .debug_selector(|| format!("member-row-{ix}"))
                     .into_any_element()
             })
@@ -287,7 +290,11 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 .bg(theme.user_area_divider)
                 .flx("channel.channel-view.channel-view-scaffold.member-list-divider"),
         )
-        .child(div().flex_1().min_w_0().flex().flex_col().pl(px(7.)).pr(px(8.)).child(list))
+        .child(
+            div().flex_1().min_w_0().flex().flex_col().pl(px(7.)).pr(px(8.))
+                .child(super::message_list::smooth_wheel("member-list-wheel", false))
+                .child(list),
+        )
         .into_any_element()
 }
 

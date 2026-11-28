@@ -544,6 +544,7 @@ pub(super) fn render_sidebar(
                         .flex()
                         .flex_col()
                         .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav")
+                        .child(crate::ui::message_list::smooth_wheel("settings-sidebar-wheel", false))
                         .child(
                             div()
                                 .id("settings-sidebar-scroll")
@@ -563,6 +564,9 @@ pub(super) fn render_sidebar(
                                         .flex_col()
                                         .gap(px(3.))
                                         .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-list.sidebar-nav-key-down")
+                                        .children(crate::parity_probe::scroll_anchor(
+                                            "app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-content", 0,
+                                        ))
                                         .when(!account_tabs.is_empty(), |d| {
                                             d.child(
                                                 div()

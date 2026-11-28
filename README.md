@@ -86,7 +86,7 @@ cargo run -p fluxer_client_app
 
 전환기에는 기존 웹 UI를 유지하면서 Rust 기능을 단계적으로 검증합니다. UI 프레임워크는 2026-11-17에 GPUI + gpui-kit으로 확정했습니다(가변 높이 가상 목록·Markdown 선택 성능 측정, Windows 한글 IME 실기 확인). 실시간 영상 표시는 아직 검증하지 않았습니다.
 
-더 자세한 단계별 작업과 수락 기준은 개발 작업 공간의 `RUST_FULL_MIGRATION_PLAN.md`와 `RUST_DESKTOP_EXECUTION_PLAN.md`에 정리하고 있으며 아직 이 브랜치에 공개되지 않았습니다.
+더 자세한 마일스톤·수락 기준·남은 작업량은 `docs/UI_PARITY_ROADMAP.md`에 있고, 현재 상태와 다음 순서는 `PROGRESS.md`에 있습니다.
 
 ## 빌드
 

@@ -23,7 +23,7 @@
 ## 4. 워커 기동 및 감사 명령
 - **기동(새 탭 1개):**
   `python -I tools/agents/director_ctl.py start --id <N> --title "parity-batch-<N>" --agent <codex|antigravity> --model <모델> --effort medium --spec target/parity-tmp/runner/batch_spec_<N>.md --result target/parity-tmp/runner/batch_result_gen_<N>.json` (한도 검사·상태 기록 포함. `orca orchestration worker-start` 직접 호출은 `start`가 고장 났을 때만 쓴다)
-  - 모델: Antigravity `gemini-4-neon`, Codex 단순 배치 `gpt-6.1-terra`, 통합 배치 `gpt-6.2-sol`(모두 medium).
+  - 모델: Antigravity `gemini-4-neon`, Codex 단순 배치 `gpt-6.1-terra`, 통합 배치 `gpt-6.2-sol`(모두 medium). 환경·캡처·게이트 수리와 진단 배치는 Terra로 시작하고, 원인 수정이 여러 시스템에 걸칠 때만 Sol로 올린다.
 - **완료 후 감사:** `director_ctl.py finish`가 소요 시간·최장 구간·감사 KPI·알림을 출력하고 워커 탭을 닫는다. 지시 세션은 그 결과로 `Logs/handoff/worker_retro.md`에 1행을 기록한다(Codex 배치의 상세 KPI는 `agy_audit.py --since <UTC> --codex --json`).
 
 ## 5. 재귀 개선 기준 (품질 + 속도, 과잉 규칙화 방지)

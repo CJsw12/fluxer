@@ -1,6 +1,6 @@
 # PROGRESS
 
-현재 상태, 인계, 다음 작업 순서를 관리한다. 마일스톤을 마칠 때 이 문서를 갱신하며, 로드맵은 목표나 수락 기준이 바뀔 때 갱신한다. 이전 기록은 `docs/archive/*.local.md`(Git 제외)에 보관한다.
+현재 상태, 인계, 다음 작업 순서를 관리한다. 계획(마일스톤·남은 작업량·속도 전략·완료 추정)은 `docs/UI_PARITY_ROADMAP.md` 한 곳에 있고, 배치 단위 대기열은 지시 세션 상태(`director_ctl.py boot`)에 있다. 이전 기록은 `docs/archive/*.local.md`(Git 제외)에 보관한다.
 
 ## 새 세션 시작 순서 (모든 도구 공통)
 
@@ -9,7 +9,7 @@
 3. 상시 실행 구성(시험 서버 터널, 측정 기능을 켠 Rust 클라이언트, 비교용 공식 앱)을 `docs/PARITY_LAB.md` 10.1대로 확인·기동한다. 측정 전 점검 4가지: Rust `Status: Online`, Rust 멤버 목록 `Online—2`, CDP 9334 응답, 양쪽 마이크·스피커 켜짐(`AGENTS.md` UI 1:1 작업 1절, `verify_all.py --only precheck`).
 4. 아래 Next Steps 1번부터 **사용자에게 묻지 말고 바로** 진행한다(선택이 필요하면 추천안으로 진행하고 보고에 남긴다). 사용자 선호(자율 진행·커밋·push 상시 승인·빌드 부하 제한)는 `AGENTS.md`의 "상시 사용자 지시" 절에 있다.
 
-## 현재 상태 (2026-11-26)
+## 현재 상태 (2026-11-29)
 
 - **Gen 21 (2026-11-29):** Keybinds 검색창의 644×44px 크기와 1px 테두리를 유지하고 네 모서리를 공식 앱과 같은 8px로 맞췄다. Windows app의 섹션 제목 두 곳에서 동작이 없는 링크 아이콘을 제거했다. 페이지 제목의 링크 복사 버튼은 유지했다.
 - **Gen 20 (2026-11-28):** Applications와 Connections의 빈 상태를 132px 높이의 테두리 없는 레이아웃으로 맞췄다. Applications의 만들기 버튼과 문서 링크, Connections의 도메인 추가 버튼을 조정했다. 외부 계정 추가는 별도 진입점으로 유지했다.
@@ -34,20 +34,24 @@
   - Windows MSVC에서 `libwebrtc`가 정적 CRT를 요구해 LiveKit·오디오는 헬퍼 프로세스로 분리한다(비공개 JSON-lines IPC, 토큰 argv·로그 금지).
   - M9.12: `gpui-pre 0.3.12`의 `TestWindow::render_to_image`가 `HeadlessRenderer` 미설정으로 동작하지 않으므로 구조적 `TestAppContext` + 동일 데스크톱 실기 프로브 스크린샷 체계를 유지한다.
   - M9.13: 핵심 UI(채팅·레일·사이드바·설정·팝오버·음성 스테이지/화면 공유 뷰어)는 네이티브 GPUI를 유지하고, 향후 고비용 리치 임베드 등만 WebView2 혼용 후보로 제한한다.
-  - 모델·위임은 도구별 지침을 따르되, 난이도에 맞게 배정하고 루트는 실측 판정·통합·커밋만 한다(`docs/PARITY_LAB.md` 10.3·10.9).
+  - 실행 구조: 지시 세션(Claude Opus 고정)이 배치를 고르고 브리프를 쓰며, Codex·Gemini 배치 워커가 구현·검증·커밋한다(`tools/agents/DIRECTOR_PLAYBOOK.md`, `AGENTS.md` 상시 사용자 지시).
 - **Blockers:**
-  - 공식 비교 앱(`Web 2026.1124.64728`)이 테스트 서버에서 `GatewayReadyTimeoutError`·`Voice server timeout`을 겪어 M9.5 양방향 `share_check` 최종 완료 판정은 버전 정렬 후 재검증이 필요하다(M9.10).
-  - `icon_manifest.json` 미검증 아이콘 112곳(M9.9)과 `interactions.json` 누락·차이 717건(M9.1 후속)은 별도 단계로 이어간다.
-  - 마크다운 인라인 요소(굵게·인용·목록·코드 등)는 gpui-component `TextView`가 그려 측정 태그를 붙일 수 없다.
+  - M9.5 화면 공유: 2026-11-28 `share_check` 양방향·시스템 오디오 통과(`5886bc915`, 워커 보고). 지시 세션의 결과 재확인과 M9.10 버전 정렬이 남았다.
+  - 마크다운 인라인 요소(굵게·인용·목록·코드 등)는 gpui-component `TextView`가 그려 측정 태그를 붙일 수 없고, `println!` 매크로 색·취소선 불투명도·인라인 코드 inset도 TextView·Syntect 어댑터 공개 범위에 막혀 있다.
+  - T3 대기: 알림 설정 덮어쓰기(F1-C), 화면 공유 오디오 설정 영속화(F2-pref), 개인정보 설정. 다른 계열 독립 검토가 필요하다.
   - 사람·하드웨어가 필요한 항목: 한글 IME 조합, OS 알림·소리, Windows Hello·FIDO2 실기, 장시간 부하, DM 통화 실제 음성.
 
 ## Next Steps
 
-0. **남은 수치 차이 줄이기(래칫 기준 `tools/parity_lab/spec_baseline.json`).** 현재 기준(2026-11-26, deltas/missing): 설정 키 설정 310/12, DM 대화 25/92, 설정 음성·영상 24/43, 설정 언어 22/39, 설정 모양 21/13, 설정 알림 15/29, 설정 내 계정 13/35, 라이트 테마 11/163, 마크다운 10/152, 탐색 9, 친구 목록 7, 음성 채널 0/49. 설정 화면 코드는 `fluxer_client/app/src/ui/settings/` 아래 탭별 파일이므로 필요한 탭만 읽는다.
-1. **M9.5 양방향 화면 공유 재검증 (버전 정렬 후).** 비교 앱 버전을 테스트 서버·저장소와 맞춘 뒤(`FLUXER_DISABLE_MODULE_UPDATES=1`), 실기 `share_check.py --launch-rust`로 `rust_to_official`, `official_to_rust`, `voice_audio` 최종 통과를 확인하고 M9.5를 완료 처리한다.
-2. **T3 고위험 백로그 구현 및 교차 계열 검토.** 메시지 삭제·일괄 삭제·길드 탈퇴·밴·인증 등 서버 데이터 변경·삭제·권한 경로(`TODO(backlog)`)는 구현 후 다른 계열 모델의 독립 검토를 거쳐 반영한다.
-3. **M9.9 미검증 아이콘 수확 및 M9.1 후속.** `icon_manifest.json` 미검증 112곳을 공식 원본 SVG로 마저 검증하고, `interactions.json` 후속 717건을 우선순위대로 반영한다.
-4. **사람·하드웨어 실기 검증.** 위 Blockers의 하드웨어 항목(한글 IME·OS 알림·Windows Hello·장시간 부하·실제 음성)을 확인한 뒤에만 `docs/progress/progress.json`의 `verified`를 `true`로 올리고 `python -I scripts/progress_svg.py`로 배지를 갱신한다.
+순서는 `docs/UI_PARITY_ROADMAP.md` 4.3(속도 전략)과 2절(열린 마일스톤)을 따른다. 배치 대기열(Gen 23~25 등)은 지시 세션 상태에서 관리한다.
+
+0. **배치 대기열 진행(M10).** 사용자 제보·회귀 → 스크린샷 픽셀·hover 차이 → 공용 컴포넌트 순으로 고르고, 보고에 화면 변화와 전후 스크린샷을 넣는다.
+1. **속도 전략 1~3.** V2 수치 차이 자동 패치 도구와 V3 공식 명세 일괄 캡처를 도구 배치로 진행한다. V1(GPUI 단순 수치를 DeepSeek에 위임)은 사용자 승인 후 적용한다.
+2. **공용 컴포넌트 일괄 이식(S1·S4).** Button → Switch·Checkbox·ContextMenu를 공식 CSS 수치와 코드젠으로 이식한다.
+3. **M9.5 완료 처리와 M9.10 버전 정렬.** 결과 JSON으로 `share_check` 통과를 재확인해 M9.5를 닫고, 비교 앱·시험 서버·저장소 기준 빌드를 맞춘다.
+4. **M12 T3 경로.** F1-C, F2-pref, 개인정보 설정을 다른 계열 독립 검토와 함께 진행한다.
+5. **병렬화와 기능 검증 자동화(S5·S8·S6).** worktree 병렬 구현 + `measure.lock`, 기능 시나리오 러너, Rust 다중 인스턴스 순으로 도입한다.
+6. **사람·하드웨어 실기 검증(M11).** 확인한 항목만 `docs/progress/progress.json`의 `verified`를 올리고 `python -I scripts/progress_svg.py`로 배지를 갱신한다.
 
 ## 미디어 검증 경계
 
@@ -56,5 +60,5 @@
 
 ## 문서 지도
 
-- 활성: `README.md`(개요·명령), `PROGRESS.md`(이 문서), `docs/UI_PARITY_ROADMAP.md`(실행 계획), `docs/PARITY_LAB.md`(검증 방법·운영 가이드·외부 사례, 참고서), `docs/rust_client_core/{GATEWAY_PROTOCOL,REST_AND_AUTH,STATE_MODEL}.md`(코어 레퍼런스), `docs/progress/progress.json`(기능 추적).
+- 활성: `README.md`(개요·명령), `PROGRESS.md`(이 문서), `docs/UI_PARITY_ROADMAP.md`(단일 계획서: 마일스톤·남은 작업량·속도 전략·완료 추정), `docs/PARITY_LAB.md`(검증 방법·운영 가이드·외부 사례, 참고서), `docs/rust_client_core/{GATEWAY_PROTOCOL,REST_AND_AUTH,STATE_MODEL}.md`(코어 레퍼런스), `docs/progress/progress.json`(기능 추적).
 - 로컬 보관(Git 제외, `docs/archive/*.local.md`): 이전 진행 기록, 끝난 M1~M8 상세, 이전 단계 계획서, 비공개 조사. 작업 기준으로 삼지 않는다.

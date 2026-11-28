@@ -581,6 +581,11 @@ def close_director(d: dict | None) -> str:
     if not d:
         return "none"
     handle = d.get("handle") or ""
+    pane = d.get("pane_key") or ""
+    if pane:
+        # Terminal handles are re-issued (seen: recorded term_3452.. vs live term_5b9a..);
+        # the pane key (tabId:leafId) is stable.
+        handle = handle_for_pane(load_state(), pane) or handle
     if d.get("kind") != "terminal" or not handle:
         return f"cannot auto-close {d.get('kind') or '?'} session {handle or '?'} (close its tab manually)"
     rc, out = run_cmd([ORCA_BIN, "terminal", "close", "--terminal", handle, "--tab", "--json"], timeout=30)
@@ -589,6 +594,44 @@ def close_director(d: dict | None) -> str:
     if "terminal_handle_stale" in out:
         return f"already gone {handle}"
     return f"close failed for {handle}: {out[:160]}"
+
+
+def worktree_terminals(state: dict) -> list[dict]:
+    """[{handle, pane, agent}] for live terminals in the Run worktree."""
+    wt = (state.get("worktree_id") or "").removeprefix("id:")
+    if not wt:
+        return []
+    rc, out = run_cmd([ORCA_BIN, "terminal", "list", "--worktree", f"id:{wt}", "--json"], timeout=30)
+    if rc != 0:
+        return []
+    try:
+        res = json.loads(out)["result"]
+        terms = res if isinstance(res, list) else next(v for v in res.values() if isinstance(v, list))
+    except Exception:
+        return []
+    found = []
+    for t in terms:
+        handle = t.get("handle") or ""
+        if not handle:
+            continue
+        rc, shown = run_cmd([ORCA_BIN, "terminal", "show", "--terminal", handle, "--json"], timeout=20)
+        if rc != 0:
+            continue
+        try:
+            info = json.loads(shown)["result"]
+            info = info.get("terminal", info)
+        except Exception:
+            continue
+        found.append({"handle": handle, "pane": f"{info.get('tabId')}:{info.get('leafId')}",
+                      "agent": info.get("agentIdentity")})
+    return found
+
+
+def handle_for_pane(state: dict, pane: str) -> str:
+    for t in worktree_terminals(state):
+        if t["pane"] == pane:
+            return t["handle"]
+    return ""
 
 
 def sweep_idle_tabs(state: dict, keep_handle: str = "") -> list[str]:
@@ -615,32 +658,13 @@ def sweep_idle_tabs(state: dict, keep_handle: str = "") -> list[str]:
     }
     if not idle_panes:
         return []
-    rc, out = run_cmd([ORCA_BIN, "terminal", "list", "--worktree", f"id:{wt}", "--json"], timeout=30)
-    if rc != 0:
-        return [f"sweep skipped: terminal list failed ({out[:120]})"]
-    try:
-        res = json.loads(out)["result"]
-        terms = res if isinstance(res, list) else next(v for v in res.values() if isinstance(v, list))
-    except Exception:
-        return ["sweep skipped: terminal list unreadable"]
     msgs = []
-    for t in terms:
-        handle = t.get("handle") or ""
-        if not handle or handle == keep_handle:
+    for t in worktree_terminals(state):
+        if t["handle"] == keep_handle or t["pane"] not in idle_panes:
             continue
-        rc, shown = run_cmd([ORCA_BIN, "terminal", "show", "--terminal", handle, "--json"], timeout=20)
-        if rc != 0:
-            continue
-        try:
-            info = json.loads(shown)["result"]
-            info = info.get("terminal", info)
-        except Exception:
-            continue
-        if f"{info.get('tabId')}:{info.get('leafId')}" not in idle_panes:
-            continue
-        rc, closed = run_cmd([ORCA_BIN, "terminal", "close", "--terminal", handle, "--tab", "--json"], timeout=30)
-        msgs.append(f"closed idle {info.get('agentIdentity')} tab {handle}" if rc == 0
-                    else f"close failed {handle}: {closed[:120]}")
+        rc, closed = run_cmd([ORCA_BIN, "terminal", "close", "--terminal", t["handle"], "--tab", "--json"], timeout=30)
+        msgs.append(f"closed idle {t['agent']} tab {t['handle']}" if rc == 0
+                    else f"close failed {t['handle']}: {closed[:120]}")
     return msgs
 
 
@@ -648,9 +672,11 @@ def take_over_director(state: dict) -> str:
     """Called on boot: record this session, close the previous Director tab, clear pause."""
     me_handle = os.environ.get("ORCA_TERMINAL_HANDLE") or ""
     me_session = os.environ.get("ORCA_AGENT_SESSION_ID") or ""
+    me_pane = os.environ.get("ORCA_PANE_KEY") or ""
     cur = dict(state.get("current_director") or {})
     prev = state.get("previous_director")
-    is_me = bool((me_handle and cur.get("handle") == me_handle) or (me_session and cur.get("session") == me_session))
+    is_me = bool((me_handle and cur.get("handle") == me_handle) or (me_session and cur.get("session") == me_session)
+                 or (me_pane and cur.get("pane_key") == me_pane))
     if cur.get("booted_utc") and not is_me:
         # The recorded director already booted in another session: it is the old one.
         prev = cur
@@ -664,6 +690,8 @@ def take_over_director(state: dict) -> str:
         cur["kind"] = "terminal"
     if me_session:
         cur["session"] = me_session
+    if me_pane:
+        cur["pane_key"] = me_pane
     cur["booted_utc"] = iso_utc()
     state["current_director"] = cur
     if state.get("paused"):
@@ -740,7 +768,7 @@ def cmd_pause(args: argparse.Namespace) -> int:
 def director_alive(state: dict) -> bool:
     cur = state.get("current_director") or {}
     sid = cur.get("session") or ""
-    handle = cur.get("handle") or ""
+    pane = cur.get("pane_key") or ""
     rc, out = run_cmd([ORCA_BIN, "agent", "list", "--json"], timeout=30)
     if rc != 0:
         return True  # unknown -> do not risk a second director
@@ -750,8 +778,16 @@ def director_alive(state: dict) -> bool:
     except Exception:
         return True
     for a in items:
-        if (sid and a.get("orcaSessionId") == sid) or (handle and handle in str(a.get("paneKey", ""))):
-            return a.get("state") in ("working", "waiting", "ready")
+        if (sid and a.get("orcaSessionId") == sid) or (pane and a.get("paneKey") == pane):
+            if a.get("state") in ("working", "waiting", "ready"):
+                return True
+            # A Claude Director waiting on a background task shows "done" between turns;
+            # its background waits re-invoke it at least hourly, so recent activity = alive.
+            try:
+                idle_min = (now_utc().timestamp() * 1000 - float(a.get("updatedAt") or 0)) / 60000.0
+            except (TypeError, ValueError):
+                return True
+            return idle_min < STALE_DIRECTOR_MIN
     return False
 
 

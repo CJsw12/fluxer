@@ -1,13 +1,15 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "m9_1": {
-    "batch": 17,
+    "batch": 22,
     "status": "verified",
-    "interactions": {"total": 770, "present": 288, "missing": 457, "differs": 25},
-    "tests_passed": 444,
+    "interactions": {"total": 770, "present": 260, "missing": 484, "differs": 26},
+    "tests_passed": 472,
     "ratchet_scenes_passed": 38,
     "ratchet_scenes_total": 38,
-    "verified": true
+    "verified": true,
+    "gates_passed": 11,
+    "gates_total": 11
   },
   "areas": [
     {
@@ -121,6 +123,12 @@
           "status": "done",
           "verified": true,
           "notes": "Gen 19에서 인라인 코드에 다크·라이트 코드 토큰과 테두리를 적용했다. 취소선 불투명도는 TextView 공개 API에서 지원되면 맞춘다."
+        },
+        {
+          "name": "스크롤 반응속도·부드러움",
+          "status": "partial",
+          "verified": false,
+          "note": "로컬 scroll1 배치에서 휠 감속과 마크다운 변환 캐시를 검증 중이다. 긴 멤버 목록의 휠 한 칸 이동량과 대량 메시지 부하는 실기 확인이 남았다."
         },
         {
           "name": "코드 블록 강조",

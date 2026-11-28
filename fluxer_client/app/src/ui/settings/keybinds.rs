@@ -728,7 +728,7 @@ pub(super) fn render_keybinds_tab(
                 .h(px(44.))
                 .pl(px(36.))
                 .pr(px(16.))
-                .rounded(px(6.))
+                .rounded(px(8.))
                 .border_1()
                 .border_color(border_col)
                 .bg(settings_sidebar_bg(theme))

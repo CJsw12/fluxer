@@ -65,7 +65,7 @@ pub(super) fn render_windows_app_tab(view: &ClientView, theme: &Theme, cx: &mut 
                 })),
         );
 
-    let desktop_window_section = settings_section_block(
+    let desktop_window_section = settings_section_block_with_link(
         l10n::tr("Desktop window"),
         None,
         div()
@@ -76,9 +76,10 @@ pub(super) fn render_windows_app_tab(view: &ClientView, theme: &Theme, cx: &mut 
             .child(close_to_tray_row)
             .into_any_element(),
         theme,
+        false,
     );
 
-    let tray_icon_section = settings_section_block(
+    let tray_icon_section = settings_section_block_with_link(
         l10n::tr("Tray icon color"),
         None,
         info_card_row(
@@ -88,6 +89,7 @@ pub(super) fn render_windows_app_tab(view: &ClientView, theme: &Theme, cx: &mut 
             theme,
         ),
         theme,
+        false,
     );
 
     div()

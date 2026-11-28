@@ -30,13 +30,14 @@ pub(super) fn sidebar_section_heading(title: String, theme: &Theme) -> impl Into
 }
 
 pub(super) fn section_heading(title: String, theme: &Theme) -> impl IntoElement {
-    // `SettingsSection`: 28px title row, 18px/600 title (line-height 1.3), 8px gap to the link icon.
+    section_heading_with_link(title, theme, true)
+}
+
+fn section_heading_with_link(title: String, theme: &Theme, show_link: bool) -> impl IntoElement {
     div()
-        .h(px(28.))
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(8.))
         .flx("app.settings-section.section-title-row")
         .child(
             div()
@@ -47,7 +48,11 @@ pub(super) fn section_heading(title: String, theme: &Theme) -> impl IntoElement 
                 .flx("app.settings-section.section-title")
                 .child(title),
         )
-        .child(overlay::heading_link_button(None, None, theme))
+        .when(show_link, |row| {
+            row.h(px(28.))
+                .gap(px(8.))
+                .child(overlay::heading_link_button(None, None, theme))
+        })
 }
 
 pub(super) fn info_card_row(title: String, subtitle: String, badge: Option<String>, theme: &Theme) -> AnyElement {
@@ -90,6 +95,16 @@ pub(super) fn info_card_row(title: String, subtitle: String, badge: Option<Strin
 }
 
 pub(super) fn settings_section_block(title: String, description: Option<String>, content: AnyElement, theme: &Theme) -> AnyElement {
+    settings_section_block_with_link(title, description, content, theme, true)
+}
+
+pub(super) fn settings_section_block_with_link(
+    title: String,
+    description: Option<String>,
+    content: AnyElement,
+    theme: &Theme,
+    show_link: bool,
+) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -107,7 +122,7 @@ pub(super) fn settings_section_block(title: String, description: Option<String>,
                         .flex_col()
                         .gap_1()
                         .flx("app.settings-section.section-header-text")
-                        .child(section_heading(title, theme))
+                        .child(section_heading_with_link(title, theme, show_link))
                         .when_some(description, |d, desc| {
                             d.child(
                                 div()

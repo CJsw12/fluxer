@@ -123,12 +123,12 @@
           "missing": 1
         },
         "settings-windows": {
-          "deltas": 18,
+          "deltas": 11,
           "missing": 1
         }
       },
       "ignore": [],
-      "updated": "2026-11-28"
+      "updated": "2026-11-29"
     },
     "extra": {
       "scenes": "tools/parity_lab/spec_scenes_extra.json",

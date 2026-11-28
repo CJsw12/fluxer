@@ -5,7 +5,7 @@
 ## 1. 역할 분리 (편향 차단 + 탭 최소화)
 - **지시 세션 (상주 1개, Claude Opus medium 고정):** 루프는 `python -I tools/agents/director_ctl.py boot → finish(직전 워커 감사·retro) → start(다음 배치 워커 기동) → 다음 배치 DeepSeek T0 파이프라이닝 → 한계 시 rotate, 워커 제공자 소진 시 pause`다. 지시 세션은 배치 선정·브리프·결과 검토·재귀 개선만 한다.
 - **배치 워커 (배치당 새 탭 1개):** 제공자는 지시 세션이 `director_ctl.py`의 WORKER RECOMMEND로 고른다. Antigravity는 `gemini-4-neon` medium, Codex는 단순 배치에 `gpt-6.1-terra` medium, 통합 배치에 `gpt-6.2-sol` medium을 쓴다. 맡은 배치의 구현·`verify_all.py --build`·육안 확인·커밋·push·결과 JSON 보고까지 마친다. **중첩 `worker-start` 금지.**
-- **워커 내부 실행기 (새 탭 없음):** 독립 파일 묶음은 Antigravity `swarm`(`gemini-4-hydrogen-medium`) 또는 Codex 병렬 서브에이전트(`gpt-6.1-terra` 또는 `gpt-6.2-sol`, medium 명시)에 맡긴다. DeepSeek과 Luna는 T0 탐색·분류에만 쓴다.
+- **워커 내부 실행기 (새 탭 없음):** 독립 파일 묶음은 Antigravity `swarm`(`gemini-4-hydrogen-medium`), Codex 병렬 서브에이전트(`gpt-6.1-terra` 또는 `gpt-6.2-sol`, medium 명시), 또는 GPUI 단순 수치(T1) 묶음이면 DeepSeek(opencode)에 맡긴다. DeepSeek이 고친 코드는 배치 워커가 diff를 검토한 뒤 통합한다. Luna는 T0 탐색·분류에만 쓴다.
 
 - **제공자(사용자 지시 2026-11-29):** 지시 세션은 Claude Opus medium으로 고정하고, 배치 워커는 Codex·Gemini 중 `director_ctl.py`가 남은 사용량으로 추천한 쪽을 쓴다(Claude 워커 금지, DeepSeek T0 유지). `start`는 한도가 없는 워커 제공자를 거부한다. 둘 다 소진되면 `director_ctl.py pause`를 실행하고 세션을 멈춘다. 워치독 자동화 `Fluxer director quota resume`이 10분마다 `resume-check`로 확인해 Codex나 Gemini가 회복되면 새 Claude 지시 세션을 띄우고, 새 세션은 `boot`에서 이전 지시 세션 탭(terminal)을 닫는다. `rotate`는 새 지시 세션을 terminal로 띄운다. **창 정리:** `finish`는 워커 탭을 즉시 release하고, `boot`와 일시 정지 중 워치독 precheck는 작업 공간의 끝난(done) Codex·Gemini 터미널 탭을 자동으로 닫는다.
 
@@ -16,7 +16,7 @@
 
 ## 3. 속도 최적화 배치 규칙 (워커 브리프에 반드시 포함)
 1. **배치 묶기:** 독립적으로 수정할 수 있는 파일 묶음 2~3개를 한 배치로 묶어 병렬 구현하고 `verify_all.py --build`를 한 번 실행한다.
-2. **전처리 1회로 압축:** T0 탐색으로 대상 파일·줄 번호·항목 목록을 30줄 이내로 정리해 각 브리프에 넣는다.
+2. **전처리 1회로 압축(컨텍스트 팩):** 다음 배치 DeepSeek T0가 대상 파일·줄 번호·항목 목록(30줄 이내)을 브리프에 넣고, 대상 함수 본문(합계 300줄 이내)·공식 수치·`spec_delta`의 `src` 위치를 `target/parity-tmp/runner/ctx_pack_<N>.md` 하나로 만든다. 같은 파일 재독·8KB 초과 출력을 줄이기 위해서다(최근 배치 재독 12~13회, 8KB 초과 8회).
 3. **병렬 워커는 `cargo` 생략:** 공유 체크아웃의 `swarm`과 Codex 서브에이전트는 소유 파일을 수정하고 `check_colors.py`와 `check_icons.py` 결과를 배치 워커에게 보고한다. 모든 편집이 끝나면 배치 워커가 단일 통합 빌드·테스트를 실행한다.
 4. **중복 테스트 제거:** `fluxer_client/app`만 바뀐 배치는 `cargo test --workspace`를 따로 돌리지 않고 `verify_all.py --build` 안의 `cargo test -p fluxer_client_app` 1회로 통합한다(`core`/`markdown`/`i18n` 변경 시에만 해당 크레이트 추가 실행).
 

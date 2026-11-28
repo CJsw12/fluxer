@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "updated": "2026-11-29",
+  "note": "Scope for interactions.json (M10). 'exclude' = out of scope for 1:1 parity (deferred, revisit later); 'duplicate' = matcher double counting; 'deferred' = in scope but later feature-track work. Match is a substring of the official file path.",
+  "exclude": [
+    {"match": "features/theme_settings/components/QuickCss", "reason": "Quick CSS editor (custom CSS authoring) is not part of the native client scope"},
+    {"match": "BackgroundImageGalleryModal", "reason": "custom background image gallery (personalization extra)"},
+    {"match": "ThemeAcceptModal", "reason": "shared theme import flow"},
+    {"match": "OverlayContextMenu", "reason": "in-game overlay is not part of the desktop client scope"},
+    {"match": "features/premium/", "reason": "premium / operator pass purchase surfaces"},
+    {"match": "features/discovery/", "reason": "public server discovery"}
+  ],
+  "duplicate": [
+    {"match": "DesktopDeferredComponents.tsx", "reason": "lazy registration of context menus already counted at their definitions"}
+  ],
+  "deferred": [
+    {"match": "features/forum/", "reason": "forum channels: feature track after core parity"}
+  ]
+}

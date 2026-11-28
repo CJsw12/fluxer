@@ -21,15 +21,17 @@ VERIFY_ROOT = REPO / "target" / "parity-tmp" / "verify"
 USAGE_SCRIPT = Path.home() / ".agent-rules" / "usage.py"
 ORCA_BIN = os.environ.get("ORCA_CLI_COMMAND") or shutil.which("orca") or "orca"
 ROTATION_PROMPT = STATE_PATH.with_name("DIRECTOR_ROTATE_PROMPT.txt")
-# User directive 2026-11-28: directors and batch workers run only on Codex or Gemini
-# (Antigravity). Claude is not used; DeepSeek stays for T0 helpers.
-ALLOWED_AGENTS = ("codex", "antigravity")
+# User directive 2026-11-29: the Director is always Claude; batch workers run on
+# Codex or Gemini (Antigravity), picked by remaining quota. DeepSeek stays for T0.
+DIRECTOR = ("claude", "claude-opus-5-5", "medium", "--model claude-opus-5-5 --effort medium")
+ALLOWED_AGENTS = ("codex", "antigravity")  # batch worker providers
 AGENT_MODELS = {
     "codex": ("gpt-6.2-sol", "medium", "--model gpt-6.2-sol -c model_reasoning_effort=medium"),
     "antigravity": ("gemini-4-neon", "medium", "--model gemini-4-neon"),
 }
 CREDIT_FLOOR = 15
-WATCHDOG_NAME = "Fluxer director quota resume ({agent})"
+WATCHDOG_NAME = "Fluxer director quota resume"
+OLD_WATCHDOG_NAMES = ("Fluxer director quota resume (codex)", "Fluxer director quota resume (antigravity)")
 WATCHDOG_CRON = "*/10 * * * *"
 # A director that hit its limit can die without running `pause`; treat the
 # state as abandoned after this long without a save/heartbeat.
@@ -210,27 +212,19 @@ def should_rotate(state: dict, u: dict) -> tuple[bool, list[str]]:
     b_max = state.get("rotate_session_after_batches", 4)
     if b_cnt >= b_max:
         reasons.append(f"session_batches {b_cnt}/{b_max}")
-    cur_ag = (state.get("current_director") or {}).get("agent", "antigravity")
-    if cur_ag == "antigravity":
-        gmin = min(u.get("gemini_5h", 100), u.get("gemini_week", 100))
-        if gmin <= 15:
-            reasons.append(f"Gemini credit low ({gmin}%)")
-    elif cur_ag == "codex":
-        cmin = min(u.get("codex_5h", 100), u.get("codex_week", 100))
-        if cmin <= 15:
-            reasons.append(f"Codex credit low ({cmin}%)")
-    else:
-        reasons.append(f"director agent {cur_ag!r} is not allowed (Codex/Gemini only)")
+    cur_ag = (state.get("current_director") or {}).get("agent", "")
+    if cur_ag != DIRECTOR[0]:
+        reasons.append(f"director agent {cur_ag!r} is not {DIRECTOR[0]} (Director is fixed to Claude)")
     return bool(reasons), reasons
 
 
 def recommend_agent(u: dict) -> str:
     ag, mod, eff, why = pick_best_director(u)
     if not ag:
-        return f"RECOMMEND: NONE ({why}) -> run `director_ctl.py pause` and stop this session"
+        return f"WORKER RECOMMEND: NONE ({why}) -> run `director_ctl.py pause` and stop this session"
     cw, c5 = u.get("codex_week", -1), u.get("codex_5h", -1)
     gw, g5 = u.get("gemini_week", -1), u.get("gemini_5h", -1)
-    return f"RECOMMEND: {ag} / {mod} {eff} ({why}; Codex 5h={c5}% wk={cw}%, Gemini 5h={g5}% wk={gw}%)"
+    return f"WORKER RECOMMEND: {ag} / {mod} {eff} ({why}; Codex 5h={c5}% wk={cw}%, Gemini 5h={g5}% wk={gw}%)"
 
 
 def check_active_worker(state: dict) -> str:
@@ -518,10 +512,12 @@ def cmd_rotate(args: argparse.Namespace) -> int:
             pass
 
     _, u = parse_usage()
-    ag, mod, eff, why = pick_best_director(u)
-    if not ag:
-        print(f"NO PROVIDER: {why}")
+    worker_ag, _, _, why = pick_best_director(u)
+    if not worker_ag:
+        print(f"NO WORKER PROVIDER: {why}")
         return cmd_pause(argparse.Namespace(reason=why, dry_run=args.dry_run))
+    ag, mod, eff, _ = DIRECTOR
+    why = f"Director fixed to Claude; workers -> {worker_ag}"
     run_id = state.get("orca_run_id", "")
     worktree = state.get("worktree_id") or "current"
     if not ROTATION_PROMPT.is_file():
@@ -676,49 +672,54 @@ def take_over_director(state: dict) -> str:
     save_state(state)
     lines.extend(sweep_idle_tabs(state, keep_handle=me_handle))
     agent = cur.get("agent") or "?"
-    if agent not in ALLOWED_AGENTS:
-        lines.append(f"WARN: director agent {agent!r} is not Codex/Gemini -> finish the current step, then `rotate`.")
+    if agent != DIRECTOR[0]:
+        lines.append(f"WARN: director agent {agent!r} is not Claude -> finish the current step, then `rotate`.")
     return "\n".join(lines) if lines else "DIRECTOR: takeover recorded"
 
 
 def ensure_watchdogs(dry_run: bool = False) -> list[str]:
-    """One recurring automation per allowed provider; the precheck only lets the best one fire."""
+    """One recurring automation that starts the next Claude Director once a worker provider has quota."""
     rc, out = run_cmd([ORCA_BIN, "automations", "list", "--json"], timeout=30)
-    existing = set()
+    autos = []
     if rc == 0:
         try:
-            existing = {a.get("name") for a in json.loads(out)["result"]["automations"]}
+            autos = json.loads(out)["result"]["automations"]
         except Exception:
             pass
+    msgs = []
+    for a in autos:
+        if a.get("name") in OLD_WATCHDOG_NAMES:
+            if dry_run:
+                msgs.append(f"DRY-RUN: remove {a.get('name')}")
+                continue
+            rc_rm, rm = run_cmd([ORCA_BIN, "automations", "remove", "--id", a["id"], "--json"], timeout=30)
+            msgs.append(f"watchdog removed: {a.get('name')}" if rc_rm == 0 else f"remove FAILED {a.get('name')}: {rm[:160]}")
+    if any(a.get("name") == WATCHDOG_NAME for a in autos):
+        msgs.append(f"watchdog exists: {WATCHDOG_NAME}")
+        return msgs
     state = load_state()
     prompt = ROTATION_PROMPT.read_text(encoding="utf-8").strip().replace("{run_id}", state.get("orca_run_id", ""))
     worktree = state.get("worktree_id") or "current"
     script = str(Path(__file__).resolve()).replace("\\", "/")
     python = sys.executable.replace("\\", "/")
-    msgs = []
-    for ag in ALLOWED_AGENTS:
-        name = WATCHDOG_NAME.format(agent=ag)
-        if name in existing:
-            msgs.append(f"watchdog exists: {name}")
-            continue
-        cmd = [
-            ORCA_BIN, "automations", "create",
-            "--name", name,
-            "--trigger", WATCHDOG_CRON,
-            "--provider", ag,
-            "--workspace", worktree,
-            "--workspace-mode", "existing",
-            f"--extra-agent-args={AGENT_MODELS[ag][2]}",
-            "--precheck", f'"{python}" -I "{script}" resume-check --agent {ag}',
-            "--precheck-timeout", "90",
-            "--prompt", prompt,
-            "--json",
-        ]
-        if dry_run:
-            msgs.append("DRY-RUN: " + " ".join(cmd[:14]))
-            continue
-        rc, out = run_cmd(cmd, timeout=45)
-        msgs.append(f"watchdog {'created' if rc == 0 else 'FAILED'}: {name}" + ("" if rc == 0 else f" {out[:300]}"))
+    cmd = [
+        ORCA_BIN, "automations", "create",
+        "--name", WATCHDOG_NAME,
+        "--trigger", WATCHDOG_CRON,
+        "--provider", DIRECTOR[0],
+        "--workspace", worktree,
+        "--workspace-mode", "existing",
+        f"--extra-agent-args={DIRECTOR[3]}",
+        "--precheck", f'"{python}" -I "{script}" resume-check',
+        "--precheck-timeout", "90",
+        "--prompt", prompt,
+        "--json",
+    ]
+    if dry_run:
+        msgs.append("DRY-RUN: " + " ".join(cmd[:14]))
+        return msgs
+    rc, out = run_cmd(cmd, timeout=45)
+    msgs.append(f"watchdog {'created' if rc == 0 else 'FAILED'}: {WATCHDOG_NAME}" + ("" if rc == 0 else f" {out[:300]}"))
     return msgs
 
 
@@ -731,7 +732,7 @@ def cmd_pause(args: argparse.Namespace) -> int:
         save_state(state)
     for m in ensure_watchdogs(args.dry_run):
         print(m)
-    print(f"PAUSED until >= {resume}. The watchdog automation starts the next Codex/Gemini Director,")
+    print(f"PAUSED until >= {resume}. The watchdog starts the next Claude Director once Codex or Gemini has quota,")
     print("which closes this tab on boot when it is a terminal. STOP THIS SESSION NOW.")
     return 0
 
@@ -775,20 +776,20 @@ def cmd_resume_check(args: argparse.Namespace) -> int:
         return 1
     _, u = parse_usage()
     best = pick_best_director(u)[0]
-    if best != args.agent:
-        print(f"skip: best provider is {best or 'none'}")
+    if not best:
+        print("skip: no worker provider (Codex/Gemini) has quota")
         return 1
-    model, effort, _ = AGENT_MODELS[args.agent]
+    agent, model, effort, _ = DIRECTOR
     if not paused:
         paused = {"since": iso_utc(), "reason": f"stale director state ({age:.0f}m)"}
     paused["launching_utc"] = iso_utc()
     state["paused"] = paused
     state["previous_director"] = state.get("current_director")
-    state["current_director"] = {"agent": args.agent, "model": model, "effort": effort,
-                                 "rotated_utc": iso_utc(), "reason": "quota-resume watchdog"}
+    state["current_director"] = {"agent": agent, "model": model, "effort": effort,
+                                 "rotated_utc": iso_utc(), "reason": f"quota-resume watchdog (workers -> {best})"}
     state["batches_in_current_session"] = 0
     save_state(state)
-    print(f"go: {args.agent}")
+    print(f"go: {agent} director, workers -> {best}")
     return 0
 
 
@@ -842,11 +843,13 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
         _, cu = parse_usage()
     assert cu["codex_5h"] == 100 and cu["codex_week"] == 40, cu
     rot3, _ = should_rotate({"batches_in_current_session": 0, "current_director": {"agent": "claude"}}, {})
-    assert rot3 is True
-    rot, _ = should_rotate({"batches_in_current_session": 4, "rotate_session_after_batches": 4, "current_director": {"agent": "antigravity"}}, {"gemini_5h": 50, "gemini_week": 50})
+    assert rot3 is False
+    rot4, _ = should_rotate({"batches_in_current_session": 0, "current_director": {"agent": "codex"}}, {})
+    assert rot4 is True
+    rot, _ = should_rotate({"batches_in_current_session": 4, "rotate_session_after_batches": 4, "current_director": {"agent": "claude"}}, {"gemini_5h": 50, "gemini_week": 50})
     assert rot is True
-    rot2, _ = should_rotate({"batches_in_current_session": 1, "rotate_session_after_batches": 4, "current_director": {"agent": "antigravity"}}, {"gemini_5h": 10, "gemini_week": 16})
-    assert rot2 is True
+    rot2, _ = should_rotate({"batches_in_current_session": 1, "rotate_session_after_batches": 4, "current_director": {"agent": "claude"}}, {"gemini_5h": 10, "gemini_week": 16})
+    assert rot2 is False  # worker quota does not rotate the Claude Director
     print("SELFTEST PASS (batch timing + credit router + rotate guard verified)")
     return 0
 
@@ -874,7 +877,7 @@ def main() -> int:
     p_pa.add_argument("--reason", default="")
     p_pa.add_argument("--dry-run", action="store_true")
     p_rc = sub.add_parser("resume-check", help="Automation precheck: exit 0 if this provider should start the next Director")
-    p_rc.add_argument("--agent", required=True, choices=list(ALLOWED_AGENTS))
+    p_rc.add_argument("--agent", default="", help="ignored (kept for old automations)")
     sub.add_parser("watchdogs", help="Create missing quota-resume watchdog automations")
     sub.add_parser("selftest", help="Run self-test")
     args = ap.parse_args()

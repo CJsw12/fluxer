@@ -469,7 +469,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
     if state.get("batches_since_progress_sync", 0) + 1 >= state.get("progress_sync_every_n_batches", 2):
         alerts.append("PROGRESS SYNC DUE: update docs/progress/progress.json + scripts/progress_svg.py")
     if state.get("batches_in_current_session", 0) >= state.get("rotate_session_after_batches", 4):
-        alerts.append("SESSION ROTATION DUE: run `python -I tools/agents/director_ctl.py rotate` to auto-spawn next Director on richest-credit provider!")
+        alerts.append("SESSION ROTATION DUE: run `python -I tools/agents/director_ctl.py rotate` to hand off to a new Claude Director!")
     _, u = parse_usage()
     rot, rot_why = should_rotate(state, u)
     if rot:
@@ -870,7 +870,7 @@ def main() -> int:
     p_fn = sub.add_parser("finish", help="Audit completed worker and output retro/alerts")
     p_fn.add_argument("--result", default="")
     p_fn.add_argument("--dry-run", action="store_true")
-    p_rt = sub.add_parser("rotate", help="Auto-launch new Director session on richest-credit provider")
+    p_rt = sub.add_parser("rotate", help="Hand off to a new Claude Director terminal (pauses if no Codex/Gemini worker quota)")
     p_rt.add_argument("--dry-run", action="store_true")
     p_rt.add_argument("--force", action="store_true")
     p_pa = sub.add_parser("pause", help="Codex/Gemini exhausted: record pause and ensure quota-resume watchdogs")

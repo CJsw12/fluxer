@@ -61,7 +61,7 @@
 1. 장면 목록 = 크롤러 그래프(공식 앱) + 경로 목록(채널·DM·친구·설정 탭·음성). 각 상태마다 공식 `dom.json`/`png`와 진입 경로(`trail`)가 있다.
 2. Rust 재생: `rust_probe.py`로 `resize 1280 800` → 딥링크 → `trail`의 각 ID를 `probe_click` → `inspect` + `shot`. 장면 성공 판정은 공식 상태의 핵심 ID가 Rust 쪽에 나타났는지로 한다(없으면 "미구현 창"으로 보고).
 3. `compare.py` 보고서를 영역별로 묶는다(레일, 사이드바, 헤더, 메시지, 컴포저, 멤버 목록, 각 팝아웃·모달).
-4. 위임: 공식 TSX↔Rust 파일 대응과 `.flx` 태깅처럼 기계적인 일은 DeepSeek flash 또는 Haiku, 영역별 수정은 파일 소유권을 나눈 Sonnet(`fluxer-porter`), GPUI 구조 변경·난해한 버그·최종 검토만 Opus.
+4. 위임: 지시 세션·배치 워커의 역할과 모델은 `tools/agents/DIRECTOR_PLAYBOOK.md`를 따른다. 기계적인 대응표 작성·`.flx` 태깅 조사는 DeepSeek에 맡긴다.
 5. 재빌드 후 같은 장면을 다시 비교해 기준(기하 ±2px, 색 Δ≤18, 누락 ID 0)을 넘을 때까지 반복한다. 보고서 수치가 회귀하면 커밋하지 않는다.
 
 ## 10. 운영 가이드 (인계용)
@@ -139,7 +139,7 @@ Run everything from the repo root. In **PowerShell** there is no MSYS path mangl
 - Icons: `python -I tools/parity_lab/check_icons.py` (manifest + originals + call-site sync, must be 0 errors); after moving or adding `AppIcon::` call sites run `--sync` and mark sites verified only with same-size official evidence; ground truth list `tools/parity_lab/official_icons.json`.
 - Spec loop (preferred over eyeballing): `node tools/parity_lab/spec_official.mjs --attach 9334 --viewport 1280x800 --out SPEC.json [--hover <flx>]` (read-only CDP: computed box/paint props, matched CSS-module rules, floating) → `python -I tools/parity_lab/spec_delta.py SPEC.json --live [--scope <flx-prefix>]... --out-md OUT.md [--max N]` (one line per delta with CSS rule and Rust `file:line` from the probe's `src`/`style`). Hand the delta lines to the implementer as the acceptance list.
 - Theme tokens: `node tools/parity_lab/theme_tokens.mjs --attach 9334 --out tokens.json` (raw + engine-resolved CSS variables) → `python -I tools/parity_lab/theme_tokens_rs.py tokens.json out.rs`.
-- Same-account official reference (tester1 = Rust account, owner menus): `../Logs/parity/run_web.py tester1 scenes.json OUT --height 800`; scene actions support `click`, `context` (right click), `hover`, `click_text`, `key`; each scene also writes `.svgs.json`. Web has no titlebar: add 32 to y for desktop coordinates.
+- Same-account official reference (tester1 = Rust account, owner menus): 로컬 전용 `run_web.py tester1 scenes.json OUT --height 800`(저장소 밖 비공개 도구, 위치는 운영 메모 참조); scene actions support `click`, `context` (right click), `hover`, `click_text`, `key`; each scene also writes `.svgs.json`. Web has no titlebar: add 32 to y for desktop coordinates.
 - Tests: `cd fluxer_client; $env:CARGO_TARGET_DIR="<repo>\target\fc-root"; cargo test --workspace -j 4 -- --test-threads=2`; voice_worker: `cd fluxer_client\voice_worker; $env:CARGO_TARGET_DIR="<repo>\target\vw"; cargo test --release -j 4`.
 
 ### 10.8 명세 루프 표준 절차

@@ -726,6 +726,10 @@ def step_shots(args: argparse.Namespace, out_dir: Path) -> Result:
            "--shots-baseline", args.shots_baseline]
     if args.refresh_shots:
         cmd.append("--refresh-shots")
+    if args.expect_changed is not None:
+        cmd.extend(["--expect-changed", args.expect_changed])
+    if args.shots_official_dir is not None:
+        cmd.extend(["--shots-official-dir", args.shots_official_dir])
     code, text, timed_out, log = run_logged("shots", cmd, out_dir, TIMEOUTS["shots"])
     if timed_out:
         return Result("FAIL", f"timeout after {TIMEOUTS['shots']}s", log)
@@ -734,7 +738,7 @@ def step_shots(args: argparse.Namespace, out_dir: Path) -> Result:
         return Result("FAIL", clip(f"no usable shots.json ({first_error(text)})"), log)
     status, detail = match.groups()
     return Result("FAIL" if code else "WARN" if status == "SEEDED" else status,
-                  clip(f"SEEDED {detail}" if status == "SEEDED" else detail), log)
+                  clip(f"SEEDED {detail}") if status == "SEEDED" else detail, log)
 
 
 def step_user_area(args: argparse.Namespace, out_dir: Path) -> Result:
@@ -791,7 +795,8 @@ def print_table(results: dict[str, Result]) -> int:
     for name in STEPS + (("client",) if "client" in results else ()):
         result = results.get(name) or Result("SKIP", "not selected")
         log = f"  (log: {log_rel(result.log)})" if result.log else ""
-        print(f"{name:<8}  {result.status:<5}  {clip(result.detail)}{log}")
+        detail = result.detail if name == "shots" else clip(result.detail)
+        print(f"{name:<8}  {result.status:<5}  {detail}{log}")
     counts = {status: sum(1 for r in results.values() if r.status == status) for status in ("PASS", "WARN", "FAIL", "SKIP")}
     failed = counts["FAIL"] > 0
     print(
@@ -1120,6 +1125,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--refresh-shots", action="store_true", help="refresh screenshots from clean HEAD")
     p.add_argument("--shots-baseline", default="HEAD", metavar="REF", help="baseline commit for the shots gate")
+    p.add_argument("--expect-changed", metavar="MORE/SCENE,...",
+                   help="require non-increasing official screenshot MAE for the listed shots scenes")
+    p.add_argument("--shots-official-dir", metavar="DIR",
+                   help="official scene bundles (default: target/parity-tmp/shots_official)")
     return p
 
 

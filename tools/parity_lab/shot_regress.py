@@ -158,11 +158,32 @@ def outcome(rows):
 
 
 def bundle(folder, slug):
-    with Image.open(folder / f"{slug}.png") as image:
+    return load_rgb(folder / f"{slug}.png"), read(folder / f"{slug}.inspect.json")["elements"]
+
+
+def load_rgb(path):
+    with Image.open(path) as image:
         rgb = image.convert("RGB")
     if rgb.size != SIZE:
-        raise ValueError(f"invalid cached viewport for {slug}")
-    return rgb, read(folder / f"{slug}.inspect.json")["elements"]
+        raise ValueError(f"invalid screenshot viewport: {path}")
+    return rgb
+
+
+def compare_scene(scene, before, after, allowed, official=None):
+    if official is None:
+        return scene_delta(scene, before, after, allowed)
+    old, new = before[0], after[0]
+    if official.size != old.size or official.size != new.size:
+        raise ValueError("official and Rust screenshots have different viewports")
+    if all(low == high for low, high in official.getextrema()):
+        raise ValueError("official screenshot has no visible content")
+    before_mae, _ = _crop_metrics(official, old)
+    after_mae, _ = _crop_metrics(official, new)
+    regions = []
+    if after_mae > before_mae:
+        regions.append(dict(flx="__scene__", kind="scene", severity="FAIL"))
+    return dict(slug=scene["slug"], official_mae=dict(before=before_mae, after=after_mae),
+                regions=regions)
 
 
 def selftest():
@@ -173,6 +194,12 @@ def selftest():
     assert outcome([scene_delta(scene, (a.copy(), [row]), (a.copy(), [row]), set())])[0] == "PASS"
     assert outcome([scene_delta(scene, (a.copy(), [row]), (b.copy(), [row]), set())])[0] == "FAIL"
     assert outcome([scene_delta(scene, (a.copy(), [row]), (b.copy(), [row]), {"__scene__"})])[0] == "WARN"
+    official = Image.new("RGB", (40, 40), "white")
+    official.putpixel((0, 0), (0, 0, 0))
+    before, after = (a.copy(), [row]), (b.copy(), [row])
+    assert outcome([compare_scene(scene, before, after, set(), official)])[0] == "PASS"
+    assert outcome([compare_scene(scene, after, before, set(), official)])[0] == "FAIL"
+    assert outcome([compare_scene(scene, before, after, set())])[0] == "FAIL"
     assert outcome([scene_delta({**scene, "masks": [row["rect"]]}, (a, [row]), (b, [row]), set())])[0] == "PASS"
     print("shot_regress selftest PASS")
 
@@ -182,6 +209,8 @@ def main():
     p.add_argument("--out", type=Path, default=PARITY / "shots")
     p.add_argument("--shots-baseline", default="HEAD")
     p.add_argument("--refresh-shots", action="store_true")
+    p.add_argument("--expect-changed", metavar="MORE/SCENE,...")
+    p.add_argument("--shots-official-dir", type=Path, default=PARITY / "shots_official")
     p.add_argument("--selftest", action="store_true")
     args = p.parse_args()
     if args.selftest:
@@ -189,6 +218,12 @@ def main():
         return 0
     by_slug = {s["slug"]: s for s in read(HERE / "spec_scenes_more.json")}
     scenes = [{**by_slug[s["slug"]], **s} for s in read(HERE / "shot_scenes.json")]
+    expected = set(args.expect_changed.split(",")) if args.expect_changed is not None else set()
+    unknown = expected - {f"more/{s['slug']}" for s in scenes}
+    if unknown:
+        p.error(f"unknown --expect-changed scenes: {', '.join(sorted(unknown))}")
+    if expected and args.refresh_shots:
+        p.error("--expect-changed requires an existing baseline and cannot refresh it")
     manifest = dict(viewport=list(SIZE), theme="dark", version=1,
                     scenes_hash=sha256(json.dumps(scenes, sort_keys=True).encode()).hexdigest(),
                     masks_hash=sha256((FLX.pattern + TEXT.pattern).encode()).hexdigest())
@@ -199,12 +234,14 @@ def main():
     cache = PARITY / "shots_cache"
     base = cache / baseline
     output = cache / f"wip-{stamp}"
-    output.mkdir(parents=True)
     crop_dir = PARITY / "shots" / stamp / "worst"
     args.out.mkdir(parents=True, exist_ok=True)
     old_manifest = read(base / "manifest.json") if (base / "manifest.json").is_file() else {}
     has_baseline = all(old_manifest.get(k) == v for k, v in manifest.items())
+    if expected and not has_baseline:
+        p.error(f"--expect-changed requires a compatible clean baseline for {baseline}")
     compare_live = has_baseline and not (args.refresh_shots and not dirty and baseline == head)
+    output.mkdir(parents=True)
     allowed = HERE / "shots_allow.json"
     allow = read(allowed) if allowed.is_file() else []
     rows = []
@@ -220,8 +257,14 @@ def main():
                     continue
                 before, after = bundle(base, slug), bundle(output, slug)
                 names = {r["flx"] for r in allow if r["sha"] == head and r["slug"] == slug and r["reason"].strip()}
-                row = scene_delta(scene, before, after, names)
+                official_path = args.shots_official_dir / slug / f"{slug}.png"
+                official = load_rgb(official_path) if f"more/{slug}" in expected else None
+                row = compare_scene(scene, before, after, names, official)
                 row["status"] = outcome([row])[0]
+                if official is not None:
+                    row["official_image"] = str(official_path)
+                    rows.append(row)
+                    continue
                 regions = sorted(row["regions"], key=lambda i: -i["score"])
                 for index, item in enumerate(regions, 1):
                     path = crop_dir / slug / f"{index:02d}_{_safe_flx_name(item['flx'])}.png"
@@ -232,6 +275,7 @@ def main():
                 rows.append(row)
             except (KeyError, OSError, RuntimeError, ValueError) as error:
                 rows.append(dict(slug=slug, status="capture_error", regions=[], error=str(error)))
+                print(f"FAIL [{slug}] {error}")
             finally:
                 rp.send("probe_key", keystroke="escape")
     except (OSError, RuntimeError, ValueError) as error:
@@ -243,7 +287,7 @@ def main():
             rows.append(dict(slug="__restore__", status="capture_error", regions=[], error=str(error)))
     status, summary = outcome(rows)
     still_clean = not git("status", "--porcelain", "--untracked-files=all") and git("rev-parse", "HEAD") == head
-    if status == "PASS" and not dirty and still_clean:
+    if status == "PASS" and not dirty and still_clean and not expected:
         head_cache = cache / head
         head_cache.mkdir(exist_ok=True)
         for path in output.iterdir():
@@ -254,9 +298,18 @@ def main():
     if status == "PASS" and not compare_live:
         status = "SEEDED"
     summary.update(status=status, seeded=sum(s["status"] == "SEEDED" for s in rows))
+    summary["expected_changes"] = [
+        dict(scene=f"more/{row['slug']}", status=row["status"],
+             **({"mae": row["official_mae"]} if "official_mae" in row else {"error": row.get("error")}))
+        for row in rows if f"more/{row['slug']}" in expected
+    ]
     write(args.out / "shots.json", dict(baseline_sha=baseline, current_sha=head, dirty=dirty,
                                       scenes=rows, summary=summary, capture_dir=str(output)))
     detail = f"scenes={len(scenes)} regressions={summary['scene_failures'] + summary['element_failures']}"
+    for entry in summary["expected_changes"]:
+        mae = entry.get("mae")
+        metrics = f"{mae['before']:.6f}→{mae['after']:.6f}" if mae else "unavailable"
+        detail += f" {entry['scene']}={entry['status']}(official MAE {metrics})"
     if status == "SEEDED":
         detail += " (WIP captured; seed from clean HEAD)" if dirty else f" (captured to {output.name})"
     print(f"SHOTS {status} {detail}")

@@ -75,6 +75,49 @@ def inspect_settled() -> dict:
     return rp.send("probe_inspect")
 
 
+def drag_and_inspect(
+    name: str, handle: str, target: str, axis: int, start: int, to_x: float, to_y: float,
+    *, index: int = 0, steps: int = 8, tol: int = 2,
+) -> dict:
+    def geometry(frame: dict):
+        return rect_of(frame, handle, index), rect_of(frame, target)
+
+    def wait_for_geometry(accept, timeout):
+        previous = None
+        stable = False
+
+        def ready(frame):
+            nonlocal previous, stable
+            current = geometry(frame)
+            stable = current == previous
+            previous = current
+            hit, measured = current
+            return stable and hit and measured and accept(measured[axis])
+
+        frame = rp.inspect_until(ready, timeout)
+        return frame, stable and bool(frame.get("ok"))
+
+    for attempt in range(2):
+        parked = rp.send("probe_hover", flx=handle, index=index)
+        frame, stable = wait_for_geometry(lambda value: abs(value - start) <= tol, 0.75)
+        hit, measured = geometry(frame)
+        if not parked.get("ok") or not stable or not hit or not measured or abs(measured[axis] - start) > tol:
+            print(f"  {name}: drag start unavailable (wanted {start}, got {measured}, hover={parked})")
+            return {}
+        before = measured[axis]
+        reply = rp.send("probe_drag", flx=handle, index=index, to_x=to_x, to_y=to_y, steps=steps)
+        frame, stable = wait_for_geometry(lambda value: value != before, 0.75)
+        hit, measured = geometry(frame)
+        if not stable or not hit or not measured:
+            print(f"  {name}: drag result did not settle")
+            return {}
+        if measured[axis] != before:
+            return frame
+        if attempt == 0:
+            print(f"  {name}: retrying unapplied drag (still {before}, probe ok={reply.get('ok')})")
+    return frame
+
+
 def check_eq(checks: list[dict], name: str, got, want, tol: int = 2) -> None:
     if got is None:
         ok = False
@@ -91,6 +134,9 @@ def check_eq(checks: list[dict], name: str, got, want, tol: int = 2) -> None:
 
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
+    if argv == ["--selftest"]:
+        selftest()
+        return 0
     opts = dict(zip(argv[0::2], argv[1::2]))
     out = Path(opts.get("--out", "Logs/parity/m93_after"))
     spec_path = Path(opts.get("--spec", "Logs/parity/m93_official/resize_spec.json"))
@@ -122,14 +168,14 @@ def main(argv: list[str]) -> int:
         check_eq(checks, "sidebar.default.header_x", (rect_of(d0, HEADER) or [0, 0, 0, 0])[0], sb_spec["default"]["channel_header"]["rect"][0])
         check_eq(checks, "sidebar.default.handle_rect", rect_of(d0, SB_HANDLE), sb_spec["default"]["handle"]["rect"], tol=4)
 
-        rp.send("probe_drag", flx=SB_HANDLE, to_x=150.0, to_y=350.0, steps=10)
-        dmin = inspect_settled()
+        dmin = drag_and_inspect("sidebar.min", SB_HANDLE, SB_NAV, 2, sb_spec["default"]["navbar"]["rect"][2],
+                                150.0, 350.0, steps=10)
         check_eq(checks, "sidebar.min.nav_w", (rect_of(dmin, SB_NAV) or [0, 0, 0, 0])[2], sb_spec["min"]["navbar"]["rect"][2])
         check_eq(checks, "sidebar.min.user_area_w", (rect_of(dmin, USER_AREA) or [0, 0, 0, 0])[2], sb_spec["min"]["user_area"]["rect"][2])
         check_eq(checks, "sidebar.min.header_x", (rect_of(dmin, HEADER) or [0, 0, 0, 0])[0], sb_spec["min"]["channel_header"]["rect"][0])
 
-        rp.send("probe_drag", flx=SB_HANDLE, to_x=650.0, to_y=350.0, steps=10)
-        dmax = inspect_settled()
+        dmax = drag_and_inspect("sidebar.max", SB_HANDLE, SB_NAV, 2, sb_spec["min"]["navbar"]["rect"][2],
+                                650.0, 350.0, steps=10)
         check_eq(checks, "sidebar.max.nav_w", (rect_of(dmax, SB_NAV) or [0, 0, 0, 0])[2], sb_spec["max"]["navbar"]["rect"][2])
         check_eq(checks, "sidebar.max.user_area_w", (rect_of(dmax, USER_AREA) or [0, 0, 0, 0])[2], sb_spec["max"]["user_area"]["rect"][2])
         check_eq(checks, "sidebar.max.header_x", (rect_of(dmax, HEADER) or [0, 0, 0, 0])[0], sb_spec["max"]["channel_header"]["rect"][0])
@@ -159,16 +205,18 @@ def main(argv: list[str]) -> int:
         left_rect = rect_of(ep0, EMOJI_HANDLE, index=1)
         top_rect = rect_of(ep0, EMOJI_HANDLE, index=0)
         if left_rect:
-            rp.send("probe_drag", flx=EMOJI_HANDLE, index=1, to_x=float(left_rect[0] - 144), to_y=float(left_rect[1] + 50), steps=8)
-            ep_wide = inspect_settled()
-            check_eq(checks, "emoji.snap_wider.w", (rect_of(ep_wide, EMOJI_PANEL) or [0, 0, 0, 0])[2], 736, tol=48)
-            rp.send("probe_drag", flx=EMOJI_HANDLE, index=1, to_x=950.0, to_y=float(left_rect[1] + 50), steps=8)
-            ep_min_w = inspect_settled()
-            check_eq(checks, "emoji.min_w", (rect_of(ep_min_w, EMOJI_PANEL) or [0, 0, 0, 0])[2], 400)
-        if top_rect:
-            rp.send("probe_drag", flx=EMOJI_HANDLE, index=0, to_x=800.0, to_y=700.0, steps=8)
-            ep_min_h = inspect_settled()
-            check_eq(checks, "emoji.min_h", (rect_of(ep_min_h, EMOJI_PANEL) or [0, 0, 0, 0])[3], 360)
+            ep_wide = drag_and_inspect("emoji.snap_wider", EMOJI_HANDLE, EMOJI_PANEL, 2,
+                                       ep_spec["default_container"]["rect"][2],
+                                       float(left_rect[0] - 144), float(left_rect[1] + 50), index=1, tol=4)
+            ep_min_w = drag_and_inspect("emoji.min_w", EMOJI_HANDLE, EMOJI_PANEL, 2, 736,
+                                        950.0, float(left_rect[1] + 50), index=1, tol=48)
+        else:
+            ep_wide = ep_min_w = {}
+        check_eq(checks, "emoji.snap_wider.w", (rect_of(ep_wide, EMOJI_PANEL) or [0, 0, 0, 0])[2], 736, tol=48)
+        check_eq(checks, "emoji.min_w", (rect_of(ep_min_w, EMOJI_PANEL) or [0, 0, 0, 0])[2], 400)
+        ep_min_h = drag_and_inspect("emoji.min_h", EMOJI_HANDLE, EMOJI_PANEL, 3,
+                                    ep_spec["default_container"]["rect"][3], 800.0, 700.0, tol=4) if top_rect else {}
+        check_eq(checks, "emoji.min_h", (rect_of(ep_min_h, EMOJI_PANEL) or [0, 0, 0, 0])[3], 360)
         rp.send("probe_dblclick", flx=EMOJI_HANDLE, index=1)
         ep_rst = inspect_settled()
         check_eq(checks, "emoji.dblclick_reset", (rect_of(ep_rst, EMOJI_PANEL) or [0, 0, 0, 0])[2:], ep_spec["default_container"]["rect"][2:], tol=4)
@@ -189,8 +237,8 @@ def main(argv: list[str]) -> int:
 
         vh_rect = rect_of(vc0, VOICE_HANDLE)
         if vh_rect:
-            rp.send("probe_drag", flx=VOICE_HANDLE, to_x=float(vh_rect[0] + vh_rect[2] / 2), to_y=760.0, steps=8)
-            vc_max = inspect_settled()
+            vc_max = drag_and_inspect("voice_split.drag_max", VOICE_HANDLE, VOICE_SECTION, 3,
+                                      vc_spec["default_section"]["rect"][3], float(vh_rect[0] + vh_rect[2] / 2), 760.0, tol=4)
             check_eq(checks, "voice_split.drag_max.h", (rect_of(vc_max, VOICE_SECTION) or [0, 0, 0, 0])[3], vc_spec["drag_max"]["rect"][3], tol=4)
 
             rp.send("probe_click", flx=VOICE_HANDLE)
@@ -198,8 +246,8 @@ def main(argv: list[str]) -> int:
             vc_up = inspect_settled()
             check_eq(checks, "voice_split.key.up.h", (rect_of(vc_up, VOICE_SECTION) or [0, 0, 0, 0])[3], vc_spec["keyboard"]["after_arrow_up"], tol=4)
 
-            rp.send("probe_drag", flx=VOICE_HANDLE, to_x=float(vh_rect[0] + vh_rect[2] / 2), to_y=120.0, steps=8)
-            vc_min = inspect_settled()
+            vc_min = drag_and_inspect("voice_split.drag_min", VOICE_HANDLE, VOICE_SECTION, 3,
+                                      vc_spec["keyboard"]["after_arrow_up"], float(vh_rect[0] + vh_rect[2] / 2), 120.0, tol=4)
             check_eq(checks, "voice_split.drag_min.h", (rect_of(vc_min, VOICE_SECTION) or [0, 0, 0, 0])[3], vc_spec["drag_min"]["rect"][3], tol=4)
         else:
             check_eq(checks, "voice_split.handle_present", None, "handle rect")
@@ -226,6 +274,35 @@ def main(argv: list[str]) -> int:
     (out / "resize_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     print(f"\nSUMMARY: {passed}/{len(checks)} passed -> {out / 'resize_report.json'}")
     return 0 if passed == len(checks) else 1
+
+
+def selftest() -> None:
+    from unittest.mock import patch
+
+    def frame(width):
+        return {"ok": True, "elements": [
+            {"flx": SB_HANDLE, "rect": [width, 0, 6, 10]},
+            {"flx": SB_NAV, "rect": [0, 0, width, 10]},
+        ]}
+
+    def check(samples, expected, moves):
+        frames = iter(map(frame, samples))
+
+        def inspect_until(ready, _timeout):
+            first, last = next(frames), next(frames)
+            assert not ready(first)
+            ready(last)
+            return last
+
+        with patch.object(rp, "inspect_until", inspect_until), patch.object(rp, "send", return_value={"ok": True}) as send:
+            result = drag_and_inspect("selftest", SB_HANDLE, SB_NAV, 2, 320, 150.0, 350.0)
+            assert rect_of(result, SB_NAV) == expected
+            assert sum(call.args[0] == "probe_drag" for call in send.call_args_list) == moves
+
+    check([320] * 6 + [200] * 2, [0, 0, 200, 10], 2)
+    check([320] * 2 + [480] * 2, [0, 0, 480, 10], 1)
+    check([480] * 2, None, 0)
+    print("check_resize selftest: OK")
 
 
 if __name__ == "__main__":

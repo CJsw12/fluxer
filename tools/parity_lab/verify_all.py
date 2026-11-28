@@ -159,8 +159,11 @@ def should_skip_after_failure(name: str, results: dict[str, Result], fail_fast: 
     """Return skip reason when an earlier failure makes running `name` wasteful, else None."""
     if name in LIVE_STEPS:
         build_res = results.get("build")
-        if build_res and build_res.status == "FAIL" and "sha n/a" in build_res.detail:
-            return "build failed before producing a new binary"
+        if build_res and build_res.status == "FAIL":
+            if "sha n/a" in build_res.detail:
+                return "build failed before producing a new binary"
+            if build_res.detail.startswith("restart readiness"):
+                return "client layout did not settle after restart"
         pre_res = results.get("precheck")
         if pre_res and pre_res.status == "FAIL":
             return "precheck failed - fix the environment first"
@@ -340,6 +343,27 @@ def step_build(args: argparse.Namespace, out_dir: Path) -> Result:
         return Result("FAIL", clip(f"exit {code}, {detail} ({first_error(text)})"), log)
     if (not args.skip_tests and (not passed or failed)) or not sha:
         return Result("FAIL", detail, log)
+    sys.path.insert(0, str(HERE))
+    import rust_probe  # noqa: PLC0415
+
+    stable_layout = _stable_restart_layout(rust_probe.markdown_ready)
+    settled = False
+
+    def mark_ready(frame: dict) -> bool:
+        nonlocal settled
+        settled = stable_layout(frame)
+        return settled
+
+    try:
+        # restart-client has already verified the visible top-level window.
+        rust_probe.inspect_until(mark_ready, 8.0)
+    except (OSError, ValueError) as exc:
+        settled = False
+        detail = f"{detail}, {exc}"
+    if not settled:
+        return Result("FAIL", clip(f"restart readiness: #markdown/member layout unavailable, {detail}"), log)
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write("restart readiness: #markdown, Online — 2, stable layout\n")
     return Result("PASS", detail, log)
 
 
@@ -362,6 +386,29 @@ def _evaluate_rust_inspect(inspect: dict) -> tuple[list, str | None, str | None,
     a11y_dump = json.dumps(inspect.get("a11y") or {}, ensure_ascii=False)
     mic_ok = "Mute microphone" in a11y_dump
     return elements, status, header, mic_ok
+
+
+def _stable_restart_layout(markdown_ready: Callable[[dict], bool]) -> Callable[[dict], bool]:
+    previous = None
+    consecutive = 0
+
+    def ready(frame: dict) -> bool:
+        nonlocal previous, consecutive
+        elements, status, members, _ = _evaluate_rust_inspect(frame)
+        signature = None
+        if status == "Online" and members and markdown_ready(frame):
+            layout = [(e["flx"], e["rect"]) for e in elements if e["flx"] in (
+                "app.guild-sidebar.guild-navbar",
+                "channel.channel-header.header-wrapper",
+                "channel.member-list-group-header",
+            )]
+            if len({tag for tag, _ in layout}) == 3 and frame.get("viewport"):
+                signature = (frame["viewport"], layout)
+        consecutive = consecutive + 1 if signature is not None and signature == previous else 1
+        previous = signature
+        return signature is not None and consecutive >= 3
+
+    return ready
 
 
 def _poll_rust_precheck(
@@ -862,6 +909,17 @@ SUMMARY: 7/8 passed -> target/parity-tmp/verify/x/resize/resize_report.json
 
 
 def selftest() -> None:
+    stable = _stable_restart_layout(lambda f: f.get("markdown", False))
+    layout = [
+        {"flx": "app.user-area.user-area-inner.user-status", "text": "Online"},
+        {"flx": "channel.member-list-group-header", "text": "Online — 2", "rect": [1, 1, 10, 10]},
+        {"flx": "app.guild-sidebar.guild-navbar", "rect": [1, 1, 10, 10]},
+        {"flx": "channel.channel-header.header-wrapper", "rect": [1, 1, 10, 10]},
+    ]
+    ready_frame = {"markdown": True, "viewport": [1280, 800], "elements": layout}
+    assert not stable(ready_frame) and not stable(ready_frame)
+    assert not stable({**ready_frame, "elements": layout[:1] + layout[2:]})
+    assert not stable(ready_frame) and not stable(ready_frame) and stable(ready_frame)
     assert parse_build(BUILD_SAMPLE) == (512, 0, "9f2c1c0d4b3a2e5f6a7b8c9d0e1f2a3b4c5d6e7f")
     assert parse_build("test result: FAILED. 4 passed; 1 failed; 0 ignored")[:2] == (4, 1)
     assert parse_build("no tests here") == (0, 0, None)

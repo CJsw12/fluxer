@@ -504,6 +504,26 @@ def _load_rust(args: list[str]) -> list[dict]:
 
 
 BASE_LINK = "fluxer://channels/1572284491404148736/1572284491404148743"
+TOOLTIP_FLX = "ui.tooltip.tooltip.tooltip"
+
+
+def tooltip_visible(data: dict) -> bool:
+    return any(
+        e["flx"] == TOOLTIP_FLX and min(e["rect"][2:]) >= 1
+        for e in data.get("elements", [])
+    )
+
+
+def capture_tooltip(rp, actions: list[dict], time_mod) -> dict:
+    parked = rp.send("probe_hover", x=-1.0, y=-1.0)
+    if not parked.get("ok"):
+        raise RuntimeError(f"rust pointer park failed: {parked}")
+    frame = rp.inspect_until(lambda d: not tooltip_visible(d), 1.5)
+    if not frame.get("ok") or tooltip_visible(frame):
+        raise RuntimeError("previous Rust tooltip did not clear")
+    for act in actions:
+        _exec_rust_action(rp, act, time_mod)
+    return rp.inspect_until(tooltip_visible, 2.0)
 
 
 def _flx_set(elements: list[dict]) -> set[str]:
@@ -562,15 +582,19 @@ def run_scenes(argv: list[str]) -> int:
                 raise RuntimeError("no official spec (scene failed or not captured)")
             spec = json.loads(spec_file.read_text(encoding="utf-8"))
             reset()
-            for act in sc.get("rust", []):
-                _exec_rust_action(rp, act, time)
-                if "link" in act:
-                    time.sleep(0.3)  # Deep links acknowledge receipt before dispatch.
             def scene_ready(data: dict) -> bool:
                 tags = _flx_set(data["elements"])
                 return (not expect or expect in tags) and (not ready_any or bool(tags & ready_any))
 
-            frame = rp.inspect_until(scene_ready, 5.0)
+            actions = sc.get("rust", [])
+            if sc.get("tooltip_rect"):
+                frame = capture_tooltip(rp, actions, time)
+            else:
+                for act in actions:
+                    _exec_rust_action(rp, act, time)
+                    if "link" in act:
+                        time.sleep(0.3)  # Deep links acknowledge receipt before dispatch.
+                frame = rp.inspect_until(scene_ready, 5.0)
             elements = frame["elements"]
             if not scene_ready(frame):
                 raise RuntimeError(f"scene not ready in Rust: expect_flx={expect}, any of {sorted(ready_any)}")
@@ -676,6 +700,19 @@ def selftest() -> None:
         ("probe_click", {"flx": "a.b", "index": 1}),
         ("probe_key", {"keystroke": "escape"}),
     ], fake_rp.calls
+
+    class _TooltipRp(_FakeRp):
+        def inspect_until(self, ready, timeout):
+            frames = [{}, {"elements": [{"flx": TOOLTIP_FLX, "rect": [1, 2, 3, 4]}]}]
+            return next(({"ok": True, **frame} for frame in frames if ready(frame)), {"ok": True})
+
+    tooltip_rp = _TooltipRp()
+    assert tooltip_visible(capture_tooltip(tooltip_rp, [{"hover": "a.b"}], __import__("time")))
+    assert tooltip_rp.calls == [
+        ("probe_hover", {"x": -1.0, "y": -1.0}),
+        ("probe_hover", {"flx": "a.b"}),
+    ]
+    assert not tooltip_visible({"elements": [{"flx": TOOLTIP_FLX, "rect": [1, 2, 0, 0]}]})
     # Extended style audit (M9.8): default keeps base deltas untouched; --extended-styles merges them.
     ext_el = {
         "flx": "app.outline-frame.frame",

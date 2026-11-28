@@ -60,8 +60,6 @@ def capture(scene, folder):
     first = rp.send("probe_inspect")
     for act in scene["rust"]:
         _exec_rust_action(rp, act, time)
-    if not any("hover" in act for act in scene["rust"]):
-        rp.send("probe_hover", x=1240.0, y=760.0)
     time.sleep(scene.get("wait_ms", 600) / 1000)
     expected = scene.get("rust_expect_flx", scene.get("expect_flx", SIDEBAR))
     frame = rp.inspect_until(lambda f: not expected or expected in _flx_set(f["elements"]), 4)
@@ -69,6 +67,12 @@ def capture(scene, folder):
         raise RuntimeError(f"Rust scene did not open: {expected}")
     if not expected and frame["elements"] == first["elements"]:
         raise RuntimeError("Rust interaction did not change the inspected scene")
+    if not any("hover" in act for act in scene["rust"]):
+        # The route may replace the hit-test tree after the initial deep-link acknowledgement.
+        parked = rp.send("probe_hover", x=-1.0, y=-1.0)
+        if not parked.get("ok"):
+            raise RuntimeError(f"could not clear hover before capture: {parked}")
+        frame = rp.send("probe_inspect")
     png = folder / f"{slug}.png"
     response = rp.shot(png)
     if not response.get("ok"):
@@ -187,6 +191,9 @@ def compare_scene(scene, before, after, allowed, official=None):
 
 
 def selftest():
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
     row = {"flx": "sidebar", "rect": [0, 0, 40, 40]}
     scene = {"slug": "synthetic"}
     a = Image.new("RGB", (40, 40), "black")
@@ -201,6 +208,33 @@ def selftest():
     assert outcome([compare_scene(scene, after, before, set(), official)])[0] == "FAIL"
     assert outcome([compare_scene(scene, before, after, set())])[0] == "FAIL"
     assert outcome([scene_delta({**scene, "masks": [row["rect"]]}, (a, [row]), (b, [row]), set())])[0] == "PASS"
+    frame = {"ok": True, "elements": [{"flx": SIDEBAR}]}
+    events = []
+
+    def shot(path):
+        events.append("shot")
+        image = Image.new("RGB", SIZE)
+        image.putpixel((0, 0), (255, 255, 255))
+        image.save(path)
+        return {"ok": True}
+
+    def send(action, **fields):
+        events.append((action, fields))
+        return frame
+
+    def inspect_until(ready, _timeout):
+        assert ready(frame)
+        events.append("ready")
+        return frame
+
+    with (
+        TemporaryDirectory() as folder, patch.object(rp, "send", send),
+        patch.object(rp, "inspect_until", inspect_until), patch.object(rp, "shot", shot),
+    ):
+        capture({**scene, "rust": [], "wait_ms": 0}, Path(folder))
+    assert events[-4:] == [
+        "ready", ("probe_hover", {"x": -1.0, "y": -1.0}), ("probe_inspect", {}), "shot",
+    ]
     print("shot_regress selftest PASS")
 
 
@@ -224,7 +258,7 @@ def main():
         p.error(f"unknown --expect-changed scenes: {', '.join(sorted(unknown))}")
     if expected and args.refresh_shots:
         p.error("--expect-changed requires an existing baseline and cannot refresh it")
-    manifest = dict(viewport=list(SIZE), theme="dark", version=1,
+    manifest = dict(viewport=list(SIZE), theme="dark", version=2,
                     scenes_hash=sha256(json.dumps(scenes, sort_keys=True).encode()).hexdigest(),
                     masks_hash=sha256((FLX.pattern + TEXT.pattern).encode()).hexdigest())
     head = git("rev-parse", "HEAD")

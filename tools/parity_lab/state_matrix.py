@@ -35,7 +35,7 @@ CHANNEL = "1572284491404148743"
 VOICE_CHANNEL = "1572284491404148740"
 MUTE_FLX = "app.user-area.user-area-inner.control-button.mute"
 DEAFEN_FLX = "app.user-area.user-area-inner.control-button.deafen"
-TOOLTIP_FLX = "ui.tooltip.tooltip.tooltip"
+TOOLTIP_FLX = spec_delta.TOOLTIP_FLX
 TOOLTIP_TOL = 2.0
 TOOLTIP_SCENES = REPO / "tools" / "parity_lab" / "spec_scenes_extra.json"
 TOOLTIP_SPEC_DIR = REPO / "target" / "parity-tmp" / "extra" / "spec"
@@ -78,18 +78,14 @@ def run_tooltip_checks(out_dir: Path, scenes: list[dict] | None = None, spec_dir
         rust = None
         error = None
         try:
-            rp.send("probe_hover", x=1240.0, y=760.0)
-            time.sleep(0.3)
-            for act in sc.get("rust", []):
-                spec_delta._exec_rust_action(rp, act, time)
-            data = rp.inspect_until(lambda d: visible_rect(d.get("elements", []), TOOLTIP_FLX) is not None, 1.5)
+            data = spec_delta.capture_tooltip(rp, sc.get("rust", []), time)
             (out_dir / f"tooltip_{slug}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             rust = visible_rect(data.get("elements", []), TOOLTIP_FLX)
         except Exception as exc:  # noqa: BLE001 - one broken scene must not stop the run
             error = f"rust scene failed: {exc}"
         finally:
             try:
-                rp.send("probe_hover", x=1240.0, y=760.0)
+                rp.send("probe_hover", x=-1.0, y=-1.0)
             except Exception:  # noqa: BLE001
                 pass
         problem = error or tooltip_rect_problem(official, rust)

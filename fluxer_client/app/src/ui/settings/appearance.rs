@@ -508,115 +508,30 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
         ))
         .into_any_element();
 
-    let zoom_fraction = (f32::from(display.ui_zoom.saturating_sub(MIN_UI_ZOOM))
-        / f32::from(MAX_UI_ZOOM.saturating_sub(MIN_UI_ZOOM).max(1)))
-    .clamp(0., 1.);
-    let zoom_ticks = [50u16, 75, 100, 125, 150, 175, 200].into_iter().map(|pct| {
-        let is_default = pct == 100;
-        let is_current = display.ui_zoom == pct;
-        div()
-            .text_xs()
-            .text_color(if is_default {
-                theme.status_online
-            } else if is_current {
-                theme.foreground
-            } else {
-                theme.muted_foreground
-            })
-            .child(format!("{pct}%"))
-    });
     let zoom_content = div()
         .w_full()
-        .h(px(50.))
-        .debug_selector(|| "settings-zoom-slider".to_owned())
-        .flex()
-        .flex_col()
-        .justify_between()
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .children(zoom_ticks),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div().debug_selector(|| "settings-zoom-out".to_owned()).child(
-                                Button::new("settings-zoom-out")
-                                    .ghost()
-                                    .xsmall()
-                                    .label("-")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let next = display.ui_zoom.saturating_sub(10).max(MIN_UI_ZOOM);
-                                        this.apply_settings_effect(SettingsEffect::ZoomChanged(next), window, cx);
-                                    })),
-                            ),
-                        )
-                        .child(
-                            div()
-                                .px_2()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
-                                .child(format!("{}%", display.ui_zoom)),
-                        )
-                        .child(
-                            div().debug_selector(|| "settings-zoom-in".to_owned()).child(
-                                Button::new("settings-zoom-in")
-                                    .ghost()
-                                    .xsmall()
-                                    .label("+")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let next = display.ui_zoom.saturating_add(10).min(MAX_UI_ZOOM);
-                                        this.apply_settings_effect(SettingsEffect::ZoomChanged(next), window, cx);
-                                    })),
-                            ),
-                        )
-                        .child(
-                            div().debug_selector(|| "settings-zoom-reset".to_owned()).child(
-                                Button::new("settings-zoom-reset")
-                                    .ghost()
-                                    .xsmall()
-                                    .label(l10n::tr("Reset"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.apply_settings_effect(SettingsEffect::ZoomChanged(100), window, cx);
-                                    })),
-                            ),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .relative()
-                .w_full()
-                .h(px(14.))
-                .flex()
-                .flex_row()
-                .items_center()
-                .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .h(px(4.))
-                        .rounded_full()
-                        .bg(settings_border(theme)),
-                )
-                .child(div().h(px(4.)).rounded_full().bg(theme.brand).w(gpui_kit::relative(zoom_fraction)))
-                .child(div().ml(px(-6.)).size(px(12.)).flex_none().rounded_full().bg(theme.foreground)),
-        )
+        .child(super::voice_video::SettingsSlider {
+            id: "settings-zoom-slider",
+            label: l10n::tr("App zoom level"),
+            value: display.ui_zoom,
+            range: MIN_UI_ZOOM..=MAX_UI_ZOOM,
+            marks: &[50, 75, 100, 125, 150, 175, 200],
+            step: 5,
+            theme: theme.clone(),
+            view: cx.entity().downgrade(),
+            effect: SettingsEffect::ZoomChanged,
+        })
+        .when(display.ui_zoom != 100, |d| {
+            d.child(
+                div().debug_selector(|| "settings-zoom-reset".to_owned()).child(Button::new("settings-zoom-reset")
+                    .ghost()
+                    .xsmall()
+                    .label(l10n::tr("Reset"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.apply_settings_effect(SettingsEffect::ZoomChanged(100), window, cx);
+                    }))),
+            )
+        })
         .into_any_element();
 
     let density_cards = [

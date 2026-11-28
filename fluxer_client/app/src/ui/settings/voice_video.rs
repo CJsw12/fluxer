@@ -1,4 +1,14 @@
 use super::*;
+use gpui_kit::base::{
+    Slider, SliderIndicator, SliderThumb, SliderTrack,
+    slider::{SliderEvent, SliderState},
+};
+use gpui_kit::component::{
+    IndexPath,
+    searchable_list::SearchableVec,
+    select::{Select, SelectEvent, SelectState},
+};
+use gpui_kit::{App, FocusHandle, IntoElement, RenderOnce, WeakEntity};
 
 fn voice_section(title: String, is_first: bool, content: AnyElement, theme: &Theme) -> AnyElement {
     div()
@@ -119,54 +129,76 @@ const OUTPUT_DEVICE_FLX: VoiceDeviceFlx = VoiceDeviceFlx {
     select: "user.voice-tab.select.update",
 };
 
+#[derive(IntoElement)]
+struct VoiceDeviceSelect {
+    id: &'static str,
+    label: String,
+    default_label: String,
+    devices: Vec<String>,
+    selected: Option<String>,
+    theme: Theme,
+    view: WeakEntity<ClientView>,
+    effect: fn(Option<String>) -> SettingsEffect,
+}
+
+impl RenderOnce for VoiceDeviceSelect {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let selected = match self.selected.as_ref() {
+            None => Some(IndexPath::new(0)),
+            Some(name) => self
+                .devices
+                .iter()
+                .position(|device| device == name)
+                .map(|index| IndexPath::new(index + 1)),
+        };
+        let mut options = vec![self.default_label];
+        options.extend(self.devices);
+        let key = format!("{}-{options:?}", self.id);
+        let view = self.view;
+        let effect = self.effect;
+        let state: Entity<SelectState<SearchableVec<String>>> = window.use_keyed_state(key, cx, move |window, cx| {
+            let values = options.clone();
+            cx.subscribe_in(
+                &cx.entity(),
+                window,
+                move |state: &mut SelectState<SearchableVec<String>>, _, event: &SelectEvent<SearchableVec<String>>, window, cx| {
+                    if let SelectEvent::Confirm(_) = event {
+                        if let Some(index) = state.selected_index(cx) {
+                            let device = (index.row > 0).then(|| values[index.row].clone());
+                            let _ = view.update(cx, |view, cx| view.apply_settings_effect(effect(device), window, cx));
+                        }
+                    }
+                },
+            )
+            .detach();
+            SelectState::new(SearchableVec::new(options), selected, window, cx).searchable(false)
+        });
+
+        Select::new(&state)
+            .id(self.id)
+            .accessibility_label(self.label)
+            .placeholder(self.selected.unwrap_or_default())
+            .w_full()
+            .h(px(34.))
+            .px(px(12.))
+            .text_size(px(14.))
+            .rounded(px(8.))
+            .bg(self.theme.form_surface_background)
+            .border_color(settings_border(&self.theme))
+    }
+}
+
 pub(super) fn voice_device_row(
     label: &str,
     device: Option<&str>,
     available_devices: &[String],
     id_prefix: &'static str,
-    reset_id: &'static str,
     flx: &VoiceDeviceFlx,
     theme: &Theme,
-    make_select: impl Fn(Option<String>) -> SettingsEffect + Copy + 'static,
+    make_select: fn(Option<String>) -> SettingsEffect,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let label_text = l10n::tr(label);
-    let default_label = l10n::tr("System default");
-    let display_name = device.map(str::to_owned).unwrap_or_else(|| default_label.clone());
-
-    let default_selected = device.is_none();
-    let default_sel_id = format!("{id_prefix}-default");
-    let mut default_btn = Button::new(default_sel_id.clone())
-        .small()
-        .label(default_label.clone())
-        .accessibility_label(format!("{label_text}: {default_label}"));
-    default_btn = if default_selected {
-        default_btn.primary()
-    } else {
-        default_btn.ghost()
-    };
-    let default_button = div().debug_selector(move || default_sel_id.clone()).child(
-        default_btn.on_click(cx.listener(move |this, _, window, cx| {
-            this.apply_settings_effect(make_select(None), window, cx);
-        })),
-    );
-
-    let device_buttons = available_devices.iter().enumerate().map(|(ix, name)| {
-        let selected = device == Some(name.as_str());
-        let sel_id = format!("{id_prefix}-{ix}");
-        let device_name = name.clone();
-        let mut btn = Button::new((id_prefix, ix + 1))
-            .small()
-            .label(name.clone())
-            .accessibility_label(format!("{label_text}: {name}"));
-        btn = if selected { btn.primary() } else { btn.ghost() };
-        div().debug_selector(move || sel_id.clone()).child(btn.on_click(cx.listener(
-            move |this, _, window, cx| {
-                this.apply_settings_effect(make_select(Some(device_name.clone())), window, cx);
-            },
-        )))
-    });
-
     div()
         .w_full()
         .h(px(44.))
@@ -212,66 +244,172 @@ pub(super) fn voice_device_row(
                 .flex()
                 .flex_col()
                 .flx(flx.select_wrap)
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(34.))
-                        .overflow_hidden()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(4.))
-                        .flx(flx.select)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(4.))
-                                .child(default_button)
-                                .children(device_buttons),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(div().text_xs().text_color(theme.muted_foreground).child(display_name))
-                                .when(device.is_some(), |d| {
-                                    d.child(
-                                        div().debug_selector(move || reset_id.to_owned()).child(
-                                            Button::new(reset_id)
-                                                .ghost()
-                                                .small()
-                                                .label(l10n::tr("Reset"))
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    this.apply_settings_effect(make_select(None), window, cx);
-                                                })),
-                                        ),
-                                    )
-                                }),
-                        ),
-                ),
+                .child(div().w_full().h(px(34.)).debug_selector(move || id_prefix.to_owned()).flx(flx.select).child(VoiceDeviceSelect {
+                    id: id_prefix,
+                    label: label_text,
+                    default_label: l10n::tr("System default"),
+                    devices: available_devices.to_vec(),
+                    selected: device.map(str::to_owned),
+                    theme: theme.clone(),
+                    view: cx.entity().downgrade(),
+                    effect: make_select,
+                })),
         )
         .into_any_element()
+}
+
+#[derive(IntoElement)]
+pub(super) struct SettingsSlider {
+    pub id: &'static str,
+    pub label: String,
+    pub value: u16,
+    pub range: std::ops::RangeInclusive<u16>,
+    pub marks: &'static [u16],
+    pub step: u16,
+    pub theme: Theme,
+    pub view: WeakEntity<ClientView>,
+    pub effect: fn(u16) -> SettingsEffect,
+}
+
+impl RenderOnce for SettingsSlider {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let min = *self.range.start();
+        let max = *self.range.end();
+        let first = self.marks[0];
+        let last = self.marks[self.marks.len() - 1];
+        let fraction = |value: u16| gpui_kit::relative(f32::from(value - first) / f32::from(last - first));
+        let effect = self.effect;
+        let view = self.view;
+        let state = window.use_keyed_state((self.id, 0u32), cx, |window, cx| {
+            cx.subscribe_in(&cx.entity(), window, move |_, _, event: &SliderEvent, window, cx| {
+                if let SliderEvent::Release(value) = event {
+                    let _ = view.update(cx, |view, cx| {
+                        view.apply_settings_effect(effect(value.end() as u16), window, cx)
+                    });
+                }
+            })
+            .detach();
+            SliderState::new()
+                .min(min.into())
+                .max(max.into())
+                .step(self.step.into())
+                .default_value(f32::from(self.value))
+        });
+        let previous = window.use_keyed_state((self.id, 1u32), cx, |_, _| std::cell::Cell::new(self.value));
+        if previous.read(cx).replace(self.value) != self.value && state.read(cx).value().end() != f32::from(self.value)
+        {
+            state.update(cx, |state, cx| state.set_value(f32::from(self.value), window, cx));
+        }
+        let focus = window.use_keyed_state((self.id, 2u32), cx, |_, cx| cx.focus_handle().tab_stop(true));
+        let focus: FocusHandle = focus.read(cx).clone();
+        let thumb = gpui_kit::relative(state.read(cx).percentage().end);
+        let value = state.read(cx).value().end() as u16;
+        let track_color = self.theme.background_modifier_accent.blend(self.theme.muted_foreground.opacity(0.45));
+        let fill = gpui_kit::linear_gradient(
+            90.,
+            gpui_kit::linear_color_stop(self.theme.brand, 0.),
+            gpui_kit::linear_color_stop(self.theme.brand.blend(self.theme.foreground.opacity(0.65)), 1.),
+        );
+        let marks = self.marks.iter().copied().map(|mark| {
+            let color = if mark == 100 {
+                self.theme.status_online
+            } else {
+                self.theme.foreground
+            };
+            div()
+                .absolute()
+                .left(fraction(mark))
+                .when(mark != first, |d| d.ml(px(if mark == last { -28. } else { -14. })))
+                .w(px(28.))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .when(mark == first, |d| d.items_start())
+                .when(mark == last, |d| d.items_end())
+                .when(mark != first && mark != last, |d| d.items_center())
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .line_height(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .child(format!("{mark}%")),
+                )
+                .child(
+                    div()
+                        .w(px(2.))
+                        .h(px(8.))
+                        .rounded_full()
+                        .bg(if mark == 100 { color } else { track_color }),
+                )
+        });
+
+        div()
+            .w_full()
+            .h(px(50.))
+            .px(px(8.))
+            .debug_selector(move || self.id.to_owned())
+            .flx("ui.slider.control")
+            .child(div().relative().h(px(24.)).w_full().children(marks))
+            .child(
+                Slider::new(&state)
+                    .track_focus(&focus)
+                    .accessibility_label(self.label)
+                    .relative()
+                    .h(px(26.))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .child(div().absolute().w_full().h(px(6.)).rounded_full().bg(track_color))
+                    .child(
+                        div()
+                            .absolute()
+                            .w(fraction(value))
+                            .h(px(6.))
+                            .rounded_full()
+                            .bg(fill),
+                    )
+                    .child(
+                        SliderTrack::new(&state)
+                            .absolute()
+                            .left(fraction(min))
+                            .right(fraction(last - max + first))
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .child(
+                                SliderIndicator::new(&state).relative().w_full().h(px(6.)).child(
+                                    SliderThumb::new(&state)
+                                        .absolute()
+                                        .top(px(-5.))
+                                        .left(thumb)
+                                        .ml(px(-8.))
+                                        .size(px(16.))
+                                        .rounded_full()
+                                        .bg(self.theme.foreground)
+                                        .border_2()
+                                        .border_color(if focus.is_focused(window) {
+                                            self.theme.brand
+                                        } else {
+                                            self.theme.background_tertiary
+                                        }),
+                                ),
+                            ),
+                    ),
+            )
+    }
 }
 
 pub(super) fn voice_volume_row(
     label: &str,
     volume: u16,
-    dec_id: &'static str,
-    inc_id: &'static str,
+    slider_id: &'static str,
     reset_id: &'static str,
     div_flx: &'static str,
     row_flx: &'static str,
     label_flx: &'static str,
     theme: &Theme,
-    make_effect: impl Fn(u16) -> SettingsEffect + Copy + 'static,
+    make_effect: fn(u16) -> SettingsEffect,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let clamped = volume.clamp(MIN_VOICE_VOLUME, MAX_VOICE_VOLUME);
@@ -316,47 +454,17 @@ pub(super) fn voice_volume_row(
                     )
                 }),
         )
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.))
-                        .child(
-                            div().debug_selector(move || dec_id.to_owned()).child(
-                                Button::new(dec_id)
-                                    .ghost()
-                                    .small()
-                                    .label("-")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let next = clamped.saturating_sub(10).max(MIN_VOICE_VOLUME);
-                                        this.apply_settings_effect(make_effect(next), window, cx);
-                                    })),
-                            ),
-                        )
-                        .child(div().px_2().text_xs().font_weight(FontWeight::SEMIBOLD).child(format!("{clamped}%")))
-                        .child(
-                            div().debug_selector(move || inc_id.to_owned()).child(
-                                Button::new(inc_id)
-                                    .ghost()
-                                    .small()
-                                    .label("+")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let next = clamped.saturating_add(10).min(MAX_VOICE_VOLUME);
-                                        this.apply_settings_effect(make_effect(next), window, cx);
-                                    })),
-                            ),
-                        ),
-                ),
-        )
+        .child(SettingsSlider {
+            id: slider_id,
+            label: l10n::tr(label),
+            value: clamped,
+            range: MIN_VOICE_VOLUME..=MAX_VOICE_VOLUME,
+            marks: &[0, 50, 100, 150, 200],
+            step: 10,
+            theme: theme.clone(),
+            view: cx.entity().downgrade(),
+            effect: make_effect,
+        })
         .into_any_element()
 }
 
@@ -470,7 +578,6 @@ pub(super) fn render_voice_tab(
                 view.prefs.data.voice_input_device.as_deref(),
                 &view.audio_devices.input_devices,
                 "voice-input-device",
-                "voice-input-device-reset",
                 &INPUT_DEVICE_FLX,
                 theme,
                 SettingsEffect::VoiceInputDeviceChanged,
@@ -481,7 +588,6 @@ pub(super) fn render_voice_tab(
                 view.prefs.data.voice_output_device.as_deref(),
                 &view.audio_devices.output_devices,
                 "voice-output-device",
-                "voice-output-device-reset",
                 &OUTPUT_DEVICE_FLX,
                 theme,
                 SettingsEffect::VoiceOutputDeviceChanged,
@@ -502,8 +608,7 @@ pub(super) fn render_voice_tab(
             .child(voice_volume_row(
                 "Input volume",
                 view.prefs.data.voice_input_volume,
-                "voice-input-vol-dec",
-                "voice-input-vol-inc",
+                "voice-input-volume",
                 "voice-input-vol-reset",
                 "user.voice-tab.div--3",
                 "user.voice-tab.slider-label-row",
@@ -515,8 +620,7 @@ pub(super) fn render_voice_tab(
             .child(voice_volume_row(
                 "Output volume",
                 view.prefs.data.voice_output_volume,
-                "voice-output-vol-dec",
-                "voice-output-vol-inc",
+                "voice-output-volume",
                 "voice-output-vol-reset",
                 "user.voice-tab.div--4",
                 "user.voice-tab.slider-label-row--2",

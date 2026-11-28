@@ -357,12 +357,13 @@
           "name": "설정 화면",
           "status": "done",
           "verified": true,
-          "note": "Gen 20에서 Applications와 Connections의 빈 상태 및 상단 액션 배치를 조정했다."
+          "note": "Gen 20에서 Applications와 Connections의 빈 상태 및 상단 액션 배치를 조정했다. Gen 22에서 음성·비디오 기기 드롭다운과 입력·출력 볼륨 슬라이더를 맞췄다."
         },
         {
           "name": "글꼴·밀도·확대",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "Gen 22에서 모양 설정의 앱 확대 컨트롤을 눈금이 있는 슬라이더로 바꿨다."
         }
       ]
     },

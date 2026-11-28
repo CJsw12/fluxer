@@ -132,7 +132,7 @@ fn settings_modal_updates_theme_switches_locale_and_logs_out(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn settings_modal_updates_voice_devices_and_volumes(cx: &mut TestAppContext) {
+fn settings_modal_updates_voice_volumes(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, events) = backend_with_fixture(&rt);
     let (view, cx) = open_client(cx, backend, events);
@@ -156,26 +156,17 @@ fn settings_modal_updates_voice_devices_and_volumes(cx: &mut TestAppContext) {
         assert_eq!(v.prefs.data.voice_output_volume, 100);
     });
 
-    // Verify voice volume controls are drawn (reset buttons hidden at default 100)
-    for selector in [
-        "voice-input-vol-dec",
-        "voice-input-vol-inc",
-        "voice-output-vol-dec",
-        "voice-output-vol-inc",
-    ] {
-        assert!(cx.debug_bounds(selector).is_some(), "{selector} should be drawn");
-    }
     for selector in ["voice-input-vol-reset", "voice-output-vol-reset"] {
         assert!(cx.debug_bounds(selector).is_none(), "{selector} should be hidden at 100");
     }
 
-    // Step input/output volumes and verify clamping (0..=200) and reset (100)
-    view.update_in(cx, |v, window, cx| {
-        v.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceInputVolumeChanged(90), window, cx);
-        v.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceOutputVolumeChanged(110), window, cx);
-    });
-    cx.run_until_parked();
-    draw(cx);
+    for (selector, key) in [("voice-input-volume", "left"), ("voice-output-volume", "right")] {
+        let slider = cx.debug_bounds(selector).expect("volume slider drawn");
+        cx.simulate_click(slider.center(), gpui_kit::Modifiers::default());
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        draw(cx);
+    }
     for selector in ["voice-input-vol-reset", "voice-output-vol-reset"] {
         assert!(cx.debug_bounds(selector).is_some(), "{selector} should be drawn when not 100");
     }
@@ -195,51 +186,16 @@ fn settings_modal_updates_voice_devices_and_volumes(cx: &mut TestAppContext) {
         assert_eq!(v.prefs.data.voice_output_volume, 200);
     });
 
-    view.update_in(cx, |v, window, cx| {
-        v.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceInputVolumeChanged(100), window, cx);
-        v.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceOutputVolumeChanged(100), window, cx);
-    });
-    cx.run_until_parked();
-    draw(cx);
+    for selector in ["voice-input-vol-reset", "voice-output-vol-reset"] {
+        let reset = cx.debug_bounds(selector).expect("volume reset drawn");
+        cx.simulate_click(reset.center(), gpui_kit::Modifiers::default());
+        cx.run_until_parked();
+        draw(cx);
+    }
     view.read_with(cx, |v, _| {
         assert_eq!(v.prefs.data.voice_input_volume, 100);
         assert_eq!(v.prefs.data.voice_output_volume, 100);
     });
-
-    // Set devices, verify reset buttons render, and reset back to None
-    view.update_in(cx, |v, window, cx| {
-        v.apply_settings_effect(
-            crate::settings_model::SettingsEffect::VoiceInputDeviceChanged(Some("USB Mic".to_owned())),
-            window,
-            cx,
-        );
-        v.apply_settings_effect(
-            crate::settings_model::SettingsEffect::VoiceOutputDeviceChanged(Some("Headphones".to_owned())),
-            window,
-            cx,
-        );
-    });
-    cx.run_until_parked();
-    draw(cx);
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.prefs.data.voice_input_device.as_deref(), Some("USB Mic"));
-        assert_eq!(v.prefs.data.voice_output_device.as_deref(), Some("Headphones"));
-    });
-    assert!(cx.debug_bounds("voice-input-device-reset").is_some());
-    assert!(cx.debug_bounds("voice-output-device-reset").is_some());
-
-    view.update_in(cx, |v, window, cx| {
-        v.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceInputDeviceChanged(None), window, cx);
-        v.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceOutputDeviceChanged(None), window, cx);
-    });
-    cx.run_until_parked();
-    draw(cx);
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.prefs.data.voice_input_device, None);
-        assert_eq!(v.prefs.data.voice_output_device, None);
-    });
-    assert!(cx.debug_bounds("voice-input-device-reset").is_none());
-    assert!(cx.debug_bounds("voice-output-device-reset").is_none());
 
     drop(rt);
 }
@@ -321,61 +277,30 @@ fn settings_modal_selects_enumerated_voice_devices(cx: &mut TestAppContext) {
     cx.run_until_parked();
     draw(cx);
 
-    for selector in [
-        "voice-refresh-devices",
-        "voice-input-device-default",
-        "voice-input-device-0",
-        "voice-input-device-1",
-        "voice-output-device-default",
-        "voice-output-device-0",
-        "voice-output-device-1",
-    ] {
-        assert!(cx.debug_bounds(selector).is_some(), "{selector} should be drawn");
-    }
+    assert!(cx.debug_bounds("voice-refresh-devices").is_some());
+    let select = |cx: &mut gpui_kit::VisualTestContext, selector, keys| {
+        let trigger = cx.debug_bounds(selector).expect("device select drawn");
+        cx.simulate_click(trigger.center(), gpui_kit::Modifiers::default());
+        cx.run_until_parked();
+        draw(cx);
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        draw(cx);
+    };
 
-    view.update_in(cx, |v, window, cx| {
-        v.apply_settings_effect(
-            crate::settings_model::SettingsEffect::VoiceInputDeviceChanged(Some("USB Mic".to_owned())),
-            window,
-            cx,
-        );
-        v.apply_settings_effect(
-            crate::settings_model::SettingsEffect::VoiceOutputDeviceChanged(Some("Headphones".to_owned())),
-            window,
-            cx,
-        );
-    });
-    cx.run_until_parked();
-    draw(cx);
-
+    select(cx, "voice-input-device", "down down enter");
+    select(cx, "voice-output-device", "down enter");
     view.read_with(cx, |v, _| {
         assert_eq!(v.prefs.data.voice_input_device.as_deref(), Some("USB Mic"));
         assert_eq!(v.prefs.data.voice_output_device.as_deref(), Some("Headphones"));
     });
-    assert!(cx.debug_bounds("voice-input-device-reset").is_some());
-    assert!(cx.debug_bounds("voice-output-device-reset").is_some());
 
-    view.update_in(cx, |v, window, cx| {
-        v.apply_settings_effect(
-            crate::settings_model::SettingsEffect::VoiceInputDeviceChanged(None),
-            window,
-            cx,
-        );
-        v.apply_settings_effect(
-            crate::settings_model::SettingsEffect::VoiceOutputDeviceChanged(None),
-            window,
-            cx,
-        );
-    });
-    cx.run_until_parked();
-    draw(cx);
-
+    select(cx, "voice-input-device", "up up enter");
+    select(cx, "voice-output-device", "up enter");
     view.read_with(cx, |v, _| {
         assert_eq!(v.prefs.data.voice_input_device, None);
         assert_eq!(v.prefs.data.voice_output_device, None);
     });
-    assert!(cx.debug_bounds("voice-input-device-reset").is_none());
-    assert!(cx.debug_bounds("voice-output-device-reset").is_none());
 
     drop(rt);
 }

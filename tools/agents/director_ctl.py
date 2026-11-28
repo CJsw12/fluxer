@@ -765,6 +765,27 @@ def cmd_pause(args: argparse.Namespace) -> int:
     return 0
 
 
+def director_working(state: dict) -> bool:
+    """True only while the recorded Director session is actively running a turn."""
+    cur = state.get("current_director") or {}
+    sid, pane = cur.get("session") or "", cur.get("pane_key") or ""
+    handle = cur.get("handle") or ""
+    if handle and not pane:
+        pane = next((t["pane"] for t in worktree_terminals(state) if t["handle"] == handle), "")
+    rc, out = run_cmd([ORCA_BIN, "agent", "list", "--json"], timeout=30)
+    if rc != 0:
+        return True
+    try:
+        res = json.loads(out)["result"]
+        items = res if isinstance(res, list) else next(v for v in res.values() if isinstance(v, list))
+    except Exception:
+        return True
+    for a in items:
+        if (sid and a.get("orcaSessionId") == sid) or (pane and a.get("paneKey") == pane):
+            return a.get("state") in ("working", "waiting")
+    return False
+
+
 def director_alive(state: dict) -> bool:
     cur = state.get("current_director") or {}
     sid = cur.get("session") or ""
@@ -802,6 +823,13 @@ def cmd_resume_check(args: argparse.Namespace) -> int:
     if paused:
         for m in sweep_idle_tabs(state):
             print(m)
+        cur = state.get("current_director") or {}
+        if cur.get("kind") == "terminal" and not cur.get("closed_utc") and not director_working(state):
+            # The paused Director has stopped; close its tab now instead of at the next boot.
+            print(f"paused director: {close_director(cur)}")
+            cur["closed_utc"] = iso_utc()
+            state["current_director"] = cur
+            save_state(state)
     launching = parse_iso(paused.get("launching_utc"))
     if launching and (now_utc() - launching).total_seconds() < LAUNCH_GUARD_MIN * 60:
         print("skip: a resume launch is already in progress")

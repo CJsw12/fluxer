@@ -6,7 +6,7 @@ use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     Anchor, AnyElement, App, ClipboardItem, FontWeight, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    SharedString, Size, Window, anchored, div, prelude::*, px,
+    ScrollHandle, SharedString, Size, Window, anchored, div, prelude::*, px,
 };
 
 use crate::{css_generated::modal as modal_css, icons::AppIcon};
@@ -239,17 +239,19 @@ pub fn settings_modal_with_link(
     theme: &Theme,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    settings_modal_with_preview(sidebar, title, page_link, None, body, theme, on_dismiss)
+    settings_modal_with_preview(sidebar, title, page_link, None, None, body, theme, on_dismiss)
 }
 
 /// Variant of [`settings_modal_with_link`] that optionally places a tab-level
 /// preview element directly inside `settings-tab-container.container` above
-/// `settings-tab-content.content` (used by `AppearanceTab`).
+/// `settings-tab-content.content` (used by `AppearanceTab`). `scroll` tracks the
+/// content scroll position so sidebar sub-sections can scroll the page.
 pub fn settings_modal_with_preview(
     sidebar: impl IntoElement,
     title: SharedString,
     page_link: Option<String>,
     preview: Option<AnyElement>,
+    scroll: Option<ScrollHandle>,
     body: impl IntoElement,
     theme: &Theme,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
@@ -345,6 +347,7 @@ pub fn settings_modal_with_preview(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .when_some(scroll.as_ref(), |d, handle| d.track_scroll(handle))
         .pb(px(32.))
         .flx("app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll")
         .child(

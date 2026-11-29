@@ -1254,3 +1254,66 @@ fn settings_logout_uses_settings_danger_text_mix() {
         assert!(got.abs_diff(want) <= 1, "{rgb:?}");
     }
 }
+
+#[gpui_kit::test]
+fn advanced_tab_renders_official_rows_and_filters_by_toolbar_search(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+
+    focus_composer(&view, cx);
+    cx.simulate_keystrokes("ctrl-,");
+    cx.run_until_parked();
+    draw(cx);
+    let adv_tab = cx.debug_bounds("settings-tab-advanced").expect("advanced tab drawn");
+    cx.simulate_click(adv_tab.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+
+    // Rows hidden by the official `isVisible` conditions in the desktop shell are not drawn.
+    for hidden in [
+        "appearance-show-download-button",
+        "appearance-show-help-center-button",
+        "appearance-show-plutonium-button",
+        "accessibility-middle-click-autoscroll",
+    ] {
+        assert!(cx.debug_bounds(hidden).is_none(), "{hidden} must stay hidden");
+    }
+    for shown in [
+        "chat-settings-strip-tracking",
+        "advanced-pause-screen-share-preview",
+        "advanced-hardware-acceleration",
+        "client-developer-mode",
+        "settings-check-updates",
+    ] {
+        assert!(cx.debug_bounds(shown).is_some(), "{shown} should be drawn");
+    }
+
+    // Clicking a sidebar sub-section selects it; the page scroll itself runs on the next real frame
+    // (`ScrollAnchor::scroll_to`), which the headless `window.draw` helper never triggers, so the
+    // scroll offset is verified in the live client instead.
+    view.update_in(cx, |v, window, cx| {
+        v.select_settings_section(SettingsTab::Advanced, "advanced-settings-chat", window, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    view.read_with(cx, |v, _| match &v.overlay {
+        Overlay::Settings(modal) => {
+            assert_eq!(modal.active_section, Some("advanced-settings-chat"));
+            assert_eq!(modal.advanced_anchors.len(), SettingsTab::Advanced.sections().len());
+        }
+        _ => panic!("expected settings overlay"),
+    });
+
+    // The toolbar search filters rows and hides the Rust-only updater section.
+    view.update_in(cx, |v, window, cx| {
+        if let Overlay::Settings(modal) = &v.overlay {
+            modal.advanced_search.update(cx, |state, cx| state.set_value("developer", window, cx));
+        }
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("client-developer-mode").is_some());
+    assert!(cx.debug_bounds("advanced-hardware-acceleration").is_none());
+    assert!(cx.debug_bounds("settings-check-updates").is_none());
+}

@@ -3,19 +3,6 @@ use super::*;
 use crate::css_generated::form_switch as form_switch_css;
 use crate::ui::radio_group::{RadioOption, radio_group, radio_option};
 
-/// A disabled `FormSwitch` fades the whole root (`opacity: 0.5`); GPUI would show the track through
-/// a translucent thumb, so the faded color is composited over the page background instead.
-fn faded_over(color: Hsla, background: Hsla) -> Hsla {
-    let (color, background) = (color.to_rgb(), background.to_rgb());
-    gpui_kit::Rgba {
-        r: (color.r + background.r) / 2.,
-        g: (color.g + background.g) / 2.,
-        b: (color.b + background.b) / 2.,
-        a: 1.,
-    }
-    .into()
-}
-
 fn windows_switch_row(
     id: &'static str,
     selector: &'static str,
@@ -27,17 +14,6 @@ fn windows_switch_row(
     on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let (thumb_bg, icon_color) = {
-        let icon_color = if checked { theme.brand } else { theme.switch_off };
-        if disabled {
-            (
-                faded_over(theme.on_fill, theme.background_secondary),
-                faded_over(icon_color, theme.background_secondary),
-            )
-        } else {
-            (theme.on_fill, icon_color)
-        }
-    };
     div()
         .w_full()
         .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
@@ -74,37 +50,7 @@ fn windows_switch_row(
                     )
                 }),
         )
-        .child(
-            div()
-                .relative()
-                .flex_none()
-                .child(
-                    Switch::new(id)
-                        .large()
-                        .accessibility_label(l10n::tr(label))
-                        .checked(checked)
-                        .disabled(disabled)
-                        .on_change(cx.listener(on_change)),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(if checked { px(22.) } else { px(2.) })
-                        .top(px(2.))
-                        .w(px(form_switch_css::SWITCH_THUMB_WIDTH))
-                        .h(px(form_switch_css::SWITCH_THUMB_HEIGHT))
-                        .rounded(px(form_switch_css::SWITCH_THUMB_BORDER_RADIUS))
-                        .bg(thumb_bg)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            Icon::new(if checked { AppIcon::Check } else { AppIcon::X })
-                                .size(if checked { px(12.) } else { px(10.) })
-                                .text_color(icon_color),
-                        ),
-                ),
-        )
+        .child(official_switch(id, l10n::tr(label), checked, disabled, theme, on_change, cx))
         .into_any_element()
 }
 

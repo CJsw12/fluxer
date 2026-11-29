@@ -21,7 +21,7 @@ pub(super) fn render_tab_body(
         SettingsTab::Language => render_language_tab(view, modal, theme, cx),
         SettingsTab::Keybinds => render_keybinds_tab(view, modal, theme, cx),
         SettingsTab::WindowsApp => render_windows_app_tab(view, theme, cx),
-        SettingsTab::Advanced => render_advanced_tab(view, theme, cx),
+        SettingsTab::Advanced => render_advanced_tab(view, modal, theme, cx),
         SettingsTab::Applications => render_applications_tab(modal, theme, cx),
     }
 }
@@ -185,8 +185,8 @@ pub(super) fn render_sidebar_tab(
                 })
                 .flx("app.settings-modal-layout.settings-modal-sidebar-sub-item.sidebar-sub-item.click.button")
                 .id(sub_id)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.select_settings_section(tab, sec_id, cx);
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.select_settings_section(tab, sec_id, window, cx);
                 }))
                 .child(label_el);
             sub_list = sub_list.child(row);
@@ -791,6 +791,7 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
             title,
             page_link,
             preview,
+            Some(modal.content_scroll.clone()),
             body,
             theme,
             move |window, cx| {

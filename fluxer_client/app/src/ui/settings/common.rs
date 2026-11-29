@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::css_generated::form_switch as form_switch_css;
+
 pub(super) fn settings_sidebar_bg(theme: &Theme) -> Hsla {
     theme.background_tertiary
 }
@@ -141,6 +143,153 @@ pub(super) fn settings_section_block_with_link(
                 .gap_2()
                 .flx("app.settings-section.section-content")
                 .child(content),
+        )
+        .into_any_element()
+}
+
+/// A disabled `FormSwitch` fades the whole root (`opacity: 0.5`); GPUI would show the track through
+/// a translucent thumb, so the faded color is composited over the page background instead.
+fn faded_over(color: Hsla, background: Hsla) -> Hsla {
+    let (color, background) = (color.to_rgb(), background.to_rgb());
+    gpui_kit::Rgba {
+        r: (color.r + background.r) / 2.,
+        g: (color.g + background.g) / 2.,
+        b: (color.b + background.b) / 2.,
+        a: 1.,
+    }
+    .into()
+}
+
+/// Official `FormSwitch` control: the 44×24 track plus the 20×20 thumb with its check / cross icon.
+pub(super) fn official_switch(
+    id: &'static str,
+    accessibility_label: String,
+    checked: bool,
+    disabled: bool,
+    theme: &Theme,
+    on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let (thumb_bg, icon_color) = {
+        let icon_color = if checked { theme.brand } else { theme.switch_off };
+        if disabled {
+            (
+                faded_over(theme.on_fill, theme.background_secondary),
+                faded_over(icon_color, theme.background_secondary),
+            )
+        } else {
+            (theme.on_fill, icon_color)
+        }
+    };
+    div()
+        .relative()
+        .flex_none()
+        .child(
+            Switch::new(id)
+                .large()
+                .accessibility_label(accessibility_label)
+                .checked(checked)
+                .disabled(disabled)
+                .on_change(cx.listener(on_change)),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(if checked { px(22.) } else { px(2.) })
+                .top(px(2.))
+                .w(px(form_switch_css::SWITCH_THUMB_WIDTH))
+                .h(px(form_switch_css::SWITCH_THUMB_HEIGHT))
+                .rounded(px(form_switch_css::SWITCH_THUMB_BORDER_RADIUS))
+                .bg(thumb_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(if checked { AppIcon::Check } else { AppIcon::X })
+                        .size(if checked { px(12.) } else { px(10.) })
+                        .text_color(icon_color),
+                ),
+        )
+        .into_any_element()
+}
+
+/// Official `SwitchGroup` (`SwitchGroup.module.css`): bordered 68px rows with a full-width label and
+/// the 44×44 form-switch container; the container's `-1rem` margins cancel the parent's row padding.
+pub(super) fn switch_group(items: Vec<AnyElement>) -> AnyElement {
+    div()
+        .w_full()
+        .mt(px(-16.))
+        .mb(px(-16.))
+        .flex()
+        .flex_col()
+        .flx("ui.switch-group.container")
+        .children(items)
+        .into_any_element()
+}
+
+/// One `SwitchGroupItem`; `last` drops the bottom border (`.container > .item:last-child`).
+pub(super) fn switch_group_item(
+    id: &'static str,
+    label: String,
+    checked: bool,
+    last: bool,
+    theme: &Theme,
+    on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    div()
+        .w_full()
+        .h(px(68.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .when(!last, |d| d.border_b_1().border_color(settings_border(theme)))
+        .flx("ui.switch-group.switch-group-item.item")
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(form_switch_css::CONTAINER_GAP))
+                .flx("ui.switch-group.switch-group-item.item-content")
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .flx("ui.switch-group.switch-group-item.item-label.click")
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .text_size(px(14.))
+                                .line_height(px(18.9))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.foreground)
+                                .flx("ui.switch-group.switch-group-item.label-text")
+                                .child(label.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .py(px(form_switch_css::CONTAINER_PADDING_TOP))
+                        .flx("ui.form.switch.container")
+                        .child(
+                            div()
+                                .flex_none()
+                                .debug_selector(move || id.to_owned())
+                                .flx("ui.form.switch.switch-root")
+                                .child(official_switch(id, label, checked, false, theme, on_change, cx)),
+                        ),
+                ),
         )
         .into_any_element()
 }

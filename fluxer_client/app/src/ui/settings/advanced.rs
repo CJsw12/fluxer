@@ -1,7 +1,468 @@
+use super::advanced_rows::{AdvControl, AdvRow, AdvSection, Click, GroupItem, advanced_sections};
 use super::*;
+use crate::css_generated::form_combobox as form_combobox_css;
 
-pub(super) fn render_advanced_tab(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let updates_section = settings_section_block(
+/// `SettingsStatusBadge` ("Experimental") next to a row title.
+fn status_badge(label: String, theme: &Theme) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.))
+        .flex_none()
+        .flx("user.settings-status-badge.badges")
+        .child(
+            div()
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(7.))
+                .bg(theme.brand)
+                .text_size(px(10.))
+                .line_height(px(10.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme.on_fill)
+                .flx("user.settings-status-badge.badge")
+                .child(label.to_uppercase()),
+        )
+        .into_any_element()
+}
+
+/// Compact secondary button (`Button variant="secondary" compact` with the gear icon).
+fn configure_button(
+    id: &'static str,
+    flx: &'static str,
+    on_click: Click,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let hover_bg = theme.hover_bg;
+    let text_color = if theme.background.l < 0.5 { theme.on_fill } else { theme.foreground };
+    div()
+        .id(id)
+        .h(px(32.))
+        .flex_none()
+        .px(px(10.))
+        .py(px(5.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(settings_border(theme))
+        .bg(theme.form_surface_background)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .cursor_pointer()
+        .text_size(px(13.))
+        .line_height(px(18.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(text_color)
+        .hover(move |s| s.bg(hover_bg))
+        .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
+        .flx(flx)
+        .child(
+            div()
+                .size(px(16.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flx("user.advanced-settings-tab.switch-group-settings-button.gear-icon")
+                .child(Icon::new(AppIcon::Gear).with_size(px(16.)).text_color(text_color)),
+        )
+        .child(l10n::tr("Configure"))
+        .into_any_element()
+}
+
+/// Compact combobox trigger (`Combobox density="compact"`, 182×34) showing the current value.
+fn select_trigger(id: &'static str, value: String, theme: &Theme) -> AnyElement {
+    div()
+        .id(id)
+        .w(px(182.))
+        .min_h(px(form_combobox_css::INPUT_GROUP_COMPACT_MIN_HEIGHT))
+        .flex_none()
+        .pl(px(form_combobox_css::INPUT_GROUP_COMPACT_PADDING_INLINE_START))
+        .rounded(px(form_combobox_css::INPUT_GROUP_BORDER_RADIUS))
+        .border(px(form_combobox_css::INPUT_GROUP_BORDER_WIDTH))
+        .border_color(settings_border(theme))
+        .bg(theme.background_textarea)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .flx("ui.form.combobox.input-group")
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .py(px(form_combobox_css::INPUT_COMPACT_PADDING_TOP))
+                .text_size(px(form_combobox_css::INPUT_COMPACT_FONT_SIZE))
+                .line_height(px(form_combobox_css::INPUT_COMPACT_LINE_HEIGHT))
+                .text_color(theme.foreground)
+                .flx("ui.form.combobox.input")
+                .child(value),
+        )
+        .child(
+            div()
+                .w(px(34.))
+                .h(px(28.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_end()
+                .flx("ui.form.combobox.action-buttons")
+                .child(
+                    div()
+                        .size(px(28.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flx("ui.form.combobox.trigger-button")
+                        .child(
+                            div()
+                                .size(px(16.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flx("ui.form.combobox.trigger-icon")
+                                .child(
+                                    Icon::new(AppIcon::CaretDown)
+                                        .size(px(16.))
+                                        .text_color(theme.muted_foreground),
+                                ),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
+/// One `AdvancedSettingRow`: a `minmax(0, 1fr) auto` grid (title + description, then the control);
+/// full-width controls (`SwitchGroup`) drop below the text instead.
+fn setting_row(row: AdvRow, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let AdvRow {
+        id,
+        label,
+        description,
+        experimental,
+        control,
+        ..
+    } = row;
+    let full_width = matches!(control, AdvControl::SwitchGroup(_));
+    let main_toggle = match &control {
+        AdvControl::Switch { checked, on_toggle } => Some((*checked, *on_toggle)),
+        _ => None,
+    };
+    let title_row = div()
+        .min_w_0()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.))
+        .flx("user.advanced-settings-tab.setting-title-row")
+        .child(
+            div()
+                .h(px(18.9))
+                .text_size(px(14.))
+                .line_height(px(18.9))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .flx("user.advanced-settings-tab.setting-title")
+                .child(l10n::tr(label)),
+        )
+        .when(experimental, |d| d.child(status_badge(l10n::tr("Experimental"), theme)));
+    let main = div()
+        .id(SharedString::from(format!("advanced-main-{id}")))
+        .min_w_0()
+        // GPUI rounds every px length (and text line heights) to whole pixels, so the official 18.9px title +
+        // 18.2px description rows (78.08px) would shrink to 78px and drift by 3.5px over the page. A percent
+        // margin is not pixel-snapped: 0.08px at the 644px row width restores the official sub-pixel pitch.
+        .mb(gpui_kit::relative(0.08 / 644.))
+        .when(full_width, |d| d.w_full())
+        .when(!full_width, |d| d.flex_1())
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .when_some(main_toggle, |d, (checked, on_toggle)| {
+            // The compact switch rows are buttons: clicking the text flips the switch.
+            d.cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| on_toggle(this, !checked, window, cx)))
+        })
+        .flx("user.advanced-settings-tab.setting-main")
+        .child(title_row)
+        .child(
+            div()
+                // GPUI rounds line heights to whole pixels; the explicit box keeps the official 18.2px / 18.9px rows.
+                .min_h(px(18.2))
+                .text_size(px(13.))
+                .line_height(px(18.2))
+                .text_color(theme.text_secondary)
+                .flx("user.advanced-settings-tab.setting-description")
+                .child(l10n::tr(description)),
+        );
+    let action = match control {
+        AdvControl::Switch { checked, on_toggle } => div()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_end()
+            .debug_selector(move || id.to_owned())
+            .flx("user.advanced-settings-tab.setting-action")
+            .child(official_switch(
+                id,
+                l10n::tr(label),
+                checked,
+                false,
+                theme,
+                move |this, checked, window, cx| on_toggle(this, *checked, window, cx),
+                cx,
+            )),
+        AdvControl::SwitchGroup(items) => {
+            let last = items.len().saturating_sub(1);
+            let items = items
+                .into_iter()
+                .enumerate()
+                .map(|(ix, GroupItem { id, label, checked, on_toggle })| {
+                    switch_group_item(
+                        id,
+                        l10n::tr(label),
+                        checked,
+                        ix == last,
+                        theme,
+                        move |this, checked, window, cx| on_toggle(this, *checked, window, cx),
+                        cx,
+                    )
+                })
+                .collect();
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .items_stretch()
+                .gap(px(12.))
+                .debug_selector(move || id.to_owned())
+                .flx("user.advanced-settings-tab.setting-action")
+                .child(switch_group(items))
+        }
+        AdvControl::Configure { flx, on_click } => div()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_end()
+            .flx("user.advanced-settings-tab.setting-action")
+            .child(configure_button(id, flx, on_click, theme, cx)),
+        AdvControl::Select { value } => div()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_end()
+            .debug_selector(move || id.to_owned())
+            .flx("user.advanced-settings-tab.setting-action")
+            .child(select_trigger(id, value, theme)),
+    };
+    div()
+        .w_full()
+        .py(px(16.))
+        .flex()
+        .when(full_width, |d| d.flex_col().items_start().gap(px(16.)))
+        .when(!full_width, |d| d.flex_row().items_center().gap(px(12.)))
+        .border_b_1()
+        .border_color(theme.border)
+        .flx("user.advanced-settings-tab.setting-row")
+        .child(main)
+        .child(action)
+        .into_any_element()
+}
+
+/// One category (`<section id=...>`): title row with the deep-link copy button, then the bordered row list.
+fn section_block(
+    ix: usize,
+    section: AdvSection,
+    show_link: bool,
+    anchor: Option<ScrollAnchor>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let AdvSection { id, title, rows } = section;
+    let link_id = match id {
+        "advanced-settings-privacy" => "settings-advanced-link-privacy",
+        "advanced-settings-appearance" => "settings-advanced-link-appearance",
+        "advanced-settings-accessibility" => "settings-advanced-link-accessibility",
+        "advanced-settings-chat" => "settings-advanced-link-chat",
+        "advanced-settings-media" => "settings-advanced-link-media",
+        "advanced-settings-voice" => "settings-advanced-link-voice",
+        "advanced-settings-notifications" => "settings-advanced-link-notifications",
+        "advanced-settings-desktop" => "settings-advanced-link-desktop",
+        _ => "settings-advanced-link-developer",
+    };
+    let href = format!("fluxer://settings/user?tab=advanced_settings#{id}");
+    let rows: Vec<AnyElement> = rows.into_iter().map(|row| setting_row(row, theme, cx)).collect();
+    div()
+        .id(("advanced-section", ix))
+        .anchor_scroll(anchor)
+        .w_full()
+        .pt(px(4.))
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .flx("user.advanced-settings-tab.section")
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .flx("user.advanced-settings-tab.section-header--2")
+                .child(
+                    div()
+                        .h(px(28.))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.))
+                        .flx("user.advanced-settings-tab.section-title-row--2")
+                        .child(
+                            div()
+                                .text_size(px(18.))
+                                .line_height(px(25.2))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.foreground)
+                                .flx("user.advanced-settings-tab.section-title--2")
+                                .child(l10n::tr(title)),
+                        )
+                        .when(show_link, |d| {
+                            d.child(overlay::heading_link_button(Some(link_id), Some(href), theme))
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .border_t_1()
+                .border_color(theme.border)
+                .flx("user.advanced-settings-tab.item-list")
+                .children(rows),
+        )
+        .into_any_element()
+}
+
+/// Toolbar search (`SettingsSearch`, 644×34) reusing the sidebar search chrome.
+fn search_toolbar(modal: &SettingsModal, theme: &Theme) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .flx("user.advanced-settings-tab.toolbar")
+        .child(
+            div()
+                .w_full()
+                .h(px(34.))
+                .flex_none()
+                .flx("app.settings-search.container")
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .h(px(34.))
+                        .flx("app.settings-search.input-container")
+                        .child(
+                            div()
+                                .debug_selector(|| "settings-advanced-search".to_owned())
+                                .w_full()
+                                .h(px(34.))
+                                .rounded(px(8.))
+                                .bg(theme.form_surface_background)
+                                .border_1()
+                                .border_color(settings_border(theme))
+                                .pl(px(36.))
+                                .pr(px(16.))
+                                .flex()
+                                .items_center()
+                                .flx("app.settings-search.input.query-change.text")
+                                // `Input` adds 8px of its own start padding; the official field text starts at the 36px padding.
+                                .child(div().w_full().ml(px(-8.)).child(Input::new(&modal.advanced_search).appearance(false).small())),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(12.))
+                                .top(px(9.))
+                                .size(px(16.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flx("app.settings-search.magnifying-glass-icon")
+                                .child(
+                                    Icon::new(AppIcon::MagnifyingGlass)
+                                        .with_size(px(16.))
+                                        .text_color(theme.muted_foreground),
+                                ),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
+pub(super) fn render_advanced_tab(
+    view: &ClientView,
+    modal: &SettingsModal,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let query = modal.advanced_search.read(cx).value().trim().to_lowercase();
+    let sections: Vec<(usize, AdvSection)> = advanced_sections(view)
+        .into_iter()
+        .enumerate()
+        .map(|(ix, mut section)| {
+            section.rows.retain(|row| {
+                row.visible
+                    && (query.is_empty()
+                        || row.label.to_lowercase().contains(&query)
+                        || row.description.to_lowercase().contains(&query))
+            });
+            (ix, section)
+        })
+        .filter(|(_, section)| !section.rows.is_empty())
+        .collect();
+    // Official `showGroupLinks`: the per-category copy-link button only exists with more than one category.
+    let show_links = sections.len() > 1;
+    let empty = sections.is_empty();
+    // TODO(backlog): "New settings" section for items added in the last 30 days (`isSettingsItemNew`); the
+    // official page has none at the moment.
+    let blocks: Vec<AnyElement> = sections
+        .into_iter()
+        .map(|(ix, section)| {
+            let anchor = modal.advanced_anchors.get(ix).cloned();
+            section_block(ix, section, show_links, anchor, theme, cx)
+        })
+        .collect();
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(20.))
+        .child(search_toolbar(modal, theme))
+        .when(empty, |d| {
+            d.child(
+                div()
+                    .py(px(12.))
+                    .text_center()
+                    .text_size(px(14.))
+                    .text_color(theme.text_secondary)
+                    .flx("user.advanced-settings-tab.empty-state")
+                    .child(l10n::tr("No advanced settings found")),
+            )
+        })
+        .children(blocks)
+        // TODO(backlog): The official Advanced tab has no "About & Updates" section; the Rust-only updater
+        // controls stay here (below the nine official categories) until the desktop shell tab (F3-3) hosts them.
+        .when(query.is_empty(), |d| d.child(render_updates_section(view, theme, cx)))
+        .into_any_element()
+}
+
+fn render_updates_section(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    settings_section_block(
         l10n::tr("About & Updates"),
         None,
         div()
@@ -162,12 +623,5 @@ pub(super) fn render_advanced_tab(view: &ClientView, theme: &Theme, cx: &mut Con
             })
             .into_any_element(),
         theme,
-    );
-
-    div()
-        .flex()
-        .flex_col()
-        .gap_5()
-        .child(updates_section)
-        .into_any_element()
+    )
 }

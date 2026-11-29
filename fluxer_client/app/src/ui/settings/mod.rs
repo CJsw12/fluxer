@@ -13,8 +13,8 @@ use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, Context, Entity, FontWeight, Hsla, ScrollHandle, SharedString, Subscription, Window, div,
-    point, prelude::*, px,
+    AnyElement, Context, Entity, FontWeight, Hsla, ScrollAnchor, ScrollHandle, SharedString, Subscription, Window,
+    div, point, prelude::*, px,
 };
 
 use crate::backend::voice::VoiceAudioSettings;
@@ -34,6 +34,7 @@ use crate::updater::{CURRENT_VERSION, UpdateStatus};
 mod accessibility;
 mod account;
 mod advanced;
+mod advanced_rows;
 mod appearance;
 mod applications;
 mod chat;
@@ -441,6 +442,12 @@ pub struct SettingsModal {
     pub show_passkey_form: bool,
     pub sidebar_scroll: ScrollHandle,
     pub locale_scroll: ScrollHandle,
+    /// Scroll position of the whole content pane (`settings-content-scroll`).
+    pub content_scroll: ScrollHandle,
+    /// One anchor per Advanced sub-section (`SettingsTab::sections`), used by the sidebar tree.
+    pub advanced_anchors: Vec<ScrollAnchor>,
+    pub advanced_search: Entity<InputState>,
+    pub _advanced_search_sub: Subscription,
     pub _subscription: Subscription,
     pub keybinds_search: Entity<InputState>,
     pub keybinds_recording_id: Option<String>,
@@ -497,6 +504,18 @@ impl ClientView {
                 cx.notify();
             }
         });
+        let advanced_search = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Search advanced settings")));
+        let advanced_search_sub = cx.subscribe_in(&advanced_search, window, |_, _, ev: &InputEvent, _, cx| {
+            if let InputEvent::Change = ev {
+                cx.notify();
+            }
+        });
+        let content_scroll = ScrollHandle::new();
+        let advanced_anchors = SettingsTab::Advanced
+            .sections()
+            .iter()
+            .map(|_| ScrollAnchor::for_handle(content_scroll.clone()))
+            .collect();
         let spellcheck_personal_word = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Add a word…")));
         let default_tab = SettingsTab::default();
         let default_section = default_tab.sections().first().map(|(id, _)| *id);
@@ -530,6 +549,10 @@ impl ClientView {
             show_passkey_form: false,
             sidebar_scroll: ScrollHandle::new(),
             locale_scroll: ScrollHandle::new(),
+            content_scroll,
+            advanced_anchors,
+            advanced_search,
+            _advanced_search_sub: advanced_search_sub,
             _subscription: subscription,
             keybinds_search,
             keybinds_recording_id: None,
@@ -603,6 +626,7 @@ impl ClientView {
                 _ => 0.,
             };
             modal.sidebar_scroll.set_offset(point(px(0.), px(-sidebar_offset)));
+            modal.content_scroll.set_offset(point(px(0.), px(0.)));
             if tab != SettingsTab::Applications {
                 modal.selected_application_id = None;
                 modal.selected_application_loading = false;
@@ -622,11 +646,20 @@ impl ClientView {
         &mut self,
         tab: SettingsTab,
         section_id: &'static str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Overlay::Settings(modal) = &mut self.overlay {
             modal.active_tab = tab;
             modal.active_section = Some(section_id);
+            // The Advanced tab is one long page (`#<sectionId>` anchors in the official app):
+            // the sidebar tree scrolls the clicked category to the top of the pane.
+            if tab == SettingsTab::Advanced
+                && let Some(ix) = tab.sections().iter().position(|(id, _)| *id == section_id)
+                && let Some(anchor) = modal.advanced_anchors.get(ix)
+            {
+                anchor.scroll_to(window, cx);
+            }
             if tab != SettingsTab::Keybinds {
                 modal.keybinds_recording_id = None;
                 modal.keybinds_open_action_menu = None;

@@ -1,0 +1,596 @@
+//! Row table of the official Advanced tab (`getAdvancedSettingItems` / `AdvancedSettingsCategories.ts`).
+//!
+//! The official page groups every `audience: 'advanced'` setting by its first matching category tag
+//! (account → privacy → appearance → accessibility → chat → media → voice → notifications → desktop →
+//! developer) and sorts each group by label (`localeCompare`), so the order below is the rendered order.
+//! Rows whose `isVisible` is false in the desktop shell are kept with `visible: false`.
+//!
+//! No row persists anything yet: values that already live in `prefs` are only displayed. Rows stay
+//! display-only with a unique no-op handler and a `TODO(backlog)` until their stores exist (F3-2 for the
+//! `synced_preferences` / user-settings PATCH rows, F3-3 for the desktop shell rows, F3-4 for the modals).
+
+use super::*;
+
+pub(super) type Toggle = fn(&mut ClientView, bool, &mut Window, &mut Context<ClientView>);
+pub(super) type Click = fn(&mut ClientView, &mut Window, &mut Context<ClientView>);
+
+pub(super) struct GroupItem {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub checked: bool,
+    pub on_toggle: Toggle,
+}
+
+pub(super) enum AdvControl {
+    /// Compact 44×24 switch; the title area toggles it too (`COMPACT_SWITCH_CONTROL_ITEM_IDS`).
+    Switch { checked: bool, on_toggle: Toggle },
+    /// Full-width `SwitchGroup` below the title (`FULL_WIDTH_CONTROL_ITEM_IDS`).
+    SwitchGroup(Vec<GroupItem>),
+    /// Compact secondary "Configure" button that opens a modal in the official app.
+    Configure { flx: &'static str, on_click: Click },
+    /// Compact combobox trigger showing the current value.
+    Select { value: String },
+}
+
+pub(super) struct AdvRow {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    pub experimental: bool,
+    pub visible: bool,
+    pub control: AdvControl,
+}
+
+impl AdvRow {
+    fn new(id: &'static str, label: &'static str, description: &'static str, control: AdvControl) -> Self {
+        Self {
+            id,
+            label,
+            description,
+            experimental: false,
+            visible: true,
+            control,
+        }
+    }
+
+    fn switch(
+        id: &'static str,
+        label: &'static str,
+        description: &'static str,
+        checked: bool,
+        on_toggle: Toggle,
+    ) -> Self {
+        Self::new(id, label, description, AdvControl::Switch { checked, on_toggle })
+    }
+
+    fn configure(
+        id: &'static str,
+        label: &'static str,
+        description: &'static str,
+        flx: &'static str,
+        on_click: Click,
+    ) -> Self {
+        Self::new(id, label, description, AdvControl::Configure { flx, on_click })
+    }
+
+    fn experimental(mut self) -> Self {
+        self.experimental = true;
+        self
+    }
+
+    fn hidden(mut self) -> Self {
+        self.visible = false;
+        self
+    }
+}
+
+pub(super) struct AdvSection {
+    /// `SettingsTab::Advanced.sections()` id (`advanced-settings-<category>`).
+    pub id: &'static str,
+    pub title: &'static str,
+    pub rows: Vec<AdvRow>,
+}
+
+fn codec_label(codec: &str) -> &'static str {
+    match codec {
+        "av1" => "AV1",
+        "h265" => "H.265 (HEVC)",
+        "h264" => "H.264",
+        "vp9" => "VP9",
+        "vp8" => "VP8",
+        _ => "Automatic",
+    }
+}
+
+/// The nine official sections in render order. `view` supplies the few values that already exist in `prefs`.
+pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
+    let prefs = &view.prefs.data;
+    let trust_all = prefs
+        .trusted_domains
+        .iter()
+        .any(|domain| domain == crate::trusted_domains::TRUST_ALL_PATTERN);
+    vec![
+        AdvSection {
+            id: "advanced-settings-privacy",
+            title: "Privacy",
+            rows: vec![
+                AdvRow::new(
+                    "voice-video-screen-share-preview-behavior",
+                    "Screen share preview behavior",
+                    "Preview, popout, and stream thumbnail behavior",
+                    AdvControl::SwitchGroup(vec![
+                        // TODO(backlog): Persist `pauseOwnScreenSharePreviewOnUnfocus` (local voice setting).
+                        GroupItem {
+                            id: "advanced-pause-screen-share-preview",
+                            label: "Pause my screen share preview in the background",
+                            checked: true,
+                            on_toggle: |_, _, _, _| {},
+                        },
+                        // TODO(backlog): Persist `disablePictureInPicturePopoutScreenShare` (local voice setting).
+                        GroupItem {
+                            id: "advanced-disable-screen-share-popout",
+                            label: "Disable picture-in-picture popout for screen shares",
+                            checked: false,
+                            on_toggle: |_, _, _, _| {},
+                        },
+                        // TODO(backlog): Persist `privacy.disableStreamPreviews` (synced_preferences, F3-2).
+                        GroupItem {
+                            id: "advanced-hide-stream-preview-thumbnail",
+                            label: "Hide my stream preview thumbnail",
+                            checked: false,
+                            on_toggle: |_, _, _, _| {},
+                        },
+                    ]),
+                ),
+                // TODO(backlog): Persist `syncedPreferences.sanitizeUrls` (synced_preferences, F3-2).
+                AdvRow::switch(
+                    "chat-settings-strip-tracking",
+                    "Strip tracking parameters from URLs",
+                    "Automatically remove tracking parameters from URLs in messages you send",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Write `trusted_domains = ["*"]` after the replace-existing-domains confirmation
+                // modal (F3-2, T3). The switch only reflects the stored `TRUST_ALL_PATTERN`.
+                AdvRow::switch(
+                    "chat-settings-trust-domains",
+                    "Trust all external links",
+                    "Skip the external link warning for all domains",
+                    trust_all,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `privacy.preuploadMessageAttachments` (synced_preferences, F3-2).
+                AdvRow::switch(
+                    "chat-settings-preupload-attachments",
+                    "Upload attachments before sending",
+                    "Start uploading attachments as soon as they are added to the message input",
+                    true,
+                    |_, _, _, _| {},
+                ),
+            ],
+        },
+        AdvSection {
+            id: "advanced-settings-appearance",
+            title: "Appearance",
+            rows: vec![
+                // TODO(backlog): Persist `accessibility.showFavorites` (synced_preferences, F3-2).
+                AdvRow::switch(
+                    "appearance-enable-favorites",
+                    "Enable favorites",
+                    "Show favorites throughout the app",
+                    true,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Neko is not implemented; persist `accessibility.keepNekoStill` with it (F3-2).
+                AdvRow::switch(
+                    "appearance-keep-neko-still",
+                    "Keep Neko still",
+                    "Stop Neko from chasing your cursor while keeping it draggable and interactive.",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `accessibility.hideKeyboardHints` (inverted, synced_preferences, F3-2).
+                AdvRow::switch(
+                    "appearance-hide-keyboard-hints",
+                    "Keyboard hints",
+                    "Keybind hints in tooltips",
+                    true,
+                    |_, _, _, _| {},
+                ),
+                // Hidden in the desktop shell: `!Platform.isElectron && !Platform.isPWA`.
+                // TODO(backlog): Persist `hiddenGuildButtons.downloadButton` if the row ever becomes visible.
+                AdvRow::switch(
+                    "appearance-show-download-button",
+                    "Show download button",
+                    "Download app button in the sidebar",
+                    true,
+                    |_, _, _, _| {},
+                )
+                .hidden(),
+                // Hidden in the desktop shell: `Routes.help() == null`.
+                // TODO(backlog): Persist `hiddenGuildButtons.helpButton` if the row ever becomes visible.
+                AdvRow::switch(
+                    "appearance-show-help-center-button",
+                    "Show help center button",
+                    "Help center button in the sidebar",
+                    true,
+                    |_, _, _, _| {},
+                )
+                .hidden(),
+                // TODO(backlog): Neko is not implemented; persist `accessibility.showNeko` with it (F3-2).
+                AdvRow::switch(
+                    "appearance-show-neko",
+                    "Show Neko",
+                    "Neko cat that chases your cursor",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // Hidden unless premium features are shown (`shouldShowPremiumFeatures()`).
+                // TODO(backlog): Persist `HiddenPlutoniumButton.hidden` if the row ever becomes visible.
+                AdvRow::switch(
+                    "appearance-show-plutonium-button",
+                    "Show Plutonium button",
+                    "Plutonium button in the direct messages list",
+                    true,
+                    |_, _, _, _| {},
+                )
+                .hidden(),
+                // TODO(backlog): Persist `WindowsFont.useFluxerSans` and apply the bundled font.
+                AdvRow::switch(
+                    "advanced-windows-fluxer-sans",
+                    "Use Fluxer Sans on Windows",
+                    "Show text in Fluxer Sans, the previous default font, instead of the Windows system font",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): The GPUI shell draws its own title bar; define the native title bar policy and
+                // restart prompt (F3-3, desktop shell).
+                AdvRow::switch(
+                    "advanced-native-title-bar",
+                    "Use native title bar",
+                    "Use the operating system's window chrome",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                AdvRow::new(
+                    "appearance-voice-channel-join-behavior",
+                    "Voice channel join behavior",
+                    "Confirmation or double-click for community voice joins",
+                    AdvControl::SwitchGroup(vec![
+                        // TODO(backlog): Persist `accessibility.voiceChannelJoinRequiresDoubleClick` (F3-2).
+                        GroupItem {
+                            id: "advanced-voice-join-double-click",
+                            label: "Require double-click to join voice channels",
+                            checked: false,
+                            on_toggle: |_, _, _, _| {},
+                        },
+                        // TODO(backlog): Persist `accessibility.confirmBeforeJoiningVoiceChannels` (F3-2); the
+                        // official row is disabled while double-click is on.
+                        GroupItem {
+                            id: "advanced-voice-join-confirm",
+                            label: "Confirm before joining voice channels",
+                            checked: false,
+                            on_toggle: |_, _, _, _| {},
+                        },
+                    ]),
+                ),
+            ],
+        },
+        AdvSection {
+            id: "advanced-settings-accessibility",
+            title: "Accessibility",
+            rows: vec![
+                // TODO(backlog): Persist `accessibility.enableTextSelection` (synced_preferences, F3-2).
+                AdvRow::switch(
+                    "accessibility-text-selection",
+                    "Enable text selection",
+                    "Allow selecting text in the app",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist video seek thumbnails (local + `accessibility`, F3-2).
+                AdvRow::switch(
+                    "accessibility-video-seek-thumbnails",
+                    "Enable video seek thumbnails",
+                    "Thumbnail or live frame while scrubbing video",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Desktop shell smooth wheel scrolling toggle and restart prompt (F3-3).
+                AdvRow::switch(
+                    "accessibility-smooth-scrolling",
+                    "Smooth scrolling",
+                    "Control native smooth wheel and keyboard scrolling in the desktop app",
+                    true,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `accessibility.stayInteractiveWhenUnfocused` (F3-2).
+                AdvRow::switch(
+                    "accessibility-stay-interactive-unfocused",
+                    "Stay fully interactive when unfocused",
+                    "Keep animations, GIF playback, hover effects, and tooltips running while the window is unfocused.",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // Hidden unless the desktop shell runs on Linux (`platform === 'linux'`); this is a Windows build.
+                // TODO(backlog): Chromium middle-click autoscroll option for a Linux build (F3-3).
+                AdvRow::switch(
+                    "accessibility-middle-click-autoscroll",
+                    "Use autoscrolling",
+                    "Control Chromium middle-click autoscrolling in the desktop app",
+                    false,
+                    |_, _, _, _| {},
+                )
+                .hidden(),
+            ],
+        },
+        AdvSection {
+            id: "advanced-settings-chat",
+            title: "Chat",
+            rows: vec![
+                // TODO(backlog): Persist `accessibility.autoSendKlipyGifs` (synced_preferences, F3-2).
+                AdvRow::switch(
+                    "chat-settings-auto-send-gifs",
+                    "Automatically send GIFs when selected",
+                    "Automatically send GIFs from the picker without confirmation",
+                    true,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `accessibility.messageDoubleClickActions` (F3-2).
+                AdvRow::switch(
+                    "chat-settings-double-click-message-actions",
+                    "Double-click a message to edit or reply",
+                    "Double-click your own message to edit it, or someone else's message to reply to it",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `AdvancedSettings.expressionCloneShortcutsEnabled` (local).
+                AdvRow::switch(
+                    "advanced-expression-clone-shortcuts",
+                    "Emoji and sticker cloning shortcuts",
+                    "Show a one-click shortcut for copying custom emojis and stickers from communities that allow it",
+                    false,
+                    |_, _, _, _| {},
+                )
+                .experimental(),
+                // TODO(backlog): Expression autocomplete modal with four switches (F3-4).
+                AdvRow::configure(
+                    "chat-settings-expression-autocomplete",
+                    "Expression autocomplete",
+                    "Pick what appears when you type a colon in the message input",
+                    "user.advanced-settings-tab.expression-autocomplete-control.configure-button",
+                    |_, _, _| {},
+                ),
+                // TODO(backlog): Persist `AdvancedSettings.hideBlockedMessages` (local) and filter the message list.
+                AdvRow::switch(
+                    "advanced-hide-blocked-messages",
+                    "Hide messages from blocked users",
+                    "Messages from people you've blocked don't show up in channels at all",
+                    false,
+                    |_, _, _, _| {},
+                )
+                .experimental(),
+                // TODO(backlog): Write `default_hide_muted_channels` and bulk-update guild settings (F3-2, T3).
+                AdvRow::switch(
+                    "chat-settings-hide-muted-channels",
+                    "Hide muted channels by default",
+                    "Hide channels you've muted from community sidebars",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `AdvancedSettings.keepAttachmentsOnEmptyMessageEdit` (local).
+                AdvRow::switch(
+                    "chat-settings-keep-attachments-on-empty-edit",
+                    "Keep attachments when clearing an edit",
+                    "When this is off, clearing the text of a message with attachments asks you to delete the message",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Media buttons modal with six switches (F3-4).
+                AdvRow::configure(
+                    "chat-settings-media-buttons",
+                    "Media buttons",
+                    "Customize which buttons and indicators appear on media attachments and embeds",
+                    "user.advanced-settings-tab.media-buttons-control.configure-button",
+                    |_, _, _| {},
+                ),
+                // TODO(backlog): Message action bar modal with four switches (F3-4).
+                AdvRow::configure(
+                    "chat-settings-message-action-bar",
+                    "Message action bar",
+                    "Customize the action bar that appears when hovering over messages",
+                    "user.advanced-settings-tab.message-action-bar-control.configure-button",
+                    |_, _, _| {},
+                ),
+                // TODO(backlog): Message input buttons modal with five switches (F3-4).
+                AdvRow::configure(
+                    "chat-settings-input-buttons",
+                    "Message input buttons",
+                    "Pick which buttons show in the message input",
+                    "user.advanced-settings-tab.input-buttons-control.configure-button",
+                    |_, _, _| {},
+                ),
+                // TODO(backlog): Reverse image search provider modal and `ReverseImageSearch.engines` (F3-4).
+                AdvRow::configure(
+                    "chat-settings-reverse-image-search",
+                    "Reverse image search",
+                    "Reverse image search providers",
+                    "user.advanced-settings-tab.reverse-image-search-control.configure-button",
+                    |_, _, _| {},
+                ),
+                // TODO(backlog): Persist `favoriteGifs.saveAsSavedMedia` (synced_preferences, F3-2).
+                AdvRow::switch(
+                    "chat-settings-save-gif-favorites",
+                    "Save GIF favorites as saved media",
+                    "Choose how starred GIF favorites are stored",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `accessibility.scrollToBottomOnMessageSend` (synced_preferences, F3-2).
+                AdvRow::switch(
+                    "chat-settings-scroll-to-bottom-on-send",
+                    "Scroll to bottom when sending a message",
+                    "Choose how chat moves after you send a message",
+                    true,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Search engine modal and `SearchEngine.engines` (F3-4).
+                AdvRow::configure(
+                    "chat-settings-search-engines",
+                    "Search engines",
+                    "Configure search engines used from selected text",
+                    "user.advanced-settings-tab.search-engines-control.configure-button",
+                    |_, _, _| {},
+                ),
+                // TODO(backlog): Persist `accessibility.sequentialFileSend` (synced_preferences, F3-2).
+                AdvRow::switch(
+                    "chat-settings-sequential-file-send",
+                    "Send file messages in order",
+                    "Ensures file messages appear in the order you sent them",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `Inbox.skipMarkAllAsReadConfirmation` (local).
+                AdvRow::switch(
+                    "chat-settings-skip-mark-all-as-read-confirmation",
+                    "Skip \"Mark all as read\" confirmation",
+                    "Mark all unread inbox channels as read immediately, without asking to confirm",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Translator provider modal and `Translation` engine settings (F3-4).
+                AdvRow::configure(
+                    "chat-settings-translators",
+                    "Translators",
+                    "Configure translator providers used from selected text",
+                    "user.advanced-settings-tab.translators-control.configure-button",
+                    |_, _, _| {},
+                ),
+            ],
+        },
+        AdvSection {
+            id: "advanced-settings-media",
+            title: "Media",
+            rows: vec![
+                // TODO(backlog): Persist `VoiceSettings.screenShareAv1OptIn` and gate the AV1 codec on it.
+                AdvRow::switch(
+                    "voice-video-screen-share-av1-opt-in",
+                    "Allow AV1 for screen sharing",
+                    "May cause compatibility issues for viewers. We're working on improving this.",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `VoiceSettings.screenShareHevcOptIn` and gate the HEVC codec on it.
+                AdvRow::switch(
+                    "voice-video-screen-share-hevc-opt-in",
+                    "Allow H.265 (HEVC) for screen sharing",
+                    "May cause compatibility issues for viewers. We're working on improving this.",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Dropdown menu; `prefs.video_codec` is shared with the camera codec, so it is only
+                // displayed until a screen-share-specific preference exists.
+                AdvRow::new(
+                    "voice-video-screen-share-codec",
+                    "Screen share codec",
+                    "Video codec for screen sharing",
+                    AdvControl::Select {
+                        value: l10n::tr(codec_label(&prefs.video_codec)),
+                    },
+                ),
+                // TODO(backlog): Encoder path / SVC mode / content hint modal (F3-4).
+                AdvRow::configure(
+                    "voice-video-screen-share-encoder-controls",
+                    "Screen share encoder controls",
+                    "Encoder path, SVC mode, and content hint",
+                    "user.advanced-settings-tab.screen-share-encoder-controls.configure-button",
+                    |_, _, _| {},
+                ),
+            ],
+        },
+        AdvSection {
+            id: "advanced-settings-voice",
+            title: "Voice",
+            rows: vec![
+                // TODO(backlog): Per-participant volume sliders are not implemented; persist
+                // `VoiceSettings.showConnectionVolumeControls` with them.
+                AdvRow::switch(
+                    "voice-video-connection-volume-controls",
+                    "Connection volume controls",
+                    "Show per-device participant volume sliders in voice menus",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `NewDeviceMonitoring.suppressAlerts` (inverted) and the new-device prompt.
+                AdvRow::switch(
+                    "voice-video-new-device-alerts",
+                    "Show new device alerts",
+                    "Prompt for new audio devices",
+                    true,
+                    |_, _, _, _| {},
+                ),
+            ],
+        },
+        AdvSection {
+            id: "advanced-settings-notifications",
+            title: "Notifications",
+            rows: vec![
+                // TODO(backlog): Persist `AdvancedSettings.unreadBadgeCustomizationEnabled`; `prefs.unread_badge_enabled`
+                // is the taskbar badge and means something else.
+                AdvRow::switch(
+                    "advanced-unread-badge-customization",
+                    "Unread badge customization",
+                    "Opt into experimental per-community and per-channel unread badge controls",
+                    false,
+                    |_, _, _, _| {},
+                )
+                .experimental(),
+            ],
+        },
+        AdvSection {
+            id: "advanced-settings-desktop",
+            title: "Desktop",
+            rows: vec![
+                // TODO(backlog): Desktop shell module-update policy and confirmation modal (F3-3).
+                AdvRow::switch(
+                    "advanced-automatic-updates",
+                    "Disable automatic updates",
+                    "Fluxer won't update while starting. When an update is available, you can install it from the app whenever you like. Takes effect the next time Fluxer starts.",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Persist `SourceMaps.enabled` (desktop local, F3-3).
+                AdvRow::switch(
+                    "desktop-source-maps",
+                    "Download source maps",
+                    "Download source maps so stack traces and the developer tools point at real source",
+                    false,
+                    |_, _, _, _| {},
+                ),
+                // TODO(backlog): Desktop shell GPU acceleration toggle, confirmation modal and restart (F3-3);
+                // `prefs.video_hardware_acceleration` only covers video encoding.
+                AdvRow::switch(
+                    "advanced-hardware-acceleration",
+                    "Hardware acceleration",
+                    "Toggle hardware acceleration",
+                    true,
+                    |_, _, _, _| {},
+                ),
+            ],
+        },
+        AdvSection {
+            id: "advanced-settings-developer",
+            title: "Developer",
+            rows: vec![
+                // TODO(backlog): Write `developer_mode` through the user settings PATCH (F3-2).
+                AdvRow::switch(
+                    "client-developer-mode",
+                    "Developer mode",
+                    "Enable developer mode",
+                    false,
+                    |_, _, _, _| {},
+                ),
+            ],
+        },
+    ]
+}

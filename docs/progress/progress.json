@@ -3,13 +3,19 @@
   "m9_1": {
     "batch": 22,
     "status": "verified",
-    "interactions": {"total": 770, "present": 260, "missing": 484, "differs": 26},
+    "interactions": {"total": 724, "present": 273, "missing": 382, "differs": 69},
     "tests_passed": 472,
     "ratchet_scenes_passed": 38,
     "ratchet_scenes_total": 38,
     "verified": true,
     "gates_passed": 11,
     "gates_total": 11
+  },
+  "recent_tooling": {
+    "director": {
+      "commit": "b0b53670b",
+      "note": "워커 시작 전 환경 점검, Claude 한도 감시, 사용량 조회 최신성 확인을 추가했다."
+    }
   },
   "areas": [
     {
@@ -577,7 +583,8 @@
         {
           "name": "음성 UI",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "0dc53ef3c에서 자기 송출 타일, 화면·창 선택 썸네일, LIVE 호버 미리보기를 구현했다. 양방향 미리보기 이미지 수신을 확인했다. 공식 앱의 사이드바 미리보기 팝오버 실측과 선택 창의 크기 차이가 남았다."
         },
         {
           "name": "화면 공유 시스템 오디오(Windows 기본 출력)",

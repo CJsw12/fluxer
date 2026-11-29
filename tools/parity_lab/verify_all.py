@@ -12,6 +12,7 @@ Steps, in order:
            check_icons.py first and, when the only finding is line drift (moved>0, new=gone=errors=0),
            runs check_icons.py --sync and prints "icons: auto-synced ..." (new/gone call sites still FAIL)
   colors   check_colors.py --base REF
+  interactions static interaction inventory (WARN if in-scope present decreases)
   ratchet  spec_gate.py --live --all (counts OK/FAIL, names only the failing scenes)
   resize   check_resize.py --out OUT/resize
   surface  check_surface_parity.py --out OUT/surface
@@ -42,6 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -56,7 +58,7 @@ PRECHECK_CHANNEL = "1572284491404148743"
 PRECHECK_POLL_TIMEOUT_S = 18.0
 PRECHECK_POLL_INTERVAL_S = 0.35
 ORCA_WAKE_TIMEOUT_S = 10
-STEPS = ("build", "precheck", "icons", "colors", "ratchet", "resize", "surface", "state", "shots", "user-area")
+STEPS = ("build", "precheck", "icons", "colors", "interactions", "ratchet", "resize", "surface", "state", "shots", "user-area")
 LIVE_STEPS = ("ratchet", "resize", "surface", "state", "shots", "user-area")
 TIMEOUTS = {
     "build": 2400,
@@ -64,6 +66,7 @@ TIMEOUTS = {
     "heal": 240,
     "icons": 300,
     "colors": 180,
+    "interactions": 60,
     "ratchet": 3600,
     "resize": 900,
     "surface": 900,
@@ -796,11 +799,47 @@ def step_user_area(args: argparse.Namespace, out_dir: Path) -> Result:
     )
 
 
+def step_interactions(args: argparse.Namespace, out_dir: Path) -> Result:
+    output = out_dir / "interactions.json"
+    code, text, timed_out, log = run_logged(
+        "interactions",
+        [sys.executable, "-I", str(HERE / "extract_interactions.py"), "--out", str(output)],
+        out_dir,
+        TIMEOUTS["interactions"],
+    )
+    if timed_out or code:
+        return Result("WARN", "extraction timed out" if timed_out else first_error(text), log)
+
+    latest = REPO / "target/parity-tmp/interactions-summary.json"
+    try:
+        summary = json.loads(output.read_text(encoding="utf-8"))["summary"]
+        counts = summary["in_scope"]
+        present = counts["present"]
+        previous = json.loads(latest.read_text(encoding="utf-8"))["in_scope"]["present"] if latest.exists() else present
+        change = present - previous
+        latest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=latest.parent, delete=False) as temp:
+            snapshot = Path(temp.name)
+            json.dump(summary, temp)
+        try:
+            snapshot.replace(latest)
+        finally:
+            snapshot.unlink(missing_ok=True)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return Result("WARN", clip(f"cannot update interaction snapshot: {exc}"), log)
+
+    detail = f"in scope {present}/{counts['total']} present"
+    if change < 0:
+        return Result("WARN", f"{detail} (down {-change} from previous run)", log)
+    return Result("PASS", detail, log)
+
+
 STEP_FUNCS = {
     "build": step_build,
     "precheck": step_precheck,
     "icons": step_icons,
     "colors": step_colors,
+    "interactions": step_interactions,
     "ratchet": step_ratchet,
     "resize": step_resize,
     "surface": step_surface,
@@ -957,14 +996,14 @@ def selftest() -> None:
         assert presync_icons(Path("."), runner) is None and len(calls) == 1, real_gap
     assert parse_gate_summary("no summary") is None
 
-    assert select_steps(None, False) == ["precheck", "icons", "colors", "ratchet", "resize", "surface", "state", "shots", "user-area"]
+    assert select_steps(None, False) == ["precheck", "icons", "colors", "interactions", "ratchet", "resize", "surface", "state", "shots", "user-area"]
     assert select_steps(None, True)[0] == "build"
     assert select_steps("colors", False) == ["precheck", "colors"]
     assert select_steps("shots", False) == ["precheck", "shots"]
     assert select_steps("colors,-precheck", False) == ["colors"]
     assert select_steps("!precheck,icons", False) == ["icons"]
     assert select_steps("build", True) == ["build", "precheck"]
-    assert select_steps("-resize", False) == ["precheck", "icons", "colors", "ratchet", "surface", "state", "shots", "user-area"]
+    assert select_steps("-resize", False) == ["precheck", "icons", "colors", "interactions", "ratchet", "surface", "state", "shots", "user-area"]
     for bad in ("nope", "colors,nope"):
         try:
             select_steps(bad, False)

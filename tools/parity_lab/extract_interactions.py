@@ -29,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OFFICIAL_SRC = ROOT / "fluxer_app/src"
 DEFAULT_RUST_SRC = ROOT / "fluxer_client/app/src"
 DEFAULT_OUT = ROOT / "tools/parity_lab/interactions.json"
+SCOPE_RULES = ("exclude", "duplicate", "deferred")
+STATUSES = ("present", "missing", "differs")
 
 CATEGORIES = (
     "resize_drag",
@@ -86,6 +88,7 @@ CSS_VISIBILITY_PROP_RE = re.compile(
 
 # Rust inspection patterns
 RUST_FLX_RE = re.compile(r'\.flx(?:_text)?\(\s*"([^"]+)"')
+RUST_FUNCTION_RE = re.compile(r"(?m)^[ \t]*(?:pub(?:\([^\n)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*[<(]")
 RUST_TOOLTIP_RE = re.compile(r"\btooltip\b|rail_tooltip::", re.IGNORECASE)
 RUST_CONTEXT_MENU_COMP_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*ContextMenu)\b")
 RUST_RIGHT_CLICK_RE = re.compile(r"MouseButton::Right|context_menu_item")
@@ -150,6 +153,7 @@ class RustIndex:
         self.rust_src = rust_src
         self.repo_root = repo_root
         self.flx_locations: dict[str, list[str]] = {}
+        self.functions: dict[tuple[str, str], list[tuple[int, str]]] = {}
         self.tooltip_files: dict[str, int] = {}
         self.tooltip_flx_tags: set[str] = set()
         self.context_menu_names: dict[str, list[str]] = {}
@@ -172,6 +176,13 @@ class RustIndex:
         for p in rs_files:
             rel = _rel_posix(p, self.repo_root)
             text = p.read_text(encoding="utf-8", errors="ignore")
+
+            functions = list(RUST_FUNCTION_RE.finditer(text))
+            for index, function in enumerate(functions):
+                end = functions[index + 1].start() if index + 1 < len(functions) else len(text)
+                body = text[function.start():end]
+                key = (p.relative_to(self.rust_src).as_posix(), function.group(1))
+                self.functions.setdefault(key, []).append((_line_of_offset(text, function.start()), body))
 
             for m in RUST_FLX_RE.finditer(text):
                 tag = m.group(1)
@@ -487,9 +498,6 @@ def extract_hover_only(official_src: Path, repo_root: Path) -> list[dict]:
 def _classify_resize_drag(item: dict, rust: RustIndex) -> tuple[str, list[str], str]:
     off = item["official"]
     f = off["file"]
-    flx = off.get("flx")
-    if flx and flx in rust.flx_locations:
-        return "present", rust.flx_locations[flx], f"matched data-flx '{flx}'"
     if "SidebarResizeHandle" in f or "GuildsLayout" in f or "OutlineFrame" in f:
         if "Sidebar" in rust.resize_variants:
             return "present", ["fluxer_client/app/src/client_view.rs"], "ActiveResize::Sidebar implemented"
@@ -512,17 +520,11 @@ def _classify_resize_drag(item: dict, rust: RustIndex) -> tuple[str, list[str], 
 
 def _classify_tooltip(item: dict, rust: RustIndex) -> tuple[str, list[str], str]:
     off = item["official"]
-    flx = off.get("flx")
     f = off["file"].lower()
     if "voicecontrolbar.tsx" in f:
         vs = "fluxer_client/app/src/ui/voice_stage.rs"
         if rust.tooltip_files.get(vs, 0) >= 3:
             return "present", [vs], "VoiceControlBar tooltips implemented via split_control_group/single_control_button in voice_stage.rs"
-    if flx:
-        if flx in rust.tooltip_flx_tags:
-            return "present", rust.flx_locations.get(flx, []), f"flx '{flx}' has tooltip in Rust"
-        if flx in rust.flx_locations:
-            return "differs", rust.flx_locations[flx], f"flx '{flx}' exists in Rust without tooltip call"
     # Semantic area fallback
     area_map = {
         "channelheader": "fluxer_client/app/src/ui/header.rs",
@@ -541,17 +543,10 @@ def _classify_tooltip(item: dict, rust: RustIndex) -> tuple[str, list[str], str]
 def _classify_context_menu(item: dict, rust: RustIndex) -> tuple[str, list[str], str]:
     name = item["name"]
     off = item["official"]
-    flx = off.get("flx")
     if name in rust.context_menu_names:
         return "present", rust.context_menu_names[name], f"Rust implements {name}"
     if "ChannelMessage" in off["file"] and "MessageContextMenu" in rust.context_menu_names:
         return "present", rust.context_menu_names["MessageContextMenu"], "mapped to MessageContextMenu"
-    if flx and flx in rust.flx_locations:
-        locs = rust.flx_locations[flx]
-        has_rc = any(loc.split(":")[0] in rust.right_click_files for loc in locs)
-        if has_rc:
-            return "present", locs, f"matched data-flx '{flx}' with right-click/context-menu handler"
-        return "differs", locs, f"flx '{flx}' exists in Rust without right-click/context-menu handler"
     if "VoiceControlBar.tsx" in off["file"] and off.get("kind") == "onContextMenu":
         vs = "fluxer_client/app/src/ui/voice_stage.rs"
         if vs in rust.right_click_files:
@@ -691,7 +686,67 @@ CLASSIFIERS = {
 }
 
 
+def _classify(item: dict, rust: RustIndex, mappings: dict) -> tuple[str, list[str], str, str]:
+    category = item["category"]
+    tag = item["official"].get("flx")
+    category_map = mappings.get(category, {})
+    key = tag if category == "tooltips" or item["official"].get("kind") == "onContextMenu" else None
+    entry = category_map.get(key, category_map.get(item["name"]))
+    if entry is not None:
+        path = entry["rust_file"]
+        function = entry["function"]
+        rust_tag = entry["flx"]
+        helper = entry.get("via")
+        matches = []
+        for start, body in rust.functions.get((path, function), []):
+            offsets = [match.start() for match in RUST_FLX_RE.finditer(body) if match.group(1) == rust_tag]
+            if helper:
+                # These helpers take the tag among their leading string arguments.
+                call = rf'\b{re.escape(helper)}\(\s*(?:"[^"\n]*",\s*)*"{re.escape(rust_tag)}"\s*,'
+                if any(".flx(" in helper_body for _, helper_body in rust.functions.get((path, helper), [])):
+                    offsets.extend(match.start() for match in re.finditer(call, body))
+            for offset in offsets:
+                line = start + _line_of_offset(body, offset) - 1
+                matches.append(f"{_rel_posix(rust.rust_src / path, rust.repo_root)}:{line}")
+        target = f"{path}::{function} .flx({rust_tag})"
+        if matches:
+            return entry.get("status", "present"), matches, entry.get("reason", f"mapped to {target}"), "map"
+        return "missing", [], f"mapped target absent: {target}", "map"
+
+    if tag and category in ("resize_drag", "tooltips", "context_menus") and tag in rust.flx_locations:
+        matches = rust.flx_locations[tag]
+        has_interaction = True
+        if category == "tooltips":
+            has_interaction = tag in rust.tooltip_flx_tags
+        elif category == "context_menus":
+            has_interaction = any(loc.rsplit(":", 1)[0] in rust.right_click_files for loc in matches)
+        if has_interaction:
+            return "present", matches, f"matched data-flx '{tag}' with interaction evidence", "flx"
+        return "differs", matches, f"flx '{tag}' exists without interaction evidence", "flx"
+
+    status, matches, reason = CLASSIFIERS[category](item, rust)
+    return status, matches, reason, "heuristic" if status != "missing" else "unmatched"
+
+
+def _counts(items: list[dict]) -> dict[str, int]:
+    statuses = Counter(item["status"] for item in items)
+    return {"total": len(items), **{status: statuses[status] for status in STATUSES}}
+
+
+def _unique_counts(items: list[dict]) -> dict[str, int]:
+    # A target with different status at several call sites appears in each relevant status count.
+    return {
+        "total": len({item["target_id"] for item in items}),
+        **{status: len({item["target_id"] for item in items if item["status"] == status}) for status in STATUSES},
+    }
+
+
 def build_report(official_src: Path, rust_src: Path, repo_root: Path) -> dict:
+    config = repo_root / "tools/parity_lab"
+    scope_path = config / "interaction_scope.json"
+    map_path = config / "interaction_map.json"
+    scope_rules = json.loads(scope_path.read_text(encoding="utf-8")) if scope_path.is_file() else {}
+    mappings = json.loads(map_path.read_text(encoding="utf-8")) if map_path.is_file() else {}
     rust = RustIndex(rust_src, repo_root)
     raw_items: list[dict] = []
     raw_items.extend(extract_resize_drag(official_src, repo_root))
@@ -702,61 +757,59 @@ def build_report(official_src: Path, rust_src: Path, repo_root: Path) -> dict:
 
     items: list[dict] = []
     action_items: list[dict] = []
-    by_category: dict[str, Counter] = {c: Counter() for c in CATEGORIES}
-    total_counts = Counter()
-
     for item in raw_items:
         cat = item["category"]
-        status, matches, reason = CLASSIFIERS[cat](item, rust)
+        official_file = item["official"]["file"]
+        scope = next((rule for rule in SCOPE_RULES if any(
+            entry["match"] in official_file for entry in scope_rules.get(rule, [])
+        )), "in")
+        target_id = f"{cat}:{item['name']}" if cat == "context_menus" else item["id"]
+        status, matches, reason, match_kind = _classify(item, rust, mappings)
+        matches = sorted(set(matches))
         enriched = {
             **item,
+            "scope": scope,
+            "target_id": target_id,
+            "match_kind": match_kind,
             "status": status,
             "rust": {
                 "status": status,
-                "matches": sorted(set(matches)),
+                "matches": matches,
                 "reason": reason,
             },
         }
         items.append(enriched)
-        by_category[cat][status] += 1
-        by_category[cat]["total"] += 1
-        total_counts[status] += 1
-        total_counts["total"] += 1
 
-        if status in ("missing", "differs"):
+        if scope == "in" and status in ("missing", "differs"):
             action_items.append(
                 {
                     "id": f"action:{item['id']}",
                     "item_id": item["id"],
+                    "target_id": target_id,
                     "category": cat,
                     "status": status,
                     "title": f"[{cat}/{status}] {item['name']}: {reason}",
                     "official_file": item["official"]["file"],
                     "official_line": item["official"]["line"],
-                    "rust_matches": sorted(set(matches)),
+                    "rust_matches": matches,
                 }
             )
 
+    scoped = [item for item in items if item["scope"] == "in"]
     summary = {
-        "total": {
-            "total": total_counts["total"],
-            "present": total_counts["present"],
-            "missing": total_counts["missing"],
-            "differs": total_counts["differs"],
+        "total": _counts(items),
+        "by_category": {cat: _counts([item for item in items if item["category"] == cat]) for cat in CATEGORIES},
+        "in_scope": _counts(scoped),
+        "by_scope": {scope: _counts([item for item in items if item["scope"] == scope]) for scope in ("in", *SCOPE_RULES)},
+        "unique_targets": _unique_counts(scoped),
+        "unique_targets_by_category": {
+            cat: _unique_counts([item for item in scoped if item["category"] == cat]) for cat in CATEGORIES
         },
-        "by_category": {
-            cat: {
-                "total": by_category[cat]["total"],
-                "present": by_category[cat]["present"],
-                "missing": by_category[cat]["missing"],
-                "differs": by_category[cat]["differs"],
-            }
-            for cat in CATEGORIES
-        },
+        "match_kind": dict(sorted(Counter(item["match_kind"] for item in scoped).items())),
     }
 
     return {
-        "version": 1,
+        "version": 2,
         "source_roots": {
             "official": _rel_posix(official_src, repo_root),
             "rust": _rel_posix(rust_src, repo_root),
@@ -850,6 +903,51 @@ class ExtractInteractionsTests(unittest.TestCase):
                 len(r1["action_items"]),
                 r1["summary"]["total"]["missing"] + r1["summary"]["total"]["differs"],
             )
+
+    def test_scope_mapping_and_unique_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            off, rust, root = self._build_fixture(Path(td))
+            config = root / "tools/parity_lab"
+            config.mkdir(parents=True)
+            (config / "interaction_scope.json").write_text(json.dumps({
+                "exclude": [{"match": "Excluded.tsx"}],
+                "duplicate": [{"match": "DeferredRegistration.tsx"}],
+                "deferred": [{"match": "ForumLater.tsx"}],
+            }), encoding="utf-8")
+            (config / "interaction_map.json").write_text(json.dumps({"context_menus": {
+                "PinContextMenu": {"rust_file": "ui/header.rs", "function": "pin", "flx": "hdr.pin"},
+                "GoneContextMenu": {"rust_file": "ui/header.rs", "function": "gone", "flx": "hdr.pin"},
+                "ControlContextMenu": {"rust_file": "ui/header.rs", "function": "control", "flx": "hdr.control", "via": "button"},
+            }}), encoding="utf-8")
+            (rust / "ui/header.rs").write_text(
+                'fn pin() { div().flx("hdr.pin").tooltip("Pin"); }\n'
+                'fn gone() { let name = GoneContextMenu; }\n'
+                'fn button(id: &str, tag: &str) { div().flx(tag); }\n'
+                'fn control() { button("control", "hdr.control",); }\n',
+                encoding="utf-8",
+            )
+            menus = off / "features/channel/components"
+            (menus / "PinMenu.tsx").write_text(
+                "export const PinContextMenu = () => <div />;\n"
+                "<PinContextMenu />;\n<PinContextMenu />;\n<GoneContextMenu />;\n<ControlContextMenu />;\n",
+                encoding="utf-8",
+            )
+            for name in ("Excluded", "DeferredRegistration", "ForumLater"):
+                (menus / f"{name}.tsx").write_text("<GoneContextMenu />;\n", encoding="utf-8")
+
+            report = build_report(off, rust, root)
+            summary = report["summary"]
+            self.assertEqual([summary["by_scope"][scope]["total"] for scope in SCOPE_RULES], [1, 1, 1])
+            self.assertEqual(summary["in_scope"]["total"], summary["total"]["total"] - 3)
+            self.assertEqual(summary["unique_targets_by_category"]["context_menus"], {
+                "total": 4, "present": 2, "missing": 1, "differs": 1,
+            })
+            self.assertEqual(summary["match_kind"]["map"], 5)
+            self.assertEqual(summary["match_kind"]["flx"], 3)
+            mapped = [item for item in report["items"] if item["match_kind"] == "map"]
+            self.assertTrue(all(item["status"] == "missing" for item in mapped if item["name"] == "GoneContextMenu"))
+            self.assertEqual(sum(item["status"] == "present" for item in mapped), 4)
+            self.assertEqual(sum(item["target_id"] == "context_menus:GoneContextMenu" for item in report["action_items"]), 1)
 
     def test_hover_only_component_mapping(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -976,9 +1074,10 @@ def main(argv: list[str] | None = None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    s = report["summary"]["total"]
+    s = report["summary"]["in_scope"]
+    display_path = out_path.relative_to(ROOT) if out_path.is_relative_to(ROOT) else out_path
     print(
-        f"wrote {out_path.relative_to(ROOT).as_posix()}: "
+        f"wrote {display_path.as_posix()} (in scope): "
         f"total={s['total']} present={s['present']} missing={s['missing']} differs={s['differs']}"
     )
     for cat in CATEGORIES:

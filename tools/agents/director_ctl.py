@@ -24,14 +24,18 @@ ROTATION_PROMPT = STATE_PATH.with_name("DIRECTOR_ROTATE_PROMPT.txt")
 # User directive 2026-11-29: the Director is always Claude; batch workers run on
 # Codex or Gemini (Antigravity), picked by remaining quota. DeepSeek stays for T0.
 DIRECTOR = ("claude", "claude-opus-5-5", "medium", "--model claude-opus-5-5 --effort medium")
-ALLOWED_AGENTS = ("codex", "antigravity")  # batch worker providers
+# User directive 2026-11-29 (2): drain Gemini to 0%, then fall back to Claude workers.
+ALLOWED_AGENTS = ("codex", "antigravity", "claude")  # batch worker providers
 AGENT_MODELS = {
     "codex": ("gpt-6.2-sol", "medium", "--model gpt-6.2-sol -c model_reasoning_effort=medium"),
     "antigravity": ("gemini-4-neon", "medium", "--model gemini-4-neon"),
+    "claude": ("claude-sonnet-5-5", "high", "--model claude-sonnet-5-5 --effort high"),
 }
 # Quota floor for workers and the Director. 5% keeps a small buffer for T3 cross-review;
 # weekly quota left near a reset is otherwise wasted (lowered from 15 on 2026-11-29).
 CREDIT_FLOOR = 5
+# Per-provider worker floor (score must be strictly greater). Gemini is drained to 0.
+WORKER_FLOOR = {"codex": CREDIT_FLOOR, "antigravity": 0, "claude": CREDIT_FLOOR}
 WATCHDOG_NAME = "Fluxer director quota resume"
 OLD_WATCHDOG_NAMES = ("Fluxer director quota resume (codex)", "Fluxer director quota resume (antigravity)")
 WATCHDOG_CRON = "*/10 * * * *"
@@ -174,6 +178,7 @@ def provider_scores(u: dict, blocked: dict | None = None) -> dict[str, int]:
     scores = {
         "codex": min(u.get("codex_week", -1), u.get("codex_5h", -1)),
         "antigravity": min(u.get("gemini_week", -1), u.get("gemini_5h", -1)),
+        "claude": claude_score(u),
     }
     for ag in blocked:
         if ag in scores:
@@ -187,15 +192,17 @@ def pick_best_director(u: dict, blocked: dict | None = None) -> tuple[str, str, 
     candidates = [
         (score, 2 if ag == "codex" else 1, ag)
         for ag, score in scores.items()
-        if score > CREDIT_FLOOR
+        if ag != "claude" and score > WORKER_FLOOR[ag]
     ]
+    if not candidates and scores["claude"] > WORKER_FLOOR["claude"]:
+        candidates = [(scores["claude"], 0, "claude")]
     if candidates:
         candidates.sort(reverse=True)
         score, _, ag = candidates[0]
         model, effort, _ = AGENT_MODELS[ag]
         return ag, model, effort, f"{ag} min={score}%"
     return "", "", "", (
-        f"Codex({scores['codex']}%) & Gemini({scores['antigravity']}%) exhausted -> pause until "
+        f"Codex({scores['codex']}%) & Gemini({scores['antigravity']}%) & Claude({scores['claude']}%) exhausted -> pause until "
         f"{earliest_reset(u, blocked) or 'unknown'}"
     )
 
@@ -209,7 +216,7 @@ def earliest_reset(u: dict, blocked: dict | None = None) -> str:
     times = []
     for agent, provider in (("codex", "codex"), ("antigravity", "gemini")):
         limits = [parse_iso(u.get(f"{provider}_{period}_reset")) or fallback
-                  for period in ("week", "5h") if u.get(f"{provider}_{period}", -1) <= CREDIT_FLOOR]
+                  for period in ("week", "5h") if u.get(f"{provider}_{period}", -1) <= WORKER_FLOOR[agent]]
         until = parse_iso(blocked.get(agent))
         if until and until > now:
             limits.append(until)
@@ -373,7 +380,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     _, u = parse_usage()
     print(recommend_agent(u))
     scores = provider_scores(u)
-    if scores.get(args.agent, -1) <= CREDIT_FLOOR:
+    if scores.get(args.agent, -1) <= WORKER_FLOOR.get(args.agent, CREDIT_FLOOR):
         print(f"ERROR: {args.agent} has no headroom ({scores.get(args.agent)}%). "
               "Pick the recommended agent, or run `director_ctl.py pause` when none is left.")
         return 3
@@ -935,12 +942,14 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
     assert pick_best_director({"codex_week": 94, "codex_5h": 86, "gemini_week": 19, "gemini_5h": 20}, {})[0] == "codex"
     assert pick_best_director({"codex_week": 94, "codex_5h": 86, "gemini_week": 19, "gemini_5h": 20}, {"codex": "x"})[0] == "antigravity"
     assert pick_best_director({"codex_week": 3, "codex_5h": 3, "gemini_week": 80, "gemini_5h": 80}, {})[0] == "antigravity"
-    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 3, "gemini_5h": 3}, {})[0] == ""
-    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 3, "gemini_5h": 3, "claude_week": 90, "claude_5h": 90}, {})[0] == ""
+    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 3, "gemini_5h": 3}, {})[0] == "antigravity"
+    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 0, "gemini_5h": 3}, {})[0] == ""
+    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 0, "gemini_5h": 3, "claude_week": 90, "claude_5h": 90}, {})[0] == "claude"
+    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 3, "gemini_5h": 3, "claude_week": 90, "claude_5h": 90}, {})[0] == "antigravity"
     soon = iso_utc(now_utc() + dt.timedelta(hours=2))
     later = iso_utc(now_utc() + dt.timedelta(days=3))
-    assert earliest_reset({"codex_week": 90, "codex_5h": 90, "gemini_week": 3, "gemini_week_reset": later, "gemini_5h": 90}, {"codex": soon}) == soon
-    assert earliest_reset({"codex_week": 90, "codex_5h": 90, "gemini_week": 3, "gemini_week_reset": soon, "gemini_5h": 90}, {"codex": later}) == soon
+    assert earliest_reset({"codex_week": 90, "codex_5h": 90, "gemini_week": 0, "gemini_week_reset": later, "gemini_5h": 90}, {"codex": soon}) == soon
+    assert earliest_reset({"codex_week": 90, "codex_5h": 90, "gemini_week": 0, "gemini_week_reset": soon, "gemini_5h": 90}, {"codex": later}) == soon
     past = (dt.datetime.now().astimezone() - dt.timedelta(hours=2)).strftime("%m-%d %H:%M")
     fut = (dt.datetime.now().astimezone() + dt.timedelta(days=3)).strftime("%m-%d %H:%M")
     with patch.object(sys.modules[__name__], "run_cmd",
@@ -975,7 +984,7 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
         assert cmd_rotate(argparse.Namespace(force=True, dry_run=True)) == 0
         pause.assert_called_once()
     both = {"codex_week": 5, "codex_5h": 5, "codex_week_reset": later, "codex_5h_reset": soon,
-            "gemini_week": 5, "gemini_5h": 90, "gemini_week_reset": later}
+            "gemini_week": 0, "gemini_5h": 90, "gemini_week_reset": later}
     assert earliest_reset(both, {}) == later
     rot3, _ = should_rotate({"batches_in_current_session": 0, "current_director": {"agent": "claude"}}, {})
     assert rot3 is False

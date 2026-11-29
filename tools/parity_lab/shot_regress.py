@@ -199,6 +199,30 @@ def compare_scene(scene, before, after, allowed, official=None):
                 regions=regions)
 
 
+def resolve_official_shot(base_dir: Path, slug: str) -> Path:
+    """Resolve official screenshot path supporting <dir>/<slug>, <dir>/more/<slug>, and redundant trailing more/."""
+    cleaned = Path(str(base_dir).strip().replace("\\", "/")).expanduser()
+    if not cleaned.is_absolute():
+        if (Path.cwd() / cleaned).exists():
+            cleaned = (Path.cwd() / cleaned).resolve()
+        elif (ROOT / cleaned).exists():
+            cleaned = (ROOT / cleaned).resolve()
+        elif (PARITY / cleaned).exists():
+            cleaned = (PARITY / cleaned).resolve()
+        else:
+            cleaned = (ROOT / cleaned).resolve(strict=False)
+    candidates = [
+        cleaned / slug / f"{slug}.png",
+        cleaned / "more" / slug / f"{slug}.png",
+    ]
+    if cleaned.name.lower() == "more":
+        candidates.append(cleaned.parent / slug / f"{slug}.png")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
 def selftest():
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
@@ -245,6 +269,17 @@ def selftest():
     assert events[-4:] == [
         "ready", ("probe_hover", {"x": -1.0, "y": -1.0}), "ready", "shot",
     ]
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        nested = root / "nested" / "more" / "settings-chat" / "settings-chat.png"
+        nested.parent.mkdir(parents=True)
+        nested.write_bytes(b"png")
+        assert resolve_official_shot(root / "nested", "settings-chat") == nested
+        assert resolve_official_shot(root / "nested" / "more", "settings-chat") == nested
+        flat = root / "flat" / "settings-chat" / "settings-chat.png"
+        flat.parent.mkdir(parents=True)
+        flat.write_bytes(b"png")
+        assert resolve_official_shot(root / "flat" / "more", "settings-chat") == flat
     print("shot_regress selftest PASS")
 
 
@@ -304,7 +339,7 @@ def main():
                     continue
                 before, after = bundle(base, slug), bundle(output, slug)
                 names = {r["flx"] for r in allow if r["sha"] == head and r["slug"] == slug and r["reason"].strip()}
-                official_path = args.shots_official_dir / slug / f"{slug}.png"
+                official_path = resolve_official_shot(args.shots_official_dir, slug)
                 official = load_rgb(official_path) if f"more/{slug}" in expected else None
                 row = compare_scene(scene, before, after, names, official)
                 row["status"] = outcome([row])[0]

@@ -23,6 +23,9 @@
     },
     "css_codegen": {
       "note": "FormSwitch·Checkbox·RadioGroup·Slider·FormCombobox 5모듈(총 361상수)로 코드젠을 확대하고 공용 모달 셸(ModalSize)과 폼 컨트롤 행에 일괄 적용했다."
+    },
+    "capture_speed": {
+      "note": "spec_official.mjs 인페이지 CSS 모듈 매칭으로 3장면 캡처를 180초+에서 5.05초로 단축하고 취소·시간 초과 복원, --shots-official-dir 경로 정규화, shots 뷰포트 자동 보정, 접근성 미리보기 고정 시각을 적용했다."
     }
   },
   "areas": [

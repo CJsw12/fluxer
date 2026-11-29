@@ -800,7 +800,117 @@ def step_state(args: argparse.Namespace, out_dir: Path) -> Result:
     return Result("PASS", detail, log)
 
 
+def _has_scene_bundles(directory: Path) -> bool:
+    if not directory.is_dir():
+        return False
+    try:
+        return any(
+            child.is_dir() and (child / f"{child.name}.png").is_file()
+            for child in directory.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def normalize_shots_official_dir(raw: str | Path, repo: Path = REPO, cwd: Path | None = None) -> Path:
+    """Normalize --shots-official-dir across Windows separators, relative paths, and optional more/ subpaths."""
+    cleaned = str(raw).strip().replace("\\", "/")
+    path = Path(cleaned).expanduser()
+    if not path.is_absolute():
+        base_cwd = cwd or Path.cwd()
+        candidates = (
+            base_cwd / path,
+            repo / path,
+            repo / "target" / "parity-tmp" / path,
+        )
+        resolved = next((c for c in candidates if c.exists()), repo / path)
+    else:
+        resolved = path
+
+    if resolved.name.lower() == "more":
+        if not resolved.is_dir() and resolved.parent.is_dir():
+            resolved = resolved.parent
+        elif resolved.is_dir() and not _has_scene_bundles(resolved) and _has_scene_bundles(resolved.parent):
+            resolved = resolved.parent
+    elif resolved.is_dir() and not _has_scene_bundles(resolved) and _has_scene_bundles(resolved / "more"):
+        resolved = resolved / "more"
+
+    return resolved.resolve(strict=False)
+
+
+def _extract_viewport(frame: dict | None) -> tuple[int, int] | None:
+    if not isinstance(frame, dict):
+        return None
+    vp = frame.get("viewport")
+    if isinstance(vp, (list, tuple)) and len(vp) >= 2:
+        try:
+            return (round(float(vp[0])), round(float(vp[1])))
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def ensure_shots_viewport(
+    width: int = 1280,
+    height: int = 800,
+    *,
+    probe_fn: Callable[[], dict] | None = None,
+    resize_fn: Callable[[int, int], object] | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    attempts: int = 2,
+    wait_s: float = 3.0,
+) -> tuple[bool, str]:
+    """Ensure the Rust client viewport matches (width, height), auto-resizing via rust_probe if needed."""
+    if probe_fn is None:
+        sys.path.insert(0, str(HERE))
+        import rust_probe  # noqa: PLC0415
+
+        probe_fn = lambda: rust_probe.send("probe_inspect", timeout=5.0)
+    if resize_fn is None:
+        def _default_resize(w: int, h: int) -> None:
+            subprocess.run(
+                [sys.executable, "-I", str(HERE / "rust_probe.py"), "resize", str(w), str(h)],
+                cwd=REPO,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+        resize_fn = _default_resize
+
+    target = (width, height)
+    try:
+        initial = _extract_viewport(probe_fn())
+    except Exception as exc:  # noqa: BLE001
+        return False, f"viewport inspect failed: {exc}"
+    if initial == target:
+        return True, ""
+
+    cur = initial
+    for _ in range(max(1, attempts)):
+        try:
+            resize_fn(width, height)
+        except Exception as exc:  # noqa: BLE001
+            return False, f"viewport resize failed: {exc}"
+        deadline = time.monotonic() + max(0.0, wait_s)
+        while True:
+            try:
+                cur = _extract_viewport(probe_fn())
+            except Exception:  # noqa: BLE001
+                cur = None
+            if cur == target:
+                old_str = f"{initial[0]}x{initial[1]}" if initial else "unknown"
+                return True, f"viewport {old_str}->{width}x{height}"
+            if time.monotonic() >= deadline:
+                break
+            sleep_fn(0.2)
+    cur_str = f"{cur[0]}x{cur[1]}" if cur else "unknown"
+    return False, f"viewport remained {cur_str} (expected {width}x{height})"
+
+
 def step_shots(args: argparse.Namespace, out_dir: Path) -> Result:
+    _vp_ok, vp_note = ensure_shots_viewport(1280, 800)
     cmd = [sys.executable, "-I", str(HERE / "shot_regress.py"), "--out", str(out_dir),
            "--shots-baseline", args.shots_baseline]
     if args.refresh_shots:
@@ -808,7 +918,8 @@ def step_shots(args: argparse.Namespace, out_dir: Path) -> Result:
     if args.expect_changed is not None:
         cmd.extend(["--expect-changed", args.expect_changed])
     if args.shots_official_dir is not None:
-        cmd.extend(["--shots-official-dir", args.shots_official_dir])
+        normalized_dir = normalize_shots_official_dir(args.shots_official_dir)
+        cmd.extend(["--shots-official-dir", str(normalized_dir)])
     code, text, timed_out, log = run_logged("shots", cmd, out_dir, TIMEOUTS["shots"])
     if timed_out:
         return Result("FAIL", f"timeout after {TIMEOUTS['shots']}s", log)
@@ -816,6 +927,8 @@ def step_shots(args: argparse.Namespace, out_dir: Path) -> Result:
     if not match or not (out_dir / "shots.json").is_file():
         return Result("FAIL", clip(f"no usable shots.json ({first_error(text)})"), log)
     status, detail = match.groups()
+    if vp_note:
+        detail = f"{detail} ({vp_note})"
     return Result("FAIL" if code else "WARN" if status == "SEEDED" else status,
                   clip(f"SEEDED {detail}") if status == "SEEDED" else detail, log)
 
@@ -1199,7 +1312,29 @@ def selftest() -> None:
                 assert step_state(argparse.Namespace(), gd).status == "FAIL"  # no matrix_report.json
             finally:
                 BROKER_LOGS.clear()
-    print("selftest ok (build/icons/colors/spec_gate/resize parsers + step selection + heal gating + client restore + fail-fast + official cache)")
+        # normalize_shots_official_dir: nested more/, redundant trailing more/, relative & Windows paths
+        off_root = gd / "off_nested"
+        (off_root / "more" / "settings-accessibility").mkdir(parents=True)
+        (off_root / "more" / "settings-accessibility" / "settings-accessibility.png").write_bytes(b"png")
+        assert normalize_shots_official_dir(str(off_root), repo=gd, cwd=gd) == (off_root / "more").resolve()
+        assert normalize_shots_official_dir(r"off_nested\more\\", repo=gd, cwd=gd) == (off_root / "more").resolve()
+        off_flat = gd / "off_flat"
+        (off_flat / "settings-accessibility").mkdir(parents=True)
+        (off_flat / "settings-accessibility" / "settings-accessibility.png").write_bytes(b"png")
+        assert normalize_shots_official_dir(r"off_flat\more/", repo=gd, cwd=gd) == off_flat.resolve()
+        # ensure_shots_viewport: already 1280x800 vs auto-resize from 1280x792
+        vp_resizes: list[tuple[int, int]] = []
+        assert ensure_shots_viewport(1280, 800, probe_fn=lambda: {"viewport": [1280, 800]}, resize_fn=lambda w, h: vp_resizes.append((w, h))) == (True, "")
+        assert vp_resizes == []
+        frames = iter([{"viewport": [1280, 792]}, {"viewport": [1280, 800]}])
+        ok_vp, note_vp = ensure_shots_viewport(
+            1280, 800,
+            probe_fn=lambda: next(frames),
+            resize_fn=lambda w, h: vp_resizes.append((w, h)),
+            sleep_fn=lambda _s: None,
+        )
+        assert ok_vp and "1280x792->1280x800" in note_vp and vp_resizes == [(1280, 800)]
+    print("selftest ok (build/icons/colors/spec_gate/resize parsers + step selection + heal gating + client restore + fail-fast + official cache + shots dir/viewport)")
 
 
 # ---------------------------------------------------------------- CLI

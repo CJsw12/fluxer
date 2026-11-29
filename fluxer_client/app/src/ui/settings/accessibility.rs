@@ -130,11 +130,15 @@ fn render_accessibility_preview(view: &ClientView, theme: &Theme) -> impl IntoEl
         },
         theme,
     );
-    let time = format!(
-        "{} {}",
-        l10n::tr("Today at"),
-        crate::format::format_short_time(&chrono::Local::now())
-    );
+    let time = if crate::parity_probe::enabled() {
+        format!("{} 3:15 PM", l10n::tr("Today at"))
+    } else {
+        format!(
+            "{} {}",
+            l10n::tr("Today at"),
+            crate::format::format_short_time(&chrono::Local::now())
+        )
+    };
 
     div()
         .w_full()

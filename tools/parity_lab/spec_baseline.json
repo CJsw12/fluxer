@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "official_client": "Web 2026.1124.64728",
   "note": "Ignored deltas are pinned to reference-copy artifacts: the native titlebar wordmark width differs because the reference copy is named Fluxer Dev, and the channel header icon x differs because a join shift comes from the official-only update icon. Scene-set ignores use '<slug>|<flx>|<prop>' and are compared per slug after the set's own ignore list. The 'more' scene set keeps an empty max on purpose: it must be initialised with '--update --allow-raise' on a live run before its gate can pass.",
   "scenes": {
     "markdown": {

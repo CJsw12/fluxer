@@ -84,6 +84,8 @@ class Result:
     status: str  # PASS | FAIL | WARN | SKIP
     detail: str
     log: Path | None = None
+    first_status: str | None = None
+    can_heal: bool = True
 
 
 def clip(text: object, limit: int = DETAIL_MAX) -> str:
@@ -538,6 +540,9 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
 
     sys.path.insert(0, str(HERE))
     import rust_probe  # noqa: PLC0415  (module reads the IPC file only when called)
+    from compare import WEB_BUILD_RECAPTURE, _extract_web_build, check_version_warning, resolve_expected_web_build
+
+    build_failure = None
 
     inspect, fails, attempts = _poll_rust_precheck(
         lambda: rust_probe.send("probe_inspect", timeout=2.0),
@@ -579,6 +584,17 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
     elif not isinstance(state, dict):
         fails.append("mic_state.mjs printed no JSON")
     else:
+        try:
+            expected_build = resolve_expected_web_build()
+            actual_build = _extract_web_build(state.get("client_info"))
+            if not actual_build or check_version_warning(actual_build, expected_build):
+                build_failure = f"official web build mismatch: expected {expected_build}, got {actual_build or 'unavailable'}"
+                fails.insert(0, f"{build_failure}. {WEB_BUILD_RECAPTURE}")
+            else:
+                lines.append(f"official: {actual_build} matches spec_baseline.json")
+        except (OSError, ValueError) as error:
+            build_failure = str(error)
+            fails.insert(0, build_failure)
         if state.get("mic_on"):
             lines.append("official: mic on OK")
         else:
@@ -591,7 +607,7 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
     lines.extend(f"FAIL {msg}" for msg in fails)
     log.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="replace")
     if fails:
-        return Result("FAIL", clip("; ".join(fails)), log)
+        return Result("FAIL", clip("; ".join(fails)), log, can_heal=build_failure is None)
     return Result("PASS", "rust Online + member list 2, rust mic on, official mic+speaker on", log)
 
 
@@ -601,7 +617,7 @@ def heal_command() -> list[str]:
 
 def should_heal(args: argparse.Namespace, result: Result) -> bool:
     """A failing precheck is healed once, unless --no-heal is given."""
-    return result.status == "FAIL" and not getattr(args, "no_heal", False)
+    return result.status == "FAIL" and result.can_heal and not getattr(args, "no_heal", False)
 
 
 def run_heal(out_dir: Path) -> tuple[int | None, bool, Path]:
@@ -623,6 +639,7 @@ def step_precheck(args: argparse.Namespace, out_dir: Path) -> Result:
     status = "heal timeout" if timed_out else f"heal exit={code}"
     first_attempt = result.log.read_text(encoding="utf-8") if result.log else ""
     retry = _precheck_once(args, out_dir)
+    retry.first_status = result.status
     note = f"[verify_all] {status}; precheck after heal: {retry.status}\n"
     if retry.log and retry.log.is_file():
         with retry.log.open("a", encoding="utf-8", errors="replace") as handle:
@@ -1261,7 +1278,8 @@ def main(argv: list[str] | None = None) -> int:
         }
         results, durations = run_steps(args, steps, out_dir, static)
     rows = [
-        {"name": name, "status": result.status, "sec": round(durations.get(name, 0), 3)}
+        {"name": name, "status": result.status, "first_status": result.first_status or result.status,
+         "detail": result.detail, "sec": round(durations.get(name, 0), 3)}
         for name, result in results.items()
     ]
     longest = max(rows, key=lambda row: row["sec"])

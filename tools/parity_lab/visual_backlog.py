@@ -18,7 +18,7 @@ PARITY = ROOT / "target/parity-tmp"
 sys.path.insert(0, str(HERE))
 from compare import (
     _crop_metrics, _extract_web_build, _safe_flx_name, _shift_official, base, compare,
-    load_official, load_rust, sample_element_pixels,
+    load_official, load_rust, resolve_expected_web_build, sample_element_pixels,
 )
 from visual_masks import FLX, TEXT, bounds, build, crop_panel
 
@@ -145,13 +145,14 @@ def main():
     p.add_argument("--top", type=int, default=60)
     p.add_argument("--tol", type=int, default=2)
     p.add_argument("--min-area", type=int, default=400)
-    p.add_argument("--expected-web-build", default="Web 2026.1124")
+    p.add_argument("--expected-web-build")
     p.add_argument("--capture-official", action="store_true")
     p.add_argument("--selftest", action="store_true")
     args = p.parse_args()
     if args.selftest:
         selftest()
         return 0
+    expected_web_build = resolve_expected_web_build(args.expected_web_build)
     selected = SETS if args.scenes == "all" else args.scenes.split(",")
     if unknown := set(selected) - SETS.keys():
         p.error(f"unknown scene sets: {', '.join(sorted(unknown))}")
@@ -164,7 +165,7 @@ def main():
         if args.capture_official:
             cmd = ["node", str(HERE / "spec_official.mjs"), "--attach", "9334", "--scenes", str(definition),
                    "--out-dir", str(args.official_dir / name), "--viewport", "1280x800", "--scene-bundles",
-                   "--skip-captured", "--expected-web-build", args.expected_web_build]
+                   "--skip-captured", "--expected-web-build", expected_web_build]
             slugs = [d["slug"] for d in read(definition)
                      if (not only or d["slug"] in only) and d["slug"] not in STATE_CHANGING_SCENES]
             if slugs and subprocess.run([*cmd, "--only", ",".join(slugs)], timeout=840).returncode > 1:
@@ -185,7 +186,7 @@ def main():
             try:
                 m = read(meta)
                 build_version = m.get("build", "")
-                if build_version != args.expected_web_build and not build_version.startswith(args.expected_web_build + "."):
+                if build_version != expected_web_build and not build_version.startswith(expected_web_build + "."):
                     rec["status"] = "wrong_official_build"
                     needed.append(f"{name}/{slug}")
                     continue

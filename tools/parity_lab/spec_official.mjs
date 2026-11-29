@@ -14,7 +14,8 @@ import {Cdp, clientInfo, helpers, navigate, pageWsUrl, sleep} from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
-const DEFAULT_EXPECTED_WEB_BUILD = 'Web 2026.1120';
+const BASELINE_PATH = join(HERE, 'spec_baseline.json');
+const RECAPTURE = 'See docs/PARITY_LAB.md §10.1 to restore the pinned build or recapture for a new build.';
 const argv = process.argv.slice(2);
 const opts = {attach: null, out: null, viewport: null, hover: [], scenes: null, outDir: null, expectedWebBuild: null};
 for (let i = 0; i < argv.length; i++) {
@@ -38,13 +39,10 @@ if (!opts.attach || !(opts.out || (opts.scenes && opts.outDir))) {
 
 function resolveExpectedWebBuild() {
 	if (opts.expectedWebBuild) return opts.expectedWebBuild.trim();
-	try {
-		const baseline = JSON.parse(readFileSync(join(HERE, 'spec_baseline.json'), 'utf8'));
-		if (typeof baseline.official_client === 'string' && baseline.official_client.trim()) {
-			return baseline.official_client.trim();
-		}
-	} catch {}
-	return DEFAULT_EXPECTED_WEB_BUILD;
+	const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'));
+	const build = extractWebBuild(baseline.official_client);
+	if (!build) throw new Error(`Missing or invalid official_client in ${BASELINE_PATH}. ${RECAPTURE}`);
+	return build;
 }
 
 function extractWebBuild(info) {
@@ -56,15 +54,12 @@ function extractWebBuild(info) {
 function checkVersionWarning(clientInfoStr, expectedRaw) {
 	const actualWeb = extractWebBuild(clientInfoStr);
 	const expectedWeb = extractWebBuild(expectedRaw) ?? (expectedRaw ? `Web ${expectedRaw.replace(/^Web\s+/i, '').trim()}` : null);
-	if (!actualWeb || !expectedWeb) return null;
-	const exact = actualWeb.toLowerCase() === expectedWeb.toLowerCase();
-	const prefixMatch = !expectedWeb.slice(4).includes('.') ? false : actualWeb.toLowerCase().startsWith(`${expectedWeb.toLowerCase()}.`);
-	if (exact || prefixMatch) return null;
+	if (actualWeb === expectedWeb || actualWeb?.startsWith(`${expectedWeb}.`)) return null;
 	return {
 		expected: expectedWeb,
 		actual: actualWeb,
 		client_info: clientInfoStr,
-		message: `official web build mismatch: expected ${expectedWeb}, got ${actualWeb} (${clientInfoStr})`,
+		message: `official web build mismatch: expected ${expectedWeb}, got ${actualWeb ?? 'unavailable'} (${clientInfoStr ?? 'no client_info'}).`,
 	};
 }
 
@@ -413,8 +408,10 @@ async function runScenes() {
 	const scenes = allScenes.filter((sc) => !opts.only || opts.only.has(sc.slug));
 	if (!scenes.length || (opts.only && scenes.length !== opts.only.size)) throw new Error('unknown or empty scene selection');
 	const actualBuild = extractWebBuild(await clientInfo(cdp));
-	if (opts.bundles && (!opts.viewport || !actualBuild || checkVersionWarning(actualBuild, resolveExpectedWebBuild()))) {
-		throw new Error(`scene bundles require an explicit viewport and the expected build; live build: ${actualBuild}`);
+	if (opts.bundles && !opts.viewport) throw new Error('scene bundles require --viewport');
+	if (opts.bundles) {
+		const warning = checkVersionWarning(actualBuild, resolveExpectedWebBuild());
+		if (warning) throw new Error(`${warning.message} Baseline: ${BASELINE_PATH}. ${RECAPTURE}`);
 	}
 	if (opts.skipCaptured && !opts.bundles) throw new Error('--skip-captured requires --scene-bundles');
 	const {realClickExpr, realClick, pressKey, waitFor, clickText} = helpers(cdp);
@@ -573,9 +570,12 @@ async function runScenes() {
 				spec.scene = sc.slug;
 				rec.elements = spec.elements.length;
 				if (opts.bundles) {
-					const build = extractWebBuild(spec.client_info) ?? actualBuild;
-					if (build !== actualBuild || spec.viewport.join('x') !== opts.viewport || !spec.theme_class.split(/\s+/).includes(theme)) {
-						throw new Error('captured build, viewport, or theme changed');
+					const build = extractWebBuild(spec.client_info);
+					if (build !== actualBuild) {
+						throw new Error(`official web build changed during capture: expected ${actualBuild}, got ${build ?? 'unavailable'}. ${RECAPTURE}`);
+					}
+					if (spec.viewport.join('x') !== opts.viewport || !spec.theme_class.split(/\s+/).includes(theme)) {
+						throw new Error('captured viewport or theme changed');
 					}
 					const png = Buffer.from(screenshot.data, 'base64');
 					if (png.length < 24 || [png.readUInt32BE(16), png.readUInt32BE(20)].join('x') !== opts.viewport) {

@@ -21,7 +21,7 @@ from pathlib import Path
 
 SUFFIX = re.compile(r"--\d+$")
 WEB_BUILD_RE = re.compile(r"Web\s+(\d{4}\.\d+(?:\.\d+)?)", re.IGNORECASE)
-DEFAULT_EXPECTED_WEB_BUILD = "Web 2026.1120"
+WEB_BUILD_RECAPTURE = "See docs/PARITY_LAB.md §10.1 to restore the pinned build or recapture for a new build."
 
 
 def base(flx: str) -> str:
@@ -39,15 +39,10 @@ def resolve_expected_web_build(cli_expected: str | None = None) -> str:
     if cli_expected and cli_expected.strip():
         return cli_expected.strip()
     baseline = Path(__file__).resolve().with_name("spec_baseline.json")
-    if baseline.exists():
-        try:
-            data = json.loads(baseline.read_text(encoding="utf-8"))
-            oc = data.get("official_client")
-            if isinstance(oc, str) and oc.strip():
-                return oc.strip()
-        except Exception:
-            pass
-    return DEFAULT_EXPECTED_WEB_BUILD
+    build = _extract_web_build(json.loads(baseline.read_text(encoding="utf-8")).get("official_client"))
+    if build is None:
+        raise ValueError(f"Missing or invalid official_client in {baseline}. {WEB_BUILD_RECAPTURE}")
+    return build
 
 
 def check_version_warning(client_info: str | None, expected_raw: str | None) -> dict | None:

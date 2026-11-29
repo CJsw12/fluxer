@@ -72,6 +72,14 @@
 2. **Rust 클라이언트**: `dist/fluxer_client/fluxer_client.exe --no-os-integration`을 `FLUXER_PARITY_PROBE=1`과 시험 프로필용 `LOCALAPPDATA`로 실행한다. `SSL_CERT_FILE`은 설정하지 않는다(없는 파일을 가리키면 TLS가 실패해 `Reconnecting…`에서 멈춘다). 연결 확인은 `orca computer get-app-state --app fluxer_client --no-screenshot --query Status` → `Status: Online`.
 3. **공식 비교 앱**: 포터블 공식 데스크톱 사본을 `--remote-debugging-port=9334`로 실행한다(다크 테마, tester2). 자동 업데이트로 기준 빌드가 바뀌지 않도록 실행 전 환경변수 `FLUXER_DISABLE_MODULE_UPDATES=1`(PowerShell: `$env:FLUXER_DISABLE_MODULE_UPDATES = "1"`)을 설정한다. 사용자가 평소 쓰는 공식 앱(`%LOCALAPPDATA%\fluxer_desktop`)과 같은 이름(`Fluxer.exe`)이므로 경로로 구분하고, 개인 앱에는 절대 붙지 않는다.
 
+**M9.10 기준 버전 정합 (별도 배치)**. 현재 `main`과 `upstream/main`은 `3608a387c`다. 비교 앱에서 확인한 렌더러는 `Web 2026.1124.64728`이며, 같은 버전의 공식 데스크톱 릴리스 태그는 `ec2d6b2`를 가리킨다. 시험 서버의 배포 커밋은 배포 기록이나 이미지 다이제스트의 출처로 확인해야 한다. [공식 릴리스](https://github.com/fluxerapp/fluxer/releases/tag/fluxer-desktop-stable%402026.1124.64728)
+
+1. 기준으로 삼을 업스트림 SHA를 정하고 그 SHA에서 시험 서버 이미지와 비교 앱 렌더러를 확보한다. 같은 SHA의 배포 아티팩트가 없으면 해당 소스에서 빌드한다. 저장소 비교는 해당 SHA를 별도 체크아웃으로 고정하고, `main`은 `upstream/main`과 동기화한다.
+2. 현재 시험 환경을 보존하고 별도 시험 배포에서 서버 이미지 출처와 비교 앱의 `client_info`를 확인한다. `node tools/parity_lab/mic_state.mjs --attach 9334`로 렌더러의 전체 `Web` 버전을 읽는다.
+3. 기준을 교체할 때는 `tools/parity_lab/spec_baseline.json`의 `official_client`를 확인한 전체 버전으로 바꾼다. 새 출력 디렉터리에서 장면 세트별로 `node tools/parity_lab/spec_official.mjs --attach 9334 --viewport 1280x800 --scenes <장면 파일> --out-dir <새 디렉터리> --scene-bundles`를 실행한다. 공식 명세·상태 행렬·스크린샷을 전부 다시 캡처하고 검증한 뒤 기준을 교체한다. 현재 기준을 계속 쓸 때는 이 파일에 고정된 버전의 비교 앱을 다시 연다.
+
+- **shots 기준이 없는 HEAD**. 직전 통과 커밋의 깨끗한 기준을 `verify_all.py --shots-baseline <SHA>`로 지정한다. 새 기준을 만들 때는 현재 HEAD의 빌드를 실행한 깨끗한 체크아웃에서 `verify_all.py --only precheck,shots --refresh-shots`로 시드하고, 다시 실행해 비교 PASS를 확인한다. 첫 시드만 성공하면 `SEEDED` 경고가 나온다.
+
 - 세 프로세스는 에이전트 도구의 백그라운드 실행(최대 2시간)으로 띄우면 시간이 지나 강제 종료된다. `pwsh`의 `Start-Process`로 분리 실행한다. 클라이언트에 줄 `FLUXER_PARITY_PROBE`·`LOCALAPPDATA`는 같은 `pwsh` 세션에서 `$env:`로 설정한 뒤 실행하면 상속된다. SSH 키 경로에 공백이 있으면 인자에 따옴표를 넣어야 하며, 그렇지 않으면 터널이 조용히 바로 종료된다.
 
 ### 10.3 위임 방식

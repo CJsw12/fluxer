@@ -155,7 +155,7 @@ def run():
                 continue
             official_dir = PARITY / "official/1124/auto"
             cmd = ["node", str(HERE / "spec_official.mjs"), "--attach", "9334", "--viewport", "1280x800",
-                   "--expected-web-build", "Web 2026.1124", "--scenes", str(DEFINITION), "--scene-bundles",
+                   "--scenes", str(DEFINITION), "--scene-bundles",
                    "--skip-captured", "--out-dir", str(official_dir), "--only", ",".join(ready)]
             result = subprocess.run(cmd, timeout=480).returncode
             official = {r["slug"]: r for r in read(official_dir / "scenes.report.json")["scenes"]}

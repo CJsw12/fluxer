@@ -18,11 +18,12 @@ PARITY = ROOT / "target/parity-tmp"
 sys.path.insert(0, str(HERE))
 from compare import _crop_metrics, _safe_flx_name
 import rust_probe as rp
-from spec_delta import BASE_LINK, _exec_rust_action, _flx_set
+from spec_delta import BASE_LINK, _exec_rust_action, _flx_set, tooltip_visible
 from visual_masks import FLX, TEXT, bounds, build, crop_panel
 
 SIZE = (1280, 800)
 MUTE = "app.user-area.user-area-inner.control-button.mute"
+CHANNEL_HEADER = "channel.channel-header.header-wrapper"
 SIDEBAR = "app.settings-modal-layout.settings-modal-desktop-sidebar.desktop-sidebar"
 
 
@@ -70,9 +71,17 @@ def capture(scene, folder):
     if not any("hover" in act for act in scene["rust"]):
         # The route may replace the hit-test tree after the initial deep-link acknowledgement.
         parked = rp.send("probe_hover", x=-1.0, y=-1.0)
-        if not parked.get("ok"):
+        if not parked.get("ok") or parked.get("at") != [-1.0, -1.0]:
             raise RuntimeError(f"could not clear hover before capture: {parked}")
-        frame = rp.send("probe_inspect")
+        frame = rp.inspect_until(lambda f: not tooltip_visible(f), 1.5)
+        if not frame.get("ok") or tooltip_visible(frame):
+            raise RuntimeError("hover tooltip remained after parking the pointer")
+    if not any("key" in act or "click" in act for act in scene["rust"]):
+        a11y = frame.get("a11y") or {}
+        if not {"gpui_focus", "active_descendant_focus"} <= a11y.keys():
+            raise RuntimeError("could not inspect scene focus before capture")
+        if a11y["gpui_focus"] is not None or a11y["active_descendant_focus"] is not None:
+            raise RuntimeError("unexpected focus before capture")
     png = folder / f"{slug}.png"
     response = rp.shot(png)
     if not response.get("ok"):
@@ -208,7 +217,8 @@ def selftest():
     assert outcome([compare_scene(scene, after, before, set(), official)])[0] == "FAIL"
     assert outcome([compare_scene(scene, before, after, set())])[0] == "FAIL"
     assert outcome([scene_delta({**scene, "masks": [row["rect"]]}, (a, [row]), (b, [row]), set())])[0] == "PASS"
-    frame = {"ok": True, "elements": [{"flx": SIDEBAR}]}
+    frame = {"ok": True, "elements": [{"flx": SIDEBAR}],
+             "a11y": {"gpui_focus": None, "active_descendant_focus": None}}
     events = []
 
     def shot(path):
@@ -220,7 +230,7 @@ def selftest():
 
     def send(action, **fields):
         events.append((action, fields))
-        return frame
+        return {"ok": True, "at": [fields["x"], fields["y"]]} if action == "probe_hover" else frame
 
     def inspect_until(ready, _timeout):
         assert ready(frame)
@@ -233,7 +243,7 @@ def selftest():
     ):
         capture({**scene, "rust": [], "wait_ms": 0}, Path(folder))
     assert events[-4:] == [
-        "ready", ("probe_hover", {"x": -1.0, "y": -1.0}), ("probe_inspect", {}), "shot",
+        "ready", ("probe_hover", {"x": -1.0, "y": -1.0}), "ready", "shot",
     ]
     print("shot_regress selftest PASS")
 
@@ -282,6 +292,9 @@ def main():
     try:
         rp.send("probe_resize", w=SIZE[0], h=SIZE[1])
         restore()
+        # The channel deep link can leave the composer focused after restart.
+        if not rp.send("probe_click", flx=CHANNEL_HEADER).get("ok"):
+            raise RuntimeError("could not clear channel focus before screenshots")
         for scene in scenes:
             slug = scene["slug"]
             try:
@@ -345,7 +358,10 @@ def main():
         metrics = f"{mae['before']:.6f}→{mae['after']:.6f}" if mae else "unavailable"
         detail += f" {entry['scene']}={entry['status']}(official MAE {metrics})"
     if status == "SEEDED":
-        detail += " (WIP captured; seed from clean HEAD)" if dirty else f" (captured to {output.name})"
+        if args.refresh_shots and not dirty:
+            detail += f" (refreshed {output.name}); rerun to compare"
+        else:
+            detail += " (no comparison; use --shots-baseline REF or seed clean HEAD and rerun)"
     print(f"SHOTS {status} {detail}")
     return int(status == "FAIL")
 

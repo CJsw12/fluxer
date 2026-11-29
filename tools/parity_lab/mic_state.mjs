@@ -3,12 +3,12 @@
 //
 //   node tools/parity_lab/mic_state.mjs [--attach 9334]
 //
-// Prints {"official": [aria-label...], "mic_on": bool, "speaker_on": bool} and exits 0.
+// Prints mic/speaker state and the official client build as JSON.
 // mic_on is true when the user-area control still offers "Mute microphone" (i.e. the mic is not
 // muted); speaker_on is true when it offers "Deafen yourself". Exits 2 when the CDP endpoint is
 // not reachable within 15 s. Never clicks, types or writes anything.
 
-import {Cdp, pageWsUrl} from './lib.mjs';
+import {Cdp, clientInfo, pageWsUrl} from './lib.mjs';
 
 const SEL = '[data-flx^="app.user-area.user-area-inner.control-button"]';
 const MIC_LABEL = 'Mute microphone';
@@ -62,6 +62,7 @@ try {
 	console.log(
 		JSON.stringify({
 			official,
+			client_info: await withDeadline(clientInfo(cdp), 'client info query'),
 			mic_on: official.includes(MIC_LABEL),
 			speaker_on: official.includes(SPEAKER_LABEL),
 		}),

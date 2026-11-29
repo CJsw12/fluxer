@@ -72,8 +72,8 @@
           "missing": 0
         },
         "settings-accessibility": {
-          "deltas": 13,
-          "missing": 23
+          "deltas": 12,
+          "missing": 14
         },
         "settings-advanced": {
           "deltas": 5,
@@ -124,7 +124,7 @@
           "missing": 1
         },
         "settings-windows": {
-          "deltas": 11,
+          "deltas": 5,
           "missing": 1
         }
       },

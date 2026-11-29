@@ -31,6 +31,7 @@ pub(super) fn render_sidebar_tab(
     selected: bool,
     active_section: Option<&'static str>,
     show_sections: bool,
+    collapsed: bool,
     attention: bool,
     theme: &Theme,
     cx: &mut Context<ClientView>,
@@ -43,7 +44,7 @@ pub(super) fn render_sidebar_tab(
     let sub_idle_text = theme.text_tertiary;
     let hover_bg = theme.hover_bg;
     let has_sections = sections.len() > 1;
-    let has_tree = selected && show_sections && has_sections;
+    let has_tree = selected && show_sections && has_sections && !collapsed;
 
     let item_btn = div()
         .id(sel_id)
@@ -68,7 +69,7 @@ pub(super) fn render_sidebar_tab(
         })
         .flx("app.settings-modal-layout.settings-modal-sidebar-item.button")
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.select_settings_tab(tab, cx);
+            this.click_settings_tab(tab, cx);
         }))
         .child(
             div()
@@ -633,6 +634,7 @@ pub(super) fn render_sidebar(
                                                             modal.active_tab == tab,
                                                             modal.active_section,
                                                             show_sections,
+                                                            modal.active_tab == tab && modal.tree_collapsed,
                                                             tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
                                                             theme,
                                                             cx,
@@ -668,6 +670,7 @@ pub(super) fn render_sidebar(
                                                             modal.active_tab == tab,
                                                             modal.active_section,
                                                             show_sections,
+                                                            modal.active_tab == tab && modal.tree_collapsed,
                                                             tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
                                                             theme,
                                                             cx,
@@ -703,6 +706,7 @@ pub(super) fn render_sidebar(
                                                             modal.active_tab == tab,
                                                             modal.active_section,
                                                             show_sections,
+                                                            modal.active_tab == tab && modal.tree_collapsed,
                                                             tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
                                                             theme,
                                                             cx,

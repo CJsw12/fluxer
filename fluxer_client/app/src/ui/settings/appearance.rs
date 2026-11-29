@@ -309,7 +309,7 @@ pub(super) fn render_theme_swatch(
         .into_any_element()
 }
 
-fn appearance_section(first: bool, title: String, content: AnyElement, theme: &Theme) -> AnyElement {
+pub(super) fn appearance_section(first: bool, title: String, content: AnyElement, theme: &Theme) -> AnyElement {
     let base = div()
         .w_full()
         .flex()

@@ -88,15 +88,15 @@
           "missing": 2
         },
         "settings-chat": {
-          "deltas": 4,
-          "missing": 12
+          "deltas": 0,
+          "missing": 0
         },
         "settings-connections": {
           "deltas": 16,
           "missing": 2
         },
         "settings-keybinds": {
-          "deltas": 292,
+          "deltas": 74,
           "missing": 0
         },
         "settings-language": {

@@ -540,7 +540,7 @@ pub(super) fn settings_switch_row(
                         .line_height(px(form_switch_css::LABEL_LINE_HEIGHT))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.foreground)
-                        .when(disabled, |d| d.opacity(0.5))
+                        // Official `.label.disabled` only sets `cursor: not-allowed`; the label is not faded.
                         .flx("ui.form.switch.label")
                         .child(label.clone()),
                 )

@@ -415,6 +415,8 @@ impl SettingsTab {
 pub struct SettingsModal {
     pub active_tab: SettingsTab,
     pub active_section: Option<&'static str>,
+    /// Official `toggleOnSelectedClick`: clicking the selected sidebar tab collapses its section tree.
+    pub tree_collapsed: bool,
     pub confirm_logout: bool,
     pub search: Entity<InputState>,
     pub passkey_name: Entity<InputState>,
@@ -524,6 +526,7 @@ impl ClientView {
         self.overlay = Overlay::Settings(SettingsModal {
             active_tab: default_tab,
             active_section: default_section,
+            tree_collapsed: false,
             confirm_logout: false,
             search,
             passkey_name,
@@ -609,9 +612,25 @@ impl ClientView {
         }
     }
 
+    /// Sidebar click: the selected tab toggles its section tree (official `SettingsModalSidebarItem`),
+    /// any other tab is selected and expanded.
+    pub(crate) fn click_settings_tab(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
+        if let Overlay::Settings(modal) = &mut self.overlay
+            && modal.active_tab == tab
+            && tab != SettingsTab::Profile
+            && tab.sections().len() > 1
+        {
+            modal.tree_collapsed = !modal.tree_collapsed;
+            cx.notify();
+            return;
+        }
+        self.select_settings_tab(tab, cx);
+    }
+
     pub(crate) fn select_settings_tab(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
         if let Overlay::Settings(modal) = &mut self.overlay {
             modal.active_tab = tab;
+            modal.tree_collapsed = false;
             modal.active_section = tab.sections().first().map(|(id, _)| *id);
             // Official sidebar scrolls the clicked item into view ("nearest");
             // offsets measured from the official 1124 spec (nav-list top = 179 - scroll).
@@ -654,6 +673,7 @@ impl ClientView {
     ) {
         if let Overlay::Settings(modal) = &mut self.overlay {
             modal.active_tab = tab;
+            modal.tree_collapsed = false;
             modal.active_section = Some(section_id);
             // The Advanced tab is one long page (`#<sectionId>` anchors in the official app):
             // the sidebar tree scrolls the clicked category to the top of the pane.

@@ -97,7 +97,8 @@ pub(super) fn render_messages_media_tab(
     let spoilers = div()
         .flex()
         .flex_col()
-        .gap(px(6.))
+        // Official radio rows are 52.59px (GPUI rounds the 19.6px description up to 53px); 5px keeps the group at 169.78px.
+        .gap(px(5.))
         .children(
             spoiler_options
                 .into_iter()
@@ -121,20 +122,8 @@ pub(super) fn render_messages_media_tab(
                     )
                 }),
         );
-    let group = |title: &'static str, body: AnyElement| {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(l10n::tr(title)),
-            )
-            .child(body)
-    };
-    let media_display_group = |body: AnyElement, theme: &Theme| {
+    // `SettingsTabSection`: title row (22px, `h4` 15/600) + 12px gap + `pt 8` body.
+    let subsection = |title: &'static str, body_flx: &'static str, body: AnyElement, theme: &Theme| {
         div()
             .flex()
             .flex_col()
@@ -163,7 +152,7 @@ pub(super) fn render_messages_media_tab(
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme.foreground)
                                     .flx("app.settings-tab-layout.settings-tab-section.h4")
-                                    .child(l10n::tr("Media display")),
+                                    .child(l10n::tr(title)),
                             ),
                     ),
             )
@@ -173,41 +162,44 @@ pub(super) fn render_messages_media_tab(
                     .flex()
                     .flex_col()
                     .flx("app.settings-tab-layout.settings-tab-section.div--2")
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flx("user.chat-settings-tab.display-tab.display-tab-content.section-content")
-                            .child(body),
-                    ),
+                    .child(div().flex().flex_col().flx(body_flx).child(body)),
             )
     };
+    let display = div()
+        .flex()
+        .flex_col()
+        .gap(px(20.))
+        .child(subsection(
+            "Media display",
+            "user.chat-settings-tab.display-tab.display-tab-content.section-content",
+            media,
+            theme,
+        ))
+        .child(subsection(
+            "Link previews",
+            "user.chat-settings-tab.display-tab.display-tab-content.section-content--2",
+            embeds.into_any_element(),
+            theme,
+        ))
+        .child(subsection(
+            "Reactions",
+            "user.chat-settings-tab.display-tab.display-tab-content.section-content--3",
+            reactions.into_any_element(),
+            theme,
+        ))
+        .child(subsection(
+            "Spoiler content",
+            "user.chat-settings-tab.display-tab.display-tab-content.radio-section",
+            spoilers.into_any_element(),
+            theme,
+        ))
+        .into_any_element();
     div()
         .debug_selector(|| "settings-chat-display".to_owned())
         .flex()
         .flex_col()
-        .gap(px(16.))
-        .child(section_heading(l10n::tr("Display"), theme))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(20.))
-                .child(media_display_group(media, theme))
-                .child(group("Link previews", embeds.into_any_element()))
-                .child(group("Reactions", reactions.into_any_element()))
-                .child(group("Spoiler content", spoilers.into_any_element()))
-                .child(
-                    div()
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .pt_6()
-                        .flex()
-                        .flex_col()
-                        .gap_4()
-                        .child(section_heading(l10n::tr("Input"), theme))
-                        .child(emoticons),
-                ),
-        )
+        .gap(px(20.))
+        .child(super::appearance::appearance_section(true, l10n::tr("Display"), display, theme))
+        .child(super::appearance::appearance_section(false, l10n::tr("Input"), emoticons.into_any_element(), theme))
         .into_any_element()
 }

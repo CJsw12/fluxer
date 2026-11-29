@@ -80,22 +80,39 @@ def parse_usage() -> tuple[str, dict]:
     if not USAGE_SCRIPT.exists():
         return "usage.py not found", {}
     rc, out = run_cmd([sys.executable, "-I", str(USAGE_SCRIPT)], timeout=25)
+    def uncertain(text: str) -> list[str]:
+        result = []
+        for name in ("Codex", "Claude"):
+            line = next((s for s in text.splitlines() if s.startswith(name)), "")
+            age = re.search(r"as of (\d+)m ago", line)
+            if not age or int(age.group(1)) > 15 or len(re.findall(r"reset \d\d-\d\d \d\d:\d\d", line)) < 2:
+                result.append(name.lower())
+        return result
+
+    if uncertain(out):
+        rc, out = run_cmd([sys.executable, "-I", str(USAGE_SCRIPT)], timeout=25)
     info: dict = {}
+    info["uncertain"] = uncertain(out)
     m_cw = re.search(r"Codex\s*:.*?week\s+(\d+)%\s+left", out)
     m_c5 = re.search(r"Codex\s*:.*?5h\s+(\d+)%\s+left", out)
     m_gw = re.search(r"Gemini Models Weekly Limit Remaining\s+(\d+)%\s*(\S+)?", out)
     m_g5 = re.search(r"Gemini Models Five Hour Limit Remaining\s+(\d+)%\s*(\S+)?", out)
-    m_clw = re.search(r"Claude\s*:.*?week\s+(\d+)%\s+left", out)
-    m_cl5 = re.search(r"Claude\s*:.*?5h\s+(\d+)%\s+left", out)
+    m_clw = re.search(r"Claude\s*:.*?seven_day\s+(\d+)%\s+left", out)
+    m_cl5 = re.search(r"Claude\s*:.*?five_hour\s+(\d+)%\s+left", out)
     if m_cw:
         info["codex_week"] = int(m_cw.group(1))
     if m_c5:
         info["codex_5h"] = int(m_c5.group(1))
+    if m_clw:
+        info["claude_week"] = int(m_clw.group(1))
+    if m_cl5:
+        info["claude_5h"] = int(m_cl5.group(1))
     # usage.py reads the newest Codex session snapshot, which stays at the old
     # (exhausted) value until a new Codex session runs. A window whose reset
     # time has passed is full again.
-    for key, label in (("codex_5h", "5h"), ("codex_week", "week")):
-        m = re.search(rf"Codex\s*:.*?{label}\s+\d+%\s+left\s+\(reset\s+(\d\d)-(\d\d)\s+(\d\d):(\d\d)\)", out)
+    for provider, key, label in (("Codex", "codex_5h", "5h"), ("Codex", "codex_week", "week"),
+                                 ("Claude", "claude_5h", "five_hour"), ("Claude", "claude_week", "seven_day")):
+        m = re.search(rf"{provider}\s*:.*?{label}\s+\d+%\s+left\s+\(reset\s+(\d\d)-(\d\d)\s+(\d\d):(\d\d)\)", out)
         if not m:
             continue
         local_now = dt.datetime.now().astimezone()
@@ -117,10 +134,9 @@ def parse_usage() -> tuple[str, dict]:
         info["gemini_5h"] = int(m_g5.group(1))
         if m_g5.group(2) and m_g5.group(2)[:4].isdigit():
             info["gemini_5h_reset"] = m_g5.group(2)
-    if m_clw:
-        info["claude_week"] = int(m_clw.group(1))
-    if m_cl5:
-        info["claude_5h"] = int(m_cl5.group(1))
+    if "codex" in info["uncertain"]:
+        info.pop("codex_week", None)
+        info.pop("codex_5h", None)
     return out, info
 
 
@@ -184,26 +200,17 @@ def earliest_reset(u: dict, blocked: dict | None = None) -> str:
     """Earliest UTC time at which Codex or Gemini should have headroom again."""
     if blocked is None:
         blocked = load_blocked_providers()
-    times: list[dt.datetime] = []
-    t = parse_iso(blocked.get("codex"))
-    if t:
-        times.append(t)
-    elif min(u.get("codex_week", -1), u.get("codex_5h", -1)) <= CREDIT_FLOOR:
-        key = "codex_week_reset" if u.get("codex_week", -1) <= CREDIT_FLOOR else "codex_5h_reset"
-        times.append(parse_iso(u.get(key)) or now_utc() + dt.timedelta(hours=1))
-    t = parse_iso(blocked.get("antigravity"))
-    if t:
-        times.append(t)
-    elif u.get("gemini_week", -1) <= CREDIT_FLOOR:
-        t = parse_iso(u.get("gemini_week_reset"))
-        if t:
-            times.append(t)
-    elif u.get("gemini_5h", -1) <= CREDIT_FLOOR:
-        t = parse_iso(u.get("gemini_5h_reset"))
-        if t:
-            times.append(t)
-    future = [x for x in times if x > now_utc()]
-    return iso_utc(min(future)) if future else ""
+    now = now_utc()
+    fallback = now + dt.timedelta(hours=1)
+    times = []
+    for agent, provider in (("codex", "codex"), ("antigravity", "gemini")):
+        limits = [parse_iso(u.get(f"{provider}_{period}_reset")) or fallback
+                  for period in ("week", "5h") if u.get(f"{provider}_{period}", -1) <= CREDIT_FLOOR]
+        until = parse_iso(blocked.get(agent))
+        if until and until > now:
+            limits.append(until)
+        times.append(max([now, *limits]))
+    return iso_utc(min(times))
 
 
 def should_rotate(state: dict, u: dict) -> tuple[bool, list[str]]:
@@ -220,11 +227,18 @@ def should_rotate(state: dict, u: dict) -> tuple[bool, list[str]]:
 
 def recommend_agent(u: dict) -> str:
     ag, mod, eff, why = pick_best_director(u)
+    uncertainty = f"; 불확실: {', '.join(u['uncertain'])}" if u.get("uncertain") else ""
     if not ag:
-        return f"WORKER RECOMMEND: NONE ({why}) -> run `director_ctl.py pause` and stop this session"
+        return f"WORKER RECOMMEND: NONE ({why}{uncertainty}) -> run `director_ctl.py pause` and stop this session"
     cw, c5 = u.get("codex_week", -1), u.get("codex_5h", -1)
     gw, g5 = u.get("gemini_week", -1), u.get("gemini_5h", -1)
-    return f"WORKER RECOMMEND: {ag} / {mod} {eff} ({why}; Codex 5h={c5}% wk={cw}%, Gemini 5h={g5}% wk={gw}%)"
+    return f"WORKER RECOMMEND: {ag} / {mod} {eff} ({why}; Codex 5h={c5}% wk={cw}%, Gemini 5h={g5}% wk={gw}%{uncertainty})"
+
+
+def claude_score(u: dict) -> int:
+    if "claude" in u.get("uncertain", []):
+        return -1
+    return min(u.get("claude_week", -1), u.get("claude_5h", -1))
 
 
 def check_active_worker(state: dict) -> str:
@@ -272,6 +286,7 @@ def cmd_boot(_args: argparse.Namespace) -> int:
 
     _, u = parse_usage()
     print(f"\n=== CREDITS ===\n{recommend_agent(u)}")
+    print(f"Claude: 5h={u.get('claude_5h', '?')}% (reset {u.get('claude_5h_reset', '?')}), week={u.get('claude_week', '?')}% (reset {u.get('claude_week_reset', '?')})")
 
     pp = state.get("pre_pipelined") or {}
     if pp:
@@ -341,6 +356,15 @@ def cmd_start(args: argparse.Namespace) -> int:
     if not spec_path.exists():
         print(f"ERROR: spec file missing: {spec_path}")
         return 2
+
+    if not getattr(args, "skip_precheck", False):
+        rc, output = run_cmd([sys.executable, "-I", "tools/parity_lab/verify_all.py", "--only", "precheck"], timeout=300)
+        if rc:
+            last = output.splitlines()[-1] if output.splitlines() else f"exit {rc}"
+            state["blocker"] = f"precheck: {last}"
+            save_state(state)
+            print(f"ERROR: {state['blocker']}")
+            return 4
 
     _, u = parse_usage()
     print(recommend_agent(u))
@@ -516,6 +540,8 @@ def cmd_rotate(args: argparse.Namespace) -> int:
 
     _, u = parse_usage()
     worker_ag, _, _, why = pick_best_director(u)
+    if claude_score(u) <= CREDIT_FLOOR:
+        return cmd_pause(argparse.Namespace(reason=f"Claude quota unavailable ({claude_score(u)}%)", dry_run=args.dry_run))
     if not worker_ag:
         print(f"NO WORKER PROVIDER: {why}")
         return cmd_pause(argparse.Namespace(reason=why, dry_run=args.dry_run))
@@ -757,13 +783,19 @@ def ensure_watchdogs(dry_run: bool = False) -> list[str]:
 def cmd_pause(args: argparse.Namespace) -> int:
     state = load_state()
     _, u = parse_usage()
-    resume = earliest_reset(u) or iso_utc(now_utc() + dt.timedelta(hours=1))
+    worker = parse_iso(earliest_reset(u)) if not pick_best_director(u)[0] else now_utc()
+    fallback = now_utc() + dt.timedelta(hours=1)
+    claude = [parse_iso(u.get(f"claude_{period}_reset")) or fallback
+              for period in ("week", "5h") if u.get(f"claude_{period}", -1) <= CREDIT_FLOOR]
+    if "claude" in u.get("uncertain", []):
+        claude.append(fallback)
+    resume = iso_utc(max([worker or fallback, *claude]))
     state["paused"] = {"since": iso_utc(), "resume_after": resume, "reason": getattr(args, "reason", "") or "quota"}
     if not args.dry_run:
         save_state(state)
     for m in ensure_watchdogs(args.dry_run):
         print(m)
-    print(f"PAUSED until >= {resume}. The watchdog starts the next Claude Director once Codex or Gemini has quota,")
+    print(f"PAUSED until >= {resume}. The watchdog starts the next Claude Director once Claude and Codex or Gemini have quota,")
     print("which closes this tab on boot when it is a terminal. STOP THIS SESSION NOW.")
     return 0
 
@@ -846,6 +878,9 @@ def cmd_resume_check(args: argparse.Namespace) -> int:
     if not best:
         print("skip: no worker provider (Codex/Gemini) has quota")
         return 1
+    if claude_score(u) <= CREDIT_FLOOR:
+        print(f"skip: Claude weekly/5h quota unavailable or uncertain ({claude_score(u)}%)")
+        return 1
     agent, model, effort, _ = DIRECTOR
     if not paused:
         paused = {"since": iso_utc(), "reason": f"stale director state ({age:.0f}m)"}
@@ -905,10 +940,39 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
     past = (dt.datetime.now().astimezone() - dt.timedelta(hours=2)).strftime("%m-%d %H:%M")
     fut = (dt.datetime.now().astimezone() + dt.timedelta(days=3)).strftime("%m-%d %H:%M")
     with patch.object(sys.modules[__name__], "run_cmd",
-                      return_value=(0, f"Codex   : 5h 2% left (reset {past}), week 40% left (reset {fut})")), \
+                      return_value=(0, f"Codex   : 5h 2% left (reset {past}), week 40% left (reset {fut}) [as of 0m ago]\nClaude  : five_hour 3% left (reset {past}), seven_day 9% left (reset {fut}) [as of 0m ago]")), \
             patch.object(USAGE_SCRIPT.__class__, "exists", return_value=True):
         _, cu = parse_usage()
     assert cu["codex_5h"] == 100 and cu["codex_week"] == 40, cu
+    assert cu["claude_5h"] == 100 and cu["claude_week"] == 9, cu
+    stale = f"Codex   : 5h 100% left (reset ?), week 40% left (reset {fut}) [as of 31m ago]\nClaude  : five_hour 90% left (reset {fut}), seven_day 90% left (reset {fut}) [as of 0m ago]"
+    with patch.object(sys.modules[__name__], "run_cmd", return_value=(0, stale)) as run, \
+            patch.object(USAGE_SCRIPT.__class__, "exists", return_value=True):
+        _, cu = parse_usage()
+    assert run.call_count == 2 and "codex" in cu["uncertain"] and "codex_5h" not in cu
+    with patch.object(sys.modules[__name__], "load_state", return_value={}), \
+            patch.object(sys.modules[__name__], "save_state") as save, \
+            patch.object(sys.modules[__name__], "run_cmd", side_effect=[(0, ""), (1, "precheck FAIL: offline")]) as run, \
+            redirect_stdout(StringIO()):
+        assert cmd_start(argparse.Namespace(spec="tools/agents/director_ctl.py")) == 4
+        assert run.call_count == 2 and "offline" in save.call_args.args[0]["blocker"]
+    exhausted = {"codex_week": 90, "codex_5h": 90, "claude_week": 9, "claude_5h": 90}
+    with patch.object(sys.modules[__name__], "load_state", return_value={"paused": {"reason": "quota"}}), \
+            patch.object(sys.modules[__name__], "sweep_idle_tabs", return_value=[]), \
+            patch.object(sys.modules[__name__], "parse_usage", return_value=("", exhausted)), \
+            patch.object(sys.modules[__name__], "load_blocked_providers", return_value={}), \
+            patch.object(sys.modules[__name__], "save_state") as save, redirect_stdout(StringIO()):
+        assert cmd_resume_check(argparse.Namespace()) == 1
+        save.assert_not_called()
+    with patch.object(sys.modules[__name__], "load_state", return_value={}), \
+            patch.object(sys.modules[__name__], "parse_usage", return_value=("", exhausted)), \
+            patch.object(sys.modules[__name__], "load_blocked_providers", return_value={}), \
+            patch.object(sys.modules[__name__], "cmd_pause", return_value=0) as pause, redirect_stdout(StringIO()):
+        assert cmd_rotate(argparse.Namespace(force=True, dry_run=True)) == 0
+        pause.assert_called_once()
+    both = {"codex_week": 5, "codex_5h": 5, "codex_week_reset": later, "codex_5h_reset": soon,
+            "gemini_week": 5, "gemini_5h": 90, "gemini_week_reset": later}
+    assert earliest_reset(both, {}) == later
     rot3, _ = should_rotate({"batches_in_current_session": 0, "current_director": {"agent": "claude"}}, {})
     assert rot3 is False
     rot4, _ = should_rotate({"batches_in_current_session": 0, "current_director": {"agent": "codex"}}, {})
@@ -935,6 +999,7 @@ def main() -> int:
     p_st.add_argument("--spec", required=True)
     p_st.add_argument("--result", required=True)
     p_st.add_argument("--resume-wip", action="store_true", help="allow a dirty tree when the spec resumes uncommitted WIP")
+    p_st.add_argument("--skip-precheck", action="store_true", help="skip precheck only for tool/environment recovery batches")
     p_fn = sub.add_parser("finish", help="Audit completed worker and output retro/alerts")
     p_fn.add_argument("--result", default="")
     p_fn.add_argument("--dry-run", action="store_true")

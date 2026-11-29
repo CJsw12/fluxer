@@ -1,6 +1,20 @@
 use super::*;
 
 use crate::css_generated::form_switch as form_switch_css;
+use crate::ui::radio_group::{RadioOption, radio_group, radio_option};
+
+/// A disabled `FormSwitch` fades the whole root (`opacity: 0.5`); GPUI would show the track through
+/// a translucent thumb, so the faded color is composited over the page background instead.
+fn faded_over(color: Hsla, background: Hsla) -> Hsla {
+    let (color, background) = (color.to_rgb(), background.to_rgb());
+    gpui_kit::Rgba {
+        r: (color.r + background.r) / 2.,
+        g: (color.g + background.g) / 2.,
+        b: (color.b + background.b) / 2.,
+        a: 1.,
+    }
+    .into()
+}
 
 fn windows_switch_row(
     id: &'static str,
@@ -13,6 +27,17 @@ fn windows_switch_row(
     on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    let (thumb_bg, icon_color) = {
+        let icon_color = if checked { theme.brand } else { theme.switch_off };
+        if disabled {
+            (
+                faded_over(theme.on_fill, theme.background_secondary),
+                faded_over(icon_color, theme.background_secondary),
+            )
+        } else {
+            (theme.on_fill, icon_color)
+        }
+    };
     div()
         .w_full()
         .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
@@ -69,19 +94,14 @@ fn windows_switch_row(
                         .w(px(form_switch_css::SWITCH_THUMB_WIDTH))
                         .h(px(form_switch_css::SWITCH_THUMB_HEIGHT))
                         .rounded(px(form_switch_css::SWITCH_THUMB_BORDER_RADIUS))
-                        .bg(theme.on_fill)
+                        .bg(thumb_bg)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when(disabled, |thumb| thumb.opacity(0.5))
                         .child(
                             Icon::new(if checked { AppIcon::Check } else { AppIcon::X })
                                 .size(if checked { px(12.) } else { px(10.) })
-                                .text_color(if checked {
-                                    theme.brand
-                                } else {
-                                    theme.muted_foreground
-                                }),
+                                .text_color(icon_color),
                         ),
                 ),
         )
@@ -193,35 +213,57 @@ pub(super) fn render_windows_app_tab(
         ),
     ];
 
-    let tray_icon_color = div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(l10n::tr("Match the taskbar")),
-                )
-                .child(div().text_color(theme.muted_foreground).child(l10n::tr(
-                    "Pick white or black from the color of your taskbar or panel.",
-                ))),
-        )
-        .child(div().flex_none().child(l10n::tr("Auto")));
+    // TODO(backlog): Persist the tray icon color and the colored tray icon; the selection is display-only.
+    let colored_tray = false;
+    let tray_icon_color = radio_group([
+        radio_option(
+            RadioOption {
+                id: "settings-tray-color-auto",
+                title: "Match the taskbar",
+                description: Some("Pick white or black from the color of your taskbar or panel."),
+                selected: true,
+                disabled: colored_tray,
+            },
+            theme,
+            |_, _, _, _| {},
+            cx,
+        ),
+        radio_option(
+            RadioOption {
+                id: "settings-tray-color-white",
+                title: "White",
+                description: None,
+                selected: false,
+                disabled: colored_tray,
+            },
+            theme,
+            |_, _, _, _| {},
+            cx,
+        ),
+        radio_option(
+            RadioOption {
+                id: "settings-tray-color-black",
+                title: "Black",
+                description: None,
+                selected: false,
+                disabled: colored_tray,
+            },
+            theme,
+            |_, _, _, _| {},
+            cx,
+        ),
+    ]);
+    let tray_icon_notice = colored_tray.then_some("Turn off the colored tray icon to choose a color here.");
 
     div()
         .debug_selector(|| "settings-windows-app-tab".to_owned())
         .flex()
         .flex_col()
         .gap(px(20.))
-        .child(windows_section("Desktop window", rows, false, theme))
+        .child(windows_section("Desktop window", None, rows, false, theme))
         .child(windows_section(
             "Tray icon color",
+            tray_icon_notice,
             [tray_icon_color],
             true,
             theme,
@@ -231,6 +273,7 @@ pub(super) fn render_windows_app_tab(
 
 fn windows_section<E: IntoElement>(
     title: &str,
+    description: Option<&str>,
     rows: impl IntoIterator<Item = E>,
     separated: bool,
     theme: &Theme,
@@ -262,7 +305,17 @@ fn windows_section<E: IntoElement>(
                                 .flx("app.settings-section.section-title")
                                 .child(l10n::tr(title)),
                         ),
-                ),
+                )
+                .when_some(description, |header, text| {
+                    header.child(
+                        div()
+                            .text_size(px(14.))
+                            .line_height(px(18.9))
+                            .text_color(theme.text_secondary)
+                            .flx("app.settings-section.section-description")
+                            .child(l10n::tr(text)),
+                    )
+                }),
             ),
         )
         .child(

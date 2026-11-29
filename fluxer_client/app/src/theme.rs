@@ -297,6 +297,8 @@ pub struct Theme {
     pub danger: Hsla,
     /// Text on filled shapes (badges, "NEW", avatar initials).
     pub on_fill: Hsla,
+    /// Off-state `FormSwitch` track and icon (`rgb(107 114 128)` literal in `FormSwitch.module.css`, both themes).
+    pub switch_off: Hsla,
     /// System message icons (`GuildJoinMessage.module.css`: rgb(34 197 94)).
     pub join_icon: Hsla,
     pub leave_icon: Hsla,
@@ -755,6 +757,7 @@ impl Theme {
             unread_pill: text_primary.color(),
             danger: STATUS_DANGER.color(),
             on_fill: gpui_kit::white(),
+            switch_off: rgb(0x6b7280).into(),
             join_icon: rgb(0x22c55e).into(),
             leave_icon: rgb(0xef4444).into(),
             image_placeholder: hsla(0., 0., 0.5, 0.15),
@@ -881,6 +884,9 @@ pub fn apply(kind: ThemeKind, window: &mut Window, cx: &mut App) {
     kit.tokens.button_primary_active = brand_active.into();
     kit.tokens.button_primary_foreground = gpui_kit::white().into();
     kit.tokens.ring = brand.into();
+    let switch_off = Theme::from_kind(resolved).switch_off;
+    kit.colors.switch = switch_off;
+    kit.tokens.switch = switch_off.into();
 }
 
 #[cfg(test)]

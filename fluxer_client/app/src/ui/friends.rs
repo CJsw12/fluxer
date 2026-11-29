@@ -5,7 +5,10 @@ use fluxer_client_core::state::{ChannelKind, ClientState, RelationshipKind, Snow
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{AnyElement, ClickEvent, Context, FontWeight, Role, SharedString, Window, div, prelude::*, px};
+use gpui_kit::{
+    AnyElement, ClickEvent, Context, FontWeight, Hsla, PathBuilder, Role, SharedString, Window, canvas, div, point,
+    prelude::*, px,
+};
 
 use super::badge;
 use super::member_list::status_label;
@@ -381,10 +384,31 @@ fn render_active_now_sidebar(theme: &Theme) -> impl IntoElement {
                         .flex()
                         .items_center()
                         .justify_center()
+                        .relative()
                         .opacity(0.6)
                         .text_color(theme.text_tertiary)
                         .flx("channel.active-now.active-now-sidebar.empty-icon")
-                        .child(Icon::new(AppIcon::Waveform).with_size(px(48.)).text_color(theme.text_tertiary)),
+                        .child(active_now_empty_glyph(theme.text_tertiary))
+                        // Official `<path>` rects (viewBox 24 -> 48px, stroke excluded): the glyph itself is
+                        // painted by the canvas above; these empty boxes only carry the measurement tags.
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(8.))
+                                .top(px(24.))
+                                .w(px(12.))
+                                .h(px(16.))
+                                .flx("channel.active-now.active-now-sidebar.path"),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(28.))
+                                .top(px(8.))
+                                .w(px(12.))
+                                .h(px(16.))
+                                .flx("channel.active-now.active-now-sidebar.path--2"),
+                        ),
                 )
                 .child(
                     div()
@@ -410,6 +434,31 @@ fn render_active_now_sidebar(theme: &Theme) -> impl IntoElement {
                         )),
                 ),
         )
+}
+
+/// Official Active Now empty icon (`ActiveNowSidebar.tsx`): viewBox 24, stroke 2,
+/// `M4 12h6l-6 8h6` + `M14 4h6l-6 8h6`, painted at 48px (scale 2, 4px stroke).
+/// TODO(backlog): official uses round caps/joins; GPUI `PathBuilder` here only exposes butt/miter.
+fn active_now_empty_glyph(color: Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window: &mut Window, _| {
+            let scale = bounds.size.width / 24.;
+            let at = |x: f32, y: f32| point(bounds.left() + scale * x, bounds.top() + scale * y);
+            let mut pb = PathBuilder::stroke(scale * 2.);
+            for (x, y) in [(4., 12.), (14., 4.)] {
+                pb.move_to(at(x, y));
+                pb.line_to(at(x + 6., y));
+                pb.line_to(at(x, y + 8.));
+                pb.line_to(at(x + 6., y + 8.));
+            }
+            if let Ok(path) = pb.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 fn render_row(row: &FriendRow, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {

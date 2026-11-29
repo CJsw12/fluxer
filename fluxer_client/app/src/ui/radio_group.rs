@@ -1,13 +1,52 @@
 //! Shared radio option (`RadioGroup.tsx` / `RadioGroup.module.css`): 18x18 indicator with a
 //! 7.2px dot, 15px/21px label and optional 14px/19.6px description.
 
-use gpui_kit::{AnyElement, ClickEvent, Context, FontWeight, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, ClickEvent, Context, FontWeight, Hsla, Rgba, Window, div, prelude::*, px};
 
 use crate::client_view::ClientView;
 use crate::css_generated::radio_group as radio_group_css;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
+
+/// `color-mix(in srgb, a <weight_a>, b)` without premultiplication; this matches the measured official
+/// stroke (rgb(87, 86, 90) over `--background-primary`) for the translucent `--border-color`.
+fn mix(a: Hsla, weight_a: f32, b: Hsla) -> Hsla {
+    let (a, b) = (a.to_rgb(), b.to_rgb());
+    let weight_b = 1.0 - weight_a;
+    Rgba {
+        r: a.r * weight_a + b.r * weight_b,
+        g: a.g * weight_a + b.g * weight_b,
+        b: a.b * weight_a + b.b * weight_b,
+        a: a.a * weight_a + b.a * weight_b,
+    }
+    .into()
+}
+
+/// Paints `top` over the opaque `bottom`.
+fn over(top: Hsla, bottom: Hsla) -> Hsla {
+    let (top, bottom) = (top.to_rgb(), bottom.to_rgb());
+    Rgba {
+        r: top.r * top.a + bottom.r * (1.0 - top.a),
+        g: top.g * top.a + bottom.g * (1.0 - top.a),
+        b: top.b * top.a + bottom.b * (1.0 - top.a),
+        a: 1.0,
+    }
+    .into()
+}
+
+/// Unselected indicator (`RadioGroup.module.css` `.outerRadioBase`), returned as `(stroke, fill)`.
+/// Stroke is `--radio-indicator-border` (`--border-color` 70% + white 30%; light theme:
+/// `--text-secondary` 70% + black 30%); fill is `--background-primary` 55% + the stroke 45%.
+fn unselected_indicator_colors(theme: &Theme) -> (Hsla, Hsla) {
+    let stroke = if theme.background.l > 0.5 {
+        mix(theme.text_secondary, 0.7, Rgba { r: 0., g: 0., b: 0., a: 1. }.into())
+    } else {
+        mix(theme.border, 0.7, Rgba { r: 1., g: 1., b: 1., a: 1. }.into())
+    };
+    let stroke = over(stroke, theme.background);
+    (stroke, mix(theme.background, 0.55, stroke))
+}
 
 /// One option of a radio group. `on_click` is only wired when the option is enabled.
 pub(crate) struct RadioOption {
@@ -43,6 +82,7 @@ pub(crate) fn radio_option(
         selected,
         disabled,
     } = option;
+    let (unselected_stroke, unselected_fill) = unselected_indicator_colors(theme);
     let indicator = div()
         .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
         .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
@@ -50,11 +90,8 @@ pub(crate) fn radio_option(
         .flex_none()
         .rounded_full()
         .border_2()
-        .border_color(if selected {
-            theme.brand
-        } else {
-            theme.background_modifier_accent
-        })
+        .border_color(if selected { theme.brand } else { unselected_stroke })
+        .when(!selected, |d| d.bg(unselected_fill))
         .when(selected, |d| {
             d.bg(theme.brand).flex().items_center().justify_center().child(
                 div()

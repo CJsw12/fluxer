@@ -2477,7 +2477,7 @@
   {
    "rust_icon": "X",
    "file": "fluxer_client/app/src/ui/friends.rs",
-   "line": 782,
+   "line": 831,
    "rust_asset": "fluxer_client/app/assets/icons/x.svg",
    "kind": "phosphor",
    "phosphor": "bold/x-bold.svg",
@@ -2957,7 +2957,7 @@
   {
    "rust_icon": "Inbox",
    "file": "fluxer_client/app/src/ui/friends.rs",
-   "line": 278,
+   "line": 281,
    "rust_asset": "fluxer_client/app/assets/icons/inbox.svg",
    "kind": "custom",
    "status": "verified",
@@ -2972,7 +2972,7 @@
   {
    "rust_icon": "UsersThreeFill",
    "file": "fluxer_client/app/src/ui/friends.rs",
-   "line": 304,
+   "line": 307,
    "rust_asset": "fluxer_client/app/assets/icons/users-three-fill.svg",
    "kind": "phosphor",
    "phosphor": "fill/users-three-fill.svg",
@@ -2985,24 +2985,9 @@
    "reason": null
   },
   {
-   "rust_icon": "Waveform",
-   "file": "fluxer_client/app/src/ui/friends.rs",
-   "line": 387,
-   "rust_asset": "fluxer_client/app/assets/icons/waveform.svg",
-   "kind": "phosphor",
-   "phosphor": "fill/waveform-fill.svg",
-   "status": "unverified",
-   "official_component": null,
-   "official_icon": null,
-   "weight": null,
-   "size": null,
-   "source_file": null,
-   "reason": "new call site, not yet matched to official harvest"
-  },
-  {
    "rust_icon": "MagnifyingGlass",
    "file": "fluxer_client/app/src/ui/friends.rs",
-   "line": 800,
+   "line": 849,
    "rust_asset": "fluxer_client/app/assets/icons/magnifying-glass.svg",
    "kind": "phosphor",
    "phosphor": "bold/magnifying-glass-bold.svg",

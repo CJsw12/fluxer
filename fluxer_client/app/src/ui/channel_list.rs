@@ -811,7 +811,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
         .font_weight(FontWeight::MEDIUM)
         .rounded(px(6.))
         .when(!is_dm, |d| d.flx("app.generic-channel-item.long-pressable.click"))
-        .when(is_dm && selected, |d| d.flx("channel.direct-message.dm-list-item.dm-item-selected.navigate-to"))
+        .when(is_dm, |d| d.flx("channel.direct-message.dm-list-item.dm-item-selected.navigate-to"))
         .text_color(if is_dm && !selected && !highlight_unread {
             theme.muted_foreground
         } else if (highlight_unread || selected) && (c.has_messages || is_voice) {
@@ -843,7 +843,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                 .flex_row()
                 .items_center()
                 .gap(px(if is_dm { 12. } else { 6. }))
-                .when(is_dm && selected, |d| {
+                .when(is_dm, |d| {
                     d.flx("channel.direct-message.dm-list-item.dm-item-content--2")
                 })
                 .when(!is_dm, |d| {
@@ -863,7 +863,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                         .debug_selector(|| "dm-row-avatar".to_owned())
                         .flex_none()
                         .size(px(32.))
-                        .when(selected, |d| d.flx("channel.direct-message.dm-list-item.dm-item-avatar-wrapper--2"))
+                        .when(is_dm, |d| d.flx("channel.direct-message.dm-list-item.dm-item-avatar-wrapper--2"))
                         .child(if c.is_group_dm {
                             render_group_dm_avatar(avatar, theme)
                         } else {
@@ -917,7 +917,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                         .flex_row()
                         .items_center()
                         .h(px(20.))
-                        .when(selected, |d| {
+                        .when(is_dm, |d| {
                             d.flx("channel.direct-message.dm-list-item.dm-item-info--2")
                                 .flx("channel.direct-message.dm-list-item.dm-item-name--2")
                         })
@@ -925,7 +925,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .when(selected, |d| {
+                                .when(is_dm, |d| {
                                     d.flx_text("channel.direct-message.dm-list-item.dm-item-name-text--2", c.name.to_string())
                                 })
                                 .child(c.name.clone()),
@@ -972,7 +972,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                                 // TODO(backlog): close DM channel (REST DELETE /channels/{id})
                                 this.close_overlay(window, cx);
                             }))
-                            .when(selected, |d| {
+                            .when(is_dm, |d| {
                                 d.flx("channel.direct-message.dm-list-item.dm-item-close-button.remove-channel")
                             })
                             .child(
@@ -981,7 +981,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .when(selected, |d| d.flx("channel.direct-message.dm-list-item.icon-size4"))
+                                    .when(is_dm, |d| d.flx("channel.direct-message.dm-list-item.icon-size4"))
                                     .child(Icon::new(AppIcon::X).with_size(px(16.)).text_color(close_fg)),
                             ),
                     )

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::radio_group::{RadioOption, radio_option};
 
 pub(super) fn render_messages_media_tab(
     view: &ClientView,
@@ -32,29 +33,24 @@ pub(super) fn render_messages_media_tab(
             cx,
         ),
     ]);
-    let toggle = |id: &'static str,
+    let mut toggle = |id: &'static str,
                       label: &'static str,
                       checked: bool,
                       effect: fn(bool) -> SettingsEffect| {
-        div()
-            .min_h(px(44.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(l10n::tr(label)),
-            )
-            .child(div().debug_selector(move || id.to_owned()).child(
-                Switch::new(id).checked(checked).on_change(cx.listener(
-                    move |this, checked: &bool, window, cx| {
-                        this.apply_settings_effect(effect(*checked), window, cx);
-                    },
-                )),
-            ))
+        // Official `Switch` row (`ui.form.switch.*`): same large switch with the check thumb as the
+        // `SwitchGroup` rows above.
+        settings_switch_row(
+            id,
+            l10n::tr(label),
+            None,
+            checked,
+            false,
+            theme,
+            move |this, checked, window, cx| {
+                this.apply_settings_effect(effect(*checked), window, cx);
+            },
+            cx,
+        )
     };
     let embeds = toggle(
         "settings-render-embeds",
@@ -104,11 +100,14 @@ pub(super) fn render_messages_media_tab(
                 .into_iter()
                 .map(|(id, value, label, description)| {
                     div().debug_selector(move || id.to_owned()).child(
-                        super::appearance::appearance_radio_option(
-                            id,
-                            label,
-                            description,
-                            prefs.spoiler_display.as_str() == value,
+                        radio_option(
+                            RadioOption {
+                                id,
+                                title: label,
+                                description: Some(description),
+                                selected: prefs.spoiler_display.as_str() == value,
+                                disabled: false,
+                            },
                             theme,
                             move |this, _, window, cx| {
                                 this.apply_settings_effect(

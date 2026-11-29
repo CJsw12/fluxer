@@ -26,6 +26,9 @@
     },
     "capture_speed": {
       "note": "spec_official.mjs 인페이지 CSS 모듈 매칭으로 3장면 캡처를 180초+에서 5.05초로 단축하고 취소·시간 초과 복원, --shots-official-dir 경로 정규화, shots 뷰포트 자동 보정, 접근성 미리보기 고정 시각을 적용했다."
+    },
+    "shots_seed": {
+      "note": "verify_all --build가 shots 시작 SHA 캐시가 없으면 git archive 소스 export를 공유 target/fc-root로 빌드·캡처해 자동 시드하고(77초), 검증된 빌드의 캡처를 소스 키 캐시로 남겨 다음 배치 기준선으로 쓰며, --expect-changed 생략·오류 안내를 추가했다."
     }
   },
   "areas": [

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -18,6 +19,7 @@ PARITY = ROOT / "target/parity-tmp"
 sys.path.insert(0, str(HERE))
 from compare import _crop_metrics, _safe_flx_name
 import rust_probe as rp
+from shots_cache import commit_key, source_dir, worktree_key
 from spec_delta import BASE_LINK, _exec_rust_action, _flx_set, tooltip_visible
 from visual_masks import FLX, TEXT, bounds, build, crop_panel
 
@@ -175,6 +177,8 @@ def bundle(folder, slug):
 
 
 def load_rgb(path):
+    if not path.is_file():
+        raise ValueError(f"screenshot missing: {path} (capture the official scene first, see docs/PARITY_LAB.md)")
     with Image.open(path) as image:
         rgb = image.convert("RGB")
     if rgb.size != SIZE:
@@ -221,6 +225,29 @@ def resolve_official_shot(base_dir: Path, slug: str) -> Path:
         if candidate.is_file():
             return candidate
     return candidates[0]
+
+
+def locate_baseline(cache, baseline, manifest, repo_key=None):
+    """Find a compatible capture for a baseline commit: exact SHA first, then identical client sources."""
+    keyed = source_dir(cache, repo_key or commit_key(baseline))
+    for label, path in (("sha", cache / baseline), ("source", keyed)):
+        manifest_path = path / "manifest.json"
+        if manifest_path.is_file():
+            old = read(manifest_path)
+            if all(old.get(k) == v for k, v in manifest.items()):
+                return path, label
+    return None, None
+
+
+def changed_scene_hint(rows, expected):
+    """Tell the worker what to pass to --expect-changed when scenes changed without being declared."""
+    changed = sorted(f"more/{r['slug']}" for r in rows
+                     if r.get("status") in ("FAIL", "WARN") and f"more/{r['slug']}" not in expected)
+    if not changed:
+        return ""
+    return (f"changed scenes: {', '.join(changed)}. If the change is intended, rerun with "
+            f"--expect-changed {','.join(changed)} (needs official captures in --shots-official-dir; MAE must not rise). "
+            "If the batch only touched screens outside shot_scenes.json, no scene may change: treat these as regressions.")
 
 
 def selftest():
@@ -280,6 +307,21 @@ def selftest():
         flat.parent.mkdir(parents=True)
         flat.write_bytes(b"png")
         assert resolve_official_shot(root / "flat" / "more", "settings-chat") == flat
+    with TemporaryDirectory() as folder:
+        cache = Path(folder)
+        manifest = dict(version=2, theme="dark")
+        assert locate_baseline(cache, "abc", manifest, "key1") == (None, None)
+        keyed = source_dir(cache, "key1")
+        keyed.mkdir()
+        write(keyed / "manifest.json", manifest)
+        assert locate_baseline(cache, "abc", manifest, "key1") == (keyed, "source")
+        assert locate_baseline(cache, "abc", {**manifest, "version": 3}, "key1") == (None, None)
+        (cache / "abc").mkdir()
+        write(cache / "abc" / "manifest.json", manifest)
+        assert locate_baseline(cache, "abc", manifest, "key1") == (cache / "abc", "sha")
+    rows = [dict(slug="a", status="FAIL"), dict(slug="b", status="PASS"), dict(slug="c", status="WARN")]
+    assert "--expect-changed more/a,more/c" in changed_scene_hint(rows, set())
+    assert changed_scene_hint(rows, {"more/a", "more/c"}) == ""
     print("shot_regress selftest PASS")
 
 
@@ -291,6 +333,13 @@ def main():
     p.add_argument("--expect-changed", metavar="MORE/SCENE,...")
     p.add_argument("--shots-official-dir", type=Path, default=PARITY / "shots_official")
     p.add_argument("--selftest", action="store_true")
+    p.add_argument("--probe-baseline", action="store_true",
+                   help="print whether a compatible baseline capture exists (exit 0 yes, 3 no) without touching the client")
+    p.add_argument("--seed-sha", metavar="SHA",
+                   help="capture the running client as the cache for SHA (caller guarantees it is a build of SHA)")
+    p.add_argument("--save-source-key", metavar="KEY",
+                   help="the running client was built from working-tree sources with this key (shots_cache.py); "
+                        "save the capture so the commit made from them is a ready baseline")
     args = p.parse_args()
     if args.selftest:
         selftest()
@@ -298,16 +347,18 @@ def main():
     by_slug = {s["slug"]: s for s in read(HERE / "spec_scenes_more.json")}
     scenes = [{**by_slug[s["slug"]], **s} for s in read(HERE / "shot_scenes.json")]
     expected = set(args.expect_changed.split(",")) if args.expect_changed is not None else set()
-    unknown = expected - {f"more/{s['slug']}" for s in scenes}
+    valid = {f"more/{s['slug']}" for s in scenes}
+    unknown = expected - valid
     if unknown:
-        p.error(f"unknown --expect-changed scenes: {', '.join(sorted(unknown))}")
-    if expected and args.refresh_shots:
+        p.error(f"unknown --expect-changed scenes: {', '.join(sorted(unknown))}. Shots scenes: {', '.join(sorted(valid))}. "
+                "A screen that is not a shots scene needs no --expect-changed: omit it and every scene must stay unchanged.")
+    if expected and (args.refresh_shots or args.seed_sha):
         p.error("--expect-changed requires an existing baseline and cannot refresh it")
     manifest = dict(viewport=list(SIZE), theme="dark", version=2,
                     scenes_hash=sha256(json.dumps(scenes, sort_keys=True).encode()).hexdigest(),
                     masks_hash=sha256((FLX.pattern + TEXT.pattern).encode()).hexdigest())
     head = git("rev-parse", "HEAD")
-    baseline = git("rev-parse", "--verify", "--end-of-options", args.shots_baseline + "^{commit}")
+    baseline = git("rev-parse", "--verify", "--end-of-options", (args.seed_sha or args.shots_baseline) + "^{commit}")
     dirty = bool(git("status", "--porcelain", "--untracked-files=all"))
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     cache = PARITY / "shots_cache"
@@ -315,10 +366,16 @@ def main():
     output = cache / f"wip-{stamp}"
     crop_dir = PARITY / "shots" / stamp / "worst"
     args.out.mkdir(parents=True, exist_ok=True)
-    old_manifest = read(base / "manifest.json") if (base / "manifest.json").is_file() else {}
-    has_baseline = all(old_manifest.get(k) == v for k, v in manifest.items())
+    found, how = locate_baseline(cache, baseline, manifest)
+    same_sources = found is None and commit_key(baseline) == worktree_key()
+    if args.probe_baseline:
+        print(f"BASELINE {'OK ' + how if found else 'MISSING'} sha={baseline[:12]} same_sources={int(same_sources)}")
+        return 0 if found else 3
+    has_baseline = found is not None and not args.seed_sha
+    base = found or base
     if expected and not has_baseline:
-        p.error(f"--expect-changed requires a compatible clean baseline for {baseline}")
+        p.error(f"--expect-changed requires a compatible baseline capture for {baseline[:12]}; "
+                "verify_all.py --build seeds it automatically (shots_seed.py --sha REF to do it by hand)")
     compare_live = has_baseline and not (args.refresh_shots and not dirty and baseline == head)
     output.mkdir(parents=True)
     allowed = HERE / "shots_allow.json"
@@ -368,8 +425,26 @@ def main():
         except (OSError, RuntimeError, ValueError) as error:
             rows.append(dict(slug="__restore__", status="capture_error", regions=[], error=str(error)))
     status, summary = outcome(rows)
+    captured = not any(r["status"] == "capture_error" for r in rows)
+    trusted = bool(args.save_source_key) and captured and worktree_key() == args.save_source_key
+    notes = []
+    if trusted:
+        dest = source_dir(cache, args.save_source_key)
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(output, dest)
+        write(dest / "manifest.json", {**manifest, "source_key": args.save_source_key, "base_sha": head,
+                                       "captured_at": stamp})
+        notes.append(f"saved source cache {dest.name}")
+    elif args.save_source_key and captured:
+        notes.append("working-tree sources changed during the run; source cache not saved")
+    if args.seed_sha and captured:
+        dest = cache / baseline
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(output, dest)
+        write(dest / "manifest.json", {**manifest, "sha": baseline, "captured_at": stamp})
+        notes.append(f"seeded {baseline[:12]}")
     still_clean = not git("status", "--porcelain", "--untracked-files=all") and git("rev-parse", "HEAD") == head
-    if status == "PASS" and not dirty and still_clean and not expected:
+    if status == "PASS" and not dirty and still_clean and not expected and not args.seed_sha:
         head_cache = cache / head
         head_cache.mkdir(exist_ok=True)
         for path in output.iterdir():
@@ -377,9 +452,15 @@ def main():
         write(head_cache / "manifest.json", {**manifest, "sha": head, "captured_at": stamp})
         output.rmdir()
         output = head_cache
+    identical = False
     if status == "PASS" and not compare_live:
-        status = "SEEDED"
-    summary.update(status=status, seeded=sum(s["status"] == "SEEDED" for s in rows))
+        # Same client sources as the baseline commit: no visual change is possible, so a trusted capture is the result.
+        identical = same_sources and trusted and not args.seed_sha
+        if not identical:
+            status = "SEEDED"
+    hint = changed_scene_hint(rows, expected) if compare_live and not args.seed_sha else ""
+    summary.update(status=status, seeded=sum(s["status"] == "SEEDED" for s in rows),
+                   identical_sources=identical, hint=hint)
     summary["expected_changes"] = [
         dict(scene=f"more/{row['slug']}", status=row["status"],
              **({"mae": row["official_mae"]} if "official_mae" in row else {"error": row.get("error")}))
@@ -392,7 +473,15 @@ def main():
         mae = entry.get("mae")
         metrics = f"{mae['before']:.6f}→{mae['after']:.6f}" if mae else "unavailable"
         detail += f" {entry['scene']}={entry['status']}(official MAE {metrics})"
-    if status == "SEEDED":
+    if identical:
+        detail += " (client sources identical to baseline; nothing to compare)"
+    if notes:
+        detail += f" ({'; '.join(notes)})"
+    if hint:
+        print(f"HINT {hint}")
+    if status == "SEEDED" and args.seed_sha:
+        detail += f" (baseline {baseline[:12]} seeded)" if captured else " (capture failed; baseline not seeded)"
+    elif status == "SEEDED":
         if args.refresh_shots and not dirty:
             detail += f" (refreshed {output.name}); rerun to compare"
         else:

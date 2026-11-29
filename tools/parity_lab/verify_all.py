@@ -74,6 +74,7 @@ TIMEOUTS = {
     "surface": 900,
     "state": 1200,
     "shots": 600,
+    "shots-seed": 1800,
     "user-area": 60,
 }
 DETAIL_MAX = 96
@@ -327,9 +328,59 @@ def parse_matrix_report(path: Path) -> tuple[dict | None, list[str]]:
 
 # ---------------------------------------------------------------- steps
 
+SHOTS_NOTE: dict[str, str] = {}
+# Source key of the working tree captured before the build; set only after a build + restart verified it.
+BUILD_SOURCE_KEY: dict[str, str] = {}
+
+
+def _source_key() -> str | None:
+    try:
+        sys.path.insert(0, str(HERE))
+        import shots_cache  # noqa: PLC0415
+
+        return shots_cache.worktree_key(REPO)
+    except Exception:  # noqa: BLE001 - the cache is an optimisation; never fail the build for it
+        return None
+
+
+def parse_baseline_probe(text: str) -> tuple[str, bool] | None:
+    """Parse `BASELINE OK|MISSING ... same_sources=0|1` from shot_regress.py --probe-baseline."""
+    match = re.search(r"^BASELINE (OK|MISSING)\b.*\bsame_sources=([01])\b", text, re.MULTILINE)
+    return (match.group(1), match.group(2) == "1") if match else None
+
+
+def should_seed_shots(probe: tuple[str, bool] | None) -> bool:
+    """Seed only when the baseline capture is missing and the client sources really differ from it."""
+    return probe is not None and probe[0] == "MISSING" and not probe[1]
+
+
+def seed_shots_baseline(args: argparse.Namespace, steps: list[str], out_dir: Path) -> None:
+    """Build and capture the baseline commit in a separate source export when its shots cache is missing."""
+    SHOTS_NOTE.clear()
+    if not (args.build and "shots" in steps) or args.refresh_shots or args.no_seed_shots:
+        return
+    code, text, timed_out, _log = run_logged(
+        "shots-probe", [sys.executable, "-I", str(HERE / "shot_regress.py"), "--probe-baseline",
+                        "--shots-baseline", args.shots_baseline], out_dir, 120)
+    if timed_out or not should_seed_shots(parse_baseline_probe(text)):
+        return
+    print(f"shots: baseline {args.shots_baseline} has no cache; seeding it from a separate source export", flush=True)
+    started = time.monotonic()
+    cmd = [sys.executable, "-I", str(HERE / "shots_seed.py"), "--sha", args.shots_baseline, "--out", str(out_dir / "shots-seed")]
+    code, text, timed_out, log = run_logged("shots-seed", cmd, out_dir, TIMEOUTS["shots-seed"])
+    took = time.monotonic() - started
+    if code == 0 and not timed_out:
+        SHOTS_NOTE["seed"] = f"baseline seeded in {took:.0f}s"
+    else:
+        SHOTS_NOTE["seed"] = f"baseline seed FAILED ({'timeout' if timed_out else first_error(text)}), see {log_rel(log)}"
+    print(f"shots: {SHOTS_NOTE['seed']}", flush=True)
+
+
 def step_build(args: argparse.Namespace, out_dir: Path) -> Result:
     if not args.build:
         return Result("SKIP", "not requested (pass --build)")
+    BUILD_SOURCE_KEY.clear()
+    source_key = _source_key()
     cmd = [sys.executable, "-I", str(HERE / "cycle.py"), "--release", "--fast"]
     if args.worker:
         cmd.append("--worker")
@@ -371,6 +422,8 @@ def step_build(args: argparse.Namespace, out_dir: Path) -> Result:
         return Result("FAIL", clip(f"restart readiness: #markdown/member layout unavailable, {detail}"), log)
     with log.open("a", encoding="utf-8") as stream:
         stream.write("restart readiness: #markdown, Online — 2, stable layout\n")
+    if source_key:
+        BUILD_SOURCE_KEY["key"] = source_key
     return Result("PASS", detail, log)
 
 
@@ -917,6 +970,8 @@ def step_shots(args: argparse.Namespace, out_dir: Path) -> Result:
         cmd.append("--refresh-shots")
     if args.expect_changed is not None:
         cmd.extend(["--expect-changed", args.expect_changed])
+    if BUILD_SOURCE_KEY.get("key"):
+        cmd.extend(["--save-source-key", BUILD_SOURCE_KEY["key"]])
     if args.shots_official_dir is not None:
         normalized_dir = normalize_shots_official_dir(args.shots_official_dir)
         cmd.extend(["--shots-official-dir", str(normalized_dir)])
@@ -929,6 +984,11 @@ def step_shots(args: argparse.Namespace, out_dir: Path) -> Result:
     status, detail = match.groups()
     if vp_note:
         detail = f"{detail} ({vp_note})"
+    if SHOTS_NOTE.get("seed"):
+        detail = f"{detail} [{SHOTS_NOTE['seed']}]"
+    hint = re.search(r"^HINT (.+)$", text, re.MULTILINE)
+    if hint and (code or status != "PASS"):
+        print(f"shots hint: {hint.group(1)}", flush=True)
     return Result("FAIL" if code else "WARN" if status == "SEEDED" else status,
                   clip(f"SEEDED {detail}") if status == "SEEDED" else detail, log)
 
@@ -1334,6 +1394,11 @@ def selftest() -> None:
             sleep_fn=lambda _s: None,
         )
         assert ok_vp and "1280x792->1280x800" in note_vp and vp_resizes == [(1280, 800)]
+    assert parse_baseline_probe("BASELINE MISSING sha=abc same_sources=0") == ("MISSING", False)
+    assert parse_baseline_probe("BASELINE OK source sha=abc same_sources=0") == ("OK", False)
+    assert parse_baseline_probe("noise") is None
+    assert should_seed_shots(("MISSING", False))
+    assert not should_seed_shots(("MISSING", True)) and not should_seed_shots(("OK", False)) and not should_seed_shots(None)
     print("selftest ok (build/icons/colors/spec_gate/resize parsers + step selection + heal gating + client restore + fail-fast + official cache + shots dir/viewport)")
 
 
@@ -1389,6 +1454,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--shots-baseline", default="HEAD", metavar="REF", help="baseline commit for the shots gate")
     p.add_argument("--expect-changed", metavar="MORE/SCENE,...",
                    help="require non-increasing official screenshot MAE for the listed shots scenes")
+    p.add_argument("--no-seed-shots", action="store_true",
+                   help="do not build/capture a missing baseline shots cache automatically (the gate then ends SEEDED)")
     p.add_argument("--shots-official-dir", metavar="DIR",
                    help="official scene bundles (default: target/parity-tmp/shots_official)")
     return p
@@ -1413,6 +1480,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     started = time.monotonic()
+    seed_shots_baseline(args, steps, out_dir)
     ICON_PRESYNC.clear()
     if "build" in steps and "icons" in steps:
         note = presync_icons(out_dir)

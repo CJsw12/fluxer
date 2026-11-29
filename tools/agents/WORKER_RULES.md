@@ -20,7 +20,7 @@
 - `flx` 태그·구조를 바꾼 뒤 `verify_all` 전에 `cycle.py --skip-tests` + `spec_delta.py <S.json> --live --scope <flx>`로 해당 장면 deltas가 늘지 않았는지 먼저 확인한다. 늘면 공식 rect·부모 구조·스크롤 위치를 맞추거나 그 묶음만 되돌린다.
 - 실기 테스트 후 반드시 원래 길드 채널·다크 테마·음성 퇴장·마이크 켜짐(`Mute microphone`) 상태로 복원한다. `cycle.py` 재시작 뒤 클라이언트는 Friends 화면이고 길드 딥링크는 `#한국어`로 열리므로, 장면 측정·`spec_gate` 전에 `rust_probe.py inspect`로 확인하며 `#markdown`을 클릭해 선택한다. 아이콘 호출을 추가·이동한 배치는 통합 검증 전에 `check_icons.py --sync`로 manifest를 맞추고 결과를 보고한다.
 - 실기 클라이언트를 조작하는 에이전트는 동시에 하나뿐이다. 모든 장시간 명령에 시간 제한을 둔다.
-- 의도한 화면 변경은 깨끗한 시작 SHA로 shots 캐시를 만든 뒤 `verify_all.py --shots-baseline REF --expect-changed more/장면[,more/장면] --shots-official-dir DIR`로 검증한다. 공식 캡처가 있어야 하며 같은 전체 화면의 공식 대비 MAE가 늘면 실패한다.
+- shots 기준 캐시(시작 SHA)는 `verify_all.py --build`가 없으면 별도 소스 export로 자동 빌드·시드하니 `git stash`로 직접 만들지 않는다. 의도한 shots 장면 변경만 `--expect-changed more/장면[,more/장면] --shots-official-dir DIR`를 쓰고(공식 캡처 필요, 공식 대비 MAE가 늘면 실패), shots 장면이 아닌 화면은 생략해 모든 장면이 변하지 않아야 한다.
 
 ## 금지
 - `Logs/`, `../Logs`, `%APPDATA%`, 키·자격 증명 접근, 병렬 하위 워커의 커밋·push(배치 워커는 모든 게이트 PASS 후 `desktop-rs`에 커밋·push까지 마친다), 사용자 개인 공식 앱 조작, `SSL_CERT_FILE` 설정.

@@ -29,7 +29,9 @@ AGENT_MODELS = {
     "codex": ("gpt-6.2-sol", "medium", "--model gpt-6.2-sol -c model_reasoning_effort=medium"),
     "antigravity": ("gemini-4-neon", "medium", "--model gemini-4-neon"),
 }
-CREDIT_FLOOR = 15
+# Quota floor for workers and the Director. 5% keeps a small buffer for T3 cross-review;
+# weekly quota left near a reset is otherwise wasted (lowered from 15 on 2026-11-29).
+CREDIT_FLOOR = 5
 WATCHDOG_NAME = "Fluxer director quota resume"
 OLD_WATCHDOG_NAMES = ("Fluxer director quota resume (codex)", "Fluxer director quota resume (antigravity)")
 WATCHDOG_CRON = "*/10 * * * *"
@@ -85,7 +87,9 @@ def parse_usage() -> tuple[str, dict]:
         for name in ("Codex", "Claude"):
             line = next((s for s in text.splitlines() if s.startswith(name)), "")
             age = re.search(r"as of (\d+)m ago", line)
-            if not age or int(age.group(1)) > 15 or len(re.findall(r"reset \d\d-\d\d \d\d:\d\d", line)) < 2:
+            # A snapshot is rewritten whenever that provider is used, so an old snapshot with
+            # known reset times is still accurate; only a missing/unknown reset is uncertain.
+            if not age or len(re.findall(r"reset \d\d-\d\d \d\d:\d\d", line)) < 2:
                 result.append(name.lower())
         return result
 
@@ -930,13 +934,13 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
         ], verification
     assert pick_best_director({"codex_week": 94, "codex_5h": 86, "gemini_week": 19, "gemini_5h": 20}, {})[0] == "codex"
     assert pick_best_director({"codex_week": 94, "codex_5h": 86, "gemini_week": 19, "gemini_5h": 20}, {"codex": "x"})[0] == "antigravity"
-    assert pick_best_director({"codex_week": 10, "codex_5h": 10, "gemini_week": 80, "gemini_5h": 80}, {})[0] == "antigravity"
-    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 10, "gemini_5h": 10}, {})[0] == ""
-    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 10, "gemini_5h": 10, "claude_week": 90, "claude_5h": 90}, {})[0] == ""
+    assert pick_best_director({"codex_week": 3, "codex_5h": 3, "gemini_week": 80, "gemini_5h": 80}, {})[0] == "antigravity"
+    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 3, "gemini_5h": 3}, {})[0] == ""
+    assert pick_best_director({"codex_week": 5, "codex_5h": 5, "gemini_week": 3, "gemini_5h": 3, "claude_week": 90, "claude_5h": 90}, {})[0] == ""
     soon = iso_utc(now_utc() + dt.timedelta(hours=2))
     later = iso_utc(now_utc() + dt.timedelta(days=3))
-    assert earliest_reset({"codex_week": 90, "codex_5h": 90, "gemini_week": 10, "gemini_week_reset": later, "gemini_5h": 90}, {"codex": soon}) == soon
-    assert earliest_reset({"codex_week": 90, "codex_5h": 90, "gemini_week": 10, "gemini_week_reset": soon, "gemini_5h": 90}, {"codex": later}) == soon
+    assert earliest_reset({"codex_week": 90, "codex_5h": 90, "gemini_week": 3, "gemini_week_reset": later, "gemini_5h": 90}, {"codex": soon}) == soon
+    assert earliest_reset({"codex_week": 90, "codex_5h": 90, "gemini_week": 3, "gemini_week_reset": soon, "gemini_5h": 90}, {"codex": later}) == soon
     past = (dt.datetime.now().astimezone() - dt.timedelta(hours=2)).strftime("%m-%d %H:%M")
     fut = (dt.datetime.now().astimezone() + dt.timedelta(days=3)).strftime("%m-%d %H:%M")
     with patch.object(sys.modules[__name__], "run_cmd",
@@ -956,7 +960,7 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
             redirect_stdout(StringIO()):
         assert cmd_start(argparse.Namespace(spec="tools/agents/director_ctl.py")) == 4
         assert run.call_count == 2 and "offline" in save.call_args.args[0]["blocker"]
-    exhausted = {"codex_week": 90, "codex_5h": 90, "claude_week": 9, "claude_5h": 90}
+    exhausted = {"codex_week": 90, "codex_5h": 90, "claude_week": 3, "claude_5h": 90}
     with patch.object(sys.modules[__name__], "load_state", return_value={"paused": {"reason": "quota"}}), \
             patch.object(sys.modules[__name__], "sweep_idle_tabs", return_value=[]), \
             patch.object(sys.modules[__name__], "parse_usage", return_value=("", exhausted)), \

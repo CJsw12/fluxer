@@ -1,7 +1,7 @@
 {
   "updated": "2026-11-29",
   "m9_1": {
-    "batch": 24,
+    "batch": "css2",
     "status": "verified",
     "interactions": {
       "total": 724,
@@ -20,6 +20,9 @@
     "director": {
       "commit": "20b36f19a",
       "note": "워커 한도 기준선을 5%로 낮추고, 오래된 사용량 조회를 불확실로 취급하지 않도록 고쳤다."
+    },
+    "css_codegen": {
+      "note": "FormSwitch·Checkbox·RadioGroup·Slider·FormCombobox 5모듈(총 361상수)로 코드젠을 확대하고 공용 모달 셸(ModalSize)과 폼 컨트롤 행에 일괄 적용했다."
     }
   },
   "areas": [

@@ -17,6 +17,7 @@ use super::avatar::{AvatarSpec, render_avatar};
 use super::{l10n, overlay};
 use crate::backend::voice::{VoiceConnectionState, VoiceTrackSource};
 use crate::client_view::{ClientView, VoicePopoutKind};
+use crate::css_generated::modal as modal_css;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::settings_model::SettingsEffect;
@@ -214,14 +215,14 @@ pub(crate) fn render_context_menu(
                 }))),
         VoiceMenuKind::ConfirmDisableScreenSharePopouts => {
             let confirmation = div()
-                .p_4()
+                .p(px(modal_css::LAYOUT_PADDING))
                 .flex()
                 .flex_col()
                 .gap_3()
                 .flx("voice.disable-screen-share-pi-p-confirm-modal.modal-root")
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(l10n::tr("Disable screen share picture-in-picture popouts?")))
                 .child(div().text_sm().child(l10n::tr("The stream will move to the call view. You can turn popouts back on from the stream’s context menu.")))
-                .child(div().flex().justify_end().gap_2()
+                .child(div().flex().justify_end().gap(px(modal_css::LAYOUT_FOOTER_GAP))
                     .child(Button::new("voice-pip-cancel").label(l10n::tr("Cancel"))
                         .on_click(cx.listener(|view, _, _, cx| close_context_menu(view, cx))))
                     .child(Button::new("voice-pip-confirm").primary().label(l10n::tr("Disable popouts"))
@@ -230,7 +231,7 @@ pub(crate) fn render_context_menu(
                             close_context_menu(view, cx);
                             view.open_voice_stage(cx);
                         }))));
-            return Some(overlay::modal(confirmation, theme, dismiss));
+            return Some(overlay::modal_sized(confirmation, overlay::ModalSize::Small, theme, dismiss));
         }
     };
     Some(overlay::popover(content, anchor, theme, dismiss))

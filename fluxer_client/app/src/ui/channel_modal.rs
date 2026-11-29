@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 
 use crate::client_view::ClientView;
+use crate::css_generated::modal as modal_css;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
 use crate::ui::{l10n, overlay};
@@ -786,7 +787,7 @@ pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context
         .id("create-channel-modal")
         .debug_selector(|| "create-channel-modal".to_owned())
         .key_context(CREATE_CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -821,7 +822,7 @@ pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     div().debug_selector(|| "create-channel-cancel".to_owned()).child(
                         Button::new("create-channel-cancel")
@@ -850,7 +851,7 @@ pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

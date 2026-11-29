@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use crate::backend::CreatedInvite;
 use crate::client_view::ClientView;
+use crate::css_generated::modal as modal_css;
 use crate::icons::AppIcon;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
@@ -638,7 +639,7 @@ pub fn render(
         .id("invite-members-modal")
         .debug_selector(|| "invite-members-modal".to_owned())
         .key_context(CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -650,7 +651,7 @@ pub fn render(
         .child(body);
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

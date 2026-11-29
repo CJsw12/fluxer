@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::css_generated::{form_switch as form_switch_css, radio_group as radio_group_css};
+
 struct SoundEntry {
     id: &'static str,
     label: &'static str,
@@ -113,19 +115,20 @@ fn notif_switch_row(
         .flex_row()
         .items_center()
         .justify_between()
-        .gap(px(16.))
-        .py(px(2.))
+        .gap(px(form_switch_css::CONTAINER_GAP))
+        .pt(px(form_switch_css::CONTAINER_PADDING_TOP))
+        .pb(px(form_switch_css::CONTAINER_PADDING_BOTTOM))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(px(form_switch_css::LABEL_CONTAINER_GAP))
                 .child(
                     div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
+                        .text_size(px(form_switch_css::LABEL_FONT_SIZE))
+                        .line_height(px(form_switch_css::LABEL_LINE_HEIGHT))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.foreground)
                         .child(label),
@@ -133,8 +136,8 @@ fn notif_switch_row(
                 .when_some(description, |d, desc| {
                     d.child(
                         div()
-                            .text_size(px(14.))
-                            .line_height(px(20.))
+                            .text_size(px(form_switch_css::DESCRIPTION_FONT_SIZE))
+                            .line_height(px(form_switch_css::DESCRIPTION_LINE_HEIGHT))
                             .text_color(theme.text_secondary)
                             .child(desc),
                     )
@@ -167,7 +170,8 @@ fn notif_radio_option(
         .aria_label(l10n::tr(title))
         .aria_selected(selected)
         .w_full()
-        .py(px(5.))
+        .pt(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_TOP))
+        .pb(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_BOTTOM))
         .px(px(8.))
         .rounded(px(6.))
         .cursor_pointer()
@@ -175,12 +179,13 @@ fn notif_radio_option(
         .flex()
         .flex_row()
         .items_start()
-        .gap(px(12.))
+        .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
         .on_click(cx.listener(on_click))
         .child(
             div()
-                .mt(px(2.))
-                .size(px(18.))
+                .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
+                .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
+                .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
                 .flex_none()
                 .rounded_full()
                 .border_2()
@@ -199,7 +204,7 @@ fn notif_radio_option(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(radio_group_css::LABEL_GAP))
                 .child(
                     div()
                         .text_size(px(14.))

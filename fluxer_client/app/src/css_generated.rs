@@ -229,3 +229,259 @@ pub mod modal {
     // Unresolved: @media screen and (min-width: 2560px) .layer.layerFullscreen { padding: var(--fullscreen-pad-y) var(--fullscreen-pad-x); }
     // Unresolved: @media screen and (min-width: 768px) .layer.layerFullscreen { padding: var(--fullscreen-pad-y) var(--fullscreen-pad-x); }
 }
+
+// features/ui/components/form/FormSwitch.module.css
+pub mod form_switch {
+    pub const CONTAINER_COMPACT_GAP: f32 = 12.0;
+    pub const CONTAINER_COMPACT_PADDING: f32 = 0.0;
+    pub const CONTAINER_GAP: f32 = 16.0;
+    pub const CONTAINER_MIN_HEIGHT: f32 = 44.0;
+    pub const CONTAINER_PADDING_BOTTOM: f32 = 4.0;
+    pub const CONTAINER_PADDING_LEFT: f32 = 0.0;
+    pub const CONTAINER_PADDING_RIGHT: f32 = 0.0;
+    pub const CONTAINER_PADDING_TOP: f32 = 4.0;
+    pub const DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const DESCRIPTION_LINE_HEIGHT: f32 = 20.0;
+    pub const DESCRIPTION_PADDING_INLINE_END: f32 = 16.0;
+    pub const LABEL_CONTAINER_GAP: f32 = 4.0;
+    pub const LABEL_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const LABEL_FONT_SIZE: f32 = 14.0;
+    pub const LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const LABEL_GAP: f32 = 8.0;
+    pub const LABEL_LINE_HEIGHT: f32 = 20.0;
+    pub const LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const SWITCH_ROOT_BORDER_RADIUS: f32 = 9999.0;
+    pub const SWITCH_ROOT_HEIGHT: f32 = 24.0;
+    pub const SWITCH_ROOT_WIDTH: f32 = 44.0;
+    pub const SWITCH_THUMB_BORDER_RADIUS: f32 = 9999.0;
+    pub const SWITCH_THUMB_HEIGHT: f32 = 20.0;
+    pub const SWITCH_THUMB_WIDTH: f32 = 20.0;
+    // Unresolved: .container.compact { min-height: unset; }
+    // Unresolved: .label { max-width: 100%; }
+}
+
+// features/ui/checkbox/Checkbox.module.css
+pub mod checkbox {
+    pub const BOX_BORDER_RADIUS: f32 = 3.0;
+    pub const CHECKBOX_BORDER_WIDTH: f32 = 1.0;
+    pub const CHECKBOX_HEIGHT: f32 = 24.0;
+    pub const CHECKBOX_WIDTH: f32 = 24.0;
+    pub const CHECKBOX_WRAPPER_MIN_HEIGHT: f32 = 24.0;
+    pub const CHECKED_BORDER_WIDTH: f32 = 1.0;
+    pub const LABEL_GAP: f32 = 4.0;
+    pub const LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const LABEL_PADDING_INLINE_START: f32 = 8.0;
+    pub const LABEL_TEXT_LINE_HEIGHT: f32 = 20.0;
+    // Unresolved: .checkboxIndicator { height: 100%; }
+    // Unresolved: .checkboxIndicator { width: 100%; }
+    // Unresolved: .label { margin-top: calc((var(--checkbox-size, 1.5rem) - 1.25rem) / 2 - 0.0625rem); }
+    // Unresolved: .round { border-radius: 50%; }
+}
+
+// features/ui/radio_group/RadioGroup.module.css
+pub mod radio_group {
+    pub const DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const FOCUS_RING_BORDER_RADIUS: f32 = 4.0;
+    pub const GROUP_GAP: f32 = 6.0;
+    pub const LABEL_GAP: f32 = 4.0;
+    pub const LABEL_TEXT_FONT_SIZE: f32 = 15.0;
+    pub const LABEL_TEXT_FONT_WEIGHT: f32 = 500.0;
+    pub const RADIO_GROUP_OPTION_GAP: f32 = 8.0;
+    pub const RADIO_GROUP_OPTION_PADDING_BOTTOM: f32 = 4.0;
+    pub const RADIO_GROUP_OPTION_PADDING_LEFT: f32 = 0.0;
+    pub const RADIO_GROUP_OPTION_PADDING_RIGHT: f32 = 0.0;
+    pub const RADIO_GROUP_OPTION_PADDING_TOP: f32 = 4.0;
+    pub const RADIO_INDICATOR_HEIGHT: f32 = 18.0;
+    pub const RADIO_INDICATOR_MARGIN_TOP: f32 = 2.0;
+    pub const RADIO_INDICATOR_WIDTH: f32 = 18.0;
+    pub const STACK_GAP: f32 = 4.0;
+    // Unresolved: .customContent { width: 100%; }
+    // Unresolved: .description { line-height: 1.4; }
+    // Unresolved: .label { width: 100%; }
+    // Unresolved: .labelText { line-height: 1.4; }
+    // Unresolved: .radioGroupOption { line-height: 1.3; }
+    // Unresolved: .radioGroupOption { width: 100%; }
+    // Unresolved: .radioIndicator { border-radius: 50%; }
+    // Unresolved: .stack { width: 100%; }
+}
+
+// features/ui/components/Slider.module.css
+pub mod slider {
+    pub const GRABBER_BORDER_RADIUS: f32 = 999.0;
+    pub const GRABBER_BORDER_WIDTH: f32 = 2.0;
+    pub const GRABBER_HEIGHT: f32 = 16.0;
+    pub const GRABBER_WIDTH: f32 = 16.0;
+    pub const MARKS_HEIGHT: f32 = 24.0;
+    pub const MARK_DASH_BORDER_RADIUS: f32 = 999.0;
+    pub const MARK_DASH_HEIGHT: f32 = 8.0;
+    pub const MARK_DASH_WIDTH: f32 = 2.0;
+    pub const MARK_GAP: f32 = 3.0;
+    pub const MARK_MIN_WIDTH: f32 = 24.0;
+    pub const MARK_VALUE_FONT_SIZE: f32 = 11.0;
+    pub const MARK_VALUE_FONT_WEIGHT: f32 = 600.0;
+    pub const MARK_VALUE_LINE_HEIGHT: f32 = 14.0;
+    pub const MARK_VALUE_MAX_WIDTH: f32 = 64.0;
+    pub const MEDIA_MAX_WIDTH_480PX_RESET_ACCESSORY_MARGIN_INLINE_START: f32 = 0.0;
+    pub const RESET_ACCESSORY_FONT_SIZE: f32 = 14.0;
+    pub const RESET_BUTTON_BORDER_RADIUS: f32 = 4.0;
+    pub const RESET_BUTTON_HEIGHT: f32 = 24.0;
+    pub const RESET_BUTTON_WIDTH: f32 = 24.0;
+    pub const RESET_ROW_GAP: f32 = 8.0;
+    pub const RESET_ROW_MARGIN_TOP: f32 = 12.0;
+    pub const SLIDER_CONTROL_HEIGHT: f32 = 26.0;
+    pub const SLIDER_CONTROL_PADDING_INLINE: f32 = 8.0;
+    pub const SLIDER_FRAME_MIN_WIDTH: f32 = 0.0;
+    pub const SLIDER_HAS_MARKS_MARKS_ABOVE_PADDING_BLOCK_START: f32 = 24.0;
+    pub const SLIDER_HAS_MARKS_MARKS_BELOW_PADDING_BLOCK_END: f32 = 24.0;
+    pub const SLIDER_MIN_WIDTH: f32 = 0.0;
+    pub const SLIDER_RESET_SLOT_HEIGHT: f32 = 24.0;
+    pub const SLIDER_RESET_SLOT_WIDTH: f32 = 24.0;
+    pub const SLIDER_ROW_GAP: f32 = 8.0;
+    pub const SLIDER_ROW_MAIN_MIN_WIDTH: f32 = 0.0;
+    pub const TRACK_BORDER_RADIUS: f32 = 999.0;
+    pub const TRACK_HEIGHT: f32 = 6.0;
+    pub const VERTICAL_HEIGHT: f32 = 80.0;
+    pub const VERTICAL_SLIDER_CONTROL_PADDING_BLOCK: f32 = 8.0;
+    pub const VERTICAL_SLIDER_CONTROL_PADDING_INLINE: f32 = 0.0;
+    pub const VERTICAL_TRACK_WIDTH: f32 = 6.0;
+    pub const VERTICAL_WIDTH: f32 = 26.0;
+    // Unresolved: .barFill { border-radius: inherit; }
+    // Unresolved: .barFill { height: 100%; }
+    // Unresolved: .grabber::before { border-radius: inherit; }
+    // Unresolved: .resetAccessory { margin-inline-start: auto; }
+    // Unresolved: .slider { width: 100%; }
+    // Unresolved: .sliderControl { width: 100%; }
+    // Unresolved: .sliderFrame { width: 100%; }
+    // Unresolved: .sliderRow { width: 100%; }
+    // Unresolved: .track { width: 100%; }
+    // Unresolved: .vertical .barFill { width: 100%; }
+    // Unresolved: .vertical .sliderControl { height: 100%; }
+    // Unresolved: .vertical .sliderControl { width: 100%; }
+    // Unresolved: .vertical .track { height: 100%; }
+}
+
+// features/ui/components/form/FormCombobox.module.css
+pub mod form_combobox {
+    pub const ACTION_BUTTONS_GAP: f32 = 2.0;
+    pub const ACTION_BUTTONS_PADDING_INLINE_END: f32 = 6.0;
+    pub const CLEAR_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const CLEAR_BUTTON_BORDER_WIDTH: f32 = 0.0;
+    pub const CLEAR_BUTTON_HEIGHT: f32 = 28.0;
+    pub const CLEAR_BUTTON_SVG_HEIGHT: f32 = 16.0;
+    pub const CLEAR_BUTTON_SVG_WIDTH: f32 = 16.0;
+    pub const CLEAR_BUTTON_WIDTH: f32 = 28.0;
+    pub const CONTAINER_GAP: f32 = 4.0;
+    pub const DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const DESCRIPTION_LINE_HEIGHT: f32 = 20.0;
+    pub const EMPTY_STATE_EMPTY_PADDING: f32 = 0.0;
+    pub const EMPTY_STATE_FONT_SIZE: f32 = 14.0;
+    pub const EMPTY_STATE_PADDING_BOTTOM: f32 = 12.0;
+    pub const EMPTY_STATE_PADDING_LEFT: f32 = 16.0;
+    pub const EMPTY_STATE_PADDING_RIGHT: f32 = 16.0;
+    pub const EMPTY_STATE_PADDING_TOP: f32 = 12.0;
+    pub const ERROR_TEXT_FONT_SIZE: f32 = 14.0;
+    pub const ERROR_TEXT_LINE_HEIGHT: f32 = 20.0;
+    pub const INPUT_BORDER_WIDTH: f32 = 0.0;
+    pub const INPUT_COMPACT_FONT_SIZE: f32 = 13.0;
+    pub const INPUT_COMPACT_LINE_HEIGHT: f32 = 18.0;
+    pub const INPUT_COMPACT_OVERLAY_FONT_SIZE: f32 = 10.0;
+    pub const INPUT_COMPACT_OVERLAY_FONT_WEIGHT: f32 = 500.0;
+    pub const INPUT_COMPACT_OVERLAY_LINE_HEIGHT: f32 = 12.0;
+    pub const INPUT_COMPACT_OVERLAY_PADDING_BOTTOM: f32 = 3.0;
+    pub const INPUT_COMPACT_OVERLAY_PADDING_LEFT: f32 = 0.0;
+    pub const INPUT_COMPACT_OVERLAY_PADDING_RIGHT: f32 = 0.0;
+    pub const INPUT_COMPACT_OVERLAY_PADDING_TOP: f32 = 3.0;
+    pub const INPUT_COMPACT_PADDING_BOTTOM: f32 = 7.0;
+    pub const INPUT_COMPACT_PADDING_LEFT: f32 = 0.0;
+    pub const INPUT_COMPACT_PADDING_RIGHT: f32 = 0.0;
+    pub const INPUT_COMPACT_PADDING_TOP: f32 = 7.0;
+    pub const INPUT_DEFAULT_FONT_SIZE: f32 = 14.0;
+    pub const INPUT_DEFAULT_LINE_HEIGHT: f32 = 20.0;
+    pub const INPUT_DEFAULT_PADDING_BOTTOM: f32 = 11.0;
+    pub const INPUT_DEFAULT_PADDING_LEFT: f32 = 0.0;
+    pub const INPUT_DEFAULT_PADDING_RIGHT: f32 = 0.0;
+    pub const INPUT_DEFAULT_PADDING_TOP: f32 = 11.0;
+    pub const INPUT_GROUP_BORDER_RADIUS: f32 = 8.0;
+    pub const INPUT_GROUP_BORDER_WIDTH: f32 = 1.0;
+    pub const INPUT_GROUP_COMPACT_MIN_HEIGHT: f32 = 34.0;
+    pub const INPUT_GROUP_COMPACT_OVERLAY_BORDER_RADIUS: f32 = 0.0;
+    pub const INPUT_GROUP_COMPACT_OVERLAY_BORDER_WIDTH: f32 = 0.0;
+    pub const INPUT_GROUP_COMPACT_OVERLAY_MIN_HEIGHT: f32 = 18.0;
+    pub const INPUT_GROUP_COMPACT_OVERLAY_PADDING_INLINE_START: f32 = 0.0;
+    pub const INPUT_GROUP_COMPACT_PADDING_INLINE_START: f32 = 10.0;
+    pub const INPUT_GROUP_DEFAULT_MIN_HEIGHT: f32 = 44.0;
+    pub const INPUT_GROUP_DEFAULT_PADDING_INLINE_START: f32 = 16.0;
+    pub const INPUT_MIN_WIDTH: f32 = 0.0;
+    pub const ITEM_BORDER_RADIUS: f32 = 6.0;
+    pub const ITEM_FONT_SIZE: f32 = 14.0;
+    pub const ITEM_GAP: f32 = 8.0;
+    pub const ITEM_INDICATOR_HEIGHT: f32 = 16.0;
+    pub const ITEM_INDICATOR_SVG_HEIGHT: f32 = 16.0;
+    pub const ITEM_INDICATOR_SVG_WIDTH: f32 = 16.0;
+    pub const ITEM_INDICATOR_WIDTH: f32 = 16.0;
+    pub const ITEM_LINE_HEIGHT: f32 = 20.0;
+    pub const ITEM_MIN_HEIGHT: f32 = 32.0;
+    pub const ITEM_PADDING_BOTTOM: f32 = 8.0;
+    pub const ITEM_PADDING_LEFT: f32 = 10.0;
+    pub const ITEM_PADDING_RIGHT: f32 = 10.0;
+    pub const ITEM_PADDING_TOP: f32 = 8.0;
+    pub const ITEM_RENDERED_HAS_ITEM_INDICATOR_NOT_ITEM_INDICATOR_HIDDEN_ITEM_TEXT_PADDING_INLINE_END: f32 = 24.0;
+    pub const ITEM_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const LABEL_FONT_SIZE: f32 = 14.0;
+    pub const LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const LABEL_LINE_HEIGHT: f32 = 20.0;
+    pub const LIST_GAP: f32 = 1.0;
+    pub const LIST_MIN_HEIGHT: f32 = 0.0;
+    pub const LIST_PADDING_BOTTOM: f32 = 0.0;
+    pub const LIST_PADDING_LEFT: f32 = 4.0;
+    pub const LIST_PADDING_RIGHT: f32 = 4.0;
+    pub const LIST_PADDING_TOP: f32 = 4.0;
+    pub const LIST_SCROLLER_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const LIST_SCROLLER_MIN_HEIGHT: f32 = 0.0;
+    pub const POPUP_BORDER_RADIUS: f32 = 8.0;
+    pub const POPUP_BORDER_WIDTH: f32 = 1.0;
+    pub const POPUP_COMPACT_FONT_SIZE: f32 = 14.0;
+    pub const POPUP_COMPACT_ITEM_FONT_SIZE: f32 = 14.0;
+    pub const POPUP_COMPACT_ITEM_LINE_HEIGHT: f32 = 20.0;
+    pub const POPUP_COMPACT_ITEM_MIN_HEIGHT: f32 = 30.0;
+    pub const POPUP_COMPACT_ITEM_PADDING_BOTTOM: f32 = 5.0;
+    pub const POPUP_COMPACT_ITEM_PADDING_LEFT: f32 = 8.0;
+    pub const POPUP_COMPACT_ITEM_PADDING_RIGHT: f32 = 8.0;
+    pub const POPUP_COMPACT_ITEM_PADDING_TOP: f32 = 5.0;
+    pub const POPUP_COMPACT_LINE_HEIGHT: f32 = 20.0;
+    pub const POPUP_COMPACT_OVERLAY_FONT_SIZE: f32 = 14.0;
+    pub const POPUP_COMPACT_OVERLAY_ITEM_FONT_SIZE: f32 = 14.0;
+    pub const POPUP_COMPACT_OVERLAY_ITEM_LINE_HEIGHT: f32 = 20.0;
+    pub const POPUP_COMPACT_OVERLAY_ITEM_MIN_HEIGHT: f32 = 30.0;
+    pub const POPUP_COMPACT_OVERLAY_ITEM_PADDING_BOTTOM: f32 = 5.0;
+    pub const POPUP_COMPACT_OVERLAY_ITEM_PADDING_LEFT: f32 = 8.0;
+    pub const POPUP_COMPACT_OVERLAY_ITEM_PADDING_RIGHT: f32 = 8.0;
+    pub const POPUP_COMPACT_OVERLAY_ITEM_PADDING_TOP: f32 = 5.0;
+    pub const POPUP_COMPACT_OVERLAY_LINE_HEIGHT: f32 = 20.0;
+    pub const POPUP_DEFAULT_FONT_SIZE: f32 = 14.0;
+    pub const POPUP_DEFAULT_LINE_HEIGHT: f32 = 20.0;
+    pub const POPUP_MIN_HEIGHT: f32 = 0.0;
+    pub const TRIGGER_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const TRIGGER_BUTTON_BORDER_WIDTH: f32 = 0.0;
+    pub const TRIGGER_BUTTON_HEIGHT: f32 = 28.0;
+    pub const TRIGGER_BUTTON_SVG_HEIGHT: f32 = 16.0;
+    pub const TRIGGER_BUTTON_SVG_WIDTH: f32 = 16.0;
+    pub const TRIGGER_BUTTON_WIDTH: f32 = 28.0;
+    pub const VALUE_OVERLAY_COMPACT_FONT_SIZE: f32 = 13.0;
+    pub const VALUE_OVERLAY_COMPACT_LINE_HEIGHT: f32 = 18.0;
+    pub const VALUE_OVERLAY_COMPACT_OVERLAY_FONT_SIZE: f32 = 10.0;
+    pub const VALUE_OVERLAY_COMPACT_OVERLAY_FONT_WEIGHT: f32 = 500.0;
+    pub const VALUE_OVERLAY_COMPACT_OVERLAY_LINE_HEIGHT: f32 = 12.0;
+    pub const VALUE_OVERLAY_DEFAULT_FONT_SIZE: f32 = 14.0;
+    pub const VALUE_OVERLAY_DEFAULT_LINE_HEIGHT: f32 = 20.0;
+    pub const VALUE_OVERLAY_MIN_WIDTH: f32 = 0.0;
+    // Unresolved: .input { width: 100%; }
+    // Unresolved: .inputGroup { width: 100%; }
+    // Unresolved: .item { max-width: 100%; }
+    // Unresolved: .item { width: 100%; }
+    // Unresolved: .itemRendered .itemText { width: 100%; }
+    // Unresolved: .list:not([data-empty])::after { height: calc(var(--combobox-list-padding-block) - var(--combobox-list-gap)); }
+    // Unresolved: .listScroller { max-height: inherit; }
+    // Unresolved: .popup { max-width: var(--available-width); }
+    // Unresolved: .popup { width: max-content; }
+}

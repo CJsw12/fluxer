@@ -1,5 +1,9 @@
 use super::*;
 
+use crate::css_generated::{
+    form_combobox as form_combobox_css, form_switch as form_switch_css, radio_group as radio_group_css,
+};
+
 struct RegionalFormatChoice {
     id: &'static str,
     name: &'static str,
@@ -123,25 +127,28 @@ fn language_radio_option(
         .aria_label(title.clone())
         .aria_selected(selected)
         .w_full()
-        .py(px(4.))
+        .pt(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_TOP))
+        .pb(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_BOTTOM))
         .rounded(px(6.))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
         .flex()
         .flex_row()
         .items_start()
-        .gap(px(8.))
+        .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
         .flx("ui.radio-group.radio-group.radio-option-item.radio-group-option")
         .on_click(cx.listener(on_click))
         .child(
             div()
-                .mt(px(2.))
-                .size(px(18.))
+                .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
+                .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
+                .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
                 .flex_none()
                 .flx("ui.radio-group.radio-group.radio-option-item.radio-indicator")
                 .child(
                     div()
-                        .size(px(18.))
+                        .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
+                        .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
                         .rounded_full()
                         .border_2()
                         .border_color(if selected { theme.brand } else { settings_border(theme) })
@@ -167,7 +174,7 @@ fn language_radio_option(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(px(radio_group_css::LABEL_GAP))
                 .flx("ui.radio-group.radio-group.radio-option-item.stack")
                 .child(
                     div()
@@ -212,12 +219,12 @@ fn language_switch_row(
 ) -> AnyElement {
     div()
         .w_full()
-        .h(px(44.))
+        .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
         .flex()
         .flex_row()
         .items_center()
         .justify_between()
-        .gap(px(16.))
+        .gap(px(form_switch_css::CONTAINER_GAP))
         .flx("ui.form.switch.container")
         .child(
             div()
@@ -229,8 +236,8 @@ fn language_switch_row(
                 .flx("ui.form.switch.label-container")
                 .child(
                     div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
+                        .text_size(px(form_switch_css::LABEL_FONT_SIZE))
+                        .line_height(px(form_switch_css::LABEL_LINE_HEIGHT))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.foreground)
                         .flx("ui.form.switch.label")
@@ -268,11 +275,11 @@ pub(super) fn render_language_tab(
         .id("settings-locale-trigger")
         .debug_selector(|| "settings-locale-list".to_owned())
         .w_full()
-        .h(px(34.))
-        .pl(px(10.))
+        .min_h(px(form_combobox_css::INPUT_GROUP_COMPACT_MIN_HEIGHT))
+        .pl(px(form_combobox_css::INPUT_GROUP_COMPACT_PADDING_INLINE_START))
         .pr(px(0.))
-        .rounded(px(8.))
-        .border_1()
+        .rounded(px(form_combobox_css::INPUT_GROUP_BORDER_RADIUS))
+        .border(px(form_combobox_css::INPUT_GROUP_BORDER_WIDTH))
         .border_color(settings_border(theme))
         .bg(theme.background_textarea)
         .cursor_pointer()
@@ -305,8 +312,8 @@ pub(super) fn render_language_tab(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
+                        .text_size(px(form_combobox_css::INPUT_COMPACT_FONT_SIZE))
+                        .line_height(px(form_combobox_css::INPUT_COMPACT_LINE_HEIGHT))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.foreground)
                         .flx("user.language-selector.render-language-content.language-name")
@@ -485,11 +492,11 @@ pub(super) fn render_language_tab(
     let regional_trigger = div()
         .id("settings-regional-format-trigger")
         .w_full()
-        .h(px(34.))
-        .pl(px(10.))
+        .min_h(px(form_combobox_css::INPUT_GROUP_COMPACT_MIN_HEIGHT))
+        .pl(px(form_combobox_css::INPUT_GROUP_COMPACT_PADDING_INLINE_START))
         .pr(px(0.))
-        .rounded(px(8.))
-        .border_1()
+        .rounded(px(form_combobox_css::INPUT_GROUP_BORDER_RADIUS))
+        .border(px(form_combobox_css::INPUT_GROUP_BORDER_WIDTH))
         .border_color(settings_border(theme))
         .bg(theme.background_textarea)
         .cursor_pointer()
@@ -522,8 +529,8 @@ pub(super) fn render_language_tab(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
+                        .text_size(px(form_combobox_css::INPUT_COMPACT_FONT_SIZE))
+                        .line_height(px(form_combobox_css::INPUT_COMPACT_LINE_HEIGHT))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.foreground)
                         .flx("user.regional-format-selector.option-name")
@@ -643,7 +650,7 @@ pub(super) fn render_language_tab(
                 .h(px(169.78))
                 .flex()
                 .flex_col()
-                .gap(px(6.))
+                .gap(px(radio_group_css::GROUP_GAP))
                 .flx("ui.radio-group.radio-group.group")
                 .child(language_radio_option(
                     "settings-time-format-auto",
@@ -701,7 +708,7 @@ pub(super) fn render_language_tab(
         .h(px(228.38))
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(radio_group_css::GROUP_GAP))
         .flx("ui.radio-group.radio-group.group")
         .child(language_radio_option(
             "settings-date-format-auto",
@@ -776,7 +783,7 @@ pub(super) fn render_language_tab(
         .h(px(189.38))
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(radio_group_css::GROUP_GAP))
         .flx("ui.radio-group.radio-group.group")
         .child(language_radio_option(
             "settings-spellcheck-engine-auto",

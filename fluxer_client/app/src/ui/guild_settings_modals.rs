@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 
 use crate::client_view::ClientView;
+use crate::css_generated::modal as modal_css;
 use crate::icons::AppIcon;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
@@ -807,7 +808,7 @@ pub fn render_notifications(
         .debug_selector(|| "guild-notifications-modal".to_owned())
         .track_focus(&modal.focus_handle)
         .key_context(NOTIFICATIONS_CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -954,7 +955,7 @@ pub fn render_notifications(
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Medium, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }
@@ -989,7 +990,7 @@ pub fn render_privacy(
         .debug_selector(|| "guild-privacy-modal".to_owned())
         .track_focus(&modal.focus_handle)
         .key_context(PRIVACY_CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -1116,7 +1117,7 @@ pub fn render_privacy(
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }
@@ -1271,7 +1272,7 @@ pub fn render_delete_messages(
         .id("guild-delete-messages-modal")
         .debug_selector(|| "guild-delete-messages-modal".to_owned())
         .key_context(DELETE_MESSAGES_CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -1329,7 +1330,7 @@ pub fn render_delete_messages(
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     div().debug_selector(|| "guild-delete-messages-cancel-btn".to_owned()).child(
                         Button::new("guild-delete-messages-cancel-btn")
@@ -1357,7 +1358,7 @@ pub fn render_delete_messages(
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }
@@ -1372,7 +1373,7 @@ pub fn render_purge_personal_notes(
         .debug_selector(|| "purge-personal-notes-modal".to_owned())
         .track_focus(&modal.focus_handle)
         .key_context(PURGE_NOTES_CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -1414,7 +1415,7 @@ pub fn render_purge_personal_notes(
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     div().debug_selector(|| "purge-personal-notes-cancel-btn".to_owned()).child(
                         Button::new("purge-personal-notes-cancel-btn")
@@ -1442,7 +1443,7 @@ pub fn render_purge_personal_notes(
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use crate::client_view::ClientView;
+use crate::css_generated::modal as modal_css;
 use crate::format::initials;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
@@ -1120,7 +1121,7 @@ pub fn render_preview_modal(
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     Button::new("explore-preview-cancel")
                         .ghost()
@@ -1147,7 +1148,7 @@ pub fn render_preview_modal(
         );
 
     let weak = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Large, theme, move |window, cx| {
         let _ = weak.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

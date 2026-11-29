@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 
 use crate::client_view::ClientView;
+use crate::css_generated::modal as modal_css;
 use crate::icons::AppIcon;
 use crate::theme::Theme;
 use crate::ui::message_actions::ActionTarget;
@@ -253,7 +254,7 @@ pub fn render(
         .id("forward-message-modal")
         .debug_selector(|| "forward-message-modal".to_owned())
         .key_context(CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -315,7 +316,7 @@ pub fn render(
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     Button::new("forward-cancel-btn")
                         .ghost()
@@ -336,7 +337,7 @@ pub fn render(
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

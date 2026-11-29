@@ -7,11 +7,12 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight, SharedString, Subscription,
-    Window, div, prelude::*,
+    Window, div, prelude::*, px,
 };
 
 use crate::backend::{InvitePreview, extract_invite_code};
 use crate::client_view::ClientView;
+use crate::css_generated::modal as modal_css;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
 use crate::ui::{l10n, overlay};
@@ -204,7 +205,7 @@ pub fn render_join(modal: &JoinGuildModal, theme: &Theme, cx: &mut Context<Clien
     let content = div()
         .id("join-guild-modal")
         .key_context(JOIN_CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -229,7 +230,7 @@ pub fn render_join(modal: &JoinGuildModal, theme: &Theme, cx: &mut Context<Clien
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     Button::new("join-guild-cancel")
                         .ghost()
@@ -256,7 +257,7 @@ pub fn render_join(modal: &JoinGuildModal, theme: &Theme, cx: &mut Context<Clien
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }
@@ -270,7 +271,7 @@ pub fn render_leave(modal: &LeaveGuildModal, theme: &Theme, cx: &mut Context<Cli
         .id("leave-guild-modal")
         .key_context(LEAVE_CONTEXT)
         .track_focus(&modal.focus)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -285,7 +286,7 @@ pub fn render_leave(modal: &LeaveGuildModal, theme: &Theme, cx: &mut Context<Cli
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     Button::new("leave-guild-cancel")
                         .ghost()
@@ -305,7 +306,7 @@ pub fn render_leave(modal: &LeaveGuildModal, theme: &Theme, cx: &mut Context<Cli
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

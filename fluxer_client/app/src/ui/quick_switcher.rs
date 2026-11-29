@@ -204,7 +204,7 @@ pub fn render(sw: &QuickSwitcher, theme: &Theme, cx: &mut Context<ClientView>) -
         .children(empty)
         .child(list);
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_quick_switcher(window, cx));
     })
 }

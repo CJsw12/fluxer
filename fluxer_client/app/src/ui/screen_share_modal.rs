@@ -13,6 +13,7 @@ use gpui_kit::{
 use super::{l10n, overlay};
 use crate::backend::voice::{ScreenShareOptions, ScreenSourceInfo};
 use crate::client_view::ClientView;
+use crate::css_generated::modal as modal_css;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 
@@ -546,7 +547,7 @@ pub fn render(
         .aria_label(l10n::tr("Share Your Screen"))
         .debug_selector(|| "screen-share-picker-modal".to_owned())
         .flx("voice.screen-share-modal.container")
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -585,7 +586,7 @@ pub fn render(
         .child(footer);
 
     let view_handle = cx.entity().downgrade();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view_handle.update(cx, |this, cx| this.close_overlay(window, cx));
     })
 }

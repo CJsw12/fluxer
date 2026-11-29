@@ -10,6 +10,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, FocusHandle, IntoElement, RenderOnce, WeakEntity};
 
+use crate::css_generated::slider as slider_css;
+
 fn voice_section(title: String, is_first: bool, content: AnyElement, theme: &Theme) -> AnyElement {
     div()
         .w_full()
@@ -323,23 +325,23 @@ impl RenderOnce for SettingsSlider {
                 .w(px(28.))
                 .flex()
                 .flex_col()
-                .gap(px(3.))
+                .gap(px(slider_css::MARK_GAP))
                 .when(mark == first, |d| d.items_start())
                 .when(mark == last, |d| d.items_end())
                 .when(mark != first && mark != last, |d| d.items_center())
                 .child(
                     div()
-                        .text_size(px(11.))
-                        .line_height(px(14.))
+                        .text_size(px(slider_css::MARK_VALUE_FONT_SIZE))
+                        .line_height(px(slider_css::MARK_VALUE_LINE_HEIGHT))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(color)
                         .child(format!("{mark}%")),
                 )
                 .child(
                     div()
-                        .w(px(2.))
-                        .h(px(8.))
-                        .rounded_full()
+                        .w(px(slider_css::MARK_DASH_WIDTH))
+                        .h(px(slider_css::MARK_DASH_HEIGHT))
+                        .rounded(px(slider_css::MARK_DASH_BORDER_RADIUS))
                         .bg(if mark == 100 { color } else { track_color }),
                 )
         });
@@ -347,26 +349,33 @@ impl RenderOnce for SettingsSlider {
         div()
             .w_full()
             .h(px(50.))
-            .px(px(8.))
+            .px(px(slider_css::SLIDER_CONTROL_PADDING_INLINE))
             .debug_selector(move || self.id.to_owned())
             .flx("ui.slider.control")
-            .child(div().relative().h(px(24.)).w_full().children(marks))
+            .child(div().relative().h(px(slider_css::MARKS_HEIGHT)).w_full().children(marks))
             .child(
                 Slider::new(&state)
                     .track_focus(&focus)
                     .accessibility_label(self.label)
                     .relative()
-                    .h(px(26.))
+                    .h(px(slider_css::SLIDER_CONTROL_HEIGHT))
                     .w_full()
                     .flex()
                     .items_center()
-                    .child(div().absolute().w_full().h(px(6.)).rounded_full().bg(track_color))
+                    .child(
+                        div()
+                            .absolute()
+                            .w_full()
+                            .h(px(slider_css::TRACK_HEIGHT))
+                            .rounded(px(slider_css::TRACK_BORDER_RADIUS))
+                            .bg(track_color),
+                    )
                     .child(
                         div()
                             .absolute()
                             .w(fraction(value))
-                            .h(px(6.))
-                            .rounded_full()
+                            .h(px(slider_css::TRACK_HEIGHT))
+                            .rounded(px(slider_css::TRACK_BORDER_RADIUS))
                             .bg(fill),
                     )
                     .child(
@@ -378,22 +387,27 @@ impl RenderOnce for SettingsSlider {
                             .flex()
                             .items_center()
                             .child(
-                                SliderIndicator::new(&state).relative().w_full().h(px(6.)).child(
-                                    SliderThumb::new(&state)
-                                        .absolute()
-                                        .top(px(-5.))
-                                        .left(thumb)
-                                        .ml(px(-8.))
-                                        .size(px(16.))
-                                        .rounded_full()
-                                        .bg(self.theme.foreground)
-                                        .border_2()
-                                        .border_color(if focus.is_focused(window) {
-                                            self.theme.brand
-                                        } else {
-                                            self.theme.background_tertiary
-                                        }),
-                                ),
+                                SliderIndicator::new(&state)
+                                    .relative()
+                                    .w_full()
+                                    .h(px(slider_css::TRACK_HEIGHT))
+                                    .child(
+                                        SliderThumb::new(&state)
+                                            .absolute()
+                                            .top(px(-5.))
+                                            .left(thumb)
+                                            .ml(px(-8.))
+                                            .w(px(slider_css::GRABBER_WIDTH))
+                                            .h(px(slider_css::GRABBER_HEIGHT))
+                                            .rounded(px(slider_css::GRABBER_BORDER_RADIUS))
+                                            .bg(self.theme.foreground)
+                                            .border(px(slider_css::GRABBER_BORDER_WIDTH))
+                                            .border_color(if focus.is_focused(window) {
+                                                self.theme.brand
+                                            } else {
+                                                self.theme.background_tertiary
+                                            }),
+                                    ),
                             ),
                     ),
             )

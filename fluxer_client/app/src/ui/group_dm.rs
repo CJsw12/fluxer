@@ -17,6 +17,7 @@ use super::friends::{FriendRow, FriendsTab, build_friend_rows};
 use super::avatar::{AvatarSpec, render_avatar};
 use super::overlay;
 use crate::client_view::ClientView;
+use crate::css_generated::modal as modal_css;
 use crate::format::{default_avatar_index, initials};
 use crate::theme::Theme;
 use crate::ui::l10n;
@@ -412,7 +413,7 @@ pub fn render_create_modal(
         .id("create-group-dm-modal")
         .debug_selector(|| "create-group-dm-modal".to_owned())
         .key_context(CREATE_CONTEXT)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -437,7 +438,7 @@ pub fn render_create_modal(
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     Button::new("create-group-dm-cancel")
                         .ghost()
@@ -457,7 +458,7 @@ pub fn render_create_modal(
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }
@@ -468,7 +469,7 @@ pub fn render_leave_modal(modal: &LeaveGroupDmModal, theme: &Theme, cx: &mut Con
         .debug_selector(|| "leave-group-dm-modal".to_owned())
         .key_context(LEAVE_CONTEXT)
         .track_focus(&modal.focus)
-        .p_4()
+        .p(px(modal_css::LAYOUT_PADDING))
         .flex()
         .flex_col()
         .gap_3()
@@ -483,7 +484,7 @@ pub fn render_leave_modal(modal: &LeaveGroupDmModal, theme: &Theme, cx: &mut Con
                 .flex()
                 .flex_row()
                 .justify_end()
-                .gap_2()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
                     Button::new("leave-group-dm-cancel")
                         .ghost()
@@ -503,7 +504,7 @@ pub fn render_leave_modal(modal: &LeaveGroupDmModal, theme: &Theme, cx: &mut Con
         );
 
     let view = cx.weak_entity();
-    overlay::modal(content, theme, move |window, cx| {
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

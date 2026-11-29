@@ -77,6 +77,32 @@ impl Overlay {
     }
 }
 
+/// Official `Modal.module.css` root widths and minimum heights.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModalSize {
+    Small,
+    Medium,
+    Large,
+}
+
+impl ModalSize {
+    pub fn width(self) -> f32 {
+        match self {
+            Self::Small => modal_css::ROOT_SMALL_WIDTH,
+            Self::Medium => modal_css::ROOT_MEDIUM_WIDTH,
+            Self::Large => modal_css::ROOT_LARGE_WIDTH,
+        }
+    }
+
+    pub fn min_height(self) -> f32 {
+        match self {
+            Self::Small => modal_css::ROOT_SMALL_HAS_FOOTER_FORM_FOOTER_MIN_HEIGHT,
+            Self::Medium => modal_css::ROOT_MEDIUM_MIN_HEIGHT,
+            Self::Large => modal_css::ROOT_LARGE_MIN_HEIGHT,
+        }
+    }
+}
+
 /// A dimmed full-window backdrop with `content` centred near the top. A
 /// press on the backdrop (not on the content) calls `on_dismiss`. Render it
 /// as the last child of a `relative` root so it paints and hit-tests on top.
@@ -93,6 +119,44 @@ pub fn modal(
         .border_color(theme.border)
         .bg(theme.background_secondary)
         .shadow_lg()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(content);
+    div()
+        .id("modal-backdrop")
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .pt(px(96.))
+        .bg(theme.modal_backdrop)
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
+        .child(panel)
+        .into_any_element()
+}
+
+/// [`modal`] with the official sized root (`Modal.module.css` `small`,
+/// `medium`, `large`): fixed width, minimum height and the shared root box.
+pub fn modal_sized(
+    content: impl IntoElement,
+    size: ModalSize,
+    theme: &Theme,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let panel = div()
+        .w(px(size.width()))
+        .min_h(px(size.min_height()))
+        .max_w_full()
+        .rounded(px(modal_css::ROOT_BORDER_RADIUS))
+        .border(px(modal_css::ROOT_BORDER_WIDTH))
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .shadow_lg()
+        .flex()
+        .flex_col()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(content);
     div()

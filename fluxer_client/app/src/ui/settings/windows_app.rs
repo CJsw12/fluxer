@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::css_generated::form_switch as form_switch_css;
+
 fn windows_switch_row(
     id: &'static str,
     selector: &'static str,
@@ -13,12 +15,13 @@ fn windows_switch_row(
 ) -> AnyElement {
     div()
         .w_full()
-        .min_h(px(44.))
-        .py(px(4.))
+        .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
+        .pt(px(form_switch_css::CONTAINER_PADDING_TOP))
+        .pb(px(form_switch_css::CONTAINER_PADDING_BOTTOM))
         .flex()
         .items_center()
         .justify_between()
-        .gap(px(16.))
+        .gap(px(form_switch_css::CONTAINER_GAP))
         .debug_selector(move || selector.to_owned())
         .child(
             div()
@@ -26,11 +29,11 @@ fn windows_switch_row(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(px(form_switch_css::LABEL_CONTAINER_GAP))
                 .child(
                     div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
+                        .text_size(px(form_switch_css::LABEL_FONT_SIZE))
+                        .line_height(px(form_switch_css::LABEL_LINE_HEIGHT))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.foreground)
                         .child(l10n::tr(label)),
@@ -38,9 +41,9 @@ fn windows_switch_row(
                 .when_some(description, |d, text| {
                     d.child(
                         div()
-                            .pr(px(16.))
-                            .text_size(px(14.))
-                            .line_height(px(20.))
+                            .pr(px(form_switch_css::DESCRIPTION_PADDING_INLINE_END))
+                            .text_size(px(form_switch_css::DESCRIPTION_FONT_SIZE))
+                            .line_height(px(form_switch_css::DESCRIPTION_LINE_HEIGHT))
                             .text_color(theme.muted_foreground)
                             .child(l10n::tr(text)),
                     )
@@ -63,8 +66,9 @@ fn windows_switch_row(
                         .absolute()
                         .left(if checked { px(22.) } else { px(2.) })
                         .top(px(2.))
-                        .size(px(20.))
-                        .rounded_full()
+                        .w(px(form_switch_css::SWITCH_THUMB_WIDTH))
+                        .h(px(form_switch_css::SWITCH_THUMB_HEIGHT))
+                        .rounded(px(form_switch_css::SWITCH_THUMB_BORDER_RADIUS))
                         .bg(theme.on_fill)
                         .flex()
                         .items_center()

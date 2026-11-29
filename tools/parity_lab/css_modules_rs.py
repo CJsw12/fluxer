@@ -1,4 +1,4 @@
-"""Generate Rust dimensions from the official Tooltip, Button and Modal CSS."""
+"""Generate Rust dimensions from the official shared component CSS modules."""
 
 import argparse
 from decimal import Decimal
@@ -14,6 +14,17 @@ MODULES = {
     "tooltip": "features/ui/tooltip/Tooltip.module.css",
     "button": "features/ui/button/Button.module.css",
     "modal": "features/app/components/dialogs/Modal.module.css",
+    "form_switch": "features/ui/components/form/FormSwitch.module.css",
+    "checkbox": "features/ui/checkbox/Checkbox.module.css",
+    "radio_group": "features/ui/radio_group/RadioGroup.module.css",
+    "slider": "features/ui/components/Slider.module.css",
+    "form_combobox": "features/ui/components/form/FormCombobox.module.css",
+}
+INHERITED_SELECTORS = {
+    "tooltip": ".tooltip",
+    "radio_group": ".group",
+    "slider": ".slider",
+    "form_combobox": ".listScroller",
 }
 NUMBER = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
 PROPERTY = re.compile(
@@ -195,7 +206,7 @@ def generate():
     ]
     for module, path in MODULES.items():
         constants, unresolved = generate_module(
-            (APP / path).read_text(encoding="utf-8"), root, ".tooltip" if module == "tooltip" else None,
+            (APP / path).read_text(encoding="utf-8"), root, INHERITED_SELECTORS.get(module),
         )
         if not constants:
             raise ValueError(f"No dimensions found in {path}")

@@ -9,6 +9,7 @@ use gpui_kit::{AnyElement, Context, FontWeight, deferred, MouseButton, Role, Sha
 use super::avatar::{AvatarSpec, render_avatar, render_group_dm_avatar};
 use super::{access::Scope, badge};
 use crate::client_view::ClientView;
+use crate::css_generated::checkbox as checkbox_css;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
@@ -298,10 +299,11 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             .child(
                                 div()
                                     .flex_none()
-                                    .size(px(20.))
+                                    .w(px(checkbox_css::CHECKBOX_WIDTH))
+                                    .h(px(checkbox_css::CHECKBOX_HEIGHT))
                                     .mr(px(1.))
-                                    .rounded(px(4.))
-                                    .border_2()
+                                    .rounded(px(checkbox_css::BOX_BORDER_RADIUS))
+                                    .border(px(checkbox_css::CHECKBOX_BORDER_WIDTH))
                                     .border_color(c)
                                     .when(hide_muted, |d| d.bg(c))
                                     .flex()

@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::css_generated::{form_switch as form_switch_css, radio_group as radio_group_css};
+
 pub(super) fn render_appearance_preview(view: &ClientView, theme: &Theme) -> AnyElement {
     let display = view.prefs.data.display();
     let msg_size = px(f32::from(display.font_size));
@@ -367,19 +369,21 @@ pub(super) fn appearance_radio_option(
         .role(gpui_kit::Role::Button)
         .aria_label(l10n::tr(title))
         .aria_selected(selected)
-        .py(px(4.))
+        .pt(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_TOP))
+        .pb(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_BOTTOM))
         .rounded(px(6.))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
         .flex()
         .flex_row()
         .items_start()
-        .gap(px(8.))
+        .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
         .on_click(cx.listener(on_click))
         .child(
             div()
-                .mt(px(2.))
-                .size(px(18.))
+                .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
+                .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
+                .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
                 .flex_none()
                 .rounded_full()
                 .border_2()
@@ -396,7 +400,7 @@ pub(super) fn appearance_radio_option(
             div()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(px(radio_group_css::LABEL_GAP))
                 .child(
                     div()
                         .text_sm()
@@ -430,15 +434,20 @@ fn appearance_switch_row(
         .flex_row()
         .items_start()
         .justify_between()
-        .gap_4()
+        .gap(px(form_switch_css::CONTAINER_GAP))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(l10n::tr(label)))
+                .gap(px(form_switch_css::LABEL_CONTAINER_GAP))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(l10n::tr(label)),
+                )
                 .when_some(description, |d, desc| {
                     d.child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr(desc)))
                 }),
@@ -483,7 +492,7 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
         .h(px(111.19))
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(radio_group_css::GROUP_GAP))
         .child(appearance_radio_option(
             "appearance-hdr-full",
             "Full dynamic range",

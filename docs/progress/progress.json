@@ -1,20 +1,25 @@
 {
   "updated": "2026-11-29",
   "m9_1": {
-    "batch": 22,
+    "batch": "V0+preview1",
     "status": "verified",
-    "interactions": {"total": 724, "present": 273, "missing": 382, "differs": 69},
-    "tests_passed": 472,
+    "interactions": {
+      "total": 724,
+      "present": 273,
+      "missing": 382,
+      "differs": 69
+    },
+    "tests_passed": 473,
     "ratchet_scenes_passed": 38,
     "ratchet_scenes_total": 38,
     "verified": true,
-    "gates_passed": 11,
-    "gates_total": 11
+    "gates_passed": 12,
+    "gates_total": 12
   },
   "recent_tooling": {
     "director": {
-      "commit": "b0b53670b",
-      "note": "워커 시작 전 환경 점검, Claude 한도 감시, 사용량 조회 최신성 확인을 추가했다."
+      "commit": "20b36f19a",
+      "note": "워커 한도 기준선을 5%로 낮추고, 오래된 사용량 조회를 불확실로 취급하지 않도록 고쳤다."
     }
   },
   "areas": [

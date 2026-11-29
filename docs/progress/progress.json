@@ -1,7 +1,7 @@
 {
   "updated": "2026-11-29",
   "m9_1": {
-    "batch": "V0+preview1",
+    "batch": 24,
     "status": "verified",
     "interactions": {
       "total": 724,
@@ -13,8 +13,8 @@
     "ratchet_scenes_passed": 38,
     "ratchet_scenes_total": 38,
     "verified": true,
-    "gates_passed": 12,
-    "gates_total": 12
+    "gates_passed": 13,
+    "gates_total": 13
   },
   "recent_tooling": {
     "director": {

@@ -130,7 +130,11 @@ pub(super) fn render_sidebar_tab(
         // Collapsed tabs keep their rows inside zero-height wrappers like the
         // official sidebar; only the selected tab's list is visible.
         let mut sub_list = if has_tree {
-            div().ml(px(21.)).pl(px(6.)).border_l_1().border_color(theme.border)
+            div()
+                .ml(px(21.))
+                .pl(px(6.))
+                .border_l_1()
+                .border_color(settings_border(theme))
         } else {
             div().ml(px(21.)).pl(px(6.)).h(px(0.)).overflow_hidden().opacity(0.)
         }
@@ -187,13 +191,30 @@ pub(super) fn render_sidebar_tab(
                 .child(label_el);
             sub_list = sub_list.child(row);
         }
-        let wrap = if has_tree {
+        let mut wrap = if has_tree {
             div().w_full().mt(px(3.)).mb(px(4.))
         } else {
             div().w_full().h(px(0.)).overflow_hidden()
         }
+        .relative()
         .flx("app.settings-modal-layout.settings-modal-sidebar-sub-items.sidebar-sub-items-wrap")
         .child(sub_list);
+        if has_tree {
+            if let Some(index) = sections
+                .iter()
+                .position(|(id, _)| Some(*id) == active_section)
+            {
+                wrap = wrap.child(
+                    div()
+                        .absolute()
+                        .left(px(21.))
+                        .top(px(index as f32 * 32.))
+                        .w(px(1.))
+                        .h(px(30.))
+                        .bg(theme.foreground),
+                );
+            }
+        }
         out.push(wrap.into_any_element());
     }
 

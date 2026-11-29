@@ -332,8 +332,11 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 2
     rc_git, git_out = run_cmd(["git", "status", "--short"], timeout=10)
     if rc_git == 0 and git_out.strip():
-        print("ERROR: working tree is dirty before worker-start:\n" + git_out)
-        return 2
+        if getattr(args, "resume_wip", False):
+            print("NOTE: dirty tree allowed (--resume-wip); worker must review and finish the WIP:\n" + git_out)
+        else:
+            print("ERROR: working tree is dirty before worker-start (use --resume-wip to hand WIP to the worker):\n" + git_out)
+            return 2
     spec_path = REPO / args.spec
     if not spec_path.exists():
         print(f"ERROR: spec file missing: {spec_path}")
@@ -931,6 +934,7 @@ def main() -> int:
     p_st.add_argument("--effort", default="medium")
     p_st.add_argument("--spec", required=True)
     p_st.add_argument("--result", required=True)
+    p_st.add_argument("--resume-wip", action="store_true", help="allow a dirty tree when the spec resumes uncommitted WIP")
     p_fn = sub.add_parser("finish", help="Audit completed worker and output retro/alerts")
     p_fn.add_argument("--result", default="")
     p_fn.add_argument("--dry-run", action="store_true")

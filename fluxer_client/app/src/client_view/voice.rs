@@ -281,6 +281,7 @@ impl ClientView {
         match self.backend.start_screen_share_with_options(opts) {
             Ok(()) => {
                 self.error = None;
+                self.voice_stage_open = true;
                 self.close_overlay(window, cx);
             }
             Err(err) => {
@@ -335,6 +336,39 @@ impl ClientView {
         self.voice = self.backend.voice_snapshot();
         self.sync_watched_video_frame();
         cx.notify();
+    }
+
+    pub(crate) fn sync_local_screen_preview(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = match self.backend.take_local_screen_preview() {
+            Some((request, _))
+                if !window.is_window_active()
+                    && self
+                        .local_screen_preview
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == request) =>
+            {
+                return;
+            }
+            Some((request, Some(frame))) => {
+                ui::video_viewer::decoded_frame_to_render_image(&frame).map(|img| (request, img))
+            }
+            Some((request, None))
+                if self
+                    .local_screen_preview
+                    .as_ref()
+                    .is_some_and(|(id, _)| *id == request) =>
+            {
+                return;
+            }
+            _ => None,
+        };
+        if let Some((_, previous)) = std::mem::replace(&mut self.local_screen_preview, next) {
+            cx.drop_image(previous, Some(window));
+        }
     }
 
     pub(crate) fn sync_watched_video_frame(&mut self) {

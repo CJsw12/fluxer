@@ -1123,6 +1123,8 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
         let is_muted = member.self_mute || member.mute;
         let is_deaf = member.self_deaf || member.deaf;
         let is_streaming = member.self_stream;
+        let stream_preview = super::video_viewer::stream_preview_tooltip(view, &member, theme, cx);
+        let has_stream_preview = stream_preview.is_some();
         list = list.child(
             div()
                 .id(("voice-member", uid.0))
@@ -1135,6 +1137,9 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                 .gap(px(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.hover_bg))
+                .when_some(stream_preview, |row, preview| {
+                    row.hoverable_tooltip(preview)
+                })
                 .flx("app.voice-participant-item.participant-row.click")
                 .on_mouse_down(
                     MouseButton::Right,
@@ -1167,9 +1172,11 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                         .truncate()
                         .flx_text("app.voice-participant-item.participant-name", display.to_string())
                         .flx("app.voice-participant-item.tooltip")
-                        .tooltip({
-                            let tip = display.clone();
-                            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                        .when(!has_stream_preview, |row| {
+                            row.tooltip({
+                                let tip = display.clone();
+                                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                            })
                         })
                         .child(display),
                 )
@@ -1201,8 +1208,11 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                                                 .text_size(px(9.))
                                                 .font_weight(FontWeight::BOLD)
                                                 .flx("app.voice-state-icons.tooltip")
-                                                .tooltip(move |window, cx| {
-                                                    Tooltip::new(l10n::tr("Live")).build(window, cx)
+                                                .when(!has_stream_preview, |badge| {
+                                                    badge.tooltip(move |window, cx| {
+                                                        Tooltip::new(l10n::tr("Live"))
+                                                            .build(window, cx)
+                                                    })
                                                 })
                                                 .child("LIVE"),
                                         )

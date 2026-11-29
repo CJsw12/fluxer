@@ -362,6 +362,7 @@ pub struct ClientView {
     pub(crate) watched_video_track_sid: Option<String>,
     /// Generation sequence of the last decoded frame converted for display.
     pub(crate) watched_video_frame_seq: u64,
+    pub(crate) local_screen_preview: Option<(u64, std::sync::Arc<gpui_kit::RenderImage>)>,
     /// Latest decoded remote video frame `(width, height, RenderImage)`.
     pub(crate) watched_video_frame: Option<(u32, u32, Arc<RenderImage>)>,
     /// Recent frame arrival timestamps (2s sliding window) for live FPS calculation.
@@ -621,6 +622,7 @@ impl ClientView {
             audio_devices: crate::audio_devices::AudioDeviceLists::default(),
             watched_video_track_sid: None,
             watched_video_frame_seq: 0,
+            local_screen_preview: None,
             watched_video_frame: None,
             watched_video_frame_times: std::collections::VecDeque::new(),
             watched_video_fps: 0,
@@ -884,6 +886,7 @@ impl EventEmitter<ClientEvent> for ClientView {}
 impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_watched_video_frame();
+        self.sync_local_screen_preview(window, cx);
         let title = self.title_text();
         if title != self.window_title {
             window.set_window_title(&title);

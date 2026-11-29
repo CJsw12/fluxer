@@ -10,7 +10,13 @@ impl ClientView {
             match event {
                 UiEvent::StateChanged => {}
                 UiEvent::VoiceChanged => {
-                    self.voice = self.backend.voice_snapshot();
+                    let next = self.backend.voice_snapshot();
+                    for (key, image) in &self.voice.screen_source_thumbnails {
+                        if next.screen_source_thumbnails.get(key) != Some(image) {
+                            cx.drop_image(image.clone(), None);
+                        }
+                    }
+                    self.voice = next;
                     self.sync_watched_video_frame();
                 }
                 UiEvent::GuildAvailable { guild_id } => {

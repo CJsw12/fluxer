@@ -2,8 +2,8 @@
 
 use std::fmt;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -28,6 +28,7 @@ mod screen_audio;
 const MAX_VIDEO_WIDTH: u32 = 960;
 const MAX_VIDEO_HEIGHT: u32 = 540;
 const VIDEO_FRAME_MIN_INTERVAL: Duration = Duration::from_millis(66);
+const LOCAL_PREVIEW_INTERVAL: Duration = Duration::from_millis(80);
 const MAX_WORKER_COMMAND_LINE_BYTES: usize = 128 * 1024;
 
 fn default_true() -> bool {
@@ -178,6 +179,13 @@ enum WorkerEvent {
     ScreenSources {
         sources: Vec<ScreenSourceInfo>,
     },
+    ScreenSourceThumbnail {
+        id: u64,
+        kind: String,
+        width: u32,
+        height: u32,
+        rgba_b64: String,
+    },
     ActiveSpeakers {
         speakers: Vec<SpeakerInfo>,
     },
@@ -235,11 +243,39 @@ fn abort_video_task(active_video_task: &mut Option<(String, tokio::task::JoinHan
 struct ActiveScreenShare {
     video_options: WorkerCommand,
     pub_sid: TrackSid,
+    preview_request: Arc<AtomicU64>,
     stop_flag: Arc<AtomicBool>,
     stopped: Arc<tokio::sync::Notify>,
     capture_thread: Option<std::thread::JoinHandle<()>>,
     #[cfg(windows)]
     audio: Option<screen_audio::Capture>,
+}
+
+fn scaled_preview_rgba(
+    bgra: &[u8],
+    stride: usize,
+    width: u32,
+    height: u32,
+    max_width: u32,
+    max_height: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let (dst_width, dst_height) = compute_scaled_dimensions(width, height, max_width, max_height)?;
+    let row_bytes = (width as usize).checked_mul(4)?;
+    let end = stride
+        .checked_mul(height as usize - 1)?
+        .checked_add(row_bytes)?;
+    if stride < row_bytes || bgra.len() < end {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity((dst_width * dst_height * 4) as usize);
+    for y in 0..dst_height {
+        let row = (u64::from(y) * u64::from(height) / u64::from(dst_height)) as usize * stride;
+        for x in 0..dst_width {
+            let at = row + (u64::from(x) * u64::from(width) / u64::from(dst_width)) as usize * 4;
+            rgba.extend_from_slice(&[bgra[at + 2], bgra[at + 1], bgra[at], 255]);
+        }
+    }
+    Some((dst_width, dst_height, rgba))
 }
 
 async fn stop_screen_share(active_screen_share: &mut Option<ActiveScreenShare>, room: &Room) {
@@ -583,19 +619,74 @@ fn enumerate_sources_for_type(
     out
 }
 
-async fn enumerate_screen_sources() -> Vec<ScreenSourceInfo> {
-    let mut screens = tokio::task::spawn_blocking(|| {
-        enumerate_sources_for_type(DesktopCaptureSourceType::Screen, "screen")
-    })
-    .await
-    .unwrap_or_default();
-    let windows = tokio::task::spawn_blocking(|| {
-        enumerate_sources_for_type(DesktopCaptureSourceType::Window, "window")
-    })
-    .await
-    .unwrap_or_default();
-    screens.extend(windows);
-    screens
+fn capture_screen_source_thumbnails(tx: mpsc::Sender<WorkerEvent>) {
+    let mut sources = enumerate_sources_for_type(DesktopCaptureSourceType::Screen, "screen");
+    sources.extend(enumerate_sources_for_type(
+        DesktopCaptureSourceType::Window,
+        "window",
+    ));
+    if tx
+        .blocking_send(WorkerEvent::ScreenSources {
+            sources: sources.clone(),
+        })
+        .is_err()
+    {
+        return;
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    for source in sources {
+        if Instant::now() >= deadline || tx.is_closed() {
+            break;
+        }
+        let source_type = if source.kind == "screen" {
+            DesktopCaptureSourceType::Screen
+        } else {
+            DesktopCaptureSourceType::Window
+        };
+        let Some(mut capturer) = DesktopCapturer::new(DesktopCapturerOptions::new(source_type))
+        else {
+            continue;
+        };
+        let Some(capture_source) = capturer
+            .get_source_list()
+            .into_iter()
+            .find(|item| item.id() == source.id)
+        else {
+            continue;
+        };
+        let (result_tx, result_rx) = std::sync::mpsc::sync_channel(1);
+        capturer.start_capture(Some(capture_source), move |result| {
+            let preview = result.ok().and_then(|frame| {
+                scaled_preview_rgba(
+                    frame.data(),
+                    usize::try_from(frame.stride()).ok()?,
+                    u32::try_from(frame.width()).ok()?,
+                    u32::try_from(frame.height()).ok()?,
+                    320,
+                    180,
+                )
+            });
+            let _ = result_tx.try_send(preview);
+        });
+        capturer.capture_frame();
+        if let Ok(Some((width, height, rgba))) = result_rx.recv_timeout(
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(40)),
+        ) && tx
+            .blocking_send(WorkerEvent::ScreenSourceThumbnail {
+                id: source.id,
+                kind: source.kind,
+                width,
+                height,
+                rgba_b64: base64::engine::general_purpose::STANDARD.encode(rgba),
+            })
+            .is_err()
+        {
+            break;
+        }
+    }
 }
 
 fn spawn_video_decode_task(
@@ -989,6 +1080,9 @@ async fn run_worker() -> i32 {
     }
     let mut watched_video_track_sid: Option<String> = None;
     let (video_frame_tx, mut video_frame_rx) = mpsc::channel::<WorkerEvent>(1);
+    let (local_preview_tx, mut local_preview_rx) = mpsc::channel(1);
+    let (screen_sources_tx, mut screen_sources_rx) = mpsc::channel(1);
+    let mut screen_sources_task = None::<tokio::task::JoinHandle<()>>;
     let mut active_video_task: Option<(String, tokio::task::JoinHandle<()>)> = None;
     let mut active_screen_share: Option<ActiveScreenShare> = None;
     let mut screen_share_request = 0_u64;
@@ -1022,8 +1116,12 @@ async fn run_worker() -> i32 {
                                 apply_playback_mute(&room, playback_muted);
                             }
                             WorkerCommand::ListScreenSources => {
-                                let sources = enumerate_screen_sources().await;
-                                emit_event(&mut stdout, &WorkerEvent::ScreenSources { sources }).await;
+                                if screen_sources_task.as_ref().is_none_or(|task| task.is_finished()) {
+                                    let tx = screen_sources_tx.clone();
+                                    screen_sources_task = Some(tokio::task::spawn_blocking(move || {
+                                        capture_screen_source_thumbnails(tx);
+                                    }));
+                                }
                             }
                             WorkerCommand::SetScreenShare {
                                 active,
@@ -1048,6 +1146,7 @@ async fn run_worker() -> i32 {
                                         && share.video_options == video_options
                                         && !share.stop_flag.load(Ordering::Acquire)
                                     {
+                                        share.preview_request.store(screen_share_request, Ordering::Release);
                                         update_screen_share_audio_and_emit(
                                             share, with_audio, &room, screen_share_request, &mut stdout,
                                         ).await;
@@ -1154,6 +1253,10 @@ async fn run_worker() -> i32 {
                                         }
                                     };
                                     let pub_sid = pub_handle.sid();
+                                    let preview_request = Arc::new(AtomicU64::new(screen_share_request));
+                                    let callback_preview_request = Arc::clone(&preview_request);
+                                    let preview_tx = local_preview_tx.clone();
+                                    let mut last_preview = None::<Instant>;
                                     let stop_flag = Arc::new(AtomicBool::new(false));
                                     let thread_stop_flag = Arc::clone(&stop_flag);
                                     let callback_stop_flag = Arc::clone(&stop_flag);
@@ -1219,6 +1322,16 @@ async fn run_worker() -> i32 {
                                                     buffer: i420,
                                                 };
                                                 let _ = source.capture_frame(&video_frame);
+                                                let now = Instant::now();
+                                                if last_preview.is_none_or(|last| now.duration_since(last) >= LOCAL_PREVIEW_INTERVAL)
+                                                    && let Ok(slot) = preview_tx.try_reserve()
+                                                    && let Some((width, height, rgba)) = scaled_preview_rgba(
+                                                        src_data, src_stride, src_w, src_h, 320, 180,
+                                                    )
+                                                {
+                                                    last_preview = Some(now);
+                                                    slot.send((callback_preview_request.load(Ordering::Acquire), width, height, rgba));
+                                                }
                                             }
                                             Err(CaptureError::Temporary) => {}
                                             Err(CaptureError::Permanent) => {
@@ -1246,6 +1359,7 @@ async fn run_worker() -> i32 {
                                     let mut share = ActiveScreenShare {
                                         video_options,
                                         pub_sid,
+                                        preview_request,
                                         stop_flag,
                                         stopped,
                                         capture_thread: Some(capture_thread),
@@ -1429,6 +1543,22 @@ async fn run_worker() -> i32 {
             }
             Some(frame_ev) = video_frame_rx.recv() => {
                 emit_event(&mut stdout, &frame_ev).await;
+            }
+            Some(source_ev) = screen_sources_rx.recv() => {
+                emit_event(&mut stdout, &source_ev).await;
+            }
+            Some((request, width, height, rgba)) = local_preview_rx.recv() => {
+                if active_screen_share.as_ref().is_some_and(|share| {
+                    share.preview_request.load(Ordering::Acquire) == request
+                        && !share.stop_flag.load(Ordering::Acquire)
+                }) {
+                    emit_event(&mut stdout, &WorkerEvent::VideoFrame {
+                        track_sid: format!("local-preview:{request}"),
+                        width,
+                        height,
+                        rgba_b64: base64::engine::general_purpose::STANDARD.encode(rgba),
+                    }).await;
+                }
             }
             failure = wait_for_share_failure(&mut active_screen_share) => {
                 match failure {
@@ -1672,6 +1802,16 @@ mod tests {
         assert_eq!(match_device_index(Some("usb headset"), &devices), None);
         assert_eq!(match_device_index(Some("mic"), &devices), None);
         assert_eq!(match_device_index(Some("nonexistent"), &devices), None);
+    }
+
+    #[test]
+    fn scaled_preview_uses_bgra_rows_and_forces_opaque_alpha() {
+        let bgra = [1, 2, 3, 0, 9, 9, 9, 9, 4, 5, 6, 0];
+        assert_eq!(
+            scaled_preview_rgba(&bgra, 8, 1, 2, 320, 180),
+            Some((1, 2, vec![3, 2, 1, 255, 6, 5, 4, 255]))
+        );
+        assert!(scaled_preview_rgba(&bgra[..11], 8, 1, 2, 320, 180).is_none());
     }
 
     #[test]

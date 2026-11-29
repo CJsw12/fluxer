@@ -212,6 +212,13 @@ pub(crate) enum WorkerEvent {
     ScreenSources {
         sources: Vec<ScreenSourceInfo>,
     },
+    ScreenSourceThumbnail {
+        id: u64,
+        kind: String,
+        width: u32,
+        height: u32,
+        rgba_b64: String,
+    },
     ActiveSpeakers {
         speakers: Vec<SpeakerInfo>,
     },
@@ -348,6 +355,7 @@ impl WorkerEvent {
             | Self::ScreenShareAudio { .. }
             | Self::Disconnected { .. }
             | Self::ScreenSources { .. }
+            | Self::ScreenSourceThumbnail { .. }
             | Self::ActiveSpeakers { .. }
             | Self::VideoFrame { .. } => None,
         }
@@ -486,6 +494,14 @@ impl MuteSyncState {
     }
 }
 
+type IpcVideoFrame = (String, u32, u32, Vec<u8>);
+
+#[derive(Default)]
+struct PendingVideoFrames {
+    remote: Option<IpcVideoFrame>,
+    local: Option<IpcVideoFrame>,
+}
+
 /// Active voice room backed by a private stdio IPC channel to the worker process.
 pub(crate) struct ProcessVoiceRoom {
     tx: mpsc::Sender<WorkerCommand>,
@@ -494,7 +510,7 @@ pub(crate) struct ProcessVoiceRoom {
     mute_state: Arc<MuteSyncState>,
     subscribed_tracks: Arc<Mutex<BTreeSet<TrackSubscriptionKey>>>,
     published_tracks: Arc<Mutex<BTreeSet<TrackSubscriptionKey>>>,
-    pending_video_frame: Arc<Mutex<Option<(String, u32, u32, Vec<u8>)>>>,
+    pending_video_frame: Arc<Mutex<PendingVideoFrames>>,
     video_frame_notified: Arc<AtomicBool>,
     event_rx: Mutex<Option<mpsc::UnboundedReceiver<VoiceRoomEvent>>>,
     screen_share_request: Mutex<u64>,
@@ -604,7 +620,13 @@ impl VoiceRoom for ProcessVoiceRoom {
         self.pending_video_frame
             .lock()
             .ok()
-            .and_then(|mut guard| guard.take())
+            .and_then(|mut guard| guard.remote.take())
+    }
+
+    fn take_pending_local_video_frame(&self) -> Option<(u64, u32, u32, Vec<u8>)> {
+        let (sid, width, height, rgba) = self.pending_video_frame.lock().ok()?.local.take()?;
+        let request = sid.strip_prefix("local-preview:")?.parse().ok()?;
+        Some((request, width, height, rgba))
     }
 
     fn close(&self) {
@@ -766,7 +788,7 @@ async fn run_event_reader<R>(
     mut reader: BufReader<R>,
     subscribed_tracks: Arc<Mutex<BTreeSet<TrackSubscriptionKey>>>,
     published_tracks: Arc<Mutex<BTreeSet<TrackSubscriptionKey>>>,
-    pending_video_frame: Arc<Mutex<Option<(String, u32, u32, Vec<u8>)>>>,
+    pending_video_frame: Arc<Mutex<PendingVideoFrames>>,
     video_frame_notified: Arc<AtomicBool>,
     event_tx: mpsc::UnboundedSender<VoiceRoomEvent>,
     closed: Arc<AtomicBool>,
@@ -787,6 +809,31 @@ async fn run_event_reader<R>(
             WorkerEvent::ScreenSources { sources } => {
                 let _ = event_tx.send(VoiceRoomEvent::ScreenSources(sources));
             }
+            WorkerEvent::ScreenSourceThumbnail {
+                id,
+                kind,
+                width,
+                height,
+                rgba_b64,
+            } => {
+                if width <= 320
+                    && height <= 180
+                    && let Some((_, width, height, data)) =
+                        decode_worker_video_frame(String::new(), width, height, &rgba_b64)
+                    && let Some(image) = crate::ui::video_viewer::decoded_frame_to_render_image(
+                        &fluxer_client_core::voice::DecodedVideoFrame {
+                            width,
+                            height,
+                            data,
+                            timestamp_us: 0,
+                            codec: None,
+                        },
+                    )
+                {
+                    let _ =
+                        event_tx.send(VoiceRoomEvent::ScreenSourceThumbnail { id, kind, image });
+                }
+            }
             WorkerEvent::ScreenShareAudio { request, active, error } => {
                 let _ = event_tx.send(VoiceRoomEvent::ScreenShareAudio { request, active, error });
             }
@@ -802,7 +849,11 @@ async fn run_event_reader<R>(
                 if let Some(frame) = decode_worker_video_frame(track_sid, width, height, &rgba_b64)
                 {
                     if let Ok(mut guard) = pending_video_frame.lock() {
-                        *guard = Some(frame);
+                        if frame.0.starts_with("local-preview:") {
+                            guard.local = Some(frame);
+                        } else {
+                            guard.remote = Some(frame);
+                        }
                     }
                     if !video_frame_notified.swap(true, Ordering::AcqRel) {
                         let _ = event_tx.send(VoiceRoomEvent::VideoFrameReady);
@@ -891,7 +942,7 @@ where
             let mute_state = Arc::new(MuteSyncState::new());
             let subscribed_tracks = Arc::new(Mutex::new(BTreeSet::new()));
             let published_tracks = Arc::new(Mutex::new(BTreeSet::new()));
-            let pending_video_frame = Arc::new(Mutex::new(None));
+            let pending_video_frame = Arc::new(Mutex::new(PendingVideoFrames::default()));
             let video_frame_notified = Arc::new(AtomicBool::new(false));
             tokio::spawn(run_writer(writer, rx, mute_state.clone()));
             tokio::spawn(run_event_reader(
@@ -925,6 +976,7 @@ where
         | WorkerEvent::TrackSubscribed { .. }
         | WorkerEvent::TrackUnsubscribed { .. }
         | WorkerEvent::ScreenSources { .. }
+        | WorkerEvent::ScreenSourceThumbnail { .. }
         | WorkerEvent::ScreenShareAudio { .. }
         | WorkerEvent::ActiveSpeakers { .. }
         | WorkerEvent::VideoFrame { .. } => {

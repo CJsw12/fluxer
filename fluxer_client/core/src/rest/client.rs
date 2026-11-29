@@ -130,6 +130,7 @@ pub(crate) struct RequestOptions<'a> {
     pub rate_limit_retries: Option<u32>,
     /// Optional reason sent percent-encoded in `X-Audit-Log-Reason`.
     pub audit_log_reason: Option<&'a str>,
+    pub max_response_bytes: Option<usize>,
 }
 
 /// The body of one request attempt.
@@ -334,7 +335,28 @@ impl RestClient {
             Some(value) => RequestBody::Json(serde_json::to_vec(value).map_err(|e| RestError::Decode(e.to_string()))?),
             None => RequestBody::Empty,
         };
-        self.send_request(method, path, query, body, auth, options).await
+        decode_json_response(
+            &self
+                .send_request(method, path, query, body, auth, options)
+                .await?,
+        )
+    }
+
+    pub(crate) async fn get_bytes(&self, path: &str, limit: usize) -> Result<Vec<u8>, RestError> {
+        let options = RequestOptions {
+            max_response_bytes: Some(limit),
+            rate_limit_retries: Some(0),
+            ..RequestOptions::default()
+        };
+        self.send_request(
+            Method::GET,
+            path,
+            &[],
+            RequestBody::Empty,
+            Auth::Required,
+            options,
+        )
+        .await
     }
 
     /// `multipart/form-data` request with the stored token. The form is
@@ -347,9 +369,22 @@ impl RestClient {
         upload: &MultipartUpload,
         timeout: Duration,
     ) -> Result<Value, RestError> {
-        let options = RequestOptions { timeout: Some(timeout), ..RequestOptions::default() };
-        self.send_request(method, path, &[], RequestBody::Multipart(upload), Auth::Required, options)
-            .await
+        let options = RequestOptions {
+            timeout: Some(timeout),
+            ..RequestOptions::default()
+        };
+        decode_json_response(
+            &self
+                .send_request(
+                    method,
+                    path,
+                    &[],
+                    RequestBody::Multipart(upload),
+                    Auth::Required,
+                    options,
+                )
+                .await?,
+        )
     }
 
     async fn send_request(
@@ -360,7 +395,7 @@ impl RestClient {
         body: RequestBody<'_>,
         auth: Auth,
         options: RequestOptions<'_>,
-    ) -> Result<Value, RestError> {
+    ) -> Result<Vec<u8>, RestError> {
         let mut captcha = match options.captcha_token {
             Some(token) => Some(captcha_header(token)?),
             None => None,
@@ -452,14 +487,11 @@ impl RestClient {
             if status.is_redirection() {
                 return Err(RestError::UnexpectedRedirect { status: status.as_u16() });
             }
-            let bytes = read_body_capped(response, MAX_RESPONSE_BYTES).await?;
+            let limit = options.max_response_bytes.unwrap_or(MAX_RESPONSE_BYTES);
+            let bytes = read_body_capped(response, limit).await?;
             drop(permit);
             if status.is_success() {
-                if bytes.iter().all(u8::is_ascii_whitespace) {
-                    return Ok(Value::Null);
-                }
-                return serde_json::from_slice(&bytes)
-                    .map_err(|e| RestError::Decode(format!("response body is not JSON: {e}")));
+                return Ok(bytes);
             }
             let raw: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
             if solves < MAX_CAPTCHA_SOLVES && is_captcha_error(status.as_u16(), &raw) {
@@ -601,6 +633,14 @@ fn captcha_header(token: &Secret) -> Result<HeaderValue, RestError> {
 
 /// Reads a response body, failing with [`RestError::ResponseTooLarge`] as
 /// soon as it would exceed `limit`, with or without `Content-Length`.
+fn decode_json_response(bytes: &[u8]) -> Result<Value, RestError> {
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(bytes)
+        .map_err(|e| RestError::Decode(format!("response body is not JSON: {e}")))
+}
+
 pub(crate) async fn read_body_capped(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, RestError> {
     if response.content_length().is_some_and(|len| len > limit as u64) {
         return Err(RestError::ResponseTooLarge { limit });

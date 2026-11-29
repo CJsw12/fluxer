@@ -378,6 +378,7 @@ pub(super) fn on_gateway_dispatch_inner(
                                             }
                                         }
                                         ev @ (VoiceRoomEvent::ScreenSources(_)
+                                            | VoiceRoomEvent::ScreenSourceThumbnail { .. }
                                         | VoiceRoomEvent::ActiveSpeakers(_)) => {
                                             let mut mgr = lock(&voice_for_events);
                                             if mgr.attempt_id != attempt_id {

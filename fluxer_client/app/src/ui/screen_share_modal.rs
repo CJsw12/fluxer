@@ -2,10 +2,13 @@
 //! Allows choosing between Screens / Applications, capture source, resolution,
 //! frame rate, codec, and system audio before clicking `"Go Live"`.
 
-use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::{AnyElement, Context, FontWeight, Role, SharedString, div, prelude::*, px};
+use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::{
+    AnyElement, Context, FontWeight, ImageSource, ObjectFit, Role, SharedString, StyledImage as _,
+    div, img, prelude::*, px,
+};
 
 use super::{l10n, overlay};
 use crate::backend::voice::{ScreenShareOptions, ScreenSourceInfo};
@@ -28,6 +31,7 @@ pub struct ScreenSharePickerModal {
     pub fps: u32,
     pub codec: String,
     pub include_audio: bool,
+    pub include_preview: bool,
 }
 
 impl ScreenSharePickerModal {
@@ -52,6 +56,7 @@ impl ScreenSharePickerModal {
             fps: norm_fps,
             codec: norm_codec,
             include_audio: false,
+            include_preview: false,
         }
     }
 
@@ -74,6 +79,7 @@ impl ScreenSharePickerModal {
         let max_bitrate = (bitrate_kbps > 0).then(|| u64::from(bitrate_kbps) * 1000);
         ScreenShareOptions {
             with_audio: self.include_audio,
+            with_preview: self.include_preview,
             source_id: self.selected_source_id,
             source_kind: Some(self.selected_source_kind.clone()),
             width,
@@ -181,7 +187,7 @@ pub fn render(
     let mut source_list = div()
         .id("screen-share-source-list")
         .debug_selector(|| "screen-share-source-list".to_owned())
-        .max_h(px(180.))
+        .max_h(px(186.))
         .overflow_y_scroll()
         .flex()
         .flex_col()
@@ -206,23 +212,35 @@ pub fn render(
                 .child(l10n::tr(empty_text)),
         );
     } else {
-        for (idx, src) in sources.into_iter().enumerate() {
-            let is_selected = selected_id == Some(src.id)
-                && modal.selected_source_kind.eq_ignore_ascii_case(&src.kind);
-            let src_id = src.id;
-            let src_kind = src.kind.clone();
-            let title = src.title.clone();
-            let preview_group = SharedString::from(format!("screen-share-source-preview-{idx}"));
-            source_list = source_list.child(
+        for (row_index, row_sources) in sources.chunks(2).enumerate() {
+            let mut row = div().flex().flex_row().gap_2();
+            for (column, src) in row_sources.iter().enumerate() {
+                let idx = row_index * 2 + column;
+                let is_selected = selected_id == Some(src.id)
+                    && modal.selected_source_kind.eq_ignore_ascii_case(&src.kind);
+                let src_id = src.id;
+                let src_kind = src.kind.clone();
+                let title = src.title.clone();
+                let preview_group =
+                    SharedString::from(format!("screen-share-source-preview-{idx}"));
+                let thumbnail = view
+                    .voice
+                    .screen_source_thumbnails
+                    .get(&(src_kind.clone(), src_id))
+                    .cloned();
+                row = row.child(
                 div()
                     .id(("screen-share-source-item", idx))
                     .role(Role::Button)
                     .aria_label(title.clone())
                     .debug_selector(move || format!("screen-share-source-{idx}"))
                     .group(preview_group.clone())
-                    .relative()
-                    .px_3()
-                    .py_2()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .p_1()
+                    .gap_1()
                     .rounded(px(6.))
                     .border_1()
                     .border_color(if is_selected { theme.status_online } else { theme.border })
@@ -238,36 +256,34 @@ pub fn render(
                     }))
                     .flx_text("voice.screen-share-modal.source-item", title.clone())
                     .child(
-                        div()
-                            .truncate()
-                            .text_sm()
-                            .font_weight(if is_selected {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .text_color(theme.foreground)
-                            .child(title),
+                        div().relative().w_full().h(px(133.)).rounded(px(4.)).overflow_hidden()
+                            .bg(theme.background)
+                            .children(thumbnail.map(|image| {
+                                div().size_full().flx("voice.screen-share-modal.source-thumbnail")
+                                    .child(img(ImageSource::Render(image)).object_fit(ObjectFit::Contain).size_full())
+                            }))
+                            .child(
+                                div().absolute().inset_0().flex().items_center().justify_center()
+                                    .opacity(0.)
+                                    .group_hover(preview_group, |style| style.opacity(1.))
+                                    .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-preview.preview-overlay")
+                                    .child(div().rounded(px(4.)).px_2().py_0p5()
+                                        .bg(theme.background_tertiary)
+                                        .text_xs()
+                                        .text_color(theme.foreground)
+                                        .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-preview.preview-action")
+                                        .child(l10n::tr("Select source"))),
+                            ),
                     )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .px_2()
-                            .opacity(0.)
-                            .group_hover(preview_group, |style| style.opacity(1.))
-                            .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-preview.preview-overlay")
-                            .child(div().rounded(px(4.)).px_2().py_0p5()
-                                .bg(theme.background_tertiary)
-                                .text_xs()
-                                .text_color(theme.foreground)
-                                .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-preview.preview-action")
-                                .child(l10n::tr("Select source"))),
-                    ),
-            );
+                    .child(div().truncate().text_sm()
+                        .font_weight(if is_selected { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                        .text_color(theme.foreground).child(title)),
+              );
+            }
+            if row_sources.len() == 1 {
+                row = row.child(div().flex_1());
+            }
+            source_list = source_list.child(row);
         }
     }
 
@@ -474,6 +490,23 @@ pub fn render(
         .items_center()
         .justify_end()
         .gap_2()
+        .child(
+            div()
+                .mr_auto()
+                .flx("voice.screen-share-modal.preview-toggle")
+                .child(
+                    Switch::new("screen-share-preview-switch")
+                        .checked(modal.include_preview)
+                        .label(l10n::tr("Let others preview this stream"))
+                        .accessibility_label(l10n::tr("Let others preview this stream"))
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            if let overlay::Overlay::ScreenSharePicker(modal) = &mut this.overlay {
+                                modal.include_preview = *checked;
+                                cx.notify();
+                            }
+                        })),
+                ),
+        )
         .pt_2()
         .border_t_1()
         .border_color(theme.border)

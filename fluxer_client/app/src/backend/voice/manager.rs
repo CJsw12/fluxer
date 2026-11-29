@@ -207,7 +207,11 @@ pub(crate) struct VoiceManager {
     pub(super) media: Option<OwnedVoiceMedia>,
     pub(super) watched_video_track: Option<TrackSubscriptionKey>,
     pub(super) video_frame_queue: LatestVideoFrameQueue,
+    pub(super) local_screen_preview: Option<(u64, DecodedVideoFrame)>,
+    pub(super) last_screen_preview_upload: Option<std::time::Instant>,
+    pub(super) screen_preview_request_task: Option<JoinHandle<()>>,
     pub(super) screen_sources: Vec<ScreenSourceInfo>,
+    screen_source_thumbnails: BTreeMap<(String, u64), Arc<gpui_kit::RenderImage>>,
     pub(super) active_speakers: BTreeSet<Snowflake>,
     pub(super) audio_levels: BTreeMap<Snowflake, u16>,
     pub(super) last_screen_share_options: ScreenShareOptions,
@@ -239,7 +243,11 @@ impl VoiceManager {
             media: None,
             watched_video_track: None,
             video_frame_queue: LatestVideoFrameQueue::new(),
+            local_screen_preview: None,
+            last_screen_preview_upload: None,
+            screen_preview_request_task: None,
             screen_sources: Vec::new(),
+            screen_source_thumbnails: BTreeMap::new(),
             active_speakers: BTreeSet::new(),
             audio_levels: BTreeMap::new(),
             last_screen_share_options: ScreenShareOptions::default(),
@@ -267,6 +275,7 @@ impl VoiceManager {
             published_tracks: self.media.as_ref().map_or_else(Vec::new, OwnedVoiceMedia::published_keys),
             watched_video_track: self.watched_video_track.clone(),
             screen_sources: self.screen_sources.clone(),
+            screen_source_thumbnails: self.screen_source_thumbnails.clone(),
             active_speakers: self.active_speakers.clone(),
             audio_levels: self.audio_levels.clone(),
             channel_members: self.channel_members.clone(),
@@ -312,7 +321,10 @@ impl VoiceManager {
 
     pub(super) fn abort_active_media(&mut self) -> Vec<JoinHandle<()>> {
         self.stop_watching_video();
+        self.local_screen_preview = None;
+        self.last_screen_preview_upload = None;
         self.screen_sources.clear();
+        self.screen_source_thumbnails.clear();
         self.active_speakers.clear();
         self.audio_levels.clear();
         let mut handles = Vec::new();
@@ -328,6 +340,8 @@ impl VoiceManager {
 
     pub(super) fn stop_screen_share_media(&mut self) -> Vec<JoinHandle<()>> {
         self.self_stream = false;
+        self.local_screen_preview = None;
+        self.last_screen_preview_upload = None;
         self.screen_share_audio = false;
         self.screen_share_codec.reset();
         if let Some(media) = &mut self.media {
@@ -556,6 +570,7 @@ impl VoiceManager {
                         guild_id: update.guild_id,
                         channel_id,
                         session_id: update.session_id,
+                        connection_id: update.connection_id,
                         self_mute: update.self_mute,
                         self_deaf: update.self_deaf,
                         self_video: update.self_video,
@@ -669,6 +684,7 @@ impl VoiceManager {
                         guild_id: update.guild_id,
                         channel_id,
                         session_id: update.session_id.clone(),
+                        connection_id: update.connection_id.clone(),
                         self_mute: update.self_mute,
                         self_deaf: update.self_deaf,
                         self_video: update.self_video,
@@ -898,6 +914,7 @@ impl VoiceManager {
         }
         self.stop_watching_video();
         self.self_stream = false;
+        self.local_screen_preview = None;
         self.screen_share_audio = false;
         self.screen_share_codec.reset();
         self.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed(reason));
@@ -928,8 +945,20 @@ impl VoiceManager {
                 true
             }
             VoiceRoomEvent::ScreenSources(sources) => {
+                self.screen_source_thumbnails.clear();
                 self.screen_sources = sources;
                 true
+            }
+            VoiceRoomEvent::ScreenSourceThumbnail { id, kind, image } => {
+                if self
+                    .screen_sources
+                    .iter()
+                    .any(|source| source.id == id && source.kind == kind)
+                {
+                    self.screen_source_thumbnails.insert((kind, id), image);
+                    return true;
+                }
+                false
             }
             VoiceRoomEvent::ActiveSpeakers(speakers) => {
                 self.active_speakers.clear();
@@ -945,19 +974,35 @@ impl VoiceManager {
             }
             VoiceRoomEvent::Disconnected(_) => false,
             VoiceRoomEvent::VideoFrameReady => {
-                let Some((track_sid, width, height, rgba)) = self
-                    .media
-                    .as_ref()
-                    .and_then(|media| media.room.take_pending_video_frame())
-                else {
+                let Some(media) = &self.media else {
                     return false;
                 };
-                if self
+                let remote = media.room.take_pending_video_frame();
+                let mut changed = false;
+                if let Some((request, width, height, rgba)) =
+                    media.room.take_pending_local_video_frame()
+                    && self.self_stream
+                    && media.room.screen_share_request_id() == Some(request)
+                {
+                    self.local_screen_preview = Some((
+                        request,
+                        DecodedVideoFrame {
+                            width,
+                            height,
+                            timestamp_us: 0,
+                            codec: None,
+                            data: rgba,
+                        },
+                    ));
+                    changed = true;
+                }
+                if let Some((track_sid, width, height, rgba)) = remote
+                    && self
                     .watched_video_track
                     .as_ref()
                     .is_some_and(|t| t.track_sid == track_sid)
                 {
-                    return self.video_frame_queue.push(DecodedVideoFrame {
+                    changed |= self.video_frame_queue.push(DecodedVideoFrame {
                         width,
                         height,
                         timestamp_us: 0,
@@ -965,7 +1010,7 @@ impl VoiceManager {
                         data: rgba,
                     });
                 }
-                false
+                changed
             }
             #[cfg(test)]
             VoiceRoomEvent::VideoFrame {

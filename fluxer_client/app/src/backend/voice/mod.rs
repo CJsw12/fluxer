@@ -97,6 +97,7 @@ pub struct ScreenSourceInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScreenShareOptions {
     pub with_audio: bool,
+    pub with_preview: bool,
     pub source_id: Option<u64>,
     pub source_kind: Option<String>,
     pub width: Option<u32>,
@@ -129,6 +130,7 @@ pub struct ChannelVoiceMember {
     pub guild_id: Option<Snowflake>,
     pub channel_id: Snowflake,
     pub session_id: String,
+    pub connection_id: Option<String>,
     pub self_mute: bool,
     pub self_deaf: bool,
     pub self_video: bool,
@@ -159,6 +161,7 @@ pub struct VoiceSnapshot {
     pub published_tracks: Vec<TrackSubscriptionKey>,
     pub watched_video_track: Option<TrackSubscriptionKey>,
     pub screen_sources: Vec<ScreenSourceInfo>,
+    pub screen_source_thumbnails: BTreeMap<(String, u64), Arc<gpui_kit::RenderImage>>,
     pub active_speakers: BTreeSet<Snowflake>,
     /// Quantized audio level per speaking participant (`0..=1000`, representing `0.0..=1.0`).
     pub audio_levels: BTreeMap<Snowflake, u16>,
@@ -186,6 +189,7 @@ impl Default for VoiceSnapshot {
             published_tracks: Vec::new(),
             watched_video_track: None,
             screen_sources: Vec::new(),
+            screen_source_thumbnails: BTreeMap::new(),
             active_speakers: BTreeSet::new(),
             audio_levels: BTreeMap::new(),
             channel_members: BTreeMap::new(),
@@ -268,6 +272,11 @@ pub(crate) enum VoiceRoomEvent {
     Disconnected(String),
     VideoFrameReady,
     ScreenSources(Vec<ScreenSourceInfo>),
+    ScreenSourceThumbnail {
+        id: u64,
+        kind: String,
+        image: Arc<gpui_kit::RenderImage>,
+    },
     ActiveSpeakers(Vec<SpeakerInfo>),
     #[cfg(test)]
     VideoFrame {
@@ -343,6 +352,9 @@ pub(crate) trait VoiceRoom: Send + Sync {
         None
     }
     fn take_pending_video_frame(&self) -> Option<(String, u32, u32, Vec<u8>)> {
+        None
+    }
+    fn take_pending_local_video_frame(&self) -> Option<(u64, u32, u32, Vec<u8>)> {
         None
     }
     fn close(&self);

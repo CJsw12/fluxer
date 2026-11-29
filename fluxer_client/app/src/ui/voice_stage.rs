@@ -15,8 +15,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Role, SharedString, div,
-    prelude::*, px, rgb,
+    AnyElement, Context, FontWeight, Hsla, ImageSource, KeyDownEvent, MouseButton, MouseDownEvent,
+    ObjectFit, Role, SharedString, StyledImage as _, div, img, prelude::*, px, rgb,
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
@@ -257,6 +257,7 @@ fn render_audio_avatar_slot(
 
 /// 16:9 media tile (`VoiceParticipantTile.tsx`) used when video or screen share is active in the room.
 fn render_participant_tile(
+    view: &ClientView,
     participant: &StageParticipant,
     compact: bool,
     connected: bool,
@@ -265,6 +266,12 @@ fn render_participant_tile(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let uid = participant.user_id;
+    let stream_preview = view
+        .voice
+        .channel_members
+        .values()
+        .find(|member| member.user_id == uid && Some(member.channel_id) == view.voice.channel_id)
+        .and_then(|member| video_viewer::stream_preview_tooltip(view, member, theme, cx));
     let active_ring = connected && participant.speaking && !participant.muted && !participant.deafened;
     let border_color = if active_ring {
         theme.status_online
@@ -309,9 +316,10 @@ fn render_participant_tile(
             },
             theme,
         ))
-        .when(participant.streaming, |d| {
+        .when(participant.streaming && !participant.is_self, |d| {
             d.child(
                 div()
+                    .id(("voice-stage-live", uid.0))
                     .debug_selector(move || format!("voice-stage-live-{}", uid.0))
                     .absolute()
                     .top_2()
@@ -323,6 +331,7 @@ fn render_participant_tile(
                     .text_color(theme.on_fill)
                     .text_size(px(10.))
                     .font_weight(FontWeight::BOLD)
+                    .when_some(stream_preview, |badge, preview| badge.hoverable_tooltip(preview))
                     .child("LIVE"),
             )
         })
@@ -731,8 +740,46 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         .justify_center();
 
     if has_renderable_media {
+        if view.voice.self_stream {
+            tiles_grid = tiles_grid.child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(192.))
+                    .h(px(108.))
+                    .rounded(px(12.))
+                    .overflow_hidden()
+                    .bg(theme.background_secondary)
+                    .flx("voice.voice-stage.local-screen-preview")
+                    .children(view.local_screen_preview.as_ref().map(|(_, frame)| {
+                        div()
+                            .size_full()
+                            .flx("voice.voice-stage.local-screen-preview.frame")
+                            .child(
+                                img(ImageSource::Render(frame.clone()))
+                                    .object_fit(ObjectFit::Contain)
+                                    .size_full(),
+                            )
+                    }))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_2()
+                            .right_2()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(4.))
+                            .bg(theme.danger)
+                            .text_color(theme.on_fill)
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::BOLD)
+                            .child("LIVE"),
+                    ),
+            );
+        }
         for p in &participants {
             tiles_grid = tiles_grid.child(render_participant_tile(
+                view,
                 p,
                 compact_tiles,
                 is_connected,

@@ -6,16 +6,18 @@
 use std::sync::Arc;
 
 use fluxer_client_core::voice::DecodedVideoFrame;
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
-    Context, FontWeight, ImageSource, MouseButton, ObjectFit, RenderImage, Role, SharedString, StyledImage as _, div, img,
-    prelude::*, px,
+    AnyView, App, Context, FontWeight, ImageSource, MouseButton, ObjectFit, Render, RenderImage,
+    Role, SharedString, StyledImage as _, Task, Window, div, img, prelude::*, px,
 };
 
 use super::l10n;
 use super::voice_panel::{VoiceMenuKind, open_context_menu};
-use crate::backend::voice::{TrackSubscriptionKey, VoiceTrackSource, parse_participant_user_id};
+use crate::backend::voice::{
+    ChannelVoiceMember, TrackSubscriptionKey, VoiceTrackSource, parse_participant_user_id,
+};
 use crate::client_view::ClientView;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
@@ -41,6 +43,148 @@ pub(crate) fn decoded_frame_to_render_image(frame: &DecodedVideoFrame) -> Option
 
     let buf = image::RgbaImage::from_raw(frame.width, frame.height, bgra)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
+pub(crate) fn stream_preview_tooltip(
+    view: &ClientView,
+    member: &ChannelVoiceMember,
+    theme: &Theme,
+    cx: &Context<ClientView>,
+) -> Option<impl Fn(&mut Window, &mut App) -> AnyView + 'static> {
+    let connection = member.connection_id.clone()?;
+    if !member.self_stream
+        || view
+            .user
+            .as_ref()
+            .is_some_and(|user| user.id == member.user_id)
+        || member.guild_id.is_some_and(|_| {
+            view.backend.state().channel_permissions(member.channel_id)
+                & fluxer_client_core::state::bits::CONNECT
+                == 0
+        })
+    {
+        return None;
+    }
+    let (guild, channel) = (member.guild_id, member.channel_id);
+    let track = view
+        .voice
+        .published_tracks
+        .iter()
+        .find(|track| {
+            track.source == VoiceTrackSource::ScreenShare
+                && parse_participant_user_id(&track.participant_identity) == Some(member.user_id)
+        })
+        .cloned();
+    let watching = track
+        .as_ref()
+        .is_some_and(|track| view.voice.watched_video_track.as_ref() == Some(track));
+    let backend = view.backend.clone();
+    let view = cx.entity().downgrade();
+    let theme = *theme;
+    Some(move |_: &mut Window, app: &mut App| {
+        let result = backend.fetch_stream_preview(guild, channel, connection.clone());
+        let view = view.clone();
+        let track = track.clone();
+        let card = app.new(|cx: &mut Context<StreamPreviewCard>| {
+            cx.on_release(|this, cx| {
+                if let Some(image) = this.image.take() {
+                    cx.drop_image(image, None);
+                }
+            })
+            .detach();
+            let task = cx.spawn(async move |this, cx| {
+                let image = result.await.ok().flatten();
+                let _ = this.update(cx, |card, cx| {
+                    card.image = image;
+                    card.loading = false;
+                    cx.notify();
+                });
+            });
+            StreamPreviewCard {
+                theme,
+                view,
+                track,
+                watching,
+                image: None,
+                loading: true,
+                _task: task,
+            }
+        });
+        card.into()
+    })
+}
+
+struct StreamPreviewCard {
+    theme: Theme,
+    view: gpui_kit::WeakEntity<ClientView>,
+    track: Option<TrackSubscriptionKey>,
+    watching: bool,
+    image: Option<Arc<RenderImage>>,
+    loading: bool,
+    _task: Task<()>,
+}
+
+impl Render for StreamPreviewCard {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let view = self.view.clone();
+        let track = self.track.clone();
+        div()
+            .w(px(240.))
+            .rounded(px(8.))
+            .overflow_hidden()
+            .border_1()
+            .border_color(self.theme.border)
+            .bg(self.theme.background_secondary)
+            .shadow_lg()
+            .flx("voice.stream-watch-hover-card.card")
+            .child(
+                div()
+                    .h(px(120.))
+                    .w_full()
+                    .bg(self.theme.background)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flx("voice.stream-watch-hover-card.preview")
+                    .map(|surface| match self.image.clone() {
+                        Some(image) => surface.child(
+                            img(ImageSource::Render(image))
+                                .object_fit(ObjectFit::Contain)
+                                .size_full(),
+                        ),
+                        None => surface.child(
+                            div()
+                                .text_xs()
+                                .text_color(self.theme.muted_foreground)
+                                .child(l10n::tr(if self.loading {
+                                    "Loading preview…"
+                                } else {
+                                    "Preview unavailable"
+                                })),
+                        ),
+                    }),
+            )
+            .child(
+                div().p_2().flex().justify_center().child(
+                    Button::new("watch-stream-preview")
+                        .small()
+                        .primary()
+                        .label(l10n::tr(if self.watching {
+                            "Watching stream"
+                        } else {
+                            "Watch stream"
+                        }))
+                        .disabled(track.is_none() || self.watching)
+                        .on_click(move |_, _, cx| {
+                            if let Some(track) = track.clone() {
+                                let _ = view.update(cx, |view, cx| {
+                                    view.toggle_watch_video_track(track, cx)
+                                });
+                            }
+                        }),
+                ),
+            )
+    }
 }
 
 pub(crate) fn render(

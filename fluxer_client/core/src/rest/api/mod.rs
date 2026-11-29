@@ -19,6 +19,7 @@ mod relationships;
 mod saved_messages;
 mod search;
 mod settings;
+mod stream_previews;
 mod threads;
 mod typing;
 mod users;

@@ -238,6 +238,7 @@ pub struct Theme {
     /// `--background-secondary-alt` (profile card action group).
     pub background_secondary_alt: Hsla,
     pub popover_shadow: Hsla,
+    pub modal_backdrop: Hsla,
     /// `--background-secondary-lighter` (`OutlineFrame` main content frame:
     /// channel header, chat area, member list, right panels).
     pub background_secondary_lighter: Hsla,
@@ -695,6 +696,7 @@ impl Theme {
             background_secondary: secondary.color(),
             background_secondary_alt: p.surface(if light { 0.78 } else { 0.26 }).color(),
             popover_shadow: hsla(0., 0., 0., 0.24),
+            modal_backdrop: hsla(0., 0., 0., 0.55),
             background_secondary_lighter: lighter.color(),
             background_tertiary: p.surface(p.stops.2).color(),
             form_surface_background: p.surface(p.stops.2).color(),

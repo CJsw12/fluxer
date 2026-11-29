@@ -12,6 +12,7 @@ Steps, in order:
            check_icons.py first and, when the only finding is line drift (moved>0, new=gone=errors=0),
            runs check_icons.py --sync and prints "icons: auto-synced ..." (new/gone call sites still FAIL)
   colors   check_colors.py --base REF
+  css      css_modules_rs.py --check
   interactions static interaction inventory (WARN if in-scope present decreases)
   ratchet  spec_gate.py --live --all (counts OK/FAIL, names only the failing scenes)
   resize   check_resize.py --out OUT/resize
@@ -58,7 +59,7 @@ PRECHECK_CHANNEL = "1572284491404148743"
 PRECHECK_POLL_TIMEOUT_S = 18.0
 PRECHECK_POLL_INTERVAL_S = 0.35
 ORCA_WAKE_TIMEOUT_S = 10
-STEPS = ("build", "precheck", "icons", "colors", "interactions", "ratchet", "resize", "surface", "state", "shots", "user-area")
+STEPS = ("build", "precheck", "icons", "colors", "css", "interactions", "ratchet", "resize", "surface", "state", "shots", "user-area")
 LIVE_STEPS = ("ratchet", "resize", "surface", "state", "shots", "user-area")
 TIMEOUTS = {
     "build": 2400,
@@ -66,6 +67,7 @@ TIMEOUTS = {
     "heal": 240,
     "icons": 300,
     "colors": 180,
+    "css": 30,
     "interactions": 60,
     "ratchet": 3600,
     "resize": 900,
@@ -713,6 +715,16 @@ def step_colors(args: argparse.Namespace, out_dir: Path) -> Result:
     return Result("PASS", detail, log)
 
 
+def step_css(_args: argparse.Namespace, out_dir: Path) -> Result:
+    cmd = [sys.executable, "-I", str(HERE / "css_modules_rs.py"), "--check"]
+    code, text, timed_out, log = run_logged("css", cmd, out_dir, TIMEOUTS["css"])
+    if timed_out:
+        return Result("FAIL", f"timeout after {TIMEOUTS['css']}s", log)
+    if code:
+        return Result("FAIL", clip(first_error(text)), log)
+    return Result("PASS", "generated dimensions are current", log)
+
+
 def step_ratchet(args: argparse.Namespace, out_dir: Path) -> Result:
     cmd = [sys.executable, "-I", str(HERE / "spec_gate.py"), "--live", "--all"]
     code, text, timed_out, log = run_logged("ratchet", cmd, out_dir, TIMEOUTS["ratchet"])
@@ -856,6 +868,7 @@ STEP_FUNCS = {
     "precheck": step_precheck,
     "icons": step_icons,
     "colors": step_colors,
+    "css": step_css,
     "interactions": step_interactions,
     "ratchet": step_ratchet,
     "resize": step_resize,
@@ -1013,14 +1026,14 @@ def selftest() -> None:
         assert presync_icons(Path("."), runner) is None and len(calls) == 1, real_gap
     assert parse_gate_summary("no summary") is None
 
-    assert select_steps(None, False) == ["precheck", "icons", "colors", "interactions", "ratchet", "resize", "surface", "state", "shots", "user-area"]
+    assert select_steps(None, False) == ["precheck", "icons", "colors", "css", "interactions", "ratchet", "resize", "surface", "state", "shots", "user-area"]
     assert select_steps(None, True)[0] == "build"
     assert select_steps("colors", False) == ["precheck", "colors"]
     assert select_steps("shots", False) == ["precheck", "shots"]
     assert select_steps("colors,-precheck", False) == ["colors"]
     assert select_steps("!precheck,icons", False) == ["icons"]
     assert select_steps("build", True) == ["build", "precheck"]
-    assert select_steps("-resize", False) == ["precheck", "icons", "colors", "interactions", "ratchet", "surface", "state", "shots", "user-area"]
+    assert select_steps("-resize", False) == ["precheck", "icons", "colors", "css", "interactions", "ratchet", "surface", "state", "shots", "user-area"]
     for bad in ("nope", "colors,nope"):
         try:
             select_steps(bad, False)

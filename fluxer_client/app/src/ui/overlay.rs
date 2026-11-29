@@ -9,7 +9,7 @@ use gpui_kit::{
     SharedString, Size, Window, anchored, div, prelude::*, px,
 };
 
-use crate::icons::AppIcon;
+use crate::{css_generated::modal as modal_css, icons::AppIcon};
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
@@ -86,9 +86,9 @@ pub fn modal(
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let panel = div()
-        .w(px(560.))
+        .w(px(modal_css::ROOT_SMALL_WIDTH))
         .max_w_full()
-        .rounded(px(8.))
+        .rounded(px(modal_css::ROOT_BORDER_RADIUS))
         .border_1()
         .border_color(theme.border)
         .bg(theme.background_secondary)
@@ -105,7 +105,7 @@ pub fn modal(
         .flex_col()
         .items_center()
         .pt(px(96.))
-        .bg(gpui_kit::hsla(0., 0., 0., 0.55))
+        .bg(theme.modal_backdrop)
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
         .child(panel)

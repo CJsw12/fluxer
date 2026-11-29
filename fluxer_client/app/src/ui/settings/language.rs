@@ -1,8 +1,6 @@
 use super::*;
 
-use crate::css_generated::{
-    form_combobox as form_combobox_css, form_switch as form_switch_css, radio_group as radio_group_css,
-};
+use crate::css_generated::{form_combobox as form_combobox_css, radio_group as radio_group_css};
 
 struct RegionalFormatChoice {
     id: &'static str,
@@ -42,221 +40,6 @@ const REGIONAL_FORMAT_CHOICES: &[RegionalFormatChoice] = &[
         sample: "2026. 11. 24. 오후 2:30 · 1,234.56",
     },
 ];
-
-fn language_section(title: String, is_first: bool, content: AnyElement, theme: &Theme) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(16.))
-        .pb(px(24.))
-        .when(!is_first, |d| d.pt(px(24.)).border_t_1().border_color(settings_border(theme)))
-        .flx("app.settings-section.section")
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .flx("app.settings-section.section-header")
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .flx("app.settings-section.section-header-text")
-                        .child(section_heading(title, theme)),
-                ),
-        )
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(20.))
-                .flx("app.settings-section.section-content")
-                .child(content),
-        )
-        .into_any_element()
-}
-
-fn language_subsection(title: String, content: AnyElement, theme: &Theme) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(12.))
-        .flx("app.settings-tab-layout.settings-tab-section.subsection")
-        .child(
-            div()
-                .w_full()
-                .h(px(22.))
-                .flex()
-                .flex_row()
-                .items_center()
-                .flx("app.settings-tab-layout.settings-tab-section.title-row")
-                .child(
-                    div()
-                        .text_size(px(15.))
-                        .line_height(px(19.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.foreground)
-                        .flx("app.settings-tab-layout.settings-tab-section.h4")
-                        .child(title),
-                ),
-        )
-        .child(content)
-        .into_any_element()
-}
-
-fn language_radio_option(
-    id: &'static str,
-    debug_sel: Option<&'static str>,
-    title: String,
-    desc: String,
-    selected: bool,
-    theme: &Theme,
-    on_click: impl Fn(&mut ClientView, &gpui_kit::ClickEvent, &mut Window, &mut Context<ClientView>) + 'static,
-    cx: &mut Context<ClientView>,
-) -> AnyElement {
-    let hover_bg = theme.hover_bg;
-    let row = div()
-        .id(id)
-        .role(gpui_kit::Role::Button)
-        .aria_label(title.clone())
-        .aria_selected(selected)
-        .w_full()
-        .pt(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_TOP))
-        .pb(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_BOTTOM))
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
-        .flex()
-        .flex_row()
-        .items_start()
-        .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
-        .flx("ui.radio-group.radio-group.radio-option-item.radio-group-option")
-        .on_click(cx.listener(on_click))
-        .child(
-            div()
-                .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
-                .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
-                .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
-                .flex_none()
-                .flx("ui.radio-group.radio-group.radio-option-item.radio-indicator")
-                .child(
-                    div()
-                        .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
-                        .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(if selected { theme.brand } else { settings_border(theme) })
-                        .when(selected, |d| d.bg(theme.brand))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flx("ui.radio-group.radio-group.radio-option-item.outer-radio-fill")
-                        .when(selected, |d| {
-                            d.child(
-                                div()
-                                    .size(px(7.2))
-                                    .rounded_full()
-                                    .bg(theme.on_fill)
-                                    .flx("ui.radio-group.radio-group.radio-option-item.inner-dot-radio"),
-                            )
-                        }),
-                ),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(radio_group_css::LABEL_GAP))
-                .flx("ui.radio-group.radio-group.radio-option-item.stack")
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(21.))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .flx("ui.radio-group.radio-group.radio-option-item.label")
-                        .child(
-                            div()
-                                .text_size(px(15.))
-                                .line_height(px(21.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.foreground)
-                                .flx("ui.radio-group.radio-group.radio-option-item.label-text")
-                                .child(title),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .line_height(px(19.2))
-                        .text_color(theme.muted_foreground)
-                        .flx("ui.radio-group.radio-group.radio-option-item.description")
-                        .child(desc),
-                ),
-        );
-    match debug_sel {
-        Some(sel) => row.debug_selector(move || sel.to_owned()).into_any_element(),
-        None => row.into_any_element(),
-    }
-}
-
-fn language_switch_row(
-    id: &'static str,
-    label: String,
-    checked: bool,
-    theme: &Theme,
-    on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
-    cx: &mut Context<ClientView>,
-) -> AnyElement {
-    div()
-        .w_full()
-        .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(form_switch_css::CONTAINER_GAP))
-        .flx("ui.form.switch.container")
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_row()
-                .items_center()
-                .flx("ui.form.switch.label-container")
-                .child(
-                    div()
-                        .text_size(px(form_switch_css::LABEL_FONT_SIZE))
-                        .line_height(px(form_switch_css::LABEL_LINE_HEIGHT))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
-                        .flx("ui.form.switch.label")
-                        .child(label),
-                ),
-        )
-        .child(
-            div()
-                .flex_none()
-                .debug_selector(move || id.to_owned())
-                .flx("ui.form.switch.switch-root")
-                .child(
-                    Switch::new(id)
-                        .checked(checked)
-                        .on_change(cx.listener(on_change)),
-                ),
-        )
-        .into_any_element()
-}
 
 pub(super) fn render_language_tab(
     view: &ClientView,
@@ -652,7 +435,7 @@ pub(super) fn render_language_tab(
                 .flex_col()
                 .gap(px(radio_group_css::GROUP_GAP))
                 .flx("ui.radio-group.radio-group.group")
-                .child(language_radio_option(
+                .child(settings_radio_option(
                     "settings-time-format-auto",
                     None,
                     l10n::tr("Auto"),
@@ -668,7 +451,7 @@ pub(super) fn render_language_tab(
                     },
                     cx,
                 ))
-                .child(language_radio_option(
+                .child(settings_radio_option(
                     "settings-time-format-12h",
                     Some("settings-time-format-12h"),
                     l10n::tr("12-hour"),
@@ -683,7 +466,7 @@ pub(super) fn render_language_tab(
                     },
                     cx,
                 ))
-                .child(language_radio_option(
+                .child(settings_radio_option(
                     "settings-time-format-24h",
                     Some("settings-time-format-24h"),
                     l10n::tr("24-hour"),
@@ -710,7 +493,7 @@ pub(super) fn render_language_tab(
         .flex_col()
         .gap(px(radio_group_css::GROUP_GAP))
         .flx("ui.radio-group.radio-group.group")
-        .child(language_radio_option(
+        .child(settings_radio_option(
             "settings-date-format-auto",
             None,
             l10n::tr("Auto"),
@@ -726,7 +509,7 @@ pub(super) fn render_language_tab(
             },
             cx,
         ))
-        .child(language_radio_option(
+        .child(settings_radio_option(
             "settings-date-format-iso",
             None,
             l10n::tr("ISO 8601"),
@@ -742,7 +525,7 @@ pub(super) fn render_language_tab(
             },
             cx,
         ))
-        .child(language_radio_option(
+        .child(settings_radio_option(
             "settings-date-format-dmy",
             None,
             l10n::tr("Day first"),
@@ -758,7 +541,7 @@ pub(super) fn render_language_tab(
             },
             cx,
         ))
-        .child(language_radio_option(
+        .child(settings_radio_option(
             "settings-date-format-mdy",
             None,
             l10n::tr("Month first"),
@@ -785,7 +568,7 @@ pub(super) fn render_language_tab(
         .flex_col()
         .gap(px(radio_group_css::GROUP_GAP))
         .flx("ui.radio-group.radio-group.group")
-        .child(language_radio_option(
+        .child(settings_radio_option(
             "settings-spellcheck-engine-auto",
             None,
             l10n::tr("Recommended"),
@@ -801,7 +584,7 @@ pub(super) fn render_language_tab(
             },
             cx,
         ))
-        .child(language_radio_option(
+        .child(settings_radio_option(
             "settings-spellcheck-engine-hunspell",
             None,
             l10n::tr("In-app dictionaries"),
@@ -817,7 +600,7 @@ pub(super) fn render_language_tab(
             },
             cx,
         ))
-        .child(language_radio_option(
+        .child(settings_radio_option(
             "settings-spellcheck-engine-system",
             None,
             l10n::tr("Operating system"),
@@ -903,7 +686,7 @@ pub(super) fn render_language_tab(
                 }))
                 .into_any_element()
         };
-        language_subsection(
+        settings_subsection(
             l10n::tr("Personal dictionary"),
             div()
                 .w_full()
@@ -922,10 +705,12 @@ pub(super) fn render_language_tab(
         .flex()
         .flex_col()
         .gap(px(20.))
-        .child(language_switch_row(
+        .child(settings_switch_row(
             "settings-spellcheck-enabled",
             l10n::tr("Enable spellcheck"),
+            None,
             modal.spellcheck_enabled,
+            false,
             theme,
             |this, checked: &bool, _, cx| {
                 // TODO(backlog): wire native spellcheck enabled setting
@@ -937,17 +722,19 @@ pub(super) fn render_language_tab(
             cx,
         ))
         .when(modal.spellcheck_enabled, |d| {
-            d.child(language_subsection(
+            d.child(settings_subsection(
                 l10n::tr("Spellcheck engine"),
                 engine_group,
                 theme,
             ))
-            .child(language_subsection(
+            .child(settings_subsection(
                 l10n::tr("Languages"),
-                language_switch_row(
+                settings_switch_row(
                     "settings-spellcheck-auto-detect",
                     l10n::tr("Detect while typing"),
+                    None,
                     modal.spellcheck_auto_detect,
+                    false,
                     theme,
                     |this, checked: &bool, _, cx| {
                         // TODO(backlog): wire native spellcheck auto-detect setting
@@ -971,31 +758,31 @@ pub(super) fn render_language_tab(
         .flex()
         .flex_col()
         .gap(px(20.))
-        .child(language_section(
+        .child(settings_section(
             l10n::tr("Interface language"),
             true,
             interface_section_content,
             theme,
         ))
-        .child(language_section(
+        .child(settings_section(
             l10n::tr("Regional format"),
             false,
             regional_section_content,
             theme,
         ))
-        .child(language_section(
+        .child(settings_section(
             l10n::tr("Time format"),
             false,
             time_section_content,
             theme,
         ))
-        .child(language_section(
+        .child(settings_section(
             l10n::tr("Date format"),
             false,
             date_section_content,
             theme,
         ))
-        .child(language_section(
+        .child(settings_section(
             l10n::tr("Spellcheck"),
             false,
             spellcheck_section_content,

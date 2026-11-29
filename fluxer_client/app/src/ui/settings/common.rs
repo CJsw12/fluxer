@@ -1,6 +1,8 @@
 use super::*;
 
-use crate::css_generated::form_switch as form_switch_css;
+use crate::css_generated::{
+    form_combobox as form_combobox_css, form_switch as form_switch_css, radio_group as radio_group_css,
+};
 
 pub(super) fn settings_sidebar_bg(theme: &Theme) -> Hsla {
     theme.background_tertiary
@@ -292,4 +294,690 @@ pub(super) fn switch_group_item(
                 ),
         )
         .into_any_element()
+}
+
+pub(super) fn settings_section(title: String, is_first: bool, content: AnyElement, theme: &Theme) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .pb(px(24.))
+        .when(!is_first, |d| d.pt(px(24.)).border_t_1().border_color(settings_border(theme)))
+        .flx("app.settings-section.section")
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .flx("app.settings-section.section-header")
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .flx("app.settings-section.section-header-text")
+                        .child(section_heading(title, theme)),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(20.))
+                .flx("app.settings-section.section-content")
+                .child(content),
+        )
+        .into_any_element()
+}
+
+pub(super) fn settings_subsection(title: String, content: AnyElement, theme: &Theme) -> AnyElement {
+    settings_tab_section(Some(title), None, content, theme)
+}
+
+/// Official `SettingsTabSection`: a 12px-gap column with a header (22px title row, optional 13px
+/// description) above an 8px-gap content column.
+pub(super) fn settings_tab_section(
+    title: Option<String>,
+    description: Option<String>,
+    content: AnyElement,
+    theme: &Theme,
+) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .flx("app.settings-tab-layout.settings-tab-section.subsection")
+        .when(title.is_some() || description.is_some(), |d| {
+            d.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .flx("app.settings-tab-layout.settings-tab-section.div")
+                    .when_some(title, |d, title| {
+                        d.child(
+                            div()
+                                .w_full()
+                                .h(px(22.))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .flx("app.settings-tab-layout.settings-tab-section.title-row")
+                                .child(
+                                    div()
+                                        .text_size(px(15.))
+                                        .line_height(px(19.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.foreground)
+                                        .flx("app.settings-tab-layout.settings-tab-section.h4")
+                                        .child(title),
+                                ),
+                        )
+                    })
+                    .when_some(description, |d, description| {
+                        d.child(
+                            div()
+                                .w_full()
+                                .text_size(px(13.))
+                                .line_height(px(18.2))
+                                .text_color(theme.text_tertiary)
+                                .flx("app.settings-tab-layout.settings-tab-section.p")
+                                .child(description),
+                        )
+                    }),
+            )
+        })
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .flx("app.settings-tab-layout.settings-tab-section.div--2")
+                .child(content),
+        )
+        .into_any_element()
+}
+
+pub(super) fn settings_radio_option(
+    id: &'static str,
+    debug_sel: Option<&'static str>,
+    title: String,
+    desc: String,
+    selected: bool,
+    theme: &Theme,
+    on_click: impl Fn(&mut ClientView, &gpui_kit::ClickEvent, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let hover_bg = theme.hover_bg;
+    let row = div()
+        .id(id)
+        .role(gpui_kit::Role::Button)
+        .aria_label(title.clone())
+        .aria_selected(selected)
+        .w_full()
+        .pt(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_TOP))
+        .pb(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_BOTTOM))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
+        .flx("ui.radio-group.radio-group.radio-option-item.radio-group-option")
+        .on_click(cx.listener(on_click))
+        .child(
+            div()
+                .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
+                .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
+                .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
+                .flex_none()
+                .flx("ui.radio-group.radio-group.radio-option-item.radio-indicator")
+                .child(
+                    div()
+                        .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
+                        .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(if selected { theme.brand } else { settings_border(theme) })
+                        .when(selected, |d| d.bg(theme.brand))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flx("ui.radio-group.radio-group.radio-option-item.outer-radio-fill")
+                        .when(selected, |d| {
+                            d.child(
+                                div()
+                                    .size(px(7.2))
+                                    .rounded_full()
+                                    .bg(theme.on_fill)
+                                    .flx("ui.radio-group.radio-group.radio-option-item.inner-dot-radio"),
+                            )
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(radio_group_css::LABEL_GAP))
+                .flx("ui.radio-group.radio-group.radio-option-item.stack")
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(21.))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .flx("ui.radio-group.radio-group.radio-option-item.label")
+                        .child(
+                            div()
+                                .text_size(px(15.))
+                                .line_height(px(21.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.foreground)
+                                .flx("ui.radio-group.radio-group.radio-option-item.label-text")
+                                .child(title),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .line_height(px(19.2))
+                        .text_color(theme.muted_foreground)
+                        .flx("ui.radio-group.radio-group.radio-option-item.description")
+                        .child(desc),
+                ),
+        );
+    match debug_sel {
+        Some(sel) => row.debug_selector(move || sel.to_owned()).into_any_element(),
+        None => row.into_any_element(),
+    }
+}
+
+/// Official `Switch` row (`ui.form.switch.*`): 4px padding around a 14/20 label and an optional
+/// 14/20 description, with the 44×24 switch (check / cross thumb icon) on the right.
+pub(super) fn settings_switch_row(
+    id: &'static str,
+    label: String,
+    description: Option<String>,
+    checked: bool,
+    disabled: bool,
+    theme: &Theme,
+    on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    div()
+        .w_full()
+        .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
+        .py(px(form_switch_css::CONTAINER_PADDING_TOP))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(form_switch_css::CONTAINER_GAP))
+        .flx("ui.form.switch.container")
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(form_switch_css::LABEL_CONTAINER_GAP))
+                .flx("ui.form.switch.label-container")
+                .child(
+                    div()
+                        .text_size(px(form_switch_css::LABEL_FONT_SIZE))
+                        .line_height(px(form_switch_css::LABEL_LINE_HEIGHT))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.foreground)
+                        .when(disabled, |d| d.opacity(0.5))
+                        .flx("ui.form.switch.label")
+                        .child(label.clone()),
+                )
+                .when_some(description, |d, description| {
+                    d.child(
+                        div()
+                            .w_full()
+                            .pr(px(form_switch_css::DESCRIPTION_PADDING_INLINE_END))
+                            .text_size(px(form_switch_css::DESCRIPTION_FONT_SIZE))
+                            .line_height(px(form_switch_css::DESCRIPTION_LINE_HEIGHT))
+                            .text_color(theme.muted_foreground)
+                            .flx("ui.form.switch.description")
+                            .child(description),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex_none()
+                .debug_selector(move || id.to_owned())
+                .flx("ui.form.switch.switch-root")
+                .child(official_switch(id, label, checked, disabled, theme, on_change, cx)),
+        )
+        .into_any_element()
+}
+
+/// The `dataFlx`-derived tags of one official settings row (`<base>.row`, `.text`, `.label`, ...).
+#[derive(Clone, Copy)]
+pub(super) struct RowFlx {
+    pub base: &'static str,
+    pub row: &'static str,
+    pub text: &'static str,
+    pub title_row: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    pub select_wrap: &'static str,
+    pub button: &'static str,
+}
+
+macro_rules! row_flx {
+    ($base:literal) => {
+        $crate::ui::settings::common::RowFlx {
+            base: $base,
+            row: concat!($base, ".row"),
+            text: concat!($base, ".text"),
+            title_row: concat!($base, ".title-row"),
+            label: concat!($base, ".label"),
+            description: concat!($base, ".description"),
+            select_wrap: concat!($base, ".select-wrap"),
+            button: concat!($base, ".button"),
+        }
+    };
+}
+pub(super) use row_flx;
+
+/// Handler run when a combobox option or choice button is picked.
+pub(super) type PickAction = std::rc::Rc<dyn Fn(&mut ClientView, &mut Window, &mut Context<ClientView>)>;
+
+/// One entry of a compact combobox menu or a segmented choice group.
+pub(super) struct PickOption {
+    pub label: String,
+    pub selected: bool,
+    /// `debug_selector` of the option element (the combobox menu only draws it while open).
+    pub selector: Option<String>,
+    pub on_pick: PickAction,
+}
+
+/// Official `CompactComboboxRow` (`CompactComboboxRow.module.css` + `FormCombobox` compact density): a
+/// 44px row with a nowrap label on the left and a 34px combobox sized `clamp(min, chars * 1ch + 4rem, max)`
+/// on the right. The option list expands below the row while `open`.
+///
+/// `flx_base` is the official `dataFlx` (the row, text, label and select-wrap tags hang off it).
+pub(super) fn settings_combobox_row(
+    id: &'static str,
+    flx_base: RowFlx,
+    label: String,
+    selected_label: String,
+    options: Vec<PickOption>,
+    open: bool,
+    width_range: (f32, f32),
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    const CH: f32 = 8.625;
+    let width = (selected_label.chars().count() as f32 * CH + 64.).clamp(width_range.0, width_range.1);
+    let hover_bg = theme.hover_bg;
+    let trigger = div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .w_full()
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Overlay::Settings(m) = &mut this.overlay {
+                m.open_select = if m.open_select == Some(id) { None } else { Some(id) };
+            }
+            cx.notify();
+        }))
+        .child(
+            div().w_full().flx("ui.form.combobox.control-wrap").child(
+                div()
+                    .w_full()
+                    .min_h(px(form_combobox_css::INPUT_GROUP_COMPACT_MIN_HEIGHT))
+                    .pl(px(form_combobox_css::INPUT_GROUP_COMPACT_PADDING_INLINE_START))
+                    .rounded(px(form_combobox_css::INPUT_GROUP_BORDER_RADIUS))
+                    .border(px(form_combobox_css::INPUT_GROUP_BORDER_WIDTH))
+                    .border_color(settings_border(theme))
+                    .bg(theme.background_textarea)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .flx("ui.form.combobox.input-group")
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .py(px(form_combobox_css::INPUT_COMPACT_PADDING_TOP))
+                            .text_size(px(form_combobox_css::INPUT_COMPACT_FONT_SIZE))
+                            .line_height(px(form_combobox_css::INPUT_COMPACT_LINE_HEIGHT))
+                            .text_color(theme.foreground)
+                            .flx("ui.form.combobox.input")
+                            .child(selected_label),
+                    )
+                    .child(
+                        div()
+                            .w(px(34.))
+                            .h(px(28.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .flx("ui.form.combobox.action-buttons")
+                            .child(
+                                div()
+                                    .size(px(28.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flx("ui.form.combobox.trigger-button")
+                                    .child(
+                                        div()
+                                            .size(px(16.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .flx("ui.form.combobox.trigger-icon")
+                                            .child(
+                                                Icon::new(AppIcon::CaretDown)
+                                                    .size(px(16.))
+                                                    .text_color(theme.muted_foreground),
+                                            ),
+                                    ),
+                            ),
+                    ),
+            ),
+        );
+    let menu = open.then(|| {
+        div()
+            .w(px(width))
+            .p_1()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(settings_border(theme))
+            .bg(theme.background_secondary)
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .children(options.into_iter().enumerate().map(|(ix, option)| {
+                let PickOption {
+                    label,
+                    selected,
+                    selector,
+                    on_pick,
+                } = option;
+                let el = div()
+                    .id((id, ix))
+                    .px_3()
+                    .py(px(6.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(theme.foreground)
+                    .when(selected, |d| d.bg(theme.accent))
+                    .hover(move |s| s.bg(hover_bg))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Overlay::Settings(m) = &mut this.overlay {
+                            m.open_select = None;
+                        }
+                        on_pick(this, window, cx);
+                        cx.notify();
+                    }))
+                    .child(label);
+                match selector {
+                    Some(selector) => el.debug_selector(move || selector.clone()).into_any_element(),
+                    None => el.into_any_element(),
+                }
+            }))
+    });
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .w_full()
+                .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
+                .py(px(4.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(16.))
+                .flx(flx_base.row)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap(px(4.))
+                        .flx(flx_base.text)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.))
+                                .flx(flx_base.title_row)
+                                .child(
+                                    div()
+                                        .text_size(px(14.))
+                                        .line_height(px(20.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme.foreground)
+                                        .whitespace_nowrap()
+                                        .flx(flx_base.label)
+                                        .child(label),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(width))
+                        .flex_none()
+                        .flx(flx_base.select_wrap)
+                        .child(div().w_full().flx(flx_base.base).child(trigger)),
+                ),
+        )
+        .when_some(menu, |d, menu| {
+            d.child(div().w_full().flex().flex_row().justify_end().child(menu))
+        })
+        .into_any_element()
+}
+
+/// Official `SensitiveContentChoiceRow` segmented control: a bordered 36px group of equal-width 28px
+/// buttons; the selected one carries the brand-colored indicator.
+pub(super) fn settings_choice_group(
+    flx_base: RowFlx,
+    options: Vec<PickOption>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let count = options.len();
+    let hover_fg = theme.foreground;
+    div()
+        .h(px(36.))
+        .w(px(76. * count as f32 + 8.))
+        .flex_none()
+        .p(px(3.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(settings_border(theme))
+        .bg(theme.background_tertiary)
+        .flex()
+        .flex_row()
+        .flx(flx_base.base)
+        .children(options.into_iter().enumerate().map(|(ix, option)| {
+            let PickOption {
+                label,
+                selected,
+                selector,
+                on_pick,
+            } = option;
+            let el = div()
+                .id((flx_base.base, ix))
+                .w(px(76.))
+                .h(px(28.))
+                .flex_none()
+                .rounded(px(6.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_size(px(14.))
+                .line_height(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .whitespace_nowrap()
+                .when(selected, |d| d.bg(theme.brand).text_color(theme.on_fill))
+                .when(!selected, |d| {
+                    d.text_color(theme.text_secondary).hover(move |s| s.text_color(hover_fg))
+                })
+                .on_click(cx.listener(move |this, _, window, cx| on_pick(this, window, cx)))
+                .flx(flx_base.button)
+                .child(label);
+            match selector {
+                Some(selector) => el.debug_selector(move || selector.clone()).into_any_element(),
+                None => el.into_any_element(),
+            }
+        }))
+        .into_any_element()
+}
+
+/// Official `SensitiveContentChoiceRow` row: label and description on the left, choice group on the right.
+pub(super) fn settings_choice_row(
+    flx_base: RowFlx,
+    label: String,
+    description: String,
+    group: AnyElement,
+    theme: &Theme,
+) -> AnyElement {
+    div()
+        .w_full()
+        .min_h(px(44.))
+        .py(px(8.))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(16.))
+        .flx(flx_base.row)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .flx(flx_base.text)
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.foreground)
+                        .flx(flx_base.label)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .text_color(theme.muted_foreground)
+                        .flx(flx_base.description)
+                        .child(description),
+                ),
+        )
+        .child(group)
+        .into_any_element()
+}
+
+/// Official `WarningAlert`: transparent block with a 4px warning-colored bar on its left edge, a filled
+/// warning icon, a 13px semibold title, the body text and an optional action row.
+pub(super) fn settings_warning_alert(
+    flx: &'static str,
+    title: String,
+    body: String,
+    actions: Option<AnyElement>,
+    theme: &Theme,
+) -> AnyElement {
+    div()
+        .w_full()
+        .relative()
+        .py(px(6.))
+        .pl(px(16.))
+        .pr(px(12.))
+        .rounded(px(8.))
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(8.))
+        .flx(flx)
+        .child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .top(px(0.))
+                .bottom(px(0.))
+                .w(px(4.))
+                .rounded(px(4.))
+                .bg(theme.alert_warning),
+        )
+        .child(
+            div()
+                .mt(px(2.))
+                .size(px(16.))
+                .flex_none()
+                .child(Icon::new(AppIcon::WarningFill).with_size(px(16.)).text_color(theme.alert_warning)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.2))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.2))
+                        .text_color(theme.foreground)
+                        .child(body),
+                )
+                .when_some(actions, |d, actions| d.child(div().mt(px(4.)).flex().flex_row().gap(px(8.)).child(actions))),
+        )
+        .into_any_element()
+}
+
+/// Official `UserSettings.isPrivacySetupPending()`: the stored privacy setup version is older than
+/// the current one (drives the Privacy review alert and the sidebar attention dot).
+pub(super) fn privacy_review_pending(view: &ClientView) -> bool {
+    const PRIVACY_SETUP_VERSION: u64 = 1;
+    let state = view.backend.state();
+    state
+        .user_settings
+        .raw
+        .get("privacy_setup_version")
+        .and_then(|v| v.as_u64())
+        .is_some_and(|version| version < PRIVACY_SETUP_VERSION)
 }

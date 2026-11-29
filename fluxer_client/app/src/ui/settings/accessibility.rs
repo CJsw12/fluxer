@@ -1,102 +1,886 @@
 use super::*;
+use gpui_kit::base::{Slider, SliderIndicator, SliderThumb, SliderTrack, slider::SliderState};
+use gpui_kit::{App, FocusHandle, IntoElement, RenderOnce};
+
+use crate::css_generated::{form_combobox as form_combobox_css, radio_group as radio_group_css, slider as slider_css};
+
+const TTS_RATE_ID: &str = "settings-accessibility-tts-rate";
+const TTS_RATE_LABELS: [&str; 5] = ["x0.1", "x0.5", "x1.0", "x1.5", "x2.0"];
+/// Official default `ttsRate` (`x1.0`).
+const TTS_RATE_DEFAULT_INDEX: usize = 2;
 
 pub(super) fn render_accessibility_tab(
     view: &ClientView,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let display = view.prefs.data.display();
+    let pref = view.prefs.data.reduced_motion;
+    let tts_rate_open = matches!(&view.overlay, Overlay::Settings(modal) if modal.open_select == Some(TTS_RATE_ID));
     div()
         .flex()
         .flex_col()
         .gap_5()
-        .child(render_accessibility_preview(view, theme))
         .child(
             div()
+                .w_full()
                 .flex()
                 .flex_col()
-                .gap_3()
-                .child(section_heading(l10n::tr("Motion"), theme))
-                .child(
-                    div()
-                        .p_3()
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background_secondary)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_0p5()
-                                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(l10n::tr("Reduced motion")))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(l10n::tr("Pause animated GIF thumbnails and reduce interface transitions.")),
-                                ),
-                        )
-                        .child(
-                            div().flex().flex_row().gap_1().children(
-                                [
-                                    (ReducedMotionPref::System, "System", "reduced-motion-system"),
-                                    (ReducedMotionPref::On, "On", "reduced-motion-on"),
-                                    (ReducedMotionPref::Off, "Off", "reduced-motion-off"),
-                                ]
-                                .into_iter()
-                                .map(|(pref, label, sel_id)| {
-                                    let selected = view.prefs.data.reduced_motion == pref;
-                                    let mut btn = Button::new(sel_id).small().label(l10n::tr(label));
-                                    btn = if selected { btn.primary() } else { btn.ghost() };
-                                    div().debug_selector(move || sel_id.to_owned()).child(btn.on_click(
-                                        cx.listener(move |this, _, window, cx| {
-                                            this.apply_settings_effect(
-                                                SettingsEffect::ReducedMotionChanged(pref),
-                                                window,
-                                                cx,
-                                            );
-                                        }),
-                                    ))
-                                }),
-                            ),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(section_heading(l10n::tr("Visual & contrast"), theme))
-                .child(info_card_row(
-                    l10n::tr("Text scaling & interface zoom"),
-                    format!("{}px · {}%", display.font_size, display.ui_zoom),
-                    Some(l10n::tr("Synced")),
+                .gap(px(20.))
+                .child(settings_section(
+                    l10n::tr("Visual"),
+                    true,
+                    visual_content(theme, cx),
                     theme,
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(section_heading(l10n::tr("Keyboard & screen reader"), theme))
-                .child(info_card_row(
-                    l10n::tr("AccessKit assistive tree"),
-                    l10n::tr("Exposes semantic roles, labels, and keyboard focus navigation to Windows Narrator and NVDA."),
-                    Some(l10n::tr("Enabled")),
+                ))
+                .child(settings_section(
+                    l10n::tr("Screen reader"),
+                    false,
+                    screen_reader_content(theme, cx),
+                    theme,
+                ))
+                .child(settings_section(
+                    l10n::tr("Text-to-speech"),
+                    false,
+                    tts_content(tts_rate_open, theme, cx),
+                    theme,
+                ))
+                .child(settings_section(
+                    l10n::tr("Keyboard"),
+                    false,
+                    keyboard_content(theme, cx),
+                    theme,
+                ))
+                .child(settings_section(
+                    l10n::tr("Animation"),
+                    false,
+                    animation_content(pref, theme, cx),
+                    theme,
+                ))
+                .child(settings_section(
+                    l10n::tr("Motion"),
+                    false,
+                    motion_content(pref, theme, cx),
                     theme,
                 )),
         )
         .into_any_element()
 }
 
-fn render_accessibility_preview(view: &ClientView, theme: &Theme) -> impl IntoElement {
+fn content_column() -> gpui_kit::Div {
+    div().w_full().flex().flex_col().gap(px(20.))
+}
+
+/// Official `RadioGroup` column: three 52.6px options with a 6px gap.
+fn radio_group_column(options: [AnyElement; 3]) -> AnyElement {
+    div()
+        .w_full()
+        .h(px(169.78))
+        .flex()
+        .flex_col()
+        .gap(px(radio_group_css::GROUP_GAP))
+        .flx("ui.radio-group.radio-group.group")
+        .children(options)
+        .into_any_element()
+}
+
+/// Official `VisualTab`: saturation slider, two switches and the DM message preview radio group.
+fn visual_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let slider_section = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .flx("user.accessibility-tab.visual-tab.visual-tab-content.slider-section")
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .flx("user.accessibility-tab.visual-tab.visual-tab-content.slider-header")
+                .child(
+                    div()
+                        .w_full()
+                        .min_h(px(24.))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .flx("user.accessibility-tab.visual-tab.visual-tab-content.slider-title-row")
+                        .child(
+                            div()
+                                .text_size(px(16.))
+                                .line_height(px(20.8))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.foreground)
+                                .flx("user.accessibility-tab.visual-tab.visual-tab-content.slider-label")
+                                .child(l10n::tr("Saturation")),
+                        ),
+                ),
+        )
+        // TODO(backlog): persist Saturation (`saturationFactor`) and apply it to the app colors; the
+        // slider only moves locally for now and the reset button is not drawn at the default value.
+        .child(SaturationSlider { theme: theme.clone() });
+
+    let dm_previews = settings_subsection(
+        l10n::tr("DM message previews"),
+        radio_group_column([
+            settings_radio_option(
+                "settings-a11y-dm-preview-all",
+                None,
+                l10n::tr("All messages"),
+                l10n::tr("Show message previews for all DM conversations"),
+                false,
+                theme,
+                |_, _, _, _| {
+                    // TODO(backlog): persist `dmMessagePreviewMode` = All messages
+                },
+                cx,
+            ),
+            settings_radio_option(
+                "settings-a11y-dm-preview-unread",
+                None,
+                l10n::tr("Unread DMs only"),
+                l10n::tr("Only show message previews for DMs with unread messages"),
+                false,
+                theme,
+                |_, _, _, _| {
+                    // TODO(backlog): persist `dmMessagePreviewMode` = Unread DMs only
+                },
+                cx,
+            ),
+            settings_radio_option(
+                "settings-a11y-dm-preview-none",
+                None,
+                l10n::tr("None"),
+                l10n::tr("Don't show message previews in the DM list"),
+                true,
+                theme,
+                |_, _, _, _| {
+                    // TODO(backlog): persist `dmMessagePreviewMode` = None
+                },
+                cx,
+            ),
+        ]),
+        theme,
+    );
+
+    content_column()
+        .child(slider_section)
+        .child(settings_switch_row(
+            "settings-a11y-always-underline-links",
+            l10n::tr("Always underline links"),
+            None,
+            false,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `alwaysUnderlineLinks` and underline links in the chat
+            },
+            cx,
+        ))
+        .child(settings_switch_row(
+            "settings-a11y-dim-strikethrough",
+            l10n::tr("Dim strikethrough text"),
+            None,
+            true,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `dimStrikethroughText` and dim struck-through chat text
+            },
+            cx,
+        ))
+        .child(dm_previews)
+        .into_any_element()
+}
+
+/// Official `AccessibilityScreenReaderTabContent`: one switch with a two-line description.
+fn screen_reader_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    content_column()
+        .child(settings_switch_row(
+            "settings-a11y-announce-new-messages",
+            l10n::tr("Announce new messages"),
+            Some(l10n::tr(
+                "Let screen readers announce new messages as they arrive in the open channel. Notification sounds are unaffected.",
+            )),
+            false,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `screenReaderAnnounceNewMessages` and announce new messages through AccessKit
+            },
+            cx,
+        ))
+        .into_any_element()
+}
+
+/// Official `AccessibilityTtsTabContent`: speech speed combobox row plus the sample playback row.
+fn tts_content(rate_open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-section")
+        .child(tts_rate_row(rate_open, theme, cx))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(16.))
+                .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-preview-row")
+                .child(
+                    div()
+                        .min_w(px(114.))
+                        .h(px(34.))
+                        .flex_none()
+                        .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-preview-button.preview-toggle")
+                        .child(
+                            // TODO(backlog): speak the sample line at the chosen rate (Silence sample while
+                            // speaking); the Play/Pause icons need `AppIcon` entries first.
+                            Button::new("settings-accessibility-tts-sample")
+                                .primary()
+                                .small()
+                                .min_w(px(114.))
+                                .h(px(34.))
+                                .rounded(px(8.))
+                                .label(l10n::tr("Play sample"))
+                                .on_click(cx.listener(|_, _, _, _| {})),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.2))
+                        .text_color(theme.text_tertiary)
+                        .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-preview-description")
+                        .child(l10n::tr("Hear the sample line spoken at your chosen speed.")),
+                ),
+        )
+        .into_any_element()
+}
+
+/// Official `CompactComboboxRow` for the speech playback speed: label and description on the left, a
+/// 128px compact combobox on the right.
+fn tts_rate_row(open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let flx_base = row_flx!("user.accessibility-tab.accessibility-tts-tab-content.select.tts-rate");
+    let hover_bg = theme.hover_bg;
+    let trigger = div()
+        .id(TTS_RATE_ID)
+        .debug_selector(|| TTS_RATE_ID.to_owned())
+        .w_full()
+        .cursor_pointer()
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Overlay::Settings(m) = &mut this.overlay {
+                m.open_select = if m.open_select == Some(TTS_RATE_ID) { None } else { Some(TTS_RATE_ID) };
+            }
+            cx.notify();
+        }))
+        .child(
+            div().w_full().flx("ui.form.combobox.control-wrap").child(
+                div()
+                    .w_full()
+                    .min_h(px(form_combobox_css::INPUT_GROUP_COMPACT_MIN_HEIGHT))
+                    .pl(px(form_combobox_css::INPUT_GROUP_COMPACT_PADDING_INLINE_START))
+                    .rounded(px(form_combobox_css::INPUT_GROUP_BORDER_RADIUS))
+                    .border(px(form_combobox_css::INPUT_GROUP_BORDER_WIDTH))
+                    .border_color(settings_border(theme))
+                    .bg(theme.background_textarea)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .flx("ui.form.combobox.input-group")
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .py(px(form_combobox_css::INPUT_COMPACT_PADDING_TOP))
+                            .text_size(px(form_combobox_css::INPUT_COMPACT_FONT_SIZE))
+                            .line_height(px(form_combobox_css::INPUT_COMPACT_LINE_HEIGHT))
+                            .text_color(theme.foreground)
+                            .flx("ui.form.combobox.input")
+                            .child(TTS_RATE_LABELS[TTS_RATE_DEFAULT_INDEX]),
+                    )
+                    .child(
+                        div()
+                            .w(px(34.))
+                            .h(px(28.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .flx("ui.form.combobox.action-buttons")
+                            .child(
+                                div()
+                                    .size(px(28.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flx("ui.form.combobox.trigger-button")
+                                    .child(
+                                        div()
+                                            .size(px(16.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .flx("ui.form.combobox.trigger-icon")
+                                            .child(
+                                                Icon::new(AppIcon::CaretDown)
+                                                    .size(px(16.))
+                                                    .text_color(theme.muted_foreground),
+                                            ),
+                                    ),
+                            ),
+                    ),
+            ),
+        );
+    let menu = open.then(|| {
+        div()
+            .w(px(128.))
+            .p_1()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(settings_border(theme))
+            .bg(theme.background_secondary)
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .children(TTS_RATE_LABELS.iter().enumerate().map(|(ix, label)| {
+                div()
+                    .id((TTS_RATE_ID, ix))
+                    .px_3()
+                    .py(px(6.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(theme.foreground)
+                    .when(ix == TTS_RATE_DEFAULT_INDEX, |d| d.bg(theme.accent))
+                    .hover(move |s| s.bg(hover_bg))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        // TODO(backlog): persist `ttsRate` and speak the sample at the chosen rate
+                        if let Overlay::Settings(m) = &mut this.overlay {
+                            m.open_select = None;
+                        }
+                        cx.notify();
+                    }))
+                    .child(*label)
+            }))
+    });
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .w_full()
+                .py(px(4.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(16.))
+                .flx(flx_base.row)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap(px(4.))
+                        .flx(flx_base.text)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.))
+                                .flx(flx_base.title_row)
+                                .child(
+                                    div()
+                                        .text_size(px(14.))
+                                        .line_height(px(20.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme.foreground)
+                                        .whitespace_nowrap()
+                                        .flx(flx_base.label)
+                                        .child(l10n::tr("Speech playback speed")),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .line_height(px(20.))
+                                .text_color(theme.muted_foreground)
+                                .flx(flx_base.description)
+                                .child(l10n::tr("Choose a speed for spoken text.")),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(128.))
+                        .flex_none()
+                        .flx(flx_base.select_wrap)
+                        .child(div().w_full().flx(flx_base.base).child(trigger)),
+                ),
+        )
+        .when_some(menu, |d, menu| {
+            d.child(div().w_full().flex().flex_row().justify_end().child(menu))
+        })
+        .into_any_element()
+}
+
+/// Official `KeyboardTabContent`: five switches (the last one carries a description).
+fn keyboard_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    content_column()
+        .child(settings_switch_row(
+            "settings-a11y-show-focus-ring",
+            l10n::tr("Show focus ring on chat text area"),
+            None,
+            true,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `showTextareaFocusRing` and toggle the composer focus ring
+            },
+            cx,
+        ))
+        .child(settings_switch_row(
+            "settings-a11y-escape-exits-keyboard-mode",
+            l10n::tr("Escape key exits keyboard mode"),
+            None,
+            false,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `escapeExitsKeyboardMode`
+            },
+            cx,
+        ))
+        .child(settings_switch_row(
+            "settings-a11y-show-context-menu-shortcuts",
+            l10n::tr("Show context menu keybinds"),
+            None,
+            false,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `showContextMenuShortcuts` and draw keybinds in context menus
+            },
+            cx,
+        ))
+        .child(settings_switch_row(
+            "settings-a11y-confirm-before-calls",
+            l10n::tr("Confirm before starting calls"),
+            None,
+            true,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `confirmBeforeStartingCalls` and gate call starts on it
+            },
+            cx,
+        ))
+        .child(settings_switch_row(
+            "settings-a11y-p2p-join-without-asking",
+            l10n::tr("Join P2P calls without asking"),
+            Some(l10n::tr("Other participants in a P2P call can see your IP address.")),
+            false,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `skipP2pJoinConfirm` (VoicePrompts)
+            },
+            cx,
+        ))
+        .into_any_element()
+}
+
+/// Official `AnimationTabContent`: reduced-motion note, three switches and the sticker radio group.
+/// The pause/play state follows the effective reduced-motion preference; the toggles themselves have no
+/// storage yet and show the official defaults.
+fn animation_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let reduced = crate::platform::resolve_reduced_motion(pref);
+    let emoji_description = reduced
+        .then(|| l10n::tr("Paused by reduced motion. Turn on to keep animated emojis playing."));
+    let gif_description =
+        reduced.then(|| l10n::tr("Paused by reduced motion. Turn on to keep GIFs playing."));
+    let sticker_description = reduced.then(|| {
+        l10n::tr("With reduced motion on, stickers only animate on interaction. Choose \"Always animate\" to override.")
+    });
+    // Reduced motion pauses emojis and GIFs and limits stickers to interaction, as in the official model.
+    let sticker_selected = if reduced { 1 } else { 0 };
+
+    let note = reduced.then(|| {
+        div()
+            .w_full()
+            .mb(px(16.))
+            .py(px(12.))
+            .px(px(14.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.background_secondary_alt)
+            .text_size(px(13.))
+            .line_height(px(18.2))
+            .text_color(theme.text_secondary)
+            .flx("user.accessibility-tab.animation-tab.animation-tab-content.reduced-motion-note")
+            .child(l10n::tr(
+                "Reduced motion is on, so content animations are paused by default. You can still turn any of these back on to keep them playing.",
+            ))
+    });
+
+    let sticker_section = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .flx("user.accessibility-tab.animation-tab.animation-tab-content.radio-section")
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .flx("user.accessibility-tab.animation-tab.animation-tab-content.radio-header")
+                .child(
+                    div()
+                        .text_size(px(16.))
+                        .line_height(px(20.8))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .flx("user.accessibility-tab.animation-tab.animation-tab-content.radio-label")
+                        .child(l10n::tr("Sticker animations")),
+                )
+                .when_some(sticker_description, |d, description| {
+                    d.child(
+                        div()
+                            .text_size(px(13.))
+                            .line_height(px(18.2))
+                            .text_color(theme.text_tertiary)
+                            .flx("user.accessibility-tab.animation-tab.animation-tab-content.radio-description")
+                            .child(description),
+                    )
+                }),
+        )
+        .child(radio_group_column([
+            settings_radio_option(
+                "settings-a11y-sticker-always",
+                None,
+                l10n::tr("Always animate"),
+                l10n::tr("Stickers will always animate"),
+                sticker_selected == 0,
+                theme,
+                |_, _, _, _| {
+                    // TODO(backlog): persist sticker animation = Always animate
+                },
+                cx,
+            ),
+            settings_radio_option(
+                "settings-a11y-sticker-interaction",
+                None,
+                l10n::tr("Animate on interaction"),
+                l10n::tr("Stickers will animate when you hover or interact with them"),
+                sticker_selected == 1,
+                theme,
+                |_, _, _, _| {
+                    // TODO(backlog): persist sticker animation = Animate on interaction
+                },
+                cx,
+            ),
+            settings_radio_option(
+                "settings-a11y-sticker-never",
+                None,
+                l10n::tr("Never animate"),
+                l10n::tr("Stickers will never animate"),
+                false,
+                theme,
+                |_, _, _, _| {
+                    // TODO(backlog): persist sticker animation = Never animate
+                },
+                cx,
+            ),
+        ]));
+
+    content_column()
+        .when_some(note, |d, note| d.child(note))
+        .child(settings_switch_row(
+            "settings-a11y-play-animated-emojis",
+            l10n::tr("Play animated emojis"),
+            emoji_description,
+            !reduced,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `animate_emoji` and gate emoji animation on it
+            },
+            cx,
+        ))
+        .child(settings_switch_row(
+            "settings-a11y-auto-play-gifs",
+            l10n::tr_args("Automatically play GIFs when {productName} is focused", &[("productName", "Fluxer")]),
+            gif_description,
+            !reduced,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `gif_auto_play` and gate GIF playback on it
+            },
+            cx,
+        ))
+        .child(settings_switch_row(
+            "settings-a11y-play-gifs-in-picker",
+            l10n::tr("Play GIFs in the GIF picker"),
+            Some(l10n::tr(
+                "When off, GIFs in the picker show a still frame until you hover over them.",
+            )),
+            true,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `animateGifPicker`
+            },
+            cx,
+        ))
+        .child(sticker_section)
+        .into_any_element()
+}
+
+/// Official `MotionTabContent`. The sync switch is the `System` choice of the stored reduced-motion
+/// preference and the Reduce motion switch is its `On`/`Off` override; `reduced-motion-system`,
+/// `reduced-motion-on` and `reduced-motion-off` tag the sync switch, the Reduce motion switch and its
+/// row, so every stored choice stays reachable under its test selector.
+fn motion_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let sync_with_system = pref == ReducedMotionPref::System;
+    let reduced = crate::platform::resolve_reduced_motion(pref);
+    let base_description = if sync_with_system {
+        l10n::tr("Disable animations and transitions. Currently controlled by your system setting.")
+    } else {
+        l10n::tr("Disable animations and transitions throughout the app.")
+    };
+    let reduce_description = if reduced {
+        format!(
+            "{base_description} {}",
+            l10n::tr("Animated emojis, GIFs and stickers stay under your control in the Animation tab.")
+        )
+    } else {
+        base_description
+    };
+
+    content_column()
+        .child(settings_switch_row(
+            "reduced-motion-system",
+            l10n::tr("Sync reduced motion setting with system"),
+            Some(l10n::tr(
+                "Use this device's system reduced motion preference, or customize it below.",
+            )),
+            sync_with_system,
+            false,
+            theme,
+            |this, checked: &bool, window, cx| {
+                // Official unsync keeps `reducedMotionOverride ?? false`, i.e. motion stays on.
+                let pref = if *checked { ReducedMotionPref::System } else { ReducedMotionPref::Off };
+                this.apply_settings_effect(SettingsEffect::ReducedMotionChanged(pref), window, cx);
+            },
+            cx,
+        ))
+        .child(
+            div()
+                .w_full()
+                .debug_selector(|| "reduced-motion-off".to_owned())
+                .child(settings_switch_row(
+                    "reduced-motion-on",
+                    l10n::tr("Reduce motion"),
+                    Some(reduce_description),
+                    reduced,
+                    sync_with_system,
+                    theme,
+                    |this, checked: &bool, window, cx| {
+                        let pref = if *checked { ReducedMotionPref::On } else { ReducedMotionPref::Off };
+                        this.apply_settings_effect(SettingsEffect::ReducedMotionChanged(pref), window, cx);
+                    },
+                    cx,
+                )),
+        )
+        .child(settings_switch_row(
+            "settings-a11y-stay-interactive-unfocused",
+            l10n::tr("Stay fully interactive when unfocused"),
+            Some(l10n::tr(
+                "Keep animations, GIF playback, hover effects, and tooltips running while the window is unfocused.",
+            )),
+            false,
+            false,
+            theme,
+            |_, _, _, _| {
+                // TODO(backlog): persist `stayInteractiveWhenUnfocused` and keep animations running unfocused
+            },
+            cx,
+        ))
+        .into_any_element()
+}
+
+/// Official `Slider` for the Saturation setting (`ui.slider.*`): 0-100% marks above a 6px track with a
+/// 16px thumb. The value only lives in the slider state until a saturation setting exists.
+#[derive(IntoElement)]
+struct SaturationSlider {
+    theme: Theme,
+}
+
+impl RenderOnce for SaturationSlider {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        const ID: &str = "settings-accessibility-saturation-slider";
+        const MARKS: [u16; 11] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+        let theme = self.theme;
+        let fraction = |percent: f32| gpui_kit::relative(percent / 100.);
+        let state = window.use_keyed_state((ID, 0u32), cx, |_, _| {
+            // TODO(backlog): emit the released value to persist `saturationFactor`
+            SliderState::new().min(0.).max(100.).step(1.).default_value(100.0_f32)
+        });
+        let focus = window.use_keyed_state((ID, 2u32), cx, |_, cx| cx.focus_handle().tab_stop(true));
+        let focus: FocusHandle = focus.read(cx).clone();
+        let percent = state.read(cx).percentage().end * 100.;
+        let track_color = theme.background_modifier_accent.blend(theme.muted_foreground.opacity(0.45));
+        let fill = gpui_kit::linear_gradient(
+            90.,
+            gpui_kit::linear_color_stop(theme.brand, 0.),
+            gpui_kit::linear_color_stop(theme.brand.blend(theme.foreground.opacity(0.65)), 1.),
+        );
+        let marks = MARKS.iter().copied().map(|mark| {
+            let is_first = mark == MARKS[0];
+            let is_last = mark == MARKS[MARKS.len() - 1];
+            let color = if is_last { theme.status_online } else { theme.foreground };
+            div()
+                .absolute()
+                .when(is_last, |d| d.right(px(0.)))
+                .when(!is_last, |d| d.left(fraction(f32::from(mark))))
+                .when(!is_first && !is_last, |d| d.ml(px(-slider_css::MARK_MIN_WIDTH / 2.)))
+                .min_w(px(slider_css::MARK_MIN_WIDTH))
+                .flex()
+                .flex_col()
+                .gap(px(slider_css::MARK_GAP))
+                .when(is_first, |d| d.items_start())
+                .when(is_last, |d| d.items_end())
+                .when(!is_first && !is_last, |d| d.items_center())
+                .flx("ui.slider.mark")
+                .child(
+                    div()
+                        .text_size(px(slider_css::MARK_VALUE_FONT_SIZE))
+                        .line_height(px(slider_css::MARK_VALUE_LINE_HEIGHT))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .flx("ui.slider.mark-value")
+                        .child(format!("{mark}%")),
+                )
+                .child(
+                    div()
+                        .w(px(slider_css::MARK_DASH_WIDTH))
+                        .h(px(slider_css::MARK_DASH_HEIGHT))
+                        .rounded(px(slider_css::MARK_DASH_BORDER_RADIUS))
+                        .bg(if is_last { color } else { track_color })
+                        .flx("ui.slider.mark-dash"),
+                )
+        });
+        let grabber_border = if focus.is_focused(window) { theme.brand } else { theme.background_tertiary };
+
+        div()
+            .w_full()
+            .h(px(50.))
+            .debug_selector(|| ID.to_owned())
+            .flx("ui.slider.control")
+            .child(
+                div().w_full().h_full().flx("ui.slider.slider-frame").child(
+                    div()
+                        .w_full()
+                        .h_full()
+                        .flx("ui.slider.base-slider.root")
+                        .child(
+                            div()
+                                .relative()
+                                .h(px(slider_css::MARKS_HEIGHT))
+                                .mx(px(slider_css::SLIDER_CONTROL_PADDING_INLINE))
+                                .flx("ui.slider.marks")
+                                .children(marks),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(slider_css::SLIDER_CONTROL_HEIGHT))
+                                .px(px(slider_css::SLIDER_CONTROL_PADDING_INLINE))
+                                .flx("ui.slider.base-slider.control.pointer-down")
+                                .child(
+                                    Slider::new(&state)
+                                        .track_focus(&focus)
+                                        .accessibility_label(l10n::tr("Saturation"))
+                                        .relative()
+                                        .h(px(slider_css::SLIDER_CONTROL_HEIGHT))
+                                        .w_full()
+                                        .flex()
+                                        .items_center()
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .w_full()
+                                                .h(px(slider_css::TRACK_HEIGHT))
+                                                .rounded(px(slider_css::TRACK_BORDER_RADIUS))
+                                                .bg(track_color)
+                                                .flx("ui.slider.base-slider.track"),
+                                        )
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .w(fraction(percent))
+                                                .h(px(slider_css::TRACK_HEIGHT))
+                                                .rounded(px(slider_css::TRACK_BORDER_RADIUS))
+                                                .bg(fill),
+                                        )
+                                        .child(
+                                            SliderTrack::new(&state)
+                                                .absolute()
+                                                .left(px(0.))
+                                                .right(px(0.))
+                                                .h_full()
+                                                .flex()
+                                                .items_center()
+                                                .child(
+                                                    SliderIndicator::new(&state)
+                                                        .relative()
+                                                        .w_full()
+                                                        .h(px(slider_css::TRACK_HEIGHT))
+                                                        .flx("ui.slider.base-slider.indicator")
+                                                        .child(
+                                                            div()
+                                                                .absolute()
+                                                                .top(px(-5.))
+                                                                .left(fraction(percent))
+                                                                .ml(px(-8.))
+                                                                .w(px(slider_css::GRABBER_WIDTH))
+                                                                .h(px(slider_css::GRABBER_HEIGHT))
+                                                                .flx("ui.slider.base-slider.thumb")
+                                                                .child(
+                                                                    SliderThumb::new(&state)
+                                                                        .size_full()
+                                                                        .rounded(px(slider_css::GRABBER_BORDER_RADIUS))
+                                                                        .bg(theme.foreground)
+                                                                        .border(px(slider_css::GRABBER_BORDER_WIDTH))
+                                                                        .border_color(grabber_border),
+                                                                ),
+                                                        ),
+                                                ),
+                                        ),
+                                ),
+                        ),
+                ),
+            )
+    }
+}
+
+pub(super) fn render_accessibility_preview(view: &ClientView, theme: &Theme) -> AnyElement {
     use crate::ui::avatar::render_avatar_tagged;
     use fluxer_client_core::state::{Snowflake, Status};
 
@@ -240,5 +1024,5 @@ fn render_accessibility_preview(view: &ClientView, theme: &Theme) -> impl IntoEl
                                 ),
                         ),
                 ),
-        )
+        ).into_any_element()
 }

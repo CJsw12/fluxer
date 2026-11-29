@@ -466,6 +466,8 @@ pub struct SettingsModal {
     pub notif_tts_enabled: bool,
     pub notif_tts_mode: u8,
     pub lang_dropdown_open: bool,
+    /// Element id of the compact combobox whose option list is expanded (`settings_combobox_row`).
+    pub open_select: Option<&'static str>,
     pub regional_dropdown_open: bool,
     pub regional_format: &'static str,
     pub time_format_mode: u8,
@@ -571,6 +573,7 @@ impl ClientView {
             notif_tts_enabled: true,
             notif_tts_mode: 2,
             lang_dropdown_open: false,
+            open_select: None,
             regional_dropdown_open: false,
             regional_format: "language",
             time_format_mode: 0,

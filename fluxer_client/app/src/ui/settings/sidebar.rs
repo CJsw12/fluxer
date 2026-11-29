@@ -31,6 +31,7 @@ pub(super) fn render_sidebar_tab(
     selected: bool,
     active_section: Option<&'static str>,
     show_sections: bool,
+    attention: bool,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> Vec<AnyElement> {
@@ -96,10 +97,26 @@ pub(super) fn render_sidebar_tab(
                     .size(px(16.))
                     .ml(px(4.))
                     .flex_none()
+                    .relative()
                     .flex()
                     .items_center()
                     .justify_center()
                     .flx("app.settings-modal-layout.settings-modal-sidebar-item.sidebar-item-trailing")
+                    .when(attention, |d| {
+                        // `NotificationDot` (`--status-danger`), hidden while the item is selected, expanded or hovered.
+                        d.child(
+                            div()
+                                .absolute()
+                                .left(px(4.))
+                                .top(px(4.))
+                                .size(px(8.))
+                                .rounded_full()
+                                .bg(theme.danger)
+                                .when(selected || has_tree, |d| d.opacity(0.))
+                                .when(!selected && !has_tree, |d| d.group_hover(sel_id, |s| s.opacity(0.)))
+                                .flx("app.settings-modal-layout.settings-modal-sidebar-item.attention-dot"),
+                        )
+                    })
                     .child(
                         div()
                             .size(px(16.))
@@ -616,6 +633,7 @@ pub(super) fn render_sidebar(
                                                             modal.active_tab == tab,
                                                             modal.active_section,
                                                             show_sections,
+                                                            tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
                                                             theme,
                                                             cx,
                                                         )
@@ -650,6 +668,7 @@ pub(super) fn render_sidebar(
                                                             modal.active_tab == tab,
                                                             modal.active_section,
                                                             show_sections,
+                                                            tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
                                                             theme,
                                                             cx,
                                                         )
@@ -684,6 +703,7 @@ pub(super) fn render_sidebar(
                                                             modal.active_tab == tab,
                                                             modal.active_section,
                                                             show_sections,
+                                                            tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
                                                             theme,
                                                             cx,
                                                         )
@@ -767,8 +787,15 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
         (SharedString::from(l10n::tr("Search results")), None, search_body)
     };
 
-    let preview = (query_lower.is_empty() && modal.active_tab == SettingsTab::Appearance)
-        .then(|| render_appearance_preview(view, theme));
+    let preview = if !query_lower.is_empty() {
+        None
+    } else {
+        match modal.active_tab {
+            SettingsTab::Appearance => Some(render_appearance_preview(view, theme)),
+            SettingsTab::Accessibility => Some(render_accessibility_preview(view, theme)),
+            _ => None,
+        }
+    };
 
     let view_weak = cx.weak_entity();
     div()

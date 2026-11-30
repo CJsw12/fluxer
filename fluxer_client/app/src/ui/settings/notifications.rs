@@ -59,6 +59,14 @@ const EXTRA_SOUNDS: &[SoundEntry] = &[
         id: "stream_end",
         label: "Stream ended",
     },
+    SoundEntry {
+        id: "viewer_join",
+        label: "Viewer joins stream",
+    },
+    SoundEntry {
+        id: "viewer_leave",
+        label: "Viewer leaves stream",
+    },
 ];
 
 fn notif_section(title: String, is_first: bool, content: AnyElement, theme: &Theme) -> AnyElement {
@@ -336,15 +344,10 @@ fn render_sound_row(
                         .checked(if all_disabled { false } else { enabled })
                         .disabled(all_disabled)
                         .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                            if let Overlay::Settings(modal) = &mut this.overlay {
-                                if *checked {
-                                    modal.notif_disabled_sounds.remove(sound_id);
-                                } else {
-                                    modal.notif_disabled_sounds.insert(sound_id);
-                                }
-                                // TODO(backlog): persist per-sound enabled state
-                                cx.notify();
-                            }
+                            // The switches live on the notifier so `play_voice` honours them.
+                            // TODO(backlog): persist per-sound enabled state
+                            this.notifier.set_sound_enabled(sound_id, *checked);
+                            cx.notify();
                         })),
                 ),
         )
@@ -359,7 +362,6 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
         master_volume,
         all_sounds_expanded,
         per_sound_expanded,
-        disabled_sounds,
         tts_enabled,
         tts_mode,
     ) = match &view.overlay {
@@ -370,13 +372,13 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             modal.notif_master_volume,
             modal.notif_all_sounds_expanded,
             modal.notif_per_sound_expanded,
-            &modal.notif_disabled_sounds,
             modal.notif_tts_enabled,
             modal.notif_tts_mode,
         ),
         _ => return div().into_any_element(),
     };
 
+    let disabled_sounds = &view.notifier.disabled_sounds;
     let hover_bg = theme.hover_bg;
 
     // Section 0: General

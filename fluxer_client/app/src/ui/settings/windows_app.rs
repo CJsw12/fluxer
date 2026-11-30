@@ -100,7 +100,7 @@ pub(super) fn render_windows_app_tab(
             theme,
             |this, checked, window, cx| {
                 this.prefs.data.remember_window_state = *checked;
-                if *checked && let Some(bounds) = crate::window_state::capture(window) {
+                if *checked && let Some(bounds) = crate::window_state::capture(window, cx) {
                     this.prefs.data.window_state = Some(bounds);
                 }
                 this.prefs.persist();

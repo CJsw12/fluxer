@@ -227,6 +227,27 @@ pub enum Sound {
     VoiceDisconnect,
     ScreenShareStart,
     ScreenShareStop,
+    ViewerJoin,
+    ViewerLeave,
+}
+
+impl Sound {
+    /// The id of this sound's switch in the notification settings, if it has one.
+    pub fn setting_id(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Mute => "mute",
+            Self::Unmute => "unmute",
+            Self::Deaf => "deaf",
+            Self::Undeaf => "undeaf",
+            Self::UserJoin => "user_join",
+            Self::UserLeave => "user_leave",
+            Self::ScreenShareStart => "stream_start",
+            Self::ScreenShareStop => "stream_end",
+            Self::ViewerJoin => "viewer_join",
+            Self::ViewerLeave => "viewer_leave",
+            Self::Message | Self::SameChannel | Self::VoiceDisconnect => return None,
+        })
+    }
 }
 
 /// A toast to show; clicking it opens `channel_id`.
@@ -280,6 +301,8 @@ pub struct Notifier {
     pub enabled: bool,
     /// Separate settings switch gating notification sounds.
     pub sounds_enabled: bool,
+    /// Settings ids (`Sound::setting_id`) of sounds switched off individually.
+    pub disabled_sounds: std::collections::HashSet<&'static str>,
     /// Sound requests handed to the player and the newest one (measurement probe counter).
     pub sounds_requested: u32,
     pub last_sound: Option<Sound>,
@@ -289,7 +312,16 @@ pub struct Notifier {
 
 impl Notifier {
     pub fn new(toaster: Box<dyn Toaster>, sounds: Box<dyn SoundPlayer>) -> Self {
-        Self { toaster, sounds, enabled: true, sounds_enabled: true, sounds_requested: 0, last_sound: None, voice_gate: voice_sounds::CooldownGate::default(), recent: VecDeque::new() }
+        Self { toaster, sounds, enabled: true, sounds_enabled: true, disabled_sounds: std::collections::HashSet::new(), sounds_requested: 0, last_sound: None, voice_gate: voice_sounds::CooldownGate::default(), recent: VecDeque::new() }
+    }
+
+    /// Flips one sound's switch from the notification settings (`Sound::setting_id`).
+    pub fn set_sound_enabled(&mut self, id: &'static str, enabled: bool) {
+        if enabled {
+            self.disabled_sounds.remove(id);
+        } else {
+            self.disabled_sounds.insert(id);
+        }
     }
 
     fn play(&mut self, sound: Sound) {
@@ -301,7 +333,10 @@ impl Notifier {
     /// Plays a voice/screen-share sound unless sounds are off or its
     /// cooldown group played too recently (toasts and the bell toggle do not apply).
     pub fn play_voice(&mut self, sound: Sound, now: std::time::Instant) -> bool {
-        if !self.sounds_enabled || !self.voice_gate.allow(sound, now) {
+        if !self.sounds_enabled
+            || sound.setting_id().is_some_and(|id| self.disabled_sounds.contains(id))
+            || !self.voice_gate.allow(sound, now)
+        {
             return false;
         }
         self.play(sound);

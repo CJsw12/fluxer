@@ -24,6 +24,8 @@ const USER_LEAVE_SOUND: &[u8] = include_bytes!("../../assets/sounds/user-leave.m
 const VOICE_DISCONNECT_SOUND: &[u8] = include_bytes!("../../assets/sounds/voice-disconnect.mp3");
 const STREAM_START_SOUND: &[u8] = include_bytes!("../../assets/sounds/stream-start.mp3");
 const STREAM_STOP_SOUND: &[u8] = include_bytes!("../../assets/sounds/stream-stop.mp3");
+const VIEWER_JOIN_SOUND: &[u8] = include_bytes!("../../assets/sounds/viewer-join.mp3");
+const VIEWER_LEAVE_SOUND: &[u8] = include_bytes!("../../assets/sounds/viewer-leave.mp3");
 /// Played sounds are cut off after this long (both are under 2 s).
 const MAX_SOUND: Duration = Duration::from_secs(3);
 
@@ -227,6 +229,8 @@ fn play_once(sound: Sound) -> anyhow::Result<()> {
         Sound::VoiceDisconnect => VOICE_DISCONNECT_SOUND,
         Sound::ScreenShareStart => STREAM_START_SOUND,
         Sound::ScreenShareStop => STREAM_STOP_SOUND,
+        Sound::ViewerJoin => VIEWER_JOIN_SOUND,
+        Sound::ViewerLeave => VIEWER_LEAVE_SOUND,
     };
     let source = Decoder::try_from(Cursor::new(bytes))?;
     let length = source.total_duration().unwrap_or(MAX_SOUND).min(MAX_SOUND);

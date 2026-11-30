@@ -37,6 +37,9 @@ const KEEP_DRAWN: Duration = Duration::from_secs(2);
 /// recently are dropped (they hold no pixels, so the byte budget never
 /// removes them).
 pub(super) const MAX_ENTRIES: usize = 2048;
+/// Decoded images kept beyond this are dropped, least recently drawn first,
+/// even under the byte budget (official `ImageCacheUtils.ts` keeps 1000).
+pub(super) const MAX_PIXEL_ENTRIES: usize = 1000;
 
 struct CacheEntry {
     item: ImageCacheItem,
@@ -53,6 +56,8 @@ struct CacheEntry {
 pub struct EmbedImageCache {
     entries: HashMap<u64, CacheEntry>,
     bytes: usize,
+    /// Entries holding decoded pixels (`bytes > 0`).
+    pixel_entries: usize,
 }
 
 fn image_bytes(image: &RenderImage) -> usize {
@@ -64,23 +69,54 @@ fn image_bytes(image: &RenderImage) -> usize {
         .sum()
 }
 
+/// Keys to drop, oldest drawn first, until `bytes` fits [`BUDGET_BYTES`] and
+/// `count` fits [`MAX_PIXEL_ENTRIES`]. `stale` holds `(last_used, key, bytes)`.
+fn select_victims(mut stale: Vec<(Instant, u64, usize)>, mut bytes: usize, mut count: usize) -> Vec<u64> {
+    stale.sort_unstable();
+    let mut victims = Vec::new();
+    for (_, key, size) in stale {
+        if bytes <= BUDGET_BYTES && count <= MAX_PIXEL_ENTRIES {
+            break;
+        }
+        bytes = bytes.saturating_sub(size);
+        count = count.saturating_sub(1);
+        victims.push(key);
+    }
+    victims
+}
+
+#[cfg(test)]
+mod victim_tests {
+    use super::*;
+
+    #[test]
+    fn evicts_oldest_until_count_and_bytes_fit() {
+        let t0 = Instant::now();
+        let stale: Vec<_> = (0..10u64).map(|i| (t0 + Duration::from_millis(i), i, 16)).collect();
+        // 1005 small entries: the 5 oldest go, bytes are far under budget.
+        assert_eq!(select_victims(stale.clone(), 1005 * 16, MAX_PIXEL_ENTRIES + 5), vec![0, 1, 2, 3, 4]);
+        // Within both limits: nothing is dropped.
+        assert!(select_victims(stale.clone(), 16, 10).is_empty());
+        // Over the byte budget by two entries' worth.
+        let big: Vec<_> = (0..4u64).map(|i| (t0 + Duration::from_millis(i), i, BUDGET_BYTES / 2)).collect();
+        assert_eq!(select_victims(big, BUDGET_BYTES * 2, 4), vec![0, 1]);
+    }
+}
+
 impl EmbedImageCache {
     /// Drops images not drawn within [`KEEP_DRAWN`], oldest first, until
-    /// the total fits the budget.
+    /// the total fits the byte budget and [`MAX_PIXEL_ENTRIES`].
     fn evict(&mut self, now: Instant, window: &mut Window, cx: &mut App) {
-        let mut stale: Vec<(Instant, u64)> = self
+        let stale: Vec<(Instant, u64, usize)> = self
             .entries
             .iter()
             .filter(|(_, e)| e.bytes > 0 && now.duration_since(e.last_used) > KEEP_DRAWN)
-            .map(|(key, e)| (e.last_used, *key))
+            .map(|(key, e)| (e.last_used, *key, e.bytes))
             .collect();
-        stale.sort_unstable();
-        for (_, key) in stale {
-            if self.bytes <= BUDGET_BYTES {
-                break;
-            }
+        for key in select_victims(stale, self.bytes, self.pixel_entries) {
             if let Some(entry) = self.entries.remove(&key) {
                 self.bytes = self.bytes.saturating_sub(entry.bytes);
+                self.pixel_entries = self.pixel_entries.saturating_sub(1);
                 if let Some(Ok(image)) = entry.item.get() {
                     cx.drop_image(image, Some(window));
                 }
@@ -97,10 +133,14 @@ impl EmbedImageCache {
         self.entries.retain(|_, e| e.bytes > 0 || now.duration_since(e.last_used) <= KEEP_DRAWN);
     }
 
-    /// Entries held (tests).
-    #[cfg(test)]
-    pub(super) fn len(&self) -> usize {
+    /// Entries held.
+    pub(crate) fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    /// Entries holding decoded pixels and their total decoded bytes.
+    pub(crate) fn pixel_stats(&self) -> (usize, usize) {
+        (self.pixel_entries, self.bytes)
     }
 
     /// An entry that has not loaded, last drawn at `last_used` (tests).
@@ -134,7 +174,8 @@ impl ImageCache for EmbedImageCache {
         {
             entry.bytes = image_bytes(image).max(1);
             self.bytes += entry.bytes;
-            if self.bytes > BUDGET_BYTES {
+            self.pixel_entries += 1;
+            if self.bytes > BUDGET_BYTES || self.pixel_entries > MAX_PIXEL_ENTRIES {
                 self.evict(now, window, cx);
             }
         }

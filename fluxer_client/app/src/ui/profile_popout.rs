@@ -77,7 +77,6 @@ impl ProfileCache {
         self.entries.remove(key);
     }
 
-    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }

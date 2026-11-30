@@ -115,6 +115,22 @@ impl ClientView {
                 state["dialog_open"] = json!(window.has_active_dialog(cx));
                 state
             }
+            "caches" => {
+                let (windows, outgoing, parked) = self.backend.state().messages.cache_stats();
+                let images = crate::ui::embed::image_cache(cx).read(cx);
+                let (image_pixels, image_bytes) = images.pixel_stats();
+                json!({
+                    "ok": true,
+                    "windows": windows,
+                    "outgoing": outgoing,
+                    "parked": parked,
+                    "profile_cache": self.profile_cache.len(),
+                    "image_entries": images.len(),
+                    "image_pixels": image_pixels,
+                    "image_bytes": image_bytes,
+                    "renders": crate::parity_probe::render_count(),
+                })
+            }
             "mute_dm_15m" => {
                 let Some(channel) = args.get("channel_id").and_then(Value::as_str).and_then(Snowflake::parse) else {
                     return json!({"ok": false, "error": "DM channel_id required"});

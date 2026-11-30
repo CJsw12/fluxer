@@ -18,6 +18,11 @@ pub const MAX_LOADED_MESSAGES: usize = 200;
 pub const TRUNCATED_MESSAGE_VIEW_SIZE: usize = 100;
 /// Channel windows kept in memory (`ChannelMessages.ts:256-258`).
 pub const MAX_CACHED_CHANNELS: usize = 50;
+/// Unsent rows parked per channel; beyond this only `Failed` rows are dropped (oldest first).
+pub const MAX_PARKED_UNSENT: usize = 200;
+/// Channels tracked in `outgoing`; beyond this the least recently touched channel
+/// without in-flight rows is dropped.
+pub const MAX_OUTGOING_CHANNELS: usize = 64;
 
 /// How a REST page is applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +62,8 @@ struct OutgoingChannel {
     history_discarded: bool,
     parked_unsent: Vec<Message>,
     recent_confirmations: VecDeque<(Snowflake, Snowflake)>,
+    /// `MessageStore::outgoing_tick` value at the last write (LRU order).
+    touched: u64,
 }
 
 impl OutgoingChannel {
@@ -124,11 +131,17 @@ pub struct MessageStore {
     /// Per-channel unsent rows and recent nonce confirmations, retained across
     /// LRU window evictions until the channel or account is removed.
     outgoing: HashMap<Snowflake, OutgoingChannel>,
+    outgoing_tick: u64,
 }
 
 impl MessageStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Memory-bound readout: `(windows, outgoing channels, parked unsent rows)`.
+    pub fn cache_stats(&self) -> (usize, usize, usize) {
+        (self.windows.len(), self.outgoing.len(), self.outgoing.values().map(|o| o.parked_unsent.len()).sum())
     }
 
     pub fn window(&self, channel_id: Snowflake) -> Option<&MessageWindow> {
@@ -349,9 +362,10 @@ impl MessageStore {
         self.touch_window(channel_id);
         let has_more_after = self.windows.get(&channel_id).is_some_and(|w| w.has_more_after);
         if has_more_after {
-            let out = self.outgoing.entry(channel_id).or_default();
+            let out = self.outgoing_entry(channel_id);
             out.history_discarded = true;
             out.parked_unsent.push(message);
+            self.trim_outgoing(channel_id);
         } else if let Some(window) = self.windows.get_mut(&channel_id) {
             window.merge(vec![message]);
         }
@@ -381,7 +395,8 @@ impl MessageStore {
             && self.remove_channel_pending(channel_id, |m| m.id == nonce && m.author.id == author)
         {
             // A page load or LRU eviction may drop the confirmed row while the upload request still finishes.
-            self.outgoing.entry(channel_id).or_default().record_confirmation(author, nonce);
+            self.outgoing_entry(channel_id).record_confirmation(author, nonce);
+            self.trim_outgoing(channel_id);
             if let Some(window) = self.windows.get_mut(&channel_id)
                 && (!window.has_more_after || window.position(message.id).is_some())
             {
@@ -626,9 +641,10 @@ impl MessageStore {
                 next.merge(unsent);
                 *window = next;
             } else {
-                let out = self.outgoing.entry(channel_id).or_default();
+                let out = self.outgoing_entry(channel_id);
                 out.history_discarded = true;
                 out.parked_unsent = unsent;
+                self.trim_outgoing(channel_id);
             }
         } else {
             self.windows.remove(&channel_id);
@@ -678,7 +694,8 @@ impl MessageStore {
         };
         let extracted: Vec<Message> = window.messages.extract_if(.., |m| m.state != MessageState::Sent).collect();
         if !extracted.is_empty() {
-            self.outgoing.entry(channel_id).or_default().parked_unsent.extend(extracted);
+            self.outgoing_entry(channel_id).parked_unsent.extend(extracted);
+            self.trim_outgoing(channel_id);
         }
     }
 
@@ -746,6 +763,47 @@ impl MessageStore {
                 None => true,
             }
         });
+    }
+
+    /// Get or create a channel's outgoing entry and mark it most recently used.
+    fn outgoing_entry(&mut self, channel_id: Snowflake) -> &mut OutgoingChannel {
+        self.outgoing_tick += 1;
+        let out = self.outgoing.entry(channel_id).or_default();
+        out.touched = self.outgoing_tick;
+        out
+    }
+
+    /// Bound `outgoing` after a write to `channel_id`. Only rows the user can already see as
+    /// failed (and channels holding no in-flight rows) are dropped, never `Sending` rows.
+    fn trim_outgoing(&mut self, channel_id: Snowflake) {
+        if let Some(out) = self.outgoing.get_mut(&channel_id) {
+            while out.parked_unsent.len() > MAX_PARKED_UNSENT {
+                match out.parked_unsent.iter().position(|m| m.state == MessageState::Failed) {
+                    Some(i) => {
+                        out.parked_unsent.remove(i);
+                    }
+                    None => break,
+                }
+            }
+        }
+        while self.outgoing.len() > MAX_OUTGOING_CHANNELS {
+            let victim = self
+                .outgoing
+                .iter()
+                .filter(|(id, out)| {
+                    **id != channel_id
+                        && Some(**id) != self.selected
+                        && out.parked_unsent.iter().all(|m| m.state == MessageState::Failed)
+                })
+                .min_by_key(|(_, out)| out.touched)
+                .map(|(id, _)| *id);
+            match victim {
+                Some(id) => {
+                    self.outgoing.remove(&id);
+                }
+                None => break,
+            }
+        }
     }
 
     fn cleanup_outgoing(&mut self, channel_id: Snowflake) {
@@ -818,9 +876,10 @@ impl MessageStore {
                             let unsent: Vec<Message> =
                                 evicted.messages.extract_if(.., |m| m.state != MessageState::Sent).collect();
                             if !unsent.is_empty() {
-                                let out = self.outgoing.entry(id).or_default();
+                                let out = self.outgoing_entry(id);
                                 out.history_discarded = true;
                                 out.parked_unsent.extend(unsent);
+                                self.trim_outgoing(id);
                             } else {
                                 self.cleanup_outgoing(id);
                             }
@@ -1019,6 +1078,53 @@ mod around_tests {
 
         store.load(channel, vec![test_msg(251, 10, "sent")], LoadMode::Replace);
         assert_eq!(store.window(channel).unwrap().messages[0].state, MessageState::Failed);
+    }
+
+    #[test]
+    fn parked_unsent_is_bounded_per_channel_and_failed_rows_go_first() {
+        let mut store = MessageStore::new();
+        let channel = Snowflake(1);
+        store.load(channel, vec![test_msg(1, 1, "x")], LoadMode::Replace);
+        let author = store.window(channel).unwrap().messages[0].author.clone();
+        // Make the window historical so new pending rows are parked.
+        store.load(channel, vec![test_msg(2, 1, "y")], LoadMode::Around);
+        store.windows.get_mut(&channel).unwrap().has_more_after = true;
+        let total = MAX_PARKED_UNSENT as u64 + 20;
+        for i in 0..total {
+            let id = Snowflake(1000 + i);
+            store.insert_pending(channel, id, format!("m{i}"), author.clone());
+            if i % 2 == 0 {
+                store.mark_failed(id);
+            }
+        }
+        let parked = &store.outgoing[&channel].parked_unsent;
+        assert_eq!(parked.len(), MAX_PARKED_UNSENT);
+        // All 20 overflow drops came from the oldest Failed rows; Sending rows survive.
+        assert_eq!(parked.iter().filter(|m| m.state == MessageState::Sending).count(), (total / 2) as usize);
+        assert!(parked.iter().all(|m| m.id.0 >= 1000 + 40 || m.state == MessageState::Sending));
+    }
+
+    #[test]
+    fn outgoing_channels_are_bounded_and_keep_in_flight_rows() {
+        let mut store = MessageStore::new();
+        let author = {
+            store.load(Snowflake(9999), vec![test_msg(1, 9999, "x")], LoadMode::Replace);
+            store.window(Snowflake(9999)).unwrap().messages[0].author.clone()
+        };
+        // Channel 1 keeps a Sending row; channels 2.. hold Failed rows.
+        for c in 1..=(MAX_OUTGOING_CHANNELS as u64 + 10) {
+            let channel = Snowflake(c);
+            store.load(channel, vec![test_msg(10, c, "x")], LoadMode::Replace);
+            store.windows.get_mut(&channel).unwrap().has_more_after = true;
+            let id = Snowflake(5000 + c);
+            store.insert_pending(channel, id, "p".to_owned(), author.clone());
+            if c != 1 {
+                store.mark_failed(id);
+            }
+        }
+        assert!(store.outgoing.len() <= MAX_OUTGOING_CHANNELS);
+        assert!(store.outgoing.contains_key(&Snowflake(1)), "in-flight row is never dropped");
+        assert!(store.outgoing.contains_key(&Snowflake(MAX_OUTGOING_CHANNELS as u64 + 10)), "newest kept");
     }
 
     #[test]

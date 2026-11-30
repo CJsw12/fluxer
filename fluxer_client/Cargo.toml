@@ -33,3 +33,7 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Local gpui-pre-windows with a WM_MOVE fix: a pure title-bar move no longer re-renders the whole window.
+[patch.crates-io]
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }

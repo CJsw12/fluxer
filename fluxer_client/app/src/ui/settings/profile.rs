@@ -179,6 +179,7 @@ pub(super) fn render_profile_tab(view: &ClientView, theme: &Theme, cx: &mut Cont
                                                 .flex_row()
                                                 .items_center()
                                                 .gap_1p5()
+                                                .flx("app.settings.profile.status-option")
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.own_status = st;
                                                     this.backend.set_presence(st);

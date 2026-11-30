@@ -551,6 +551,7 @@ pub(super) fn render_default_shortcut_row(
                             } else {
                                 l10n::tr("Set custom keybind")
                             })
+                            .flx("app.keybind-settings.set-custom-keybind")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 for act in &actions_add {
                                     this.settings_add_custom_keybind(Some((*act).to_owned()), cx);
@@ -924,6 +925,7 @@ pub(super) fn render_keybinds_tab(
                                     .danger()
                                     .small()
                                     .label(l10n::tr("Reset to defaults"))
+                                    .flx("app.keybind-settings.reset-confirm")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.settings_reset_all_keybinds(cx);
                                     })),

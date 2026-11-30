@@ -19,6 +19,7 @@ use gpui_kit::{
 use crate::client_view::ClientView;
 use crate::css_generated::modal as modal_css;
 use crate::icons::AppIcon;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
 use crate::ui::{l10n, overlay};
@@ -1247,6 +1248,7 @@ pub fn render_profile(modal: &GuildProfileModal, theme: &Theme, cx: &mut Context
                             } else {
                                 l10n::tr("Save")
                             })
+                            .flx("app.guild-profile-modal.save")
                             .on_click(cx.listener(|this, _, window, cx| this.submit_guild_profile(window, cx))),
                     ),
                 ),
@@ -1437,6 +1439,7 @@ pub fn render_purge_personal_notes(
                             } else {
                                 l10n::tr("Purge personal notes")
                             })
+                            .flx("app.purge-personal-notes-modal.confirm")
                             .on_click(cx.listener(|this, _, _, cx| this.submit_purge_personal_notes(cx))),
                     ),
                 ),

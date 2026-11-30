@@ -188,6 +188,7 @@ fn notif_radio_option(
         .flex_row()
         .items_start()
         .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
+        .flx("ui.radio-group.option")
         .on_click(cx.listener(on_click))
         .child(
             div()

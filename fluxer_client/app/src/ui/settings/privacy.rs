@@ -647,6 +647,7 @@ pub(super) fn render_privacy_tab(
                         .primary()
                         .h(px(36.))
                         .label(l10n::tr("Export my data"))
+                        .flx("app.privacy-tab.data-export.request")
                         .on_click(cx.listener(|this, _, _, cx| {
                             // TODO(backlog, T3): Connect POST /users/@me/harvest data export flow.
                             this.settings_set_privacy_notice(
@@ -728,6 +729,7 @@ pub(super) fn render_privacy_tab(
                         .ghost()
                         .small()
                         .label(l10n::tr("Clear"))
+                        .flx("app.privacy-tab.trusted-domains.clear")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.apply_settings_effect(SettingsEffect::ClearTrustedDomains, window, cx);
                         })),

@@ -452,7 +452,7 @@ fn appearance_switch_row(
                     d.child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr(desc)))
                 }),
         )
-        .child(Switch::new(id).checked(checked).on_click(cx.listener(on_click)))
+        .child(div().flx("ui.switch.toggle").child(Switch::new(id).checked(checked).on_click(cx.listener(on_click))))
         .into_any_element()
 }
 
@@ -539,6 +539,7 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
                     .ghost()
                     .xsmall()
                     .label(l10n::tr("Reset"))
+                    .flx("app.appearance-tab.zoom-reset")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.apply_settings_effect(SettingsEffect::ZoomChanged(100), window, cx);
                     }))),
@@ -620,6 +621,7 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             .flex_col()
             .items_center()
             .gap_1()
+            .flx("app.appearance-tab.font-size-option")
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.apply_settings_effect(SettingsEffect::FontSizeChanged(size), window, cx);
             }))

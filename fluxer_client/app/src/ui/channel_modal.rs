@@ -275,7 +275,7 @@ fn voice_slider_row(
                 .child(div().text_xs().text_color(theme.foreground).child(value_text))
                 .when_some(reset, |d, (id, effect)| {
                     d.child(div().debug_selector(move || id.to_owned()).child(
-                        Button::new(id).ghost().small().label(l10n::tr("Reset")).on_click(cx.listener(
+                        Button::new(id).ghost().small().label(l10n::tr("Reset")).flx("app.voice-channel-settings.slider-reset").on_click(cx.listener(
                             move |this, _, window, cx| this.apply_settings_effect(effect.clone(), window, cx),
                         )),
                     ))
@@ -951,6 +951,7 @@ pub fn render_create(
                     .small()
                     .selected(selected)
                     .label(l10n::tr(label))
+                    .flx("app.create-channel-modal.channel-type-option")
                     .on_click(cx.listener(move |this, _, _, cx| this.set_create_channel_kind(k, cx))),
             ),
         );
@@ -1251,6 +1252,7 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
                         .small()
                         .selected(modal.slowmode == secs)
                         .label(l10n::tr(label))
+                        .flx("channel.channel-tabs.channel-overview-tab.slowmode-option")
                         .on_click(cx.listener(move |this, _, _, cx| this.set_edit_channel_slowmode(secs, cx))),
                 ),
             );
@@ -1578,6 +1580,7 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
                         .flex_row()
                         .items_center()
                         .gap_2()
+                        .flx("app.desktop-entity-settings-view.settings-modal-sidebar-item.tab-select")
                         .child(Icon::new(if is_cat { AppIcon::SlidersHorizontal } else { AppIcon::Hash }).small())
                         .child(div().text_sm().truncate().child(l10n::tr("Overview"))),
                 )
@@ -1596,6 +1599,7 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
                             .flex_row()
                             .items_center()
                             .gap_2()
+                            .flx("app.desktop-entity-settings-view.settings-modal-sidebar-item.tab-select--2")
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_access(
                                     crate::ui::access::Scope::Channel {
@@ -1695,6 +1699,7 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
                     .ghost()
                     .small()
                     .label(l10n::tr("Cancel"))
+                    .flx("app.channel-settings.cancel")
                     .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
             ),
         )
@@ -1705,6 +1710,7 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
                     .small()
                     .disabled(!dirty || modal.submitting)
                     .label(if modal.submitting { l10n::tr("Loading…") } else { l10n::tr("Save changes") })
+                    .flx("channel.channel-tabs.channel-overview-tab.form.save")
                     .on_click(cx.listener(|this, _, _, cx| this.submit_edit_channel(cx))),
             ),
         );

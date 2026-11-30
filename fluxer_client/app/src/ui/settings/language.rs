@@ -385,6 +385,7 @@ pub(super) fn render_language_tab(
                     .cursor_pointer()
                     .when(selected, |d| d.bg(theme.accent))
                     .hover(move |s| s.bg(hover_bg))
+                    .flx("app.language-tab.regional-format-option")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // TODO(backlog): persist regional_format to UserSettings
                         if let Overlay::Settings(m) = &mut this.overlay {

@@ -330,6 +330,7 @@ pub(super) fn render_sidebar(
                             .ghost()
                             .small()
                             .label(l10n::tr("Stay signed in"))
+                            .flx("app.desktop-settings-view.logout-confirm.cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.settings_prompt_logout(false, cx))),
                     ),
             )
@@ -380,6 +381,7 @@ pub(super) fn render_sidebar(
                                         .gap_2p5()
                                         .text_color(theme.muted_foreground)
                                         .hover(move |s| s.bg(hover_bg).text_color(foreground))
+                                        .flx("app.desktop-settings-view.sidebar.switch-accounts")
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.apply_settings_effect(SettingsEffect::OpenAccountSwitcher, window, cx);
                                         }))

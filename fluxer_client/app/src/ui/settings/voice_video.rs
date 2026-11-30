@@ -700,7 +700,8 @@ pub(super) fn render_voice_tab(
                         let vad = !ptt_enabled;
                         let mut btn = Button::new("settings-input-mode-vad")
                             .small()
-                            .label(l10n::tr("Voice Activity"));
+                            .label(l10n::tr("Voice Activity"))
+                            .flx("app.voice-video-tab.input-mode.voice-activity");
                         btn = if vad { btn.primary() } else { btn.ghost() };
                         btn.on_click(cx.listener(|this, _, window, cx| {
                             this.apply_settings_effect(
@@ -715,7 +716,8 @@ pub(super) fn render_voice_tab(
                     div().debug_selector(|| "settings-input-mode-ptt".to_owned()).child({
                         let mut btn = Button::new("settings-input-mode-ptt")
                             .small()
-                            .label(l10n::tr("Push to Talk"));
+                            .label(l10n::tr("Push to Talk"))
+                            .flx("app.voice-video-tab.input-mode.push-to-talk");
                         btn = if ptt_enabled { btn.primary() } else { btn.ghost() };
                         btn.on_click(cx.listener(|this, _, window, cx| {
                             this.apply_settings_effect(

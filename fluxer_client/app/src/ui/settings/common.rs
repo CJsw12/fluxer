@@ -656,6 +656,7 @@ pub(super) fn settings_combobox_row(
         .debug_selector(move || id.to_owned())
         .w_full()
         .cursor_pointer()
+        .flx("ui.select.trigger")
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Overlay::Settings(m) = &mut this.overlay {
                 m.open_select = if m.open_select == Some(id) { None } else { Some(id) };
@@ -751,6 +752,7 @@ pub(super) fn settings_combobox_row(
                     .text_color(theme.foreground)
                     .when(selected, |d| d.bg(theme.accent))
                     .hover(move |s| s.bg(hover_bg))
+                    .flx("ui.select.option")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.open_select = None;

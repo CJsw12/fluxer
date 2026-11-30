@@ -361,6 +361,295 @@ def sc_toast(ctx: Ctx) -> str:
     return "; ".join(detail)
 
 
+# ------------------------------------------------------------------------- core2: social / server management
+
+SCN_CH = "scn-core2-ch"
+SCN_CH_EDIT = "scn-core2-ch-edit"
+SCN_TOPIC = {SCN_CH: "scn-core2 topic A", SCN_CH_EDIT: "scn-core2 topic B"}
+
+
+def overlay() -> str:
+    return p.state().get("overlay", "?")
+
+
+def click_text(prefix: str, text: str) -> None:
+    """Clicks the first visible element under flx `prefix` whose text contains `text`."""
+    for e in p.inspect():
+        if e["flx"].startswith(prefix) and text in (e.get("text") or ""):
+            p.click_el(e)
+            return
+    raise AssertionError(f"no element under {prefix!r} with text {text!r}")
+
+
+def close_overlays() -> None:
+    p.link("fluxer://scene/close-overlays")
+    p.key("escape")
+    time.sleep(0.3)
+
+
+def guild_menu(item: str) -> None:
+    """Opens the guild header popout in the markdown channel and clicks `item`."""
+    must(p.open_channel("markdown"), "could not open #markdown")
+    close_overlays()
+    p.click("app.guild-header-shell.button.context-menu-wrapper")
+    must(
+        p.wait(lambda: any(e["flx"].startswith("guild.guild-header-popout.container") for e in p.inspect()), 5),
+        "guild popout did not open",
+    )
+    click_text("guild.guild-header-popout.guild-header-popout-item.item-title", item)
+    time.sleep(0.4)
+
+
+def guild_channels() -> list[dict]:
+    return p.state()["guilds"].get(p.guild_id(), {}).get("channels", [])
+
+
+def client_channel(name: str) -> dict | None:
+    return next((c for c in guild_channels() if c["name"] == name), None)
+
+
+def server_channel(ctx: Ctx, cid: str) -> dict:
+    r = ctx.rest.get(f"/channels/{cid}")
+    must(r.ok and isinstance(r.json, dict), f"tester2 GET /channels/{cid} failed: {r.status}")
+    return r.json
+
+
+def ensure_scn_channel(ctx: Ctx) -> tuple[dict, bool]:
+    """(channel in the client model, created_now). Creates `scn-core2-ch` through the modal if neither name exists."""
+    for n in (SCN_CH, SCN_CH_EDIT):
+        if c := client_channel(n):
+            return c, False
+    guild_menu("Create channel")
+    must(p.wait(lambda: overlay() == "CreateChannel", 5), f"create-channel modal did not open (overlay={overlay()})")
+    must(p.app("modal_set", field="name", text=SCN_CH).get("ok"), "modal_set name failed")
+    ctx.shot("create_modal")
+    must(p.app("modal_submit").get("ok"), "modal_submit failed")
+    made = p.wait(lambda: client_channel(SCN_CH), 10)
+    must(made, f"created channel not in the client model (overlay_info={p.state().get('overlay_info')})")
+    must(p.wait(lambda: overlay() == "None", 5), f"modal did not close after create (overlay={overlay()})")
+    return made, True
+
+
+def sc_dm_open(ctx: Ctx) -> str:
+    """7. Open the existing DM with tester2 from the DM list, exchange messages both ways."""
+    t2 = ctx.rest.get("/users/@me")
+    must(t2.ok, "tester2 GET /users/@me failed")
+    t2_id = t2.json["id"]
+    close_overlays()
+    p.link("fluxer://friends")
+    time.sleep(0.8)
+    dms = p.state()["dms"]
+    dm = next((d for d in dms if d["type"] == "Dm" and any(r["id"] == t2_id for r in d["recipients"])), None)
+    must(dm, f"no DM with tester2 in the client model (dms={dms})")
+    name = next(
+        (
+            e
+            for e in p.inspect()
+            if e["flx"].startswith("channel.direct-message.dm-list-item.dm-item-name-text") and e.get("text") == "tester2"
+        ),
+        None,
+    )
+    must(name, "DM list row for tester2 not rendered")
+    p.click_el(name)
+    must(
+        p.wait(lambda: p.state()["channel_id"] == dm["channel_id"] and p.state()["channel_kind"] == "Dm", 8),
+        f"DM not opened (state channel={p.state()['channel_id']})",
+    )
+    must(p.wait_text("tester2", 6, "channel.channel-header"), "DM header does not show tester2")
+    srv_ids = {c["id"] for c in (ctx.rest.get("/users/@me/channels").json or [])}
+    must(dm["channel_id"] in srv_ids, "tester2 does not list the same DM channel")
+    mk = marker("dm")
+    r = ctx.rest.post(f"/channels/{dm['channel_id']}/messages", {"content": f"{mk} DM 수신 tester2"})
+    must(r.ok, f"tester2 DM POST failed: {r.status}")
+    must(p.wait(lambda: find_client(f"{mk} DM 수신 tester2"), 8), "tester2 DM message did not arrive live")
+    p.set_text(f"{mk} DM 전송 tester1")
+    p.submit()
+
+    def sent() -> bool:
+        msgs = ctx.rest.get(f"/channels/{dm['channel_id']}/messages?limit=10").json or []
+        return any(f"{mk} DM 전송 tester1" in m.get("content", "") and m["author"]["username"] == "tester1" for m in msgs)
+
+    must(p.wait(sent, 10), "tester1 DM message not on the server")
+    time.sleep(0.4)
+    ctx.shot("dm")
+    ctx.evidence["state"] = ["dms[]", "channel_id", "channel_kind"]
+    ctx.evidence["rest"] = ["GET /users/@me", "GET /users/@me/channels", "POST/GET /channels/{dm}/messages"]
+    return "DM 행 클릭→열림(Dm, 헤더 tester2), 기존 DM 채널 재사용, 양방향 송수신 정상"
+
+
+def sc_invite_create(ctx: Ctx) -> str:
+    """8. Guild menu > Invite members generates a link that tester2 can resolve through the API."""
+    guild_menu("Invite members")
+    must(p.wait(lambda: overlay() == "InviteMembers", 5), f"invite modal did not open (overlay={overlay()})")
+    info = p.wait(lambda: (i := p.state().get("overlay_info")) and i.get("code") and i, 10)
+    must(info, f"invite code not generated (overlay_info={p.state().get('overlay_info')})")
+    time.sleep(0.4)
+    ctx.shot("modal")
+    code = info["code"]
+    r = ctx.rest.get(f"/invites/{code}")
+    must(r.ok and isinstance(r.json, dict), f"tester2 GET /invites/<code> failed: {r.status}")
+    inv = r.json
+    gid = (inv.get("guild") or {}).get("id") or inv.get("guild_id")
+    cid = (inv.get("channel") or {}).get("id") or inv.get("channel_id")
+    must(gid == p.guild_id(), f"invite guild {gid} != test guild")
+    must(cid == info["channel_id"], f"invite channel {cid} != modal channel {info['channel_id']}")
+    close_overlays()
+    ctx.evidence["rest"] = ["GET /invites/{code} (tester2)"]
+    ctx.notes.append("초대는 앱 기본(7일·무제한)으로 생성되며 삭제하지 않음(초대 취소는 T3)")
+    return "초대 모달 열림→링크 자동 생성→tester2 GET /invites/{code} 200, 길드·채널 일치"
+
+
+def sc_invite_preview(ctx: Ctx) -> str:
+    """9. Invite deep link opens the join dialog with the guild preview; the actual join is SKIPped (both accounts are members)."""
+    gid, cid = p.guild_id(), p.channel_id("general")
+    r = ctx.rest.post(f"/channels/{cid}/invites", {"max_age": 1800, "max_uses": 1})
+    if not r.ok:
+        raise Skip(f"tester2 cannot create an invite (HTTP {r.status}); join dialog not exercised")
+    code = r.json["code"]
+    close_overlays()
+    p.link(f"fluxer://invite/{code}")
+    must(p.wait(lambda: overlay() == "JoinGuild", 6), f"join dialog did not open (overlay={overlay()})")
+    info = p.wait(lambda: (i := p.state().get("overlay_info")) and i.get("preview_guild") and i, 10)
+    must(info, f"no guild preview in the join dialog (overlay_info={p.state().get('overlay_info')})")
+    must(info["preview_guild_id"] == gid, f"preview guild {info['preview_guild_id']} != test guild")
+    ctx.shot("preview")
+    close_overlays()
+    ctx.notes.append("실제 참가(POST /invites/{code})는 시험 계정 2개가 이미 멤버라 SKIP, 길드 탈퇴는 T3")
+    return f"초대 딥링크→참가 대화상자에 길드 미리보기 '{info['preview_guild']}' 표시(참가 실행은 SKIP)"
+
+
+def sc_channel_create(ctx: Ctx) -> str:
+    """10. Create channel `scn-core2-ch` through the modal (reused if it already exists)."""
+    existing = client_channel(SCN_CH) or client_channel(SCN_CH_EDIT)
+    if existing:
+        guild_menu("Create channel")
+        must(p.wait(lambda: overlay() == "CreateChannel", 5), f"create-channel modal did not open (overlay={overlay()})")
+        ctx.shot("modal")
+        close_overlays()
+        ch, created = existing, False
+    else:
+        ch, created = ensure_scn_channel(ctx)
+    srv = server_channel(ctx, ch["id"])
+    must(
+        srv["name"] in (SCN_CH, SCN_CH_EDIT) and srv["type"] == 0,
+        f"server channel mismatch: {srv.get('name')} type={srv.get('type')}",
+    )
+    p.open_channel("markdown")
+    names = p.texts("app.channel-item-content.channel-name")
+    must(ch["name"] in names, f"sidebar does not list {ch['name']} (rows={names})")
+    ctx.shot("sidebar")
+    ctx.evidence["state"] = ["guilds{}.channels[]", "overlay", "overlay_info"]
+    ctx.evidence["rest"] = ["GET /channels/{c} (tester2)"]
+    how = "모달→이름 입력→생성" if created else "이미 있음(재사용), 생성 모달 열림 확인"
+    return f"{how}: '{ch['name']}' 서버(type 0)·사이드바 표시"
+
+
+def sc_channel_edit(ctx: Ctx) -> str:
+    """11. Edit name and topic through the edit modal, toggling between `scn-core2-ch` and `scn-core2-ch-edit`."""
+    ch, _ = ensure_scn_channel(ctx)
+    new_name = SCN_CH_EDIT if ch["name"] == SCN_CH else SCN_CH
+    new_topic = SCN_TOPIC[new_name]
+    close_overlays()
+    p.link(f"fluxer://scene/channel-settings/{p.guild_id()}/{ch['id']}/overview")
+    must(p.wait(lambda: overlay() == "EditChannel", 6), f"edit modal did not open (overlay={overlay()})")
+    ctx.shot("modal")
+    must(p.app("modal_set", field="name", text=new_name).get("ok"), "modal_set name failed")
+    must(p.app("modal_set", field="topic", text=new_topic).get("ok"), "modal_set topic failed")
+    must(p.app("modal_submit").get("ok"), "modal_submit failed")
+
+    def done() -> dict | None:
+        c = client_channel(new_name)
+        return c if c and c["topic"] == new_topic and overlay() == "None" else None
+
+    must(
+        p.wait(done, 10),
+        f"edit not reflected (client={client_channel(new_name)}, overlay={overlay()}, info={p.state().get('overlay_info')})",
+    )
+    srv = server_channel(ctx, ch["id"])
+    must(srv["name"] == new_name and srv.get("topic") == new_topic, f"server has name={srv['name']!r} topic={srv.get('topic')!r}")
+    p.open_channel("markdown")
+    must(new_name in p.texts("app.channel-item-content.channel-name"), "sidebar did not show the new name")
+    ctx.shot("sidebar")
+    ctx.evidence["rest"] = ["GET /channels/{c} (tester2)"]
+    return f"'{ch['name']}'→'{new_name}', 주제 '{new_topic}' 저장→서버·클라이언트·사이드바 일치"
+
+
+def sc_roles_view(ctx: Ctx) -> str:
+    """12. The guild roles modal opens (view only, nothing is saved) and the client roles match the server's."""
+    gid = p.guild_id()
+    close_overlays()
+    p.link(f"fluxer://scene/guild-settings/{gid}/roles")
+    must(p.wait(lambda: overlay() == "Access", 6), f"roles modal did not open (overlay={overlay()})")
+    time.sleep(0.6)
+    ctx.shot("roles")
+    roles = p.state()["guilds"][gid]["roles"]
+    srv = ctx.rest.get(f"/guilds/{gid}/roles")
+    must(srv.ok and isinstance(srv.json, list), f"tester2 GET /guilds/{{g}}/roles failed: {srv.status}")
+    c_names, s_names = sorted(r["name"] for r in roles), sorted(r["name"] for r in srv.json)
+    must(c_names == s_names, f"client roles {c_names} != server roles {s_names}")
+    must(any(r["id"] == gid for r in roles), "@everyone role (id == guild id) missing")
+    close_overlays()
+    ctx.evidence["state"] = ["guilds{}.roles[]", "overlay"]
+    ctx.notes.append("역할 생성·권한 저장은 T3라 실행하지 않음(모달 열림·목록 일치까지)")
+    return f"역할 모달 열림, 클라이언트 역할 {c_names} = 서버 역할 목록"
+
+
+def sc_channel_permissions_view(ctx: Ctx) -> str:
+    """13. The channel permissions tab opens (view only) and the overwrite count matches the server."""
+    gid, cid = p.guild_id(), p.channel_id("markdown")
+    close_overlays()
+    p.link(f"fluxer://scene/channel-settings/{gid}/{cid}/permissions")
+    must(p.wait(lambda: overlay() == "Access", 6), f"permissions modal did not open (overlay={overlay()})")
+    time.sleep(0.6)
+    ctx.shot("permissions")
+    c = next(x for x in p.state()["guilds"][gid]["channels"] if x["id"] == cid)
+    srv = server_channel(ctx, cid)
+    n_srv = len(srv.get("permission_overwrites") or [])
+    must(c["overwrites"] == n_srv, f"overwrites client {c['overwrites']} != server {n_srv}")
+    close_overlays()
+    ctx.evidence["state"] = ["guilds{}.channels[].overwrites", "overlay"]
+    ctx.notes.append("권한 스위치 변경·저장은 T3라 실행하지 않음")
+    return f"권한 모달 열림(overlay=Access), overwrite {n_srv}개 서버와 일치"
+
+
+def sc_friends_view(ctx: Ctx) -> str:
+    """14. Friends screen renders its tabs and the client relationship set equals the server's (no request is sent)."""
+    close_overlays()
+    p.link("fluxer://friends")
+    time.sleep(0.8)
+    tabs = [e for e in p.inspect() if e["flx"].startswith("channel.direct-message.dm-friends-view.tab-button")]
+    must(len(tabs) >= 4, f"expected >= 4 friends tabs, found {len(tabs)}")
+    srv = ctx.rest.get("/users/@me/relationships")
+    must(srv.ok and isinstance(srv.json, list), f"tester2 GET relationships failed: {srv.status}")
+    mine = {f["id"]: f["type"] for f in p.state()["friends"]}
+    t2 = ctx.rest.get("/users/@me").json["id"]
+    theirs = {x["user"]["id"]: x["type"] for x in srv.json}  # tester2's view of tester1
+    seen_by_t2 = theirs.get(ctx.tester1_id)
+    got = mine.get(t2)
+    # friend <-> friend; incoming request (3) on one side is outgoing (4) on the other; blocked (2) is one-sided.
+    mirror = {None: None, 1: 1, 3: 4, 4: 3, 2: None}
+    must(mirror.get(seen_by_t2) == got, f"relationship mismatch: tester2 sees {seen_by_t2}, client has {got}")
+    ctx.shot("friends")
+    ctx.evidence["state"] = ["friends[]"]
+    ctx.notes.append("친구 요청·수락은 한 번 하면 되돌릴 수 없어(관계 삭제 T3) 기본 실행에서 제외")
+    return f"친구 화면 탭 {len(tabs)}개, 관계 {len(mine)}건(tester2 쪽과 일치)"
+
+
+def sc_group_dm(ctx: Ctx) -> str:
+    """15. The create-group-DM dialog opens from the DM list; creating one needs a third account (SKIP)."""
+    close_overlays()
+    p.link("fluxer://friends")
+    time.sleep(0.8)
+    btn = "channel.direct-message.dm-list.dm-create-button.open-create-dm-modal"
+    must(p.elements(btn), "create-DM button not rendered")
+    p.click(btn)
+    ok = p.wait(lambda: overlay() == "CreateGroupDm", 5)
+    ctx.shot("modal")
+    close_overlays()
+    must(ok, f"create group DM dialog did not open (overlay={overlay()})")
+    raise Skip("생성 대화상자 열림 확인까지 PASS, 생성은 3인째 시험 계정이 없어 SKIP(수신자 제거·나가기는 T3)")
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "message": (sc_message, "메시지 전송(한글)·tester2 실시간 수신"),
     "reaction": (sc_reaction, "반응 pill 표시·토글"),
@@ -370,6 +659,15 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "reconnect": (sc_reconnect, "게이트웨이 강제 재연결 후 송수신"),
     "voice": (sc_voice, "음성 채널 입장·퇴장·마이크 장치 상태"),
     "toast": (sc_toast, "비활성 창 멘션 토스트(내부 기록)"),
+    "dm-open": (sc_dm_open, "DM 열기·재사용·양방향 송수신"),
+    "invite-create": (sc_invite_create, "초대 링크 생성·tester2 API 확인"),
+    "invite-preview": (sc_invite_preview, "초대 딥링크 참가 대화상자 미리보기"),
+    "channel-create": (sc_channel_create, "채널 생성(모달)·서버·사이드바"),
+    "channel-edit": (sc_channel_edit, "채널 이름·주제 편집·서버 일치"),
+    "roles-view": (sc_roles_view, "역할 모달 열림·역할 목록 일치(보기만)"),
+    "channel-permissions-view": (sc_channel_permissions_view, "채널 권한 탭 열림·overwrite 일치(보기만)"),
+    "friends-view": (sc_friends_view, "친구 화면 탭·관계 목록 일치(요청 없음)"),
+    "group-dm": (sc_group_dm, "그룹 DM 생성 대화상자 열림(생성은 SKIP)"),
 }
 
 
@@ -450,7 +748,7 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     if args.list or not args.cmd:
         for n, (_, title) in SCENARIOS.items():
-            print(f"{n:10} {title}")
+            print(f"{n:24} {title}")
         return 0
     names = list(SCENARIOS) if "all" in args.names else args.names
     unknown = [n for n in names if n not in SCENARIOS]
@@ -466,7 +764,7 @@ def main(argv: list[str]) -> int:
         for n in names:
             step = run_one(n, ctx, args.timeout)
             steps.append(step)
-            print(f"{n:10} {step['status']:5} {step['sec']:6.1f}s  {step['detail']}", flush=True)
+            print(f"{n:24} {step['status']:5} {step['sec']:6.1f}s  {step['detail']}", flush=True)
     finally:
         notes = restore()
         if p._REST is not None:

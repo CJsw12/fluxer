@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::notify::{Notification, Outcome};
+use crate::ui::overlay::Overlay;
 
 /// How many notification records the probe keeps.
 const NOTIFICATION_LOG: usize = 16;
@@ -78,6 +79,33 @@ impl ClientView {
                 let queued = self.selected_channel.map_or(0, |c| self.attachments.files(c).len());
                 json!({"ok": true, "queued": queued, "error": self.error.as_ref().map(ToString::to_string)})
             }
+            "modal_set" => {
+                // Fills a text field of the open channel modal (`field`: `name` | `topic`).
+                let field = args.get("field").and_then(Value::as_str).unwrap_or("name");
+                let Some(text) = args.get("text").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "text missing"});
+                };
+                let input = match (&self.overlay, field) {
+                    (Overlay::CreateChannel(m), "name") => Some(m.name_input.clone()),
+                    (Overlay::EditChannel(m), "name") => Some(m.name_input.clone()),
+                    (Overlay::EditChannel(m), "topic") => m.topic_input.clone(),
+                    _ => None,
+                };
+                let Some(input) = input else {
+                    return json!({"ok": false, "error": "no such field in the open modal"});
+                };
+                input.update(cx, |s, cx| s.set_value(text, window, cx));
+                cx.notify();
+                json!({"ok": true})
+            }
+            "modal_submit" => {
+                match self.overlay {
+                    Overlay::CreateChannel(_) => self.submit_create_channel(cx),
+                    Overlay::EditChannel(_) => self.submit_edit_channel(cx),
+                    _ => return json!({"ok": false, "error": "no submittable modal open"}),
+                }
+                json!({"ok": true})
+            }
             "reconnect" => {
                 let ok = self.backend.force_gateway_reconnect();
                 json!({"ok": ok, "error": (!ok).then_some("no gateway")})
@@ -128,6 +156,59 @@ impl ClientView {
                     .collect()
             })
             .unwrap_or_default();
+        // Measurement-mode social/structure readout (core2 scenarios): every guild's channels and roles,
+        // the DM list, the relationship set, the selected channel's kind/name and the open overlay.
+        let guilds: serde_json::Map<String, Value> = state
+            .guilds
+            .values()
+            .map(|g| {
+                let channels: Vec<Value> = state
+                    .channels
+                    .values()
+                    .filter(|c| c.guild_id == Some(g.id))
+                    .map(|c| {
+                        json!({
+                            "id": c.id.0.to_string(),
+                            "name": c.name,
+                            "type": format!("{:?}", c.kind),
+                            "parent_id": c.parent_id.map(|p| p.0.to_string()),
+                            "topic": c.topic,
+                            "overwrites": c.permission_overwrites.len(),
+                        })
+                    })
+                    .collect();
+                let roles: Vec<Value> = g
+                    .roles
+                    .values()
+                    .map(|r| json!({"id": r.id.0.to_string(), "name": r.name, "permissions": r.permissions.to_string(), "position": r.position}))
+                    .collect();
+                (g.id.0.to_string(), json!({"name": g.name, "channels": channels, "roles": roles}))
+            })
+            .collect();
+        let dms: Vec<Value> = state
+            .dm_channels()
+            .into_iter()
+            .map(|c| {
+                json!({
+                    "channel_id": c.id.0.to_string(),
+                    "type": format!("{:?}", c.kind),
+                    "name": c.name,
+                    "recipients": c.recipients.iter().map(|u| json!({"id": u.id.0.to_string(), "username": u.username})).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let friends: Vec<Value> = state
+            .relationships
+            .values()
+            .map(|r| {
+                let username = state.users.get(&r.id).map(|u| u.username.clone());
+                json!({"id": r.id.0.to_string(), "username": username, "type": r.kind_raw})
+            })
+            .collect();
+        let (channel_kind, channel_name) = self
+            .selected_channel
+            .and_then(|c| state.channels.get(&c))
+            .map_or((None, None), |c| (Some(format!("{:?}", c.kind)), c.name.clone()));
         drop(state);
         let channel = self.selected_channel;
         let composer = self.composer.read(cx).content().text().to_owned();
@@ -153,6 +234,77 @@ impl ClientView {
             "voice_input_device": self.prefs.data.voice_input_device,
             "voice_output_device": self.prefs.data.voice_output_device,
             "notifications": self.probe.notifications.iter().cloned().collect::<Vec<_>>(),
+            "guilds": guilds,
+            "dms": dms,
+            "friends": friends,
+            "channel_kind": channel_kind,
+            "channel_name": channel_name,
+            "overlay": overlay_name(&self.overlay),
+            "overlay_info": overlay_info(&self.overlay, cx),
         })
+    }
+}
+
+/// Per-modal facts the scenarios judge (invite code, submit progress and errors).
+fn overlay_info(overlay: &Overlay, cx: &Context<ClientView>) -> Value {
+    match overlay {
+        Overlay::InviteMembers(m) => json!({
+            "code": m.invite.as_ref().map(|i| i.code.clone()),
+            "channel_id": m.channel_id.0.to_string(),
+            "guild_id": m.guild_id.0.to_string(),
+            "loading": m.loading,
+            "error": m.error,
+        }),
+        Overlay::JoinGuild(m) => json!({
+            "loading": m.loading,
+            "error": m.error,
+            "code": m.input.read(cx).value().to_string(),
+            "preview_guild": m.preview.as_ref().map(|p| p.guild_name.clone()),
+            "preview_guild_id": m.preview.as_ref().and_then(|p| p.guild_id).map(|g| g.0.to_string()),
+        }),
+        Overlay::CreateChannel(m) => json!({"submitting": m.submitting, "error": m.error, "name": m.name_input.read(cx).value().to_string()}),
+        Overlay::EditChannel(m) => json!({
+            "submitting": m.submitting,
+            "error": m.error,
+            "name": m.name_input.read(cx).value().to_string(),
+            "topic": m.topic_input.as_ref().map(|t| t.read(cx).value().to_string()),
+        }),
+        _ => Value::Null,
+    }
+}
+
+/// Variant name of the open modal (`"None"` when nothing covers the layout).
+fn overlay_name(overlay: &Overlay) -> &'static str {
+    use Overlay as O;
+    match overlay {
+        O::None => "None",
+        O::QuickSwitcher(_) => "QuickSwitcher",
+        O::EmojiPicker(_) => "EmojiPicker",
+        O::ChannelPopout(_) => "ChannelPopout",
+        O::Profile(_) => "Profile",
+        O::Settings(_) => "Settings",
+        O::AccountSwitcher(_) => "AccountSwitcher",
+        O::JoinGuild(_) => "JoinGuild",
+        O::LeaveGuild(_) => "LeaveGuild",
+        O::CreateGroupDm(_) => "CreateGroupDm",
+        O::LeaveGroupDm(_) => "LeaveGroupDm",
+        O::MediaViewer(_) => "MediaViewer",
+        O::LinkWarning(_) => "LinkWarning",
+        O::CreateChannel(_) => "CreateChannel",
+        O::EditChannel(_) => "EditChannel",
+        O::MemberModeration(_) => "MemberModeration",
+        O::GuildBans(_) => "GuildBans",
+        O::Access(_) => "Access",
+        O::ForwardMessage(_) => "ForwardMessage",
+        O::CreateThread(_) => "CreateThread",
+        O::EditAttachment(_) => "EditAttachment",
+        O::InviteMembers(_) => "InviteMembers",
+        O::GuildNotifications(_) => "GuildNotifications",
+        O::GuildPrivacy(_) => "GuildPrivacy",
+        O::GuildProfile(_) => "GuildProfile",
+        O::DeleteMyGuildMessages(_) => "DeleteMyGuildMessages",
+        O::PurgePersonalNotes(_) => "PurgePersonalNotes",
+        O::DiscoveryPreview(_) => "DiscoveryPreview",
+        O::ScreenSharePicker(_) => "ScreenSharePicker",
     }
 }

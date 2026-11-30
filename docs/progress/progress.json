@@ -408,8 +408,8 @@
         },
         {
           "name": "DM 열기·생성",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true
         },
         {
           "name": "친구 목록",
@@ -454,8 +454,8 @@
         },
         {
           "name": "채널 생성·편집",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true
         },
         {
           "name": "역할·권한 편집",

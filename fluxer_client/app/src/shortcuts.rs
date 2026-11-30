@@ -1225,7 +1225,7 @@ pub fn action_label(action: &str) -> Option<&'static str> {
     }
 }
 
-fn canonical_key_token(raw: &str) -> Option<String> {
+pub(crate) fn canonical_key_token(raw: &str) -> Option<String> {
     let lower = raw.trim().to_ascii_lowercase();
     if lower.is_empty() {
         return None;
@@ -1332,6 +1332,18 @@ pub fn normalize_combo(raw: &str) -> String {
 
 /// Converts a GPUI [`Keystroke`] into a canonical combo string. Returns `None`
 /// for bare modifier presses without a main key.
+/// Main (non-modifier) key token of a stored combo, e.g. `ctrl-shift-m` -> `m`, `ctrl--` -> `-`.
+pub fn combo_main_key(combo: &str) -> Option<String> {
+    let normalized = normalize_combo(combo);
+    if normalized.is_empty() {
+        return None;
+    }
+    if normalized.ends_with("--") || normalized == "-" {
+        return Some("-".to_owned());
+    }
+    normalized.rsplit('-').next().map(str::to_owned).filter(|key| !key.is_empty())
+}
+
 pub fn keystroke_to_combo(ks: &Keystroke) -> Option<String> {
     let key = canonical_key_token(&ks.key)?;
     let mut parts = Vec::with_capacity(5);

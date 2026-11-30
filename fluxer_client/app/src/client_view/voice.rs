@@ -146,6 +146,14 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Participant context menu "Mute playback": silences one remote user for the local user only.
+    pub(crate) fn toggle_user_playback_mute(&mut self, user_id: Snowflake, cx: &mut Context<Self>) {
+        let muted = !self.voice.playback_muted_users.contains(&user_id);
+        self.backend.set_voice_user_playback_muted(user_id, muted);
+        self.voice = self.backend.voice_snapshot();
+        cx.notify();
+    }
+
     pub(crate) fn toggle_voice_mute(&mut self, cx: &mut Context<Self>) {
         self.backend.toggle_voice_mute();
         self.voice = self.backend.voice_snapshot();

@@ -120,6 +120,33 @@ impl Backend {
         if let Some(media) = &mgr.media {
             media.room.set_audio_settings(&normalized);
         }
+        // Input volume 0% silences the microphone, so the effective mute flag may change.
+        mgr.apply_audio_mute_flags();
+    }
+
+    /// Mutes or unmutes one remote user's playback for the local user (not persisted).
+    pub fn set_voice_user_playback_muted(&self, user_id: Snowflake, muted: bool) {
+        let mut mgr = lock(&self.voice);
+        if muted {
+            mgr.playback_muted_users.insert(user_id);
+        } else {
+            mgr.playback_muted_users.remove(&user_id);
+        }
+        if let Some(media) = &mgr.media {
+            media.room.set_user_playback_muted(&user_id.to_string(), muted);
+        }
+        drop(mgr);
+        let _ = self.events.send(UiEvent::VoiceChanged);
+    }
+
+    /// Sets the push-to-talk gate (`None` = voice activity mode, `Some(true)` = key held).
+    pub fn set_voice_ptt_gate(&self, gate: Option<bool>) {
+        let mut mgr = lock(&self.voice);
+        if mgr.ptt_gate == gate {
+            return;
+        }
+        mgr.ptt_gate = gate;
+        mgr.apply_audio_mute_flags();
     }
 
     #[cfg(test)]

@@ -1058,6 +1058,7 @@ impl ClientView {
             SettingsEffect::VoiceOutputVolumeChanged(volume) => self.settings_set_voice_output_volume(volume, cx),
             SettingsEffect::VoicePushToTalkChanged(ptt) => {
                 self.prefs.set_voice_push_to_talk(ptt);
+                self.sync_ptt_gate();
                 cx.notify();
             }
             SettingsEffect::VoiceNoiseSuppressionChanged(enabled) => {

@@ -216,6 +216,9 @@ pub(crate) struct VoiceManager {
     pub(super) audio_levels: BTreeMap<Snowflake, u16>,
     pub(super) last_screen_share_options: ScreenShareOptions,
     pub(super) channel_members: BTreeMap<(Option<Snowflake>, Snowflake), ChannelVoiceMember>,
+    pub(super) playback_muted_users: BTreeSet<Snowflake>,
+    /// Push-to-talk gate: `None` = voice activity mode, `Some(open)` = PTT mode with the key state.
+    pub(super) ptt_gate: Option<bool>,
 }
 
 impl VoiceManager {
@@ -252,6 +255,8 @@ impl VoiceManager {
             audio_levels: BTreeMap::new(),
             last_screen_share_options: ScreenShareOptions::default(),
             channel_members: BTreeMap::new(),
+            playback_muted_users: BTreeSet::new(),
+            ptt_gate: None,
         }
     }
 
@@ -279,6 +284,7 @@ impl VoiceManager {
             active_speakers: self.active_speakers.clone(),
             audio_levels: self.audio_levels.clone(),
             channel_members: self.channel_members.clone(),
+            playback_muted_users: self.playback_muted_users.clone(),
         }
     }
 
@@ -357,11 +363,19 @@ impl VoiceManager {
         (self.self_mute, self.self_deaf)
     }
 
+    /// Worker-side microphone mute: the user/server flags plus the 0% input volume and a closed push-to-talk gate.
+    pub(super) fn microphone_gated_off(&self) -> bool {
+        self.self_mute
+            || self.self_deaf
+            || self.server_mute
+            || self.speak_denied
+            || self.audio_settings.input_volume == 0
+            || self.ptt_gate == Some(false)
+    }
+
     pub(super) fn apply_audio_mute_flags(&self) {
         if let Some(media) = &self.media {
-            media.room.set_microphone_muted(
-                self.self_mute || self.self_deaf || self.server_mute || self.speak_denied,
-            );
+            media.room.set_microphone_muted(self.microphone_gated_off());
             media.room.set_playback_muted(self.self_deaf || self.server_deaf);
         }
     }
@@ -876,6 +890,9 @@ impl VoiceManager {
                     let _ = previous.shutdown();
                 }
                 room.set_audio_settings(&self.audio_settings);
+                for user_id in &self.playback_muted_users {
+                    room.set_user_playback_muted(&user_id.to_string(), true);
+                }
                 self.media = Some(OwnedVoiceMedia::new(room));
                 self.state = VoiceConnectionState::Connected;
                 self.apply_audio_mute_flags();

@@ -400,6 +400,10 @@ pub struct ClientView {
     pub(crate) emoji_resize_focus: FocusHandle,
     /// Keeps the layout's key context reachable when nothing inside has focus.
     focus: FocusHandle,
+    /// Push-to-talk key state while the app window has focus (the gate lives in the voice backend).
+    pub(crate) ptt_held: bool,
+    ptt_release_generation: u64,
+    _ptt_release_task: Option<Task<()>>,
     /// Captured external URLs opened via `launch_external_url` in headless tests.
     #[cfg(test)]
     pub(crate) opened_urls: Vec<String>,
@@ -659,6 +663,9 @@ impl ClientView {
             voice_resize_focus: cx.focus_handle(),
             emoji_resize_focus: cx.focus_handle(),
             focus: cx.focus_handle(),
+            ptt_held: false,
+            ptt_release_generation: 0,
+            _ptt_release_task: None,
             #[cfg(test)]
             opened_urls: Vec::new(),
             _subscriptions: subscriptions,
@@ -689,6 +696,7 @@ impl ClientView {
             self.refresh_status_text();
         }
         self.prefs = prefs;
+        self.sync_ptt_gate();
         #[cfg(not(test))]
         self.start_auto_update_checks(cx);
         self.sidebar_width = self.prefs.data.sidebar_width as f32;
@@ -958,6 +966,7 @@ impl Render for ClientView {
         shortcuts::on_actions(div(), cx)
             .image_cache(images)
             .track_focus(&self.focus)
+            .on_key_up(cx.listener(|v, ev: &gpui_kit::KeyUpEvent, _, cx| v.handle_ptt_key_up(&ev.keystroke, cx)))
             .relative()
             .size_full()
             .flex()

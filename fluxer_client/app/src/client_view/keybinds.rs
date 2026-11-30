@@ -169,6 +169,7 @@ impl ClientView {
     pub(crate) fn toggle_voice_vad(&mut self, cx: &mut Context<Self>) {
         let next = !self.prefs.data.voice_push_to_talk;
         self.prefs.set_voice_push_to_talk(next);
+        self.sync_ptt_gate();
         cx.notify();
     }
 
@@ -233,12 +234,69 @@ impl ClientView {
         // TODO(backlog): voice channel switcher shortcut is not implemented yet.
     }
 
+    /// Push-to-talk key down (also fires on key repeat): opens the mic gate while the key is held.
+    /// Works while the app window has focus; a system-wide key hook is parked (TODO(backlog)).
     pub(crate) fn trigger_voice_push_to_talk(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): global push-to-talk keybind hold is not implemented yet.
+        self.open_ptt_gate();
     }
 
     pub(crate) fn trigger_voice_push_to_talk_priority(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): global priority push-to-talk keybind hold is not implemented yet.
+        // Priority speaker is a server permission; the key still acts as a normal push-to-talk hold.
+        self.open_ptt_gate();
+    }
+
+    /// Mirrors the PTT preference and key state into the voice backend's mic gate.
+    pub(crate) fn sync_ptt_gate(&mut self) {
+        let gate = self.prefs.data.voice_push_to_talk.then_some(self.ptt_held);
+        if !self.prefs.data.voice_push_to_talk {
+            self.ptt_held = false;
+            self._ptt_release_task = None;
+        }
+        self.backend.set_voice_ptt_gate(gate);
+    }
+
+    fn open_ptt_gate(&mut self) {
+        if !self.prefs.data.voice_push_to_talk {
+            return;
+        }
+        self.ptt_release_generation = self.ptt_release_generation.wrapping_add(1);
+        self._ptt_release_task = None;
+        if !self.ptt_held {
+            self.ptt_held = true;
+            self.sync_ptt_gate();
+        }
+    }
+
+    /// Key release: closes the gate after the configured release delay unless the key is pressed again.
+    pub(crate) fn handle_ptt_key_up(&mut self, keystroke: &gpui_kit::Keystroke, cx: &mut Context<Self>) {
+        if !self.ptt_held || !self.prefs.data.voice_push_to_talk {
+            return;
+        }
+        let Some(key) = shortcuts::canonical_key_token(&keystroke.key) else {
+            return;
+        };
+        let is_ptt_key = ["voice_push_to_talk", "voice_push_to_talk_priority"].iter().any(|action| {
+            self.prefs.data.custom_keybinds.iter().any(|entry| {
+                entry.enabled
+                    && entry.action.as_deref() == Some(*action)
+                    && shortcuts::combo_main_key(&entry.combo).is_some_and(|main| main == key)
+            })
+        });
+        if !is_ptt_key {
+            return;
+        }
+        let generation = self.ptt_release_generation;
+        let delay = std::time::Duration::from_millis(u64::from(self.prefs.data.voice_ptt_release_delay_ms));
+        self._ptt_release_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |view, cx| {
+                if view.ptt_release_generation == generation && view.ptt_held {
+                    view.ptt_held = false;
+                    view.sync_ptt_gate();
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     pub(crate) fn trigger_voice_push_to_mute(&mut self, _cx: &mut Context<Self>) {

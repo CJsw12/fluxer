@@ -129,6 +129,10 @@ pub(crate) enum WorkerCommand {
         input_volume: u16,
         output_volume: u16,
     },
+    SetParticipantPlaybackMuted {
+        user_id: String,
+        muted: bool,
+    },
     SetWatchedVideoTrack {
         track_sid: Option<String>,
     },
@@ -191,6 +195,11 @@ impl fmt::Debug for WorkerCommand {
                 .field("output_device", output_device)
                 .field("input_volume", input_volume)
                 .field("output_volume", output_volume)
+                .finish(),
+            Self::SetParticipantPlaybackMuted { user_id, muted } => f
+                .debug_struct("SetParticipantPlaybackMuted")
+                .field("user_id", user_id)
+                .field("muted", muted)
                 .finish(),
             Self::SetWatchedVideoTrack { track_sid } => f
                 .debug_struct("SetWatchedVideoTrack")
@@ -597,6 +606,10 @@ impl VoiceRoom for ProcessVoiceRoom {
             input_volume: settings.input_volume,
             output_volume: settings.output_volume,
         });
+    }
+
+    fn set_user_playback_muted(&self, user_id: &str, muted: bool) {
+        self.send_command(WorkerCommand::SetParticipantPlaybackMuted { user_id: user_id.to_owned(), muted });
     }
 
     fn set_watched_video_track(&self, track_sid: Option<String>) {

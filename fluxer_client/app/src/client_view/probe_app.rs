@@ -271,6 +271,44 @@ impl ClientView {
                 }
                 json!({"ok": true, "active": self.mic_test_active})
             }
+            "voice_volume" => {
+                // Settings volume sliders (`VoiceInputVolumeChanged` / `VoiceOutputVolumeChanged`), 0..=200 percent.
+                for (key, make) in [
+                    ("input", crate::settings_model::SettingsEffect::VoiceInputVolumeChanged as fn(u16) -> _),
+                    ("output", crate::settings_model::SettingsEffect::VoiceOutputVolumeChanged as fn(u16) -> _),
+                ] {
+                    if let Some(volume) = args.get(key).and_then(Value::as_u64) {
+                        self.apply_settings_effect(make(u16::try_from(volume).unwrap_or(200)), window, cx);
+                    }
+                }
+                json!({"ok": true, "input": self.prefs.data.voice_input_volume, "output": self.prefs.data.voice_output_volume})
+            }
+            "voice_user_mute" => {
+                // Participant menu "Mute playback" for `user_id`; `on` sets the wanted state.
+                let Some(user_id) = args.get("user_id").and_then(Value::as_str).and_then(Snowflake::parse) else {
+                    return json!({"ok": false, "error": "user_id required"});
+                };
+                let on = args.get("on").and_then(Value::as_bool).unwrap_or(!self.voice.playback_muted_users.contains(&user_id));
+                if on != self.voice.playback_muted_users.contains(&user_id) {
+                    self.toggle_user_playback_mute(user_id, cx);
+                }
+                json!({"ok": true, "muted": self.voice.playback_muted_users.contains(&user_id)})
+            }
+            "voice_ptt" => {
+                // `mode` switches push-to-talk on/off (Settings input mode); `held` simulates the key hold.
+                if let Some(mode) = args.get("mode").and_then(Value::as_bool) {
+                    self.apply_settings_effect(crate::settings_model::SettingsEffect::VoicePushToTalkChanged(mode), window, cx);
+                }
+                if let Some(held) = args.get("held").and_then(Value::as_bool) {
+                    if held {
+                        self.trigger_voice_push_to_talk(cx);
+                    } else if self.prefs.data.voice_push_to_talk {
+                        self.ptt_held = false;
+                        self.sync_ptt_gate();
+                    }
+                }
+                json!({"ok": true, "mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held})
+            }
             "focus" => {
                 // `on: true/false` pins the notification focus state, `on: null` releases the pin.
                 self.probe.focus_override = args.get("on").and_then(Value::as_bool);
@@ -481,6 +519,8 @@ impl ClientView {
                 "channel_id": self.voice.channel_id.map(|c| c.0.to_string()),
                 "self_mute": self.voice.self_mute,
                 "self_deaf": self.voice.self_deaf,
+                "playback_muted_users": self.voice.playback_muted_users.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
+                "ptt": json!({"mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held}),
                 "active_speakers": self.voice.active_speakers.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
                 "audio_levels": self.voice.audio_levels.iter().map(|(u, l)| (u.0.to_string(), json!(l))).collect::<serde_json::Map<_, _>>(),
                 "published": self.voice.published_tracks.iter().map(track_json).collect::<Vec<_>>(),

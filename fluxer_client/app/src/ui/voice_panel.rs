@@ -187,13 +187,14 @@ pub(crate) fn render_context_menu(
                     content
                         .child(row("voice-participant-volume", "voice.participant-context-menu.user-volume", "User volume", None)
                             .on_click(cx.listener(|view, _, _, cx| {
-                                // TODO(backlog): Connect this control to per-user playback gain.
+                                // TODO(backlog): per-user gain needs a worker PCM mixer; the LiveKit SDK has no
+                                // remote-track volume API, so only the playback mute below is wired.
                                 close_context_menu(view, cx);
                             })))
-                        .child(row("voice-participant-playback", "voice.participant-context-menu.mute-playback", "Mute playback", None)
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                // TODO(backlog): Connect this control to per-user playback mute.
+                        .child(row("voice-participant-playback", "voice.participant-context-menu.mute-playback", "Mute playback", Some(view.voice.playback_muted_users.contains(&user_id)))
+                            .on_click(cx.listener(move |view, _, _, cx| {
                                 close_context_menu(view, cx);
+                                view.toggle_user_playback_mute(user_id, cx);
                             })))
                 })
         }

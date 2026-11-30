@@ -29,6 +29,21 @@
     },
     "shots_seed": {
       "note": "verify_all --build가 shots 시작 SHA 캐시가 없으면 git archive 소스 export를 공유 target/fc-root로 빌드·캡처해 자동 시드하고(77초), 검증된 빌드의 캡처를 소스 키 캐시로 남겨 다음 배치 기준선으로 쓰며, --expect-changed 생략·오류 안내를 추가했다."
+    },
+    "core9": {
+      "commit": "48509c3f9",
+      "note": "삭제 모달·이모지 피커·신뢰 도메인·프로필 팝아웃 시나리오와 릴리스 프레임 간격(p95 3.7ms)을 실기로 확인했다."
+    },
+    "core10": {
+      "commit": "ff4ccaa84",
+      "note": "기본 역할 권한 저장·원복을 REST로 확인하고 위험 작업 확인창 취소 경로를 시험했다."
+    },
+    "core11": {
+      "commit": "42ab65869",
+      "note": "탈퇴 확인 문구와 Left community 토스트, LIVE 배지 수치, 호버 지연을 공식 값으로 맞췄다."
+    },
+    "core12": {
+      "note": "probe_app에 voice_volume·voice_user_mute·voice_ptt 명령과 워커 --audit-sessions(세션 볼륨·엔드포인트 피크 읽기)를 추가했다."
     }
   },
   "areas": [
@@ -627,8 +642,20 @@
         {
           "name": "오디오 장치·볼륨",
           "status": "implemented",
-          "verified": false,
-          "note": "core3 audio-device: 장치 목록·입출력 선택 저장·연결 중 변경·복원 확인, voice-audio: 송수신 트랙·tester2 테스트 톤 수신 레벨 확인. 마이크 테스트 미터는 실제 입력 레벨(cpal 캡처)로 바꿨고 mic-meter 시나리오로 시작·정지·설정 닫기 종료를 확인했다. 소리를 낸 상태의 레벨 반응과 볼륨 슬라이더 실측은 남았다."
+          "verified": true,
+          "note": "core12: 출력 볼륨은 워커가 자기 Windows 재생 세션 볼륨(ISimpleAudioVolume)으로 적용한다(LiveKit SDK에 원격 오디오 볼륨 API가 없다). 실기 엔드포인트 피크 0.0513(100%)·0.0271(50%)·0.0013(0%)로 확인했고 100% 초과는 세션 볼륨 한계로 100%로 제한된다. 입력 볼륨 0%는 마이크를 음소거하며(공식 앱 수신 rms 0 → 복원 시 회복) 그 외 입력 게인·감도(VAD)·노이즈 억제·에코 제거 스위치는 워커 PCM 경로가 없어 보류했다."
+        },
+        {
+          "name": "사용자별 재생 음소거",
+          "status": "implemented",
+          "verified": true,
+          "note": "core12: 참가자 우클릭 Mute playback이 워커에서 해당 사용자 마이크 트랙 구독을 끊고 다시 구독한다(세션 메모리, 재접속 시 재적용). 실기에서 tester2 구독 트랙 1→0→1, 엔드포인트 피크 0.0503→0.0→0.0503, 자기 헤드셋 상태 불변을 확인했다. 사용자별 볼륨 슬라이더는 SDK에 트랙 볼륨 API가 없어 워커 PCM 믹서가 필요해 보류했다."
+        },
+        {
+          "name": "푸시투토크(앱 창 포커스)",
+          "status": "implemented",
+          "verified": true,
+          "note": "core12: 설정의 입력 모드 PTT와 키 바인드 Push to talk를 마이크 송신 게이트에 연결했다(키를 누르는 동안 열리고 해제 지연 후 닫힘). 실기에서 공식 앱 수신 rms가 대기 0, 누름 0.0009, 해제 0, 모드 끔 0.0004로 바뀌는 것을 확인했다. 앱 창 밖에서 동작하는 전역 키 훅은 보류했다."
         },
         {
           "name": "음성 UI",

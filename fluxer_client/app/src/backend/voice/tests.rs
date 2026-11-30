@@ -13,6 +13,7 @@ struct FakeRoom {
     screen_share_active: AtomicBool,
     screen_share_audio: AtomicBool,
     audio_settings: Mutex<Vec<VoiceAudioSettings>>,
+    user_playback_muted: Mutex<Vec<(String, bool)>>,
     watched_video_tracks: Mutex<Vec<Option<String>>>,
     closed: AtomicBool,
     close_count: AtomicUsize,
@@ -26,6 +27,7 @@ impl FakeRoom {
             screen_share_active: AtomicBool::new(false),
             screen_share_audio: AtomicBool::new(false),
             audio_settings: Mutex::new(Vec::new()),
+            user_playback_muted: Mutex::new(Vec::new()),
             watched_video_tracks: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
             close_count: AtomicUsize::new(0),
@@ -34,6 +36,10 @@ impl FakeRoom {
 }
 
 impl VoiceRoom for FakeRoom {
+    fn set_user_playback_muted(&self, user_id: &str, muted: bool) {
+        self.user_playback_muted.lock().unwrap().push((user_id.to_owned(), muted));
+    }
+
     fn set_microphone_muted(&self, muted: bool) {
         self.mic_muted.store(muted, Ordering::SeqCst);
     }
@@ -1352,6 +1358,65 @@ fn set_voice_audio_settings_applies_on_connect_and_updates_active_room() {
         *room.audio_settings.lock().unwrap(),
         vec![expected_initial, expected_updated]
     );
+}
+
+#[test]
+fn zero_input_volume_and_closed_ptt_gate_mute_the_worker_microphone() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (backend, mut rx) = test_backend(&rt);
+    let room = seed_guild_voice_channel_and_connect(
+        &rt,
+        &backend,
+        &mut rx,
+        bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK,
+    );
+    assert!(!room.mic_muted.load(Ordering::SeqCst));
+
+    // Input volume 0% silences the microphone without touching the user's mute flag.
+    let mut settings = VoiceAudioSettings::default();
+    settings.input_volume = 0;
+    backend.set_voice_audio_settings(settings.clone());
+    assert!(room.mic_muted.load(Ordering::SeqCst));
+    assert!(!backend.voice_snapshot().self_mute);
+    settings.input_volume = 100;
+    backend.set_voice_audio_settings(settings);
+    assert!(!room.mic_muted.load(Ordering::SeqCst));
+
+    // Push-to-talk: closed gate mutes, held key opens, leaving PTT mode restores voice activity.
+    backend.set_voice_ptt_gate(Some(false));
+    assert!(room.mic_muted.load(Ordering::SeqCst));
+    backend.set_voice_ptt_gate(Some(true));
+    assert!(!room.mic_muted.load(Ordering::SeqCst));
+    backend.set_voice_ptt_gate(Some(false));
+    assert!(room.mic_muted.load(Ordering::SeqCst));
+    backend.set_voice_ptt_gate(None);
+    assert!(!room.mic_muted.load(Ordering::SeqCst));
+
+    // An open PTT gate never overrides the user's own mute.
+    backend.set_voice_mute(true);
+    backend.set_voice_ptt_gate(Some(true));
+    assert!(room.mic_muted.load(Ordering::SeqCst));
+}
+
+#[test]
+fn per_user_playback_mute_reaches_the_room_without_deafening() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (backend, mut rx) = test_backend(&rt);
+    let room = seed_guild_voice_channel_and_connect(
+        &rt,
+        &backend,
+        &mut rx,
+        bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK,
+    );
+    let user = Snowflake::parse("42").unwrap();
+    backend.set_voice_user_playback_muted(user, true);
+    assert_eq!(*room.user_playback_muted.lock().unwrap(), vec![("42".to_owned(), true)]);
+    assert!(backend.voice_snapshot().playback_muted_users.contains(&user));
+    assert!(!room.playback_muted.load(Ordering::SeqCst), "per-user mute must not deafen");
+
+    backend.set_voice_user_playback_muted(user, false);
+    assert_eq!(room.user_playback_muted.lock().unwrap().last(), Some(&("42".to_owned(), false)));
+    assert!(backend.voice_snapshot().playback_muted_users.is_empty());
 }
 
 #[test]

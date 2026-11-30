@@ -1,5 +1,6 @@
 //! Isolated LiveKit voice worker process communicating over private stdio JSON-lines IPC.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -24,6 +25,8 @@ use url::Url;
 
 #[cfg(windows)]
 mod screen_audio;
+#[cfg(windows)]
+mod win_volume;
 
 const MAX_VIDEO_WIDTH: u32 = 960;
 const MAX_VIDEO_HEIGHT: u32 = 540;
@@ -95,6 +98,10 @@ enum WorkerCommand {
         input_volume: u16,
         output_volume: u16,
     },
+    SetParticipantPlaybackMuted {
+        user_id: String,
+        muted: bool,
+    },
     SetWatchedVideoTrack {
         track_sid: Option<String>,
     },
@@ -158,6 +165,11 @@ impl fmt::Debug for WorkerCommand {
                 .field("output_device", output_device)
                 .field("input_volume", input_volume)
                 .field("output_volume", output_volume)
+                .finish(),
+            Self::SetParticipantPlaybackMuted { user_id, muted } => f
+                .debug_struct("SetParticipantPlaybackMuted")
+                .field("user_id", user_id)
+                .field("muted", muted)
                 .finish(),
             Self::SetWatchedVideoTrack { track_sid } => f
                 .debug_struct("SetWatchedVideoTrack")
@@ -866,11 +878,28 @@ async fn emit_event(stdout: &mut tokio::io::Stdout, event: &WorkerEvent) {
     }
 }
 
-fn apply_playback_mute(room: &Room, playback_muted: bool) {
+/// Extracts the user id from a LiveKit participant identity (`user_<id>_...`, `<id>:<conn>`).
+fn participant_user_id(identity: &str) -> &str {
+    let trimmed = identity.trim();
+    let rest = trimmed.strip_prefix("user_").unwrap_or(trimmed);
+    rest.split(['_', ':']).next().unwrap_or(rest)
+}
+
+/// Remote microphone audio is played back only when neither global deafen nor the per-user mute applies.
+fn participant_playback_audible(
+    identity: &str,
+    playback_muted: bool,
+    muted_users: &HashSet<String>,
+) -> bool {
+    !playback_muted && !muted_users.contains(participant_user_id(identity))
+}
+
+fn apply_playback_mute(room: &Room, playback_muted: bool, muted_users: &HashSet<String>) {
     for participant in room.remote_participants().values() {
+        let audible = participant_playback_audible(participant.identity().as_str(), playback_muted, muted_users);
         for publication in participant.track_publications().values() {
             if publication.source() == TrackSource::Microphone {
-                publication.set_subscribed(!playback_muted);
+                publication.set_subscribed(audible);
             }
         }
     }
@@ -889,10 +918,22 @@ fn apply_watched_video_track(room: &Room, watched_sid: Option<&str>) {
 struct WorkerAudioState {
     input_device: Option<String>,
     output_device: Option<String>,
+        /// Input volume reaches the worker for diagnostics; the backend folds 0% into the mic mute flag.
     #[allow(dead_code)]
     input_volume: u16,
-    #[allow(dead_code)]
     output_volume: u16,
+}
+
+/// Scales this process's Windows playback sessions; the SDK has no remote-audio volume API.
+fn apply_output_volume(output_volume: u16) {
+    #[cfg(windows)]
+    {
+        tokio::task::spawn_blocking(move || {
+            let _ = win_volume::apply_output_volume(output_volume);
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = output_volume;
 }
 
 fn match_device_index(requested: Option<&str>, available_names: &[&str]) -> Option<usize> {
@@ -1063,7 +1104,8 @@ async fn run_worker() -> i32 {
     }
 
     let mut playback_muted = initial_playback_muted;
-    apply_playback_mute(&room, playback_muted);
+    let mut muted_users: HashSet<String> = HashSet::new();
+    apply_playback_mute(&room, playback_muted, &muted_users);
     for participant in room.remote_participants().values() {
         for publication in participant.track_publications().values() {
             emit_event(
@@ -1093,8 +1135,17 @@ async fn run_worker() -> i32 {
         output_volume: 100,
     };
 
+    let mut output_volume_applied = false;
+    // Playback sessions appear lazily (first remote audio, device switches), so re-apply periodically.
+    let mut output_volume_tick = tokio::time::interval(Duration::from_secs(2));
+    output_volume_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
     loop {
         tokio::select! {
+            _ = output_volume_tick.tick(), if audio_state.output_volume != 100 || output_volume_applied => {
+                output_volume_applied = audio_state.output_volume != 100;
+                apply_output_volume(audio_state.output_volume);
+            }
             line_res = read_line_limited(&mut reader, &mut stdin_line_buf, MAX_WORKER_COMMAND_LINE_BYTES) => {
                 match line_res {
                     Ok(Some(line)) => {
@@ -1113,7 +1164,18 @@ async fn run_worker() -> i32 {
                             }
                             WorkerCommand::SetPlaybackMuted { muted } => {
                                 playback_muted = muted;
-                                apply_playback_mute(&room, playback_muted);
+                                apply_playback_mute(&room, playback_muted, &muted_users);
+                            }
+                            WorkerCommand::SetParticipantPlaybackMuted { user_id, muted } => {
+                                let user_id = user_id.trim().to_owned();
+                                if !user_id.is_empty() {
+                                    if muted {
+                                        muted_users.insert(user_id);
+                                    } else {
+                                        muted_users.remove(&user_id);
+                                    }
+                                    apply_playback_mute(&room, playback_muted, &muted_users);
+                                }
                             }
                             WorkerCommand::ListScreenSources => {
                                 if screen_sources_task.as_ref().is_none_or(|task| task.is_finished()) {
@@ -1383,6 +1445,7 @@ async fn run_worker() -> i32 {
                                 audio_state.input_volume = input_volume.min(200);
                                 audio_state.output_volume = output_volume.min(200);
                                 apply_audio_settings(platform_audio.as_ref(), &audio_state);
+                                apply_output_volume(audio_state.output_volume);
                             }
                             WorkerCommand::SetWatchedVideoTrack { track_sid } => {
                                 let next_sid = track_sid
@@ -1427,8 +1490,12 @@ async fn run_worker() -> i32 {
                             },
                         )
                         .await;
-                        if publication.source() == TrackSource::Microphone && !playback_muted {
-                            publication.set_subscribed(true);
+                        if publication.source() == TrackSource::Microphone {
+                            publication.set_subscribed(participant_playback_audible(
+                                participant.identity().as_str(),
+                                playback_muted,
+                                &muted_users,
+                            ));
                         } else if matches!(
                             publication.source(),
                             TrackSource::Camera | TrackSource::Screenshare
@@ -1618,6 +1685,17 @@ async fn wait_for_share_failure(share: &mut Option<ActiveScreenShare>) -> ShareF
 
 #[tokio::main]
 async fn main() {
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--audit-sessions") {
+        let (sessions, endpoint_peaks) = win_volume::audit_sessions();
+        for s in sessions {
+            println!("session pid={} volume={:.3} peak={:.4}", s.pid, s.volume, s.peak);
+        }
+        for (index, peak) in endpoint_peaks.iter().enumerate() {
+            println!("endpoint index={index} peak={peak:.4}");
+        }
+        return;
+    }
     let code = run_worker().await;
     if code != 0 {
         std::process::exit(code);
@@ -1627,6 +1705,34 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn participant_user_id_handles_identity_formats() {
+        assert_eq!(participant_user_id("user_123_conn"), "123");
+        assert_eq!(participant_user_id("user_123:conn"), "123");
+        assert_eq!(participant_user_id("456:conn-9"), "456");
+        assert_eq!(participant_user_id(" 789 "), "789");
+    }
+
+    #[test]
+    fn per_user_mute_silences_only_that_participant() {
+        let muted: HashSet<String> = ["123".to_owned()].into();
+        assert!(!participant_playback_audible("user_123_a", false, &muted));
+        assert!(participant_playback_audible("user_456_a", false, &muted));
+        assert!(!participant_playback_audible("user_456_a", true, &muted));
+        assert!(participant_playback_audible("user_123_a", false, &HashSet::new()));
+    }
+
+    #[test]
+    fn set_participant_playback_muted_command_round_trips() {
+        let cmd = WorkerCommand::SetParticipantPlaybackMuted { user_id: "123".to_owned(), muted: true };
+        let json = serde_json::to_string(&cmd).unwrap();
+        assert!(json.contains("\"type\":\"set_participant_playback_muted\""), "{json}");
+        let WorkerCommand::SetParticipantPlaybackMuted { user_id, muted } = serde_json::from_str(&json).unwrap() else {
+            panic!("wrong variant");
+        };
+        assert_eq!((user_id.as_str(), muted), ("123", true));
+    }
 
     #[test]
     fn worker_command_and_event_json_match_voice_ipc_schema() {

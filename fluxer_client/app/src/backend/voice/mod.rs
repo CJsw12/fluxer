@@ -166,6 +166,8 @@ pub struct VoiceSnapshot {
     /// Quantized audio level per speaking participant (`0..=1000`, representing `0.0..=1.0`).
     pub audio_levels: BTreeMap<Snowflake, u16>,
     pub channel_members: BTreeMap<(Option<Snowflake>, Snowflake), ChannelVoiceMember>,
+    /// Users whose playback the local user muted (session memory only, like the official client's per-user mute).
+    pub playback_muted_users: BTreeSet<Snowflake>,
 }
 
 impl Default for VoiceSnapshot {
@@ -193,6 +195,7 @@ impl Default for VoiceSnapshot {
             active_speakers: BTreeSet::new(),
             audio_levels: BTreeMap::new(),
             channel_members: BTreeMap::new(),
+            playback_muted_users: BTreeSet::new(),
         }
     }
 }
@@ -341,6 +344,8 @@ pub(crate) trait VoiceRoom: Send + Sync {
         None
     }
     fn set_audio_settings(&self, _settings: &VoiceAudioSettings) {}
+    /// Mutes or unmutes one remote participant's playback (the worker matches `user_id` to identities).
+    fn set_user_playback_muted(&self, _user_id: &str, _muted: bool) {}
     fn set_watched_video_track(&self, _track_sid: Option<String>) {}
     fn subscribed_tracks(&self) -> Vec<TrackSubscriptionKey> {
         Vec::new()

@@ -1080,3 +1080,62 @@ fn m9_1_keybind_parity_batch(cx: &mut TestAppContext) {
 
     drop(rt);
 }
+
+/// Push-to-talk: the key opens the mic gate while held and closes it after the release delay.
+#[gpui_kit::test]
+fn push_to_talk_gate_follows_key_hold_and_release_delay(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend(&rt);
+    let (view, cx) = open(cx, backend, events);
+    view.update(cx, |v, _| {
+        v.prefs.data.custom_keybinds.push(crate::prefs::CustomKeybindEntry {
+            id: "ptt".to_owned(),
+            action: Some("voice_push_to_talk".to_owned()),
+            combo: "ctrl-shift-t".to_owned(),
+            enabled: true,
+        });
+        v.prefs.data.voice_ptt_release_delay_ms = 250;
+        v.prefs.data.voice_push_to_talk = false;
+    });
+
+    // Voice activity mode ignores the key entirely.
+    assert!(view.update_in(cx, |v, window, cx| v.dispatch_keybind_action("voice_push_to_talk", window, cx)));
+    assert!(!view.read_with(cx, |v, _| v.ptt_held));
+
+    view.update(cx, |v, _| {
+        v.prefs.data.voice_push_to_talk = true;
+        v.sync_ptt_gate();
+    });
+    keys(cx, "ctrl-shift-t");
+    assert!(view.read_with(cx, |v, _| v.ptt_held), "key down must open the gate");
+
+    // An unrelated key release does not close the gate.
+    view.update(cx, |v, cx| {
+        v.handle_ptt_key_up(&gpui_kit::Keystroke::parse("a").unwrap(), cx);
+    });
+    cx.executor().advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.ptt_held));
+
+    // Releasing the bound key closes the gate only after the release delay.
+    view.update(cx, |v, cx| {
+        v.handle_ptt_key_up(&gpui_kit::Keystroke::parse("t").unwrap(), cx);
+    });
+    cx.executor().advance_clock(std::time::Duration::from_millis(100));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.ptt_held), "gate closed before the release delay");
+    cx.executor().advance_clock(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.ptt_held));
+
+    // Pressing again during the release delay keeps the gate open.
+    keys(cx, "ctrl-shift-t");
+    view.update(cx, |v, cx| {
+        v.handle_ptt_key_up(&gpui_kit::Keystroke::parse("t").unwrap(), cx);
+    });
+    cx.executor().advance_clock(std::time::Duration::from_millis(100));
+    keys(cx, "ctrl-shift-t");
+    cx.executor().advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.ptt_held));
+}

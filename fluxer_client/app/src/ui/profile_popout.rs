@@ -9,7 +9,7 @@ use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Entity, FontWeight, MouseButton, MouseDownEvent, ObjectFit,
-    Pixels, Point, SharedString, Subscription, Window, div, img, prelude::*, px, rgb,
+    Pixels, Point, Role, SharedString, Subscription, Window, div, img, prelude::*, px, rgb,
 };
 
 use crate::client_view::ClientView;
@@ -65,6 +65,9 @@ pub struct ProfilePopout {
     pub can_kick: bool,
     pub can_ban: bool,
     pub is_timed_out: bool,
+    /// Role checklist rows (empty outside a guild) and whether the `+` checklist is open.
+    pub role_rows: Vec<crate::ui::member_roles::RoleRow>,
+    pub roles_open: bool,
     mutual_guild_menu: Option<(Snowflake, Point<Pixels>)>,
     pub _subscription: Subscription,
 }
@@ -158,6 +161,10 @@ impl ClientView {
             can_kick,
             can_ban,
             is_timed_out,
+            role_rows: guild_id
+                .map(|guild| crate::ui::member_roles::role_rows(&self.backend.state(), guild, user_id))
+                .unwrap_or_default(),
+            roles_open: false,
             mutual_guild_menu: None,
             _subscription: subscription,
         });
@@ -226,6 +233,10 @@ impl ClientView {
                 pop.can_ban,
                 pop.is_timed_out,
             ) = moderation_flags(&state, pop.user_id, pop.guild_id);
+            pop.role_rows = pop
+                .guild_id
+                .map(|guild| crate::ui::member_roles::role_rows(&state, guild, pop.user_id))
+                .unwrap_or_default();
             if was_loaded {
                 pop.card.loaded = true;
             }
@@ -731,12 +742,63 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                 .gap_1()
                 .child(
                     div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted_foreground)
-                        .child(l10n::tr("Roles")),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Roles")),
+                        )
+                        .when(pop.role_rows.iter().any(|row| row.toggleable), |header| {
+                            header.child(
+                                div()
+                                    .id("profile-add-role-btn")
+                                    .debug_selector(|| "profile-add-role-btn".to_owned())
+                                    .flx("profile-add-role-btn")
+                                    .role(Role::Button)
+                                    .size(px(20.))
+                                    .rounded(px(4.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(theme.muted))
+                                    .tooltip(move |window, cx| Tooltip::new(l10n::tr("Add role")).build(window, cx))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Overlay::Profile(pop) = &mut this.overlay {
+                                            pop.roles_open = !pop.roles_open;
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(Icon::new(AppIcon::Plus).with_size(px(14.)).text_color(theme.muted_foreground)),
+                            )
+                        }),
                 )
-                .child(roles_content),
+                .child(roles_content)
+                .when_some(pop.guild_id.filter(|_| pop.roles_open && !pop.role_rows.is_empty()), |col, guild| {
+                    col.child(
+                        div()
+                            .id("profile-roles-checklist")
+                            .debug_selector(|| "profile-roles-checklist".to_owned())
+                            .p(px(4.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(crate::ui::member_roles::render_role_rows(
+                                &pop.role_rows,
+                                guild,
+                                pop.user_id,
+                                "profile-role",
+                                theme,
+                                theme.muted,
+                                cx,
+                            )),
+                    )
+                }),
         );
     }
 

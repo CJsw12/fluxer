@@ -88,6 +88,21 @@ impl RestClient {
             .map(|_| ())
     }
 
+    pub async fn set_member_role(
+        &self,
+        guild: Snowflake,
+        user: Snowflake,
+        role: Snowflake,
+        add: bool,
+    ) -> Result<(), RestError> {
+        if role == guild {
+            return Err(RestError::InvalidArgument("role_id"));
+        }
+        let path = format!("/guilds/{guild}/members/{user}/roles/{role}");
+        let method = if add { Method::PUT } else { Method::DELETE };
+        self.request(method, &path, &[], None, Auth::Required).await.map(|_| ())
+    }
+
     pub async fn reorder_guild_roles(
         &self,
         guild: Snowflake,

@@ -41,6 +41,7 @@ mod theme;
 mod css_generated;
 mod theme_tokens_generated;
 mod tray;
+mod window_state;
 mod trusted_domains;
 mod tts;
 mod ui;
@@ -107,7 +108,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use fluxer_client_core::rest::SecretToken;
 use fluxer_client_core::session::SessionError;
 use gpui_kit::component::TitleBar;
-use gpui_kit::{App, AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{App, AppContext as _, WindowOptions};
 
 use crate::root::AppRoot;
 
@@ -311,9 +312,9 @@ fn run(update_start: bool) -> Result<()> {
         theme::set_kind(initial_theme, cx);
         // `img()` loads attachment previews and avatars through this client.
         cx.set_http_client(Arc::new(images));
-        let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+        let desktop_prefs = initial_prefs.as_ref().map(|prefs| &prefs.data);
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(window_state::restore(desktop_prefs, cx)),
             show: !start_hidden,
             focus: !start_hidden,
             ..TitleBar::window_options()
@@ -321,14 +322,6 @@ fn run(update_start: bool) -> Result<()> {
         let opened = gpui_kit::open_window(options, cx, |window, cx| {
             // Make the gpui-kit widgets (inputs, buttons, scrollbars) follow the app theme.
             theme::apply(initial_theme, window, cx);
-            window.on_window_should_close(cx, |window, _cx| {
-                if tray::should_intercept_close() {
-                    window.minimize_window();
-                    false
-                } else {
-                    true
-                }
-            });
             let root = cx.new(|cx| match (token, store) {
                 (Some(token), _) => AppRoot::new_with_token(handle, insecure, instance, token, window, cx),
                 (None, Some(store)) => AppRoot::new_session(handle, insecure, store, window, cx),
@@ -336,7 +329,20 @@ fn run(update_start: bool) -> Result<()> {
                     AppRoot::new_session(handle, insecure, Err(SessionError::NoDataDir), window, cx)
                 }
             });
-            tray::install(window.window_handle(), root.downgrade(), cx);
+            let close_root = root.downgrade();
+            window.on_window_should_close(cx, move |window, cx| {
+                if let Some(bounds) = window_state::capture(window) {
+                    let _ = close_root.update(cx, |root, cx| window_state::save(root, bounds, cx));
+                }
+                if tray::should_intercept_close() {
+                    window.minimize_window();
+                    false
+                } else {
+                    true
+                }
+            });
+            root.update(cx, |_, cx| window_state::install(window, cx));
+            tray::install(window.window_handle(), root.downgrade(), desktop_prefs.unwrap_or(&prefs::Prefs::default()), cx);
             tray::observe_minimize(window);
             if let Some(rx) = ipc_rx {
                 single_instance::install(rx, window.window_handle(), root.downgrade(), cx);

@@ -611,6 +611,7 @@ impl ClientView {
             },
             "tray": {
                 "active": crate::tray::is_active(),
+                "appearance": crate::tray::current_appearance(cx),
                 "close_to_tray": crate::tray::close_to_tray(),
                 "quitting": crate::tray::is_quitting(),
                 "intercepts_close": crate::tray::should_intercept_close(),

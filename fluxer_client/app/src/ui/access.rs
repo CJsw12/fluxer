@@ -341,7 +341,7 @@ impl ClientView {
         self.start_access_change(change, cx);
     }
 
-    fn start_access_change(&mut self, change: AccessChange, cx: &mut Context<Self>) {
+    pub(super) fn start_access_change(&mut self, change: AccessChange, cx: &mut Context<Self>) {
         if self.access_pending.is_some() {
             return;
         }
@@ -370,6 +370,7 @@ impl ClientView {
         } else if let Some(error) = error {
             self.error = Some(error.into());
         }
+        self.refresh_open_profile();
         cx.notify();
     }
 }

@@ -10,6 +10,12 @@ use serde_json::{Value, json};
 use super::{Backend, UiEvent, channels::access_was_denied, lock};
 
 pub enum AccessChange {
+    SetMemberRole {
+        guild: Snowflake,
+        user: Snowflake,
+        role: Snowflake,
+        add: bool,
+    },
     CreateRole {
         guild: Snowflake,
         name: String,
@@ -57,6 +63,29 @@ impl Backend {
 async fn run_change(rest: &RestClient, state: &Mutex<ClientState>, change: AccessChange) -> Result<(), String> {
     let session = lock(state).session_id.clone();
     match change {
+        AccessChange::SetMemberRole { guild, user, role, add } => {
+            {
+                let state = lock(state);
+                if role == guild
+                    || !state.can_manage_role(guild, role)
+                    || !state.members.get(&guild).is_some_and(|members| members.contains_key(&user))
+                {
+                    return Err(CHANGED.to_owned());
+                }
+            }
+            rest.set_member_role(guild, user, role, add).await.map_err(|e| e.to_string())?;
+            // The gateway `GUILD_MEMBER_UPDATE` carries the same result; applying it here keeps
+            // the checklist from lagging behind the confirmed response.
+            let mut state = lock(state);
+            if state.session_id == session {
+                if let Some(member) = state.members.get_mut(&guild).and_then(|members| members.get_mut(&user)) {
+                    member.roles.retain(|id| *id != role);
+                    if add {
+                        member.roles.push(role);
+                    }
+                }
+            }
+        }
         AccessChange::CreateRole { guild, name } => {
             let before = {
                 let state = lock(state);

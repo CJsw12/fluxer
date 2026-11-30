@@ -982,3 +982,22 @@ async fn connections_and_applications_and_privacy_settings_routes() {
         Err(RestError::InvalidArgument("profile_privacy"))
     ));
 }
+
+#[tokio::test]
+async fn member_role_assignment_uses_put_and_delete_and_rejects_everyone() {
+    use crate::state::Snowflake;
+
+    let fixture = Fixture::start(|_, _| Resp::empty(204)).await;
+    let client = authed(&fixture).await;
+    let (guild, user, role) = (Snowflake(120), Snowflake(130), Snowflake(121));
+    client.set_member_role(guild, user, role, true).await.unwrap();
+    client.set_member_role(guild, user, role, false).await.unwrap();
+    assert!(client.set_member_role(guild, user, guild, true).await.is_err());
+    assert_eq!(
+        lines(&fixture),
+        [
+            l("PUT", "/api/v1/guilds/120/members/130/roles/121".to_owned()),
+            l("DELETE", "/api/v1/guilds/120/members/130/roles/121".to_owned()),
+        ]
+    );
+}

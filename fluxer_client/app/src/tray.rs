@@ -7,6 +7,34 @@ static MINIMIZE_TO_TRAY: AtomicBool = AtomicBool::new(false);
 static TRAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrayTone {
+    #[default]
+    Auto,
+    White,
+    Black,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrayAppearance {
+    Colored,
+    White,
+    Black,
+}
+
+fn appearance(colored: bool, tone: TrayTone, light_taskbar: bool) -> TrayAppearance {
+    if colored {
+        return TrayAppearance::Colored;
+    }
+    match tone {
+        TrayTone::Auto if light_taskbar => TrayAppearance::Black,
+        TrayTone::Auto | TrayTone::White => TrayAppearance::White,
+        TrayTone::Black => TrayAppearance::Black,
+    }
+}
+
 pub fn set_close_to_tray(enabled: bool) {
     CLOSE_TO_TRAY.store(enabled, Ordering::SeqCst);
 }
@@ -111,29 +139,84 @@ mod imp {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible, SW_HIDE, ShowWindowAsync};
 
-    use super::{TRAY_ACTIVE, TrayAction, fallback_rgba_icon, request_quit};
+    use super::{TRAY_ACTIVE, TrayAction, TrayAppearance, appearance, fallback_rgba_icon, request_quit};
     use crate::platform;
+    use crate::prefs::Prefs;
     use crate::root::{AppRoot, Screen};
     use crate::ui::l10n;
     use crate::ui::overlay::Overlay;
 
     struct HeldTray {
-        _tray: TrayIcon,
+        tray: Option<TrayIcon>,
+        menu: Menu,
+        appearance: Option<TrayAppearance>,
     }
     impl Global for HeldTray {}
 
-    impl Drop for HeldTray {
-        fn drop(&mut self) {
+    fn load_icon(appearance: TrayAppearance) -> Option<Icon> {
+        const COLORED: &[u8] = include_bytes!("../../../fluxer_desktop/build_resources/icons-stable/16x16.png");
+        const MONO: &[u8] = include_bytes!("../../../fluxer_desktop/build_resources/icons-stable/FluxerTrayTemplate.png");
+        let (mut rgba, width, height) = match image::load_from_memory(if appearance == TrayAppearance::Colored { COLORED } else { MONO }) {
+            Ok(image) => {
+                let image = image.into_rgba8();
+                let (width, height) = image.dimensions();
+                (image.into_raw(), width, height)
+            }
+            Err(err) => {
+                tracing::warn!(%err, "could not decode the tray icon");
+                fallback_rgba_icon()
+            }
+        };
+        if appearance != TrayAppearance::Colored {
+            let tone = if appearance == TrayAppearance::White { 255 } else { 0 };
+            for pixel in rgba.chunks_exact_mut(4) {
+                pixel[..3].fill(tone);
+            }
+        }
+        Icon::from_rgba(rgba, width, height).ok()
+    }
+
+    pub fn apply(prefs: &Prefs, cx: &mut App) {
+        if cx.try_global::<HeldTray>().is_none() {
+            return;
+        }
+        let held = cx.global_mut::<HeldTray>();
+        if !prefs.show_tray_icon {
+            held.tray = None;
+            held.appearance = None;
             TRAY_ACTIVE.store(false, Ordering::SeqCst);
+            return;
+        }
+        let light_taskbar = windows_registry::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|key| key.get_u32("SystemUsesLightTheme"))
+            .is_ok_and(|value| value != 0);
+        let appearance = appearance(prefs.colored_tray_icon, prefs.tray_icon_tone, light_taskbar);
+        if held.appearance == Some(appearance) {
+            return;
+        }
+        let Some(icon) = load_icon(appearance) else { return };
+        let result = match &held.tray {
+            Some(tray) => tray.set_icon(Some(icon)),
+            None => TrayIconBuilder::new()
+                .with_tooltip(platform::APP_DISPLAY_NAME)
+                .with_icon(icon)
+                .with_menu(Box::new(held.menu.clone()))
+                .with_menu_on_left_click(false)
+                .build()
+                .map(|tray| held.tray = Some(tray)),
+        };
+        match result {
+            Ok(()) => {
+                held.appearance = Some(appearance);
+                TRAY_ACTIVE.store(true, Ordering::SeqCst);
+            }
+            Err(err) => tracing::warn!(%err, "could not apply the system tray icon"),
         }
     }
 
-    fn load_icon() -> Option<Icon> {
-        if let Ok(icon) = Icon::from_resource(1, Some((32, 32))) {
-            return Some(icon);
-        }
-        let (rgba, width, height) = fallback_rgba_icon();
-        Icon::from_rgba(rgba, width, height).ok()
+    pub fn current_appearance(cx: &App) -> Option<TrayAppearance> {
+        cx.try_global::<HeldTray>().and_then(|held| held.appearance)
     }
 
     fn native_handle(window: &Window) -> Option<HWND> {
@@ -164,8 +247,8 @@ mod imp {
         }).detach();
     }
 
-    pub fn install(window_handle: AnyWindowHandle, root: WeakEntity<AppRoot>, cx: &mut App) {
-        if super::is_active() {
+    pub fn install(window_handle: AnyWindowHandle, root: WeakEntity<AppRoot>, prefs: &Prefs, cx: &mut App) {
+        if cx.try_global::<HeldTray>().is_some() {
             return;
         }
         let menu = Menu::new();
@@ -198,27 +281,8 @@ mod imp {
             return;
         }
 
-        let Some(icon) = load_icon() else {
-            tracing::warn!("could not create the tray icon image");
-            return;
-        };
-
-        let tray = match TrayIconBuilder::new()
-            .with_tooltip(platform::APP_DISPLAY_NAME)
-            .with_icon(icon)
-            .with_menu(Box::new(menu))
-            .with_menu_on_left_click(false)
-            .build()
-        {
-            Ok(tray) => tray,
-            Err(err) => {
-                tracing::warn!(%err, "could not install the system tray icon");
-                return;
-            }
-        };
-
-        TRAY_ACTIVE.store(true, Ordering::SeqCst);
-        cx.set_global(HeldTray { _tray: tray });
+        cx.set_global(HeldTray { tray: None, menu, appearance: None });
+        apply(prefs, cx);
 
         let (tx, mut rx) = mpsc::unbounded_channel::<TrayAction>();
         let click_tx = tx.clone();
@@ -296,7 +360,13 @@ mod imp {
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::{install, observe_minimize, window_shown};
+pub use imp::{apply, current_appearance, install, observe_minimize, window_shown};
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply(_prefs: &crate::prefs::Prefs, _cx: &mut gpui_kit::App) {}
+
+#[cfg(not(target_os = "windows"))]
+pub fn current_appearance(_cx: &gpui_kit::App) -> Option<TrayAppearance> { None }
 
 #[cfg(not(target_os = "windows"))]
 pub fn observe_minimize(_window: &mut gpui_kit::Window) {}
@@ -310,6 +380,7 @@ pub fn window_shown(window: &gpui_kit::Window) -> bool {
 pub fn install(
     _window_handle: gpui_kit::AnyWindowHandle,
     _root: gpui_kit::WeakEntity<crate::root::AppRoot>,
+    _prefs: &crate::prefs::Prefs,
     _cx: &mut gpui_kit::App,
 ) {
 }
@@ -317,6 +388,15 @@ pub fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colored_and_manual_tones_override_auto_taskbar_tone() {
+        assert_eq!(appearance(true, TrayTone::Black, true), TrayAppearance::Colored);
+        assert_eq!(appearance(false, TrayTone::Auto, true), TrayAppearance::Black);
+        assert_eq!(appearance(false, TrayTone::Auto, false), TrayAppearance::White);
+        assert_eq!(appearance(false, TrayTone::Black, false), TrayAppearance::Black);
+        assert_eq!(appearance(false, TrayTone::White, true), TrayAppearance::White);
+    }
 
     #[test]
     fn only_login_launch_with_start_minimized_starts_hidden() {

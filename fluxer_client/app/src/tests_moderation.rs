@@ -706,3 +706,64 @@ fn moderation_and_bans_modals_isolate_global_shortcuts(cx: &mut TestAppContext) 
         matches!(v.overlay, Overlay::GuildBans(_)) && v.selected_channel == Some(GENERAL)
     }));
 }
+
+#[gpui_kit::test]
+fn member_menu_roles_submenu_follows_role_management_permission(cx: &mut TestAppContext) {
+    let open_menu = |view: &gpui_kit::Entity<ClientView>, vcx: &mut gpui_kit::VisualTestContext, user| {
+        view.update(vcx, |v, cx| v.open_member_context_menu(user, point(px(300.), px(200.)), cx));
+        vcx.run_until_parked();
+        draw(vcx);
+    };
+    // The guild owner manages every role: the submenu lists them and marks the member's own.
+    {
+        let mut sub_cx = cx.clone();
+        let (_rt, _backend, view, vcx) = open_guild(&mut sub_cx, ME, vec![]);
+        open_menu(&view, vcx, LOW_USER);
+        assert!(vcx.debug_bounds("member-menu-roles").is_some());
+        assert!(vcx.debug_bounds("member-role-1003").is_none());
+        view.update(vcx, |v, cx| v.set_member_roles_submenu(true, cx));
+        vcx.run_until_parked();
+        draw(vcx);
+        assert!(vcx.debug_bounds("member-roles-submenu").is_some());
+        for selector in ["member-role-1004", "member-role-1002", "member-role-1001", "member-role-1003"] {
+            assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
+        }
+    }
+    // A plain member only sees a read-only list, and nothing for a member without roles.
+    {
+        let mut sub_cx = cx.clone();
+        let (_rt, _backend, view, vcx) = open_guild(&mut sub_cx, OWNER, vec![ROLE_LOW]);
+        open_menu(&view, vcx, LOW_USER);
+        assert!(vcx.debug_bounds("member-menu-roles").is_some());
+        view.update(vcx, |v, cx| v.set_member_roles_submenu(true, cx));
+        vcx.run_until_parked();
+        draw(vcx);
+        assert!(vcx.debug_bounds("member-role-1003").is_some());
+        assert!(vcx.debug_bounds("member-role-1004").is_none());
+        open_menu(&view, vcx, OWNER);
+        assert!(vcx.debug_bounds("member-menu-roles").is_none());
+    }
+}
+
+#[gpui_kit::test]
+fn profile_popout_add_role_button_needs_a_toggleable_role(cx: &mut TestAppContext) {
+    {
+        let mut sub_cx = cx.clone();
+        let (_rt, _backend, view, vcx) = open_guild(&mut sub_cx, ME, vec![]);
+        open_popout_for(&view, vcx, LOW_USER);
+        assert!(vcx.debug_bounds("profile-add-role-btn").is_some());
+        assert!(vcx.debug_bounds("profile-roles-checklist").is_none());
+        let button = vcx.debug_bounds("profile-add-role-btn").unwrap().center();
+        vcx.simulate_click(button, Modifiers::default());
+        vcx.run_until_parked();
+        draw(vcx);
+        assert!(vcx.debug_bounds("profile-roles-checklist").is_some());
+        assert!(vcx.debug_bounds("profile-role-1003").is_some());
+    }
+    {
+        let mut sub_cx = cx.clone();
+        let (_rt, _backend, view, vcx) = open_guild(&mut sub_cx, OWNER, vec![ROLE_LOW]);
+        open_popout_for(&view, vcx, LOW_USER);
+        assert!(vcx.debug_bounds("profile-add-role-btn").is_none());
+    }
+}

@@ -24,7 +24,7 @@ use crate::ui::media_context_menu::{self, MediaContextMenu, MediaContextMenuTarg
 use crate::ui::message_actions::{self, ActionTarget, MessageAction};
 use crate::ui::overlay::Overlay;
 use crate::ui::search_panel::SearchScopeChoice;
-use crate::ui::{attachments, composer_text, l10n};
+use crate::ui::{attachments, composer_text, l10n, member_roles};
 use crate::view_model::Place;
 
 pub const POPOUT_CONTEXT: &str = "ChannelPopout";
@@ -141,7 +141,11 @@ pub enum ChannelPopoutKind {
     ExploreLanguage,
     /// Media right-click context menu (`MediaContextMenu`).
     MediaContextMenu(MediaContextMenu),
-    MemberContextMenu(Snowflake),
+    MemberContextMenu {
+        user_id: Snowflake,
+        /// "Roles" checklist submenu open (hover on the trigger row).
+        roles_submenu: bool,
+    },
 }
 
 pub struct ChannelPopout {
@@ -162,7 +166,7 @@ impl ChannelPopoutKind {
             Self::PersonalNotesMenu { .. } => "personal-notes-menu",
             Self::ExploreLanguage => "explore-language",
             Self::MediaContextMenu(_) => "media-context-menu",
-            Self::MemberContextMenu(_) => "member-context-menu",
+            Self::MemberContextMenu { .. } => "member-context-menu",
         }
     }
 }
@@ -177,7 +181,7 @@ impl ClientView {
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
         self.overlay = Overlay::ChannelPopout(ChannelPopout {
-            kind: ChannelPopoutKind::MemberContextMenu(user_id),
+            kind: ChannelPopoutKind::MemberContextMenu { user_id, roles_submenu: false },
             anchor,
         });
         cx.notify();
@@ -394,6 +398,16 @@ impl ClientView {
             && *mute_submenu != open
         {
             *mute_submenu = open;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_member_roles_submenu(&mut self, open: bool, cx: &mut Context<Self>) {
+        if let Overlay::ChannelPopout(pop) = &mut self.overlay
+            && let ChannelPopoutKind::MemberContextMenu { roles_submenu, .. } = &mut pop.kind
+            && *roles_submenu != open
+        {
+            *roles_submenu = open;
             cx.notify();
         }
     }
@@ -623,8 +637,11 @@ pub fn render(
                 ),
             )
         }
-        ChannelPopoutKind::MemberContextMenu(user_id) => {
+        ChannelPopoutKind::MemberContextMenu { user_id, .. } => {
             let state = view.backend.state();
+            let roles = view
+                .current_guild_id()
+                .is_some_and(|guild| member_roles::has_visible_roles(&state, guild, *user_id));
             let is_other = state.current_user_id() != Some(*user_id);
             let can_message = is_other
                 && state.relationship_kind(*user_id)
@@ -643,9 +660,11 @@ pub fn render(
                 });
             (
                 208.,
-                44. + 32. * (usize::from(can_message) + usize::from(mention.is_some()) + usize::from(is_other)) as f32,
+                44. + 32.
+                    * (usize::from(can_message) + usize::from(mention.is_some()) + usize::from(is_other) + usize::from(roles))
+                        as f32,
                 "ui.action-menu.context-menu.popup",
-                render_member_menu(*user_id, pop.anchor, mention, can_message, is_other, hover_bg, cx),
+                render_member_menu(*user_id, pop.anchor, mention, can_message, is_other, roles, hover_bg, theme, cx),
             )
         }
     };
@@ -663,7 +682,7 @@ pub fn render(
         // Right-click message / personal-notes / media menus open at cursor clamped within viewport.
         ChannelPopoutKind::MessageMenu { at_cursor: true, .. }
         | ChannelPopoutKind::PersonalNotesMenu { .. }
-        | ChannelPopoutKind::MemberContextMenu(_)
+        | ChannelPopoutKind::MemberContextMenu { .. }
         | ChannelPopoutKind::MediaContextMenu(_) => {
             (Anchor::TopLeft, ax.clamp(12., (vw - width - 12.).max(12.)), ay.clamp(12., (vh - height - 12.).max(12.)))
         }
@@ -699,6 +718,31 @@ pub fn render(
             if !channel_notification_state(&view.backend.state(), *channel_id).0 =>
         {
             Some((render_mute_submenu(*channel_id, theme, bg, border, hover_bg, cx), 224., 0.))
+        }
+        ChannelPopoutKind::MemberContextMenu { user_id, roles_submenu: true } => {
+            let state = view.backend.state();
+            view.current_guild_id().and_then(|guild| {
+                let rows = member_roles::role_rows(&state, guild, *user_id);
+                (!rows.is_empty()).then(|| {
+                    let list = member_roles::render_role_rows(&rows, guild, *user_id, "member-role", theme, hover_bg, cx);
+                    let sub = div()
+                        .id("member-roles-submenu")
+                        .debug_selector(|| "member-roles-submenu".to_owned())
+                        .w(px(220.))
+                        .max_h(px(320.))
+                        .overflow_y_scroll()
+                        .p(px(6.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(border)
+                        .bg(bg)
+                        .shadow_lg()
+                        .occlude()
+                        .child(list)
+                        .into_any_element();
+                    (sub, 224., 0.)
+                })
+            })
         }
         _ => None,
     };
@@ -851,13 +895,18 @@ fn render_member_menu(
     mention: Option<String>,
     can_message: bool,
     can_note: bool,
+    roles: bool,
     hover_bg: gpui_kit::Hsla,
+    theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    let close_roles = |item: Stateful<Div>, cx: &mut Context<ClientView>| {
+        item.on_mouse_move(cx.listener(|this, _, _, cx| this.set_member_roles_submenu(false, cx)))
+    };
     div()
         .p(px(5.))
         .child(
-            context_menu_item("member-menu-profile".to_owned(), hover_bg)
+            close_roles(context_menu_item("member-menu-profile".to_owned(), hover_bg), cx)
                 .child(l10n::tr("Profile"))
                 .on_click(cx.listener(move |view, _, window, cx| {
                     view.open_profile(user_id, view.current_guild_id(), anchor, window, cx);
@@ -865,7 +914,7 @@ fn render_member_menu(
         )
         .when_some(mention, |menu, name| {
             menu.child(
-                context_menu_item("member-menu-mention".to_owned(), hover_bg)
+                close_roles(context_menu_item("member-menu-mention".to_owned(), hover_bg), cx)
                     .child(l10n::tr("Mention"))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.close_overlay(window, cx);
@@ -879,7 +928,7 @@ fn render_member_menu(
         })
         .when(can_message, |menu| {
             menu.child(
-                context_menu_item("member-menu-message".to_owned(), hover_bg)
+                close_roles(context_menu_item("member-menu-message".to_owned(), hover_bg), cx)
                     .child(l10n::tr("Message"))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.close_overlay(window, cx);
@@ -893,7 +942,7 @@ fn render_member_menu(
         })
         .when(can_note, |menu| {
             menu.child(
-                context_menu_item("member-menu-note".to_owned(), hover_bg)
+                close_roles(context_menu_item("member-menu-note".to_owned(), hover_bg), cx)
                     .child(l10n::tr("Add Note"))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.open_profile(user_id, view.current_guild_id(), anchor, window, cx);
@@ -902,6 +951,21 @@ fn render_member_menu(
                             window.defer(cx, move |window, cx| focus.focus(window, cx));
                         }
                     })),
+            )
+        })
+        .when(roles, |menu| {
+            menu.child(
+                context_menu_item("member-menu-roles".to_owned(), hover_bg)
+                    .flx("member-menu-roles")
+                    .on_mouse_move(cx.listener(|this, _, _, cx| this.set_member_roles_submenu(true, cx)))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_member_roles_submenu(true, cx)))
+                    .child(l10n::tr("Roles"))
+                    .child(
+                        div()
+                            .size(px(14.))
+                            .flex_none()
+                            .child(Icon::new(AppIcon::CaretRight).with_size(px(14.)).text_color(theme.muted_foreground)),
+                    ),
             )
         })
         .into_any_element()

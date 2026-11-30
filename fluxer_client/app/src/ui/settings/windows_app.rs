@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::css_generated::form_switch as form_switch_css;
+use crate::tray::TrayTone;
 use crate::ui::radio_group::{RadioOption, radio_group, radio_option};
 
 fn windows_switch_row(
@@ -75,7 +76,6 @@ pub(super) fn render_windows_app_tab(
             },
             cx,
         ),
-        // TODO(backlog): Apply window placement, tray icon appearance and the taskbar badge.
         windows_switch_row(
             "settings-start-minimized",
             "settings-windows-start-minimized",
@@ -95,10 +95,17 @@ pub(super) fn render_windows_app_tab(
             "settings-windows-remember-window",
             "Remember window size and position",
             None,
-            true,
+            view.prefs.data.remember_window_state,
             false,
             theme,
-            |_, _, _, _| {},
+            |this, checked, window, cx| {
+                this.prefs.data.remember_window_state = *checked;
+                if *checked && let Some(bounds) = crate::window_state::capture(window) {
+                    this.prefs.data.window_state = Some(bounds);
+                }
+                this.prefs.persist();
+                cx.notify();
+            },
             cx,
         ),
         windows_switch_row(
@@ -106,10 +113,15 @@ pub(super) fn render_windows_app_tab(
             "settings-windows-show-tray",
             "Show system tray icon",
             None,
-            true,
+            view.prefs.data.show_tray_icon,
             false,
             theme,
-            |_, _, _, _| {},
+            |this, checked, _, cx| {
+                this.prefs.data.show_tray_icon = *checked;
+                this.prefs.persist();
+                crate::tray::apply(&this.prefs.data, cx);
+                cx.notify();
+            },
             cx,
         ),
         windows_switch_row(
@@ -119,12 +131,18 @@ pub(super) fn render_windows_app_tab(
             Some(
                 "Show the full-color Fluxer desktop icon instead of a monochrome one that matches your taskbar.",
             ),
-            false,
+            view.prefs.data.colored_tray_icon,
             false,
             theme,
-            |_, _, _, _| {},
+            |this, checked, _, cx| {
+                this.prefs.data.colored_tray_icon = *checked;
+                this.prefs.persist();
+                crate::tray::apply(&this.prefs.data, cx);
+                cx.notify();
+            },
             cx,
         ),
+        // TODO(backlog): Apply the taskbar badge when the Windows overlay is implemented.
         windows_switch_row(
             "settings-dark-badge",
             "settings-windows-dark-badge",
@@ -166,46 +184,30 @@ pub(super) fn render_windows_app_tab(
         ),
     ];
 
-    // TODO(backlog): Persist the tray icon color and the colored tray icon; the selection is display-only.
-    let colored_tray = false;
+    let colored_tray = view.prefs.data.colored_tray_icon;
     let tray_icon_color = radio_group([
+        (TrayTone::Auto, "settings-tray-color-auto", "Match the taskbar", Some("Pick white or black from the color of your taskbar or panel.")),
+        (TrayTone::White, "settings-tray-color-white", "White", None),
+        (TrayTone::Black, "settings-tray-color-black", "Black", None),
+    ].map(|(tone, id, title, description)| {
         radio_option(
             RadioOption {
-                id: "settings-tray-color-auto",
-                title: "Match the taskbar",
-                description: Some("Pick white or black from the color of your taskbar or panel."),
-                selected: true,
+                id,
+                title,
+                description,
+                selected: view.prefs.data.tray_icon_tone == tone,
                 disabled: colored_tray,
             },
             theme,
-            |_, _, _, _| {},
-            cx,
-        ),
-        radio_option(
-            RadioOption {
-                id: "settings-tray-color-white",
-                title: "White",
-                description: None,
-                selected: false,
-                disabled: colored_tray,
+            move |this, _, _, cx| {
+                this.prefs.data.tray_icon_tone = tone;
+                this.prefs.persist();
+                crate::tray::apply(&this.prefs.data, cx);
+                cx.notify();
             },
-            theme,
-            |_, _, _, _| {},
             cx,
-        ),
-        radio_option(
-            RadioOption {
-                id: "settings-tray-color-black",
-                title: "Black",
-                description: None,
-                selected: false,
-                disabled: colored_tray,
-            },
-            theme,
-            |_, _, _, _| {},
-            cx,
-        ),
-    ]);
+        )
+    }));
     let tray_icon_notice = colored_tray.then_some("Turn off the colored tray icon to choose a color here.");
 
     div()

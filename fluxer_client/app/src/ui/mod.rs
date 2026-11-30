@@ -44,6 +44,7 @@ pub mod settings;
 pub mod titlebar;
 pub mod typing;
 pub mod member_list;
+pub mod member_roles;
 pub mod attachments;
 pub mod autocomplete;
 pub mod composer_text;

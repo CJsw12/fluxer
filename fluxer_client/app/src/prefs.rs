@@ -158,6 +158,11 @@ pub struct Prefs {
     pub start_minimized: bool,
     pub minimize_to_tray: bool,
     pub close_to_tray: bool,
+    pub remember_window_state: bool,
+    pub window_state: Option<crate::window_state::SavedBounds>,
+    pub show_tray_icon: bool,
+    pub colored_tray_icon: bool,
+    pub tray_icon_tone: crate::tray::TrayTone,
     /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
     pub update_feed_url: Option<String>,
     pub font_size: u8,
@@ -220,6 +225,11 @@ impl Default for Prefs {
             start_minimized: false,
             minimize_to_tray: false,
             close_to_tray: true,
+            remember_window_state: true,
+            window_state: None,
+            show_tray_icon: true,
+            colored_tray_icon: false,
+            tray_icon_tone: crate::tray::TrayTone::Auto,
             update_feed_url: None,
             font_size: DEFAULT_FONT_SIZE,
             ui_zoom: DEFAULT_UI_ZOOM,
@@ -325,6 +335,16 @@ impl Prefs {
                 .get("close_to_tray")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.close_to_tray),
+            remember_window_state: value.get("remember_window_state").and_then(Value::as_bool)
+                .unwrap_or(default.remember_window_state),
+            window_state: value.get("window_state").and_then(|value| serde_json::from_value(value.clone()).ok()),
+            show_tray_icon: value.get("show_tray_icon").and_then(Value::as_bool)
+                .unwrap_or(default.show_tray_icon),
+            colored_tray_icon: value.get("colored_tray_icon").and_then(Value::as_bool)
+                .unwrap_or(default.colored_tray_icon),
+            tray_icon_tone: value.get("tray_icon_tone")
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default(),
             update_feed_url: value
                 .get("update_feed_url")
                 .and_then(Value::as_str)
@@ -565,6 +585,11 @@ impl Prefs {
         map.insert("start_minimized".into(), json!(self.start_minimized));
         map.insert("minimize_to_tray".into(), json!(self.minimize_to_tray));
         map.insert("close_to_tray".into(), json!(self.close_to_tray));
+        map.insert("remember_window_state".into(), json!(self.remember_window_state));
+        map.insert("window_state".into(), json!(self.window_state));
+        map.insert("show_tray_icon".into(), json!(self.show_tray_icon));
+        map.insert("colored_tray_icon".into(), json!(self.colored_tray_icon));
+        map.insert("tray_icon_tone".into(), json!(self.tray_icon_tone));
         if let Some(url) = &self.update_feed_url {
             map.insert("update_feed_url".into(), json!(url));
         }
@@ -693,6 +718,13 @@ impl PrefsStore {
     pub fn set_close_to_tray(&mut self, enabled: bool) {
         self.data.close_to_tray = enabled;
         self.persist();
+    }
+
+    pub fn set_window_state(&mut self, bounds: crate::window_state::SavedBounds) {
+        if self.data.remember_window_state && self.data.window_state != Some(bounds) {
+            self.data.window_state = Some(bounds);
+            self.persist();
+        }
     }
 
     pub fn set_font_size(&mut self, font_size: u8) {
@@ -1065,7 +1097,7 @@ impl PrefsStore {
     }
 
     /// A failed save is only logged: prefs stay valid in memory.
-    fn persist(&self) {
+    pub(crate) fn persist(&self) {
         if let Err(err) = self.save() {
             tracing::warn!(%err, "preferences not saved");
         }
@@ -1120,6 +1152,15 @@ mod tests {
                 start_minimized: theme == ThemeKind::Dark,
                 minimize_to_tray: theme == ThemeKind::Light,
                 close_to_tray: theme != ThemeKind::System,
+                remember_window_state: theme != ThemeKind::Black,
+                window_state: (theme == ThemeKind::Dark).then_some(crate::window_state::SavedBounds::new(-30, 40, 1280, 800, true)),
+                show_tray_icon: theme != ThemeKind::Darker,
+                colored_tray_icon: theme == ThemeKind::Light,
+                tray_icon_tone: match theme {
+                    ThemeKind::Dark => crate::tray::TrayTone::White,
+                    ThemeKind::Light => crate::tray::TrayTone::Black,
+                    _ => crate::tray::TrayTone::Auto,
+                },
                 update_feed_url: None,
                 font_size: if theme == ThemeKind::Light { 16 } else { 14 },
                 ui_zoom: if theme == ThemeKind::Black { 120 } else { 100 },
@@ -1274,6 +1315,20 @@ mod tests {
     }
 
     #[test]
+    fn window_and_tray_prefs_default_for_legacy_files_and_ignore_bad_values() {
+        let dir = temp_dir("window-tray-legacy");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        std::fs::write(&path, br#"{"locale":"ko"}"#).unwrap();
+        let data = PrefsStore::open(path.clone()).data;
+        assert!(data.remember_window_state && data.show_tray_icon && !data.colored_tray_icon);
+        assert_eq!((data.window_state, data.tray_icon_tone), (None, crate::tray::TrayTone::Auto));
+        std::fs::write(&path, br#"{"window_state":{"x":"a"},"tray_icon_tone":"pink"}"#).unwrap();
+        let data = PrefsStore::open(path).data;
+        assert_eq!((data.window_state, data.tray_icon_tone), (None, crate::tray::TrayTone::Auto));
+    }
+
+    #[test]
     fn voice_participants_round_trip_from_legacy_preferences() {
         let dir = temp_dir("voice-participants");
         std::fs::create_dir_all(&dir).unwrap();
@@ -1395,6 +1450,11 @@ mod tests {
             "voice_call_height",
             "emoji_picker_width",
             "emoji_picker_height",
+            "remember_window_state",
+            "window_state",
+            "show_tray_icon",
+            "colored_tray_icon",
+            "tray_icon_tone",
         ];
         assert_eq!(keys.len(), expected_keys.len());
         for key in expected_keys {

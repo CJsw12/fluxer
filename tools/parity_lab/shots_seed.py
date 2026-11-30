@@ -92,7 +92,12 @@ def seed(sha, out):
             cwd=wt / "fluxer_client", env=build_env(), capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=BUILD_TIMEOUT, stdin=subprocess.DEVNULL)
         if built.returncode:
-            say("FAIL baseline build:\n" + "\n".join(built.stderr.splitlines()[-12:]))
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "seed-build.log").write_text(built.stderr, encoding="utf-8")
+            lines = built.stderr.splitlines()
+            errors = [ln for ln in lines if ln.startswith("error") or ln.lstrip().startswith("--> ")]
+            say(f"FAIL baseline build (full stderr: {out / 'seed-build.log'}):\n"
+                + "\n".join(errors[:20] + (["..."] if errors else []) + lines[-6:]))
             return 1
         build_s = time.monotonic() - t_build
         exe = TARGET / "parity" / "fluxer_client.exe"

@@ -20,9 +20,11 @@ DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB (retried
 BREAKAWAY when the job object refuses it), stdio to DEVNULL, then waits (30 s / 90 s / 120 s).
 A Rust client in state "hidden-desktop" is stopped and relaunched with the probe environment.
 
-`heal` never restarts: a wrong official member header is fixed with lib.mjs navigate()
-(Page.reload + reconnect, 110 s), a Rust status other than Online is waited for (60 s), then
-the markdown route is opened (deep link + Escape).
+`heal` never kills a healthy Rust client: a wrong official member header is fixed with lib.mjs
+navigate() (Page.reload + reconnect, 110 s), a Rust status other than Online is waited for
+(60 s), then the markdown route is opened (deep link + Escape). Rust is relaunched (same
+dist/debug kind) only when its process is unresponsive (probe-unreachable / hidden-desktop), or
+with --restart-rust-on-presence when the official header stays offline after the reload.
 
 `down` stops only our own processes: ssh.exe matching ssh_target, official by exact
 official_exe, rust by exact rust_exe, and fluxer_voice_worker.exe in the rust folder. The
@@ -1002,6 +1004,19 @@ def open_markdown_route(cfg: Config, actions: list[str], attempts: int = 3,
     return ok
 
 
+def _restart_rust_keep_kind(cfg: Config, actions: list[str], why: str) -> Check:
+    """Stop the running Rust client (+ voice worker) and relaunch the same build kind (dist or debug)."""
+    procs = process_snapshot()
+    targets = [t for t in find_targets(cfg, procs) if t["kind"] in ("rust", "voice-worker")]
+    debug_exe = REPO / "target" / "fc-root" / "debug" / "fluxer_client.exe"
+    pids = {t["pid"] for t in targets}
+    was_debug = any(p.get("pid") in pids and matches_exe(p, debug_exe) for p in procs)
+    killed, _ = kill_pids([t["pid"] for t in targets])
+    start_cfg = dataclasses.replace(cfg, rust_exe=debug_exe.resolve()) if was_debug else cfg
+    actions.append(f"rust: {why}; restarting {'debug' if was_debug else 'dist'} client (stopped {killed})")
+    return _start_rust(start_cfg, actions)
+
+
 def cmd_heal(cfg: Config, args: argparse.Namespace) -> int:
     dry = args.dry_run
     actions: list[str] = []
@@ -1048,19 +1063,24 @@ def cmd_heal(cfg: Config, args: argparse.Namespace) -> int:
             actions.append(f"official: CDP navigate(Page.reload) exit={code}{' timeout' if timed_out else ''} {detail}")
             official = check_official(cfg, 2)
             actions.append(f"official: after reload {official.state} ({official.reason})")
-            if not official.ok and member_header_match(official.details.get("member_headers") or []) is None \
-                    and rust.state != "down":
-                # The server can hold the Rust user offline (stale presence) while Rust
-                # itself looks Online; a fresh Rust gateway session re-publishes it.
-                targets = [t for t in find_targets(cfg, process_snapshot()) if t["kind"] in ("rust", "voice-worker")]
-                killed, _ = kill_pids([t["pid"] for t in targets])
-                actions.append(f"official: still not 'Online — 2'; restarting rust client {killed} to re-publish presence")
-                rust = _start_rust(cfg, actions)
-                official = wait_until(lambda: check_official(cfg, 2), 30, interval=3.0)
-                actions.append(f"official: after rust restart {official.state} ({official.reason})")
+            no_header = member_header_match(official.details.get("member_headers") or []) is None
+            if not official.ok and no_header and rust.state not in ("down", "probe-unreachable", "hidden-desktop"):
+                if getattr(args, "restart_rust_on_presence", False):
+                    # Opt-in: the server can hold the Rust user offline (stale presence) while Rust
+                    # itself looks Online; a fresh Rust gateway session re-publishes it.
+                    rust = _restart_rust_keep_kind(cfg, actions, "re-publish presence")
+                    official = wait_until(lambda: check_official(cfg, 2), 30, interval=3.0)
+                    actions.append(f"official: after rust restart {official.state} ({official.reason})")
+                else:
+                    actions.append("official: still not 'Online — 2' after reload; rust client left running "
+                                   "(official-side issue; wait, reload again, or pass --restart-rust-on-presence)")
                 if not official.ok:
                     actions.append("official: still offline; if this persists restart the test server's "
                                    "gateway container (docs/PARITY_LAB.md 10.6) and run heal again")
+
+    if rust.state in ("probe-unreachable", "hidden-desktop"):
+        # Only an unresponsive/windowless Rust process is restarted (same dist/debug kind as before).
+        rust = _restart_rust_keep_kind(cfg, actions, f"rust is {rust.state}")
 
     if rust.state == "down":
         actions.append("rust: down; cannot heal (run up)")
@@ -1195,6 +1215,8 @@ def broker_args(args: argparse.Namespace) -> list[str]:
         out.append("--dev")
     if getattr(args, "no_route", False):
         out.append("--no-route")
+    if getattr(args, "restart_rust_on_presence", False):
+        out.append("--restart-rust-on-presence")
     return out
 
 
@@ -1443,6 +1465,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("command", nargs="?", choices=("status", "up", "heal", "down", "restart-client"),
                         help="status | up | heal | down | restart-client")
     parser.add_argument("--dev", action="store_true", help="restart-client: launch target/fc-root/debug/fluxer_client.exe")
+    parser.add_argument("--restart-rust-on-presence", action="store_true",
+                        help="heal: restart Rust when the official header is still not 'Online — 2' after reload")
     parser.add_argument("--no-route", action="store_true",
                         help="restart-client: do not open markdown_route (+ Escape) after the client is Online")
     parser.add_argument("--json", action="store_true", help="print one JSON object instead of the table")

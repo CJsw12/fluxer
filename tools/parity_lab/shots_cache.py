@@ -13,8 +13,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Everything the client binary embeds or compiles from; other paths cannot change a screenshot.
-SOURCE_PATHS = ("fluxer_client", "packages/markdown_parser/rust", "fluxer_app/src/features/i18n/locales", "fluxer_app/src/media/sounds")
+# Everything the client binary embeds (include_bytes! of tray/badge icons included) or compiles from; other paths cannot change a screenshot.
+SOURCE_PATHS = ("fluxer_client", "packages/markdown_parser/rust", "fluxer_app/src/features/i18n/locales", "fluxer_app/src/media/sounds",
+               "fluxer_desktop/build_resources/icons-stable")
 
 
 def _git(repo: Path, *args: str, env: dict | None = None, check: bool = True) -> subprocess.CompletedProcess:

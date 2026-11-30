@@ -120,6 +120,9 @@ def validate(req: object, now: float) -> tuple[str | None, list[str], str | None
         elif raw[i] == "--dev" and action == "restart-client":
             extra.append("--dev")
             i += 1
+        elif raw[i] == "--restart-rust-on-presence" and action == "heal":
+            extra.append("--restart-rust-on-presence")
+            i += 1
         elif raw[i] == "--config" and i + 1 < len(raw) and not raw[i + 1].startswith("-"):
             extra += ["--config", raw[i + 1]]
             i += 2

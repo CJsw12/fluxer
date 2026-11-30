@@ -18,6 +18,8 @@ const PORT = Number(argv[argv.indexOf('--attach') + 1] || 9334);
 const cdp = new Cdp(await pageWsUrl(PORT));
 await cdp.open();
 await cdp.send('Network.enable');
+// After a page reload / renderer target swap the socket is replaced (lib.mjs reconnect): re-register Network events.
+cdp.onReconnect = async (c) => { await c.send('Network.enable').catch(() => {}); };
 
 let token = null;
 let apiBase = null;
@@ -51,14 +53,48 @@ async function provoke() {
 	return true;
 }
 
-async function ensureAuth() {
-	if (token && apiBase) return true;
-	if (await waitToken(1500)) return true;
-	await provoke();
-	return waitToken(13000);
+// Re-attaches to the (re-resolved) page target and re-enables Network observation; true when connected.
+async function reattach() {
+	try {
+		await cdp.reconnect(PORT, 30);
+		await cdp.send('Network.enable');
+		return true;
+	} catch {
+		return false;
+	}
 }
 
-async function call(req) {
+async function waitComposer(ms) {
+	const end = Date.now() + ms;
+	while (Date.now() < end) {
+		try {
+			if (await cdp.eval(`Boolean(document.querySelector('[role="textbox"][contenteditable="true"]') ?? document.querySelector('[data-flx*="composer"] [contenteditable]'))`)) return true;
+		} catch (e) {
+			if (cdp.closed && !(await reattach())) return false;
+		}
+		await sleep(500);
+	}
+	return false;
+}
+
+// Observe the page token; survives reload (socket swap) by reconnecting and retrying the provoke up to 3 times.
+async function ensureAuth() {
+	if (token && apiBase) return true;
+	if (cdp.closed) await reattach();
+	if (await waitToken(1500)) return true;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		if (await waitComposer(15000)) {
+			try { await provoke(); } catch { if (cdp.closed) await reattach(); }
+		}
+		if (await waitToken(attempt === 2 ? 13000 : 6000)) return true;
+		if (cdp.closed) await reattach();
+	}
+	return false;
+}
+
+const isSocketError = (e) => /CDP (socket|reconnecting)|not open/.test(String(e?.message ?? e));
+
+async function call(req, retried = false) {
 	if (!(await ensureAuth())) return {ok: false, error: 'official page auth not observed'};
 	const url = apiBase + req.path;
 	const expr = `(async () => {
@@ -83,9 +119,12 @@ async function call(req) {
 	  return {ok: r.ok, status: r.status, json, text: json === null ? text.slice(0, 300) : undefined};
 	})()`;
 	try {
-		return await cdp.eval(expr, 60000);
+		const res = await cdp.eval(expr, 60000);
+		if (res?.status === 401 && !retried) { token = null; return call(req, true); } // stale token: observe again
+		return res;
 	} catch (e) {
-		return {ok: false, error: String(e.message ?? e).replaceAll(token, '<token>')};
+		if (!retried && (isSocketError(e) || cdp.closed) && await reattach()) return call(req, true);
+		return {ok: false, error: token ? String(e.message ?? e).replaceAll(token, '<token>') : String(e.message ?? e)};
 	}
 }
 

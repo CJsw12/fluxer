@@ -710,6 +710,8 @@ impl ClientView {
     pub(crate) fn apply_prefs(&mut self, prefs: PrefsStore, window: &mut Window, cx: &mut Context<Self>) {
         self.notifier.enabled = prefs.data.notifications;
         self.notifier.sounds_enabled = prefs.data.sounds;
+        self.notifier.disabled_sounds = prefs.data.disabled_sounds.iter().cloned().collect();
+        crate::notify::set_master_volume(prefs.data.notification_volume);
         crate::tray::set_close_to_tray(prefs.data.close_to_tray);
         crate::tray::set_minimize_to_tray(prefs.data.minimize_to_tray);
         crate::tray::apply(&prefs.data, cx);

@@ -14,6 +14,7 @@ use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
+use crate::ui::sidebar_menus::{SidebarMenuKind, open_context_menu};
 use crate::view_model::{ChannelIcon, ChannelItem, Place};
 
 pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, cx: &mut Context<ClientView>) -> AnyElement {
@@ -360,10 +361,12 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
         .when(view.place != Place::Home, |d| {
             d.on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
+                cx.listener(|this, ev: &gpui_kit::MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    // TODO(backlog): open ChannelListContextMenu (Hide muted / Invite people / Create channel / Create category)
                     this.close_overlay(window, cx);
+                    if let Place::Guild(guild_id) = this.place {
+                        open_context_menu(SidebarMenuKind::ChannelList(guild_id), this, ev, cx);
+                    }
                 }),
             )
         })
@@ -687,6 +690,16 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
             .h(px(32.))
             .flex_none()
             .flx("app.generic-channel-item.long-pressable.click")
+            .when(c.can_manage, |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.close_overlay(window, cx);
+                        open_context_menu(SidebarMenuKind::Category(cat_id), this, ev, cx);
+                    }),
+                )
+            })
             .text_size(px(14.))
             .line_height(px(20.))
             .text_color(muted_fg)
@@ -790,6 +803,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         c.name.to_string()
     };
     let is_dm = c.icon == ChannelIcon::Dm;
+    let (close_id, is_group_dm) = (c.id, c.is_group_dm);
     let mut row = div()
         .id(("channel", c.id.0))
         .group(row_group.clone())
@@ -969,8 +983,8 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
-                                // TODO(backlog): close DM channel (REST DELETE /channels/{id})
                                 this.close_overlay(window, cx);
+                                this.close_dm_channel(close_id, is_group_dm, window, cx);
                             }))
                             .when(is_dm, |d| {
                                 d.flx("channel.direct-message.dm-list-item.dm-item-close-button.remove-channel")
@@ -1158,13 +1172,11 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                         }))
                 })
                 .flx("app.voice-participant-item.participant-row.click")
+                // Official `VoiceParticipantContextMenu`: profile, user volume and local mute (the
+                // voice panel's participant menu); the entrance sound row is not implemented.
                 .on_mouse_down(
                     MouseButton::Right,
-                    cx.listener(|this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        // TODO(backlog): open VoiceParticipantContextMenu (local mute / volume / entrance sound)
-                        this.close_overlay(window, cx);
-                    }),
+                    super::voice_panel::open_context_menu(super::voice_panel::VoiceMenuKind::ParticipantAvatar(uid), cx),
                 )
                 .child(render_avatar(
                     AvatarSpec {

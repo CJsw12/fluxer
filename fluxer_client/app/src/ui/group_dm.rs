@@ -274,6 +274,23 @@ impl ClientView {
         }
     }
 
+    /// The DM list row's close button (`handleRemoveChannel`): a group DM asks
+    /// to leave, a 1:1 DM is closed with `DELETE /channels/{id}` and leaves
+    /// the list; it returns when the other person writes again.
+    pub(crate) fn close_dm_channel(
+        &mut self,
+        channel_id: Snowflake,
+        is_group_dm: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if is_group_dm {
+            self.open_leave_group_dm(channel_id, window, cx);
+        } else {
+            self.backend.leave_group_dm(channel_id, false);
+        }
+    }
+
     pub(crate) fn open_leave_group_dm(&mut self, channel_id: Snowflake, window: &mut Window, cx: &mut Context<Self>) {
         let title = {
             let state = self.backend.state();

@@ -209,3 +209,22 @@ fn notifier_toasts_plays_and_dedupes() {
     assert_eq!(notifier.handle(&notification(NotificationKind::DirectMessage, 3)), Outcome::Nothing);
     assert_eq!(rec.sounds.borrow().len(), 2, "disabled: no sound");
 }
+
+#[test]
+fn message_sound_switches_gate_only_the_sound() {
+    let rec = Recorder::default();
+    let mut notifier = rec.notifier();
+    notifier.set_sound_enabled("message", false);
+    assert_eq!(notifier.handle(&notification(NotificationKind::Message, 1)), Outcome::Toast);
+    assert!(rec.sounds.borrow().is_empty(), "community message sound switched off");
+    let mut dm = notification(NotificationKind::DirectMessage, 2);
+    dm.guild_id = None;
+    notifier.handle(&dm);
+    assert_eq!(*rec.sounds.borrow(), [Sound::Message], "direct messages have their own switch");
+    notifier.set_sound_enabled("same_channel_message", false);
+    assert_eq!(notifier.handle(&notification(NotificationKind::SameChannelSound, 3)), Outcome::Nothing);
+    notifier.preview(Sound::SameChannel);
+    assert_eq!(rec.sounds.borrow().last(), Some(&Sound::SameChannel), "preview ignores the switches");
+    assert_eq!(super::sound_for_setting_id("stream_end"), Some(Sound::ScreenShareStop));
+    assert_eq!(super::sound_for_setting_id("incoming_ring"), None);
+}

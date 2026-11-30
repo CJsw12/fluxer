@@ -18,6 +18,7 @@ mod accounts;
 mod ack;
 mod audio_devices;
 mod backend;
+mod clipboard_file;
 mod client_view;
 mod deep_links;
 mod format;
@@ -66,6 +67,8 @@ mod tests_backlog_ux;
 mod tests_channel_mgmt;
 #[cfg(test)]
 mod tests_channel_popouts;
+#[cfg(test)]
+mod tests_core29;
 #[cfg(test)]
 mod tests_deep_links;
 #[cfg(test)]

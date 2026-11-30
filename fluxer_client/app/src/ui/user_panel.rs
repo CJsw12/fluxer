@@ -395,10 +395,16 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                 this.set_user_control_hover(UserControlHoverTarget::Mute, *hovered, cx);
                             }),
                             cx.listener(|this, _, _, cx| this.toggle_voice_mute(cx)),
-                            cx.listener(|this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
+                            cx.listener(|this, ev: &gpui_kit::MouseDownEvent, window, cx| {
                                 cx.stop_propagation();
-                                // TODO(backlog): open VoiceAudioSettingsMenu (input)
                                 this.close_overlay(window, cx);
+                                this.refresh_audio_devices(cx);
+                                crate::ui::sidebar_menus::open_context_menu(
+                                    crate::ui::sidebar_menus::SidebarMenuKind::VoiceInput,
+                                    this,
+                                    ev,
+                                    cx,
+                                );
                             }),
                         ))
                         .child(render_control_icon_button(
@@ -419,10 +425,16 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                 this.set_user_control_hover(UserControlHoverTarget::Deafen, *hovered, cx);
                             }),
                             cx.listener(|this, _, _, cx| this.toggle_voice_deaf(cx)),
-                            cx.listener(|this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
+                            cx.listener(|this, ev: &gpui_kit::MouseDownEvent, window, cx| {
                                 cx.stop_propagation();
-                                // TODO(backlog): open VoiceAudioSettingsMenu (output)
                                 this.close_overlay(window, cx);
+                                this.refresh_audio_devices(cx);
+                                crate::ui::sidebar_menus::open_context_menu(
+                                    crate::ui::sidebar_menus::SidebarMenuKind::VoiceOutput,
+                                    this,
+                                    ev,
+                                    cx,
+                                );
                             }),
                         ))
                         .child(render_control_icon_button(

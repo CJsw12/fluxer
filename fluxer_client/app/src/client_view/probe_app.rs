@@ -338,6 +338,16 @@ impl ClientView {
                 }
                 json!({"ok": true, "input": self.prefs.data.voice_input_volume, "output": self.prefs.data.voice_output_volume})
             }
+            "notification_volume" => {
+                // Notification master volume (0..=200) as the settings slider sets it; `preview` plays a sound row.
+                if let Some(volume) = args.get("volume").and_then(Value::as_u64) {
+                    self.settings_set_notification_volume(u16::try_from(volume).unwrap_or(200), cx);
+                }
+                if let Some(id) = args.get("preview").and_then(Value::as_str) {
+                    self.settings_preview_sound(id);
+                }
+                json!({"ok": true, "volume": self.prefs.data.notification_volume, "disabled_sounds": self.prefs.data.disabled_sounds})
+            }
             "voice_user_volume" => {
                 // Participant menu "User volume" for `user_id` (0..=200); needs the native audio engine to be audible.
                 let Some(user_id) = args.get("user_id").and_then(Value::as_str).and_then(Snowflake::parse) else {

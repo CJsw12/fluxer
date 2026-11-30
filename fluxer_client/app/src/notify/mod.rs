@@ -26,6 +26,14 @@ use crate::view_model::channel_name;
 #[cfg(not(test))]
 pub mod os;
 
+/// Applies the master volume to the real player (tests have none).
+pub fn set_master_volume(percent: u16) {
+    #[cfg(not(test))]
+    os::set_master_volume(percent);
+    #[cfg(test)]
+    let _ = percent;
+}
+
 /// Longest toast body, in characters.
 const BODY_CHARS: usize = 200;
 /// Message ids remembered so a replayed `MESSAGE_CREATE` does not notify twice.
@@ -250,6 +258,26 @@ impl Sound {
     }
 }
 
+/// The bundled sound behind a notification settings row id, if there is one
+/// (the incoming call ring is not bundled).
+pub fn sound_for_setting_id(id: &str) -> Option<Sound> {
+    Some(match id {
+        "message" | "direct_message" => Sound::Message,
+        "same_channel_message" => Sound::SameChannel,
+        "mute" => Sound::Mute,
+        "unmute" => Sound::Unmute,
+        "deaf" => Sound::Deaf,
+        "undeaf" => Sound::Undeaf,
+        "user_join" => Sound::UserJoin,
+        "user_leave" => Sound::UserLeave,
+        "stream_start" => Sound::ScreenShareStart,
+        "stream_end" => Sound::ScreenShareStop,
+        "viewer_join" => Sound::ViewerJoin,
+        "viewer_leave" => Sound::ViewerLeave,
+        _ => return None,
+    })
+}
+
 /// A toast to show; clicking it opens `channel_id`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toast {
@@ -302,7 +330,7 @@ pub struct Notifier {
     /// Separate settings switch gating notification sounds.
     pub sounds_enabled: bool,
     /// Settings ids (`Sound::setting_id`) of sounds switched off individually.
-    pub disabled_sounds: std::collections::HashSet<&'static str>,
+    pub disabled_sounds: std::collections::HashSet<String>,
     /// Sound requests handed to the player and the newest one (measurement probe counter).
     pub sounds_requested: u32,
     pub last_sound: Option<Sound>,
@@ -316,12 +344,18 @@ impl Notifier {
     }
 
     /// Flips one sound's switch from the notification settings (`Sound::setting_id`).
-    pub fn set_sound_enabled(&mut self, id: &'static str, enabled: bool) {
+    pub fn set_sound_enabled(&mut self, id: &str, enabled: bool) {
         if enabled {
             self.disabled_sounds.remove(id);
         } else {
-            self.disabled_sounds.insert(id);
+            self.disabled_sounds.insert(id.to_owned());
         }
+    }
+
+    /// Plays `sound` for the settings "Preview sound" link: the sound switches
+    /// do not apply, the master volume does.
+    pub fn preview(&mut self, sound: Sound) {
+        self.play(sound);
     }
 
     fn play(&mut self, sound: Sound) {
@@ -348,7 +382,9 @@ impl Notifier {
         if !self.enabled || self.recent.contains(&n.message_id) {
             return Outcome::Nothing;
         }
-        if n.kind == NotificationKind::SameChannelSound && !self.sounds_enabled {
+        if n.kind == NotificationKind::SameChannelSound
+            && (!self.sounds_enabled || self.disabled_sounds.contains("same_channel_message"))
+        {
             return Outcome::Nothing;
         }
         if self.recent.len() == RECENT_IDS {
@@ -359,7 +395,8 @@ impl Notifier {
             self.play(Sound::SameChannel);
             return Outcome::SoundOnly;
         }
-        if self.sounds_enabled {
+        let message_sound = if n.guild_id.is_none() { "direct_message" } else { "message" };
+        if self.sounds_enabled && !self.disabled_sounds.contains(message_sound) {
             self.play(Sound::Message);
         }
         self.toaster.show(Toast {

@@ -208,14 +208,23 @@ pub fn render_with(
                                         .items_center()
                                         .line_height(px(22.))
                                         .flx("channel.lexical-channel-textarea-content.flx-channel-textarea-composer")
-                                        .on_mouse_down(
-                                            MouseButton::Right,
-                                            cx.listener(|this, _, window, cx| {
+                                        // Captured so the input itself never sees the right button: its own
+                                        // handling of it stalled the window (no frames) on this field.
+                                        .capture_any_mouse_down(cx.listener(
+                                            |this, event: &gpui_kit::MouseDownEvent, window, cx| {
+                                                if event.button != MouseButton::Right {
+                                                    return;
+                                                }
                                                 cx.stop_propagation();
-                                                // TODO(backlog): open TextareaContextMenu (Undo/Redo/Cut/Copy/Paste/Select all/Spellcheck)
                                                 this.close_overlay(window, cx);
-                                            }),
-                                        )
+                                                crate::ui::sidebar_menus::open_context_menu(
+                                                    crate::ui::sidebar_menus::SidebarMenuKind::Composer,
+                                                    this,
+                                                    event,
+                                                    cx,
+                                                );
+                                            },
+                                        ))
                                         .child(field),
                                 ),
                         )
@@ -611,6 +620,43 @@ pub fn editing_bar(theme: &Theme, on_cancel: impl Fn(&mut Window, &mut App) + 's
                 .on_click(move |_, window, cx| on_cancel(window, cx)),
         )
         .into_any_element()
+}
+
+/// Items of the textarea right-click menu (`TextareaContextMenu.tsx`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ComposerMenuAction {
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+
+impl ClientView {
+    /// Runs a textarea menu item on the focused composer by dispatching the
+    /// input's own edit action, so paste keeps the clipboard image path of
+    /// `on_paste`.
+    pub(crate) fn run_composer_menu_action(
+        &mut self,
+        action: ComposerMenuAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::Focusable as _;
+        use gpui_kit::component::input as ops;
+        let focus = self.composer.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        let action: Box<dyn gpui_kit::Action> = match action {
+            ComposerMenuAction::Undo => Box::new(ops::Undo),
+            ComposerMenuAction::Redo => Box::new(ops::Redo),
+            ComposerMenuAction::Cut => Box::new(ops::Cut),
+            ComposerMenuAction::Copy => Box::new(ops::Copy),
+            ComposerMenuAction::Paste => Box::new(ops::Paste),
+            ComposerMenuAction::SelectAll => Box::new(ops::SelectAll),
+        };
+        window.dispatch_action(action, cx);
+    }
 }
 
 #[cfg(test)]

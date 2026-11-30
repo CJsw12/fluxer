@@ -296,10 +296,9 @@ fn render_sound_row(
                         .text_color(theme.text_link)
                         .when(all_disabled, |d| d.opacity(0.5))
                         .flx("user.notifications-tab.sounds.preview-link.preview-sound.button")
-                        .on_click(cx.listener(move |_this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, _, _cx| {
                             if !all_disabled {
-                                // TODO(backlog): play preview audio for `sound_id`
-                                cx.notify();
+                                this.settings_preview_sound(sound_id);
                             }
                         }))
                         .child(l10n::tr("Preview sound")),
@@ -346,9 +345,7 @@ fn render_sound_row(
                         .disabled(all_disabled)
                         .on_change(cx.listener(move |this, checked: &bool, _, cx| {
                             // The switches live on the notifier so `play_voice` honours them.
-                            // TODO(backlog): persist per-sound enabled state
-                            this.notifier.set_sound_enabled(sound_id, *checked);
-                            cx.notify();
+                            this.settings_set_sound_enabled(sound_id, *checked, cx);
                         })),
                 ),
         )
@@ -370,7 +367,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             modal.notif_push_timeout_mins,
             modal.notif_push_menu_open,
             modal.notif_mention_preference,
-            modal.notif_master_volume,
+            view.prefs.data.notification_volume,
             modal.notif_all_sounds_expanded,
             modal.notif_per_sound_expanded,
             modal.notif_tts_enabled,
@@ -674,11 +671,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                         .when(all_disabled || master_at_default, |d| d.opacity(0.4))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !all_disabled && !master_at_default {
-                                if let Overlay::Settings(modal) = &mut this.overlay {
-                                    modal.notif_master_volume = 100;
-                                    // TODO(backlog): sync master volume to SoundSettings
-                                    cx.notify();
-                                }
+                                this.settings_set_notification_volume(100, cx);
                             }
                         }))
                         .child(
@@ -753,11 +746,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if !all_disabled {
-                                        if let Overlay::Settings(modal) = &mut this.overlay {
-                                            modal.notif_master_volume = pct;
-                                            // TODO(backlog): sync master volume to SoundSettings
-                                            cx.notify();
-                                        }
+                                        this.settings_set_notification_volume(pct, cx);
                                     }
                                 }))
                                 .child(format!("{pct}%"))

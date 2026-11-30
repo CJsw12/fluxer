@@ -26,12 +26,12 @@ fn sample(format: image::ImageFormat) -> Vec<u8> {
 }
 
 #[test]
-fn only_still_images_have_media_copy_implemented() {
+fn media_copy_mode_matches_official_per_kind() {
     for kind in ALL_KINDS {
-        let expected = if kind == MediaMenuKind::Image {
-            CopyMediaMode::Image
-        } else {
-            CopyMediaMode::Unsupported
+        let expected = match kind {
+            MediaMenuKind::Image => CopyMediaMode::Image,
+            MediaMenuKind::File => CopyMediaMode::Link,
+            _ => CopyMediaMode::File,
         };
         assert_eq!(copy_media_mode(kind), expected, "{kind:?}");
     }
@@ -110,4 +110,19 @@ fn failure_leaves_clipboard_unchanged_and_success_writes_png(cx: &mut TestAppCon
         }
         other => panic!("expected an image entry, got {other:?}"),
     }
+}
+
+#[test]
+fn clipboard_file_names_are_single_safe_path_components() {
+    use crate::ui::media_context_menu::clipboard_file_name;
+    assert_eq!(clipboard_file_name(Some("clip.gif"), "https://cdn.example/x/y.gif"), "clip.gif");
+    assert_eq!(clipboard_file_name(None, "https://cdn.example/x/y.mp4?size=1#t"), "y.mp4");
+    assert_eq!(clipboard_file_name(Some("../a:b*.mp3"), "https://cdn.example/z"), "_a_b_.mp3");
+    assert_eq!(clipboard_file_name(None, "https://cdn.example/"), "media");
+}
+
+#[cfg(windows)]
+#[test]
+fn file_clipboard_requires_an_existing_file() {
+    assert!(crate::clipboard_file::write_file(std::path::Path::new("Z:/does/not/exist.gif")).is_err());
 }

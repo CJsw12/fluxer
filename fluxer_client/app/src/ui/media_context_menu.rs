@@ -1,6 +1,6 @@
 //! Shared media right-click context menu (`MediaContextMenu.tsx`,
 //! `MediaMenuData.tsx`). Non-T3 media actions only: favorites (backlog),
-//! copy media (PNG/JPEG still images only), download/save, copy link, open link.
+//! copy media (PNG/JPEG still images, GIF/video/audio as a file drop), download/save, copy link, open link.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -184,18 +184,18 @@ fn handle_add_to_favorites() {
 pub enum CopyMediaMode {
     /// Fetch the still image and put PNG data on the clipboard.
     Image,
-    Unsupported,
+    /// Download the file and put it on the clipboard as a file drop
+    /// (`clipboardWriteFile` for GIF, video and audio).
+    File,
+    /// Plain files copy their link.
+    Link,
 }
 
 pub fn copy_media_mode(kind: MediaMenuKind) -> CopyMediaMode {
     match kind {
         MediaMenuKind::Image => CopyMediaMode::Image,
-        // TODO(backlog): GIF/video/audio binary clipboard copy (`clipboardWriteFile`).
-        MediaMenuKind::Gif
-        | MediaMenuKind::Gifv
-        | MediaMenuKind::Video
-        | MediaMenuKind::Audio
-        | MediaMenuKind::File => CopyMediaMode::Unsupported,
+        MediaMenuKind::Gif | MediaMenuKind::Gifv | MediaMenuKind::Video | MediaMenuKind::Audio => CopyMediaMode::File,
+        MediaMenuKind::File => CopyMediaMode::Link,
     }
 }
 
@@ -242,6 +242,10 @@ pub fn encode_clipboard_png(bytes: &[u8]) -> Result<Vec<u8>> {
 }
 
 async fn fetch_limited(client: &Arc<dyn HttpClient>, url: &str) -> Result<Vec<u8>> {
+    fetch_limited_to(client, url, MAX_COPY_BYTES).await
+}
+
+async fn fetch_limited_to(client: &Arc<dyn HttpClient>, url: &str, limit: usize) -> Result<Vec<u8>> {
     let request = Request::get(url)
         .body(AsyncBody::empty())
         .context("invalid media URL")?;
@@ -252,11 +256,11 @@ async fn fetch_limited(client: &Arc<dyn HttpClient>, url: &str) -> Result<Vec<u8
     let mut body = Vec::new();
     response
         .into_body()
-        .take(MAX_COPY_BYTES as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut body)
         .await?;
-    if body.len() > MAX_COPY_BYTES {
-        bail!("media is larger than {MAX_COPY_BYTES} bytes");
+    if body.len() > limit {
+        bail!("media is larger than {limit} bytes");
     }
     Ok(body)
 }
@@ -291,9 +295,79 @@ pub fn apply_copy_result(result: Result<Vec<u8>>, cx: &mut App) -> bool {
     }
 }
 
+/// File copies are larger than stills (GIF, video, audio).
+const MAX_COPY_FILE_BYTES: usize = 100 * 1024 * 1024;
+
+/// A name that is safe as one path component; falls back to the URL's last
+/// segment and then to `media`.
+pub fn clipboard_file_name(default_name: Option<&str>, url: &str) -> String {
+    let from_url = url.split(['?', '#']).next().and_then(|u| u.rsplit('/').next()).unwrap_or_default();
+    let raw = default_name.filter(|n| !n.trim().is_empty()).unwrap_or(from_url);
+    let clean: String = raw
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .collect();
+    let clean = clean.trim().trim_matches('.').chars().take(120).collect::<String>();
+    if clean.is_empty() { "media".to_owned() } else { clean }
+}
+
+/// Downloads the first reachable URL into a per-copy temp directory and
+/// returns the file's path.
+async fn fetch_to_temp_file(
+    client: Arc<dyn HttpClient>,
+    urls: Vec<String>,
+    name: Option<String>,
+) -> Result<std::path::PathBuf> {
+    let mut last = anyhow::anyhow!("no media URL");
+    for url in urls {
+        match fetch_limited_to(&client, &url, MAX_COPY_FILE_BYTES).await {
+            Ok(body) => {
+                let root = std::env::temp_dir().join("fluxer_clipboard");
+                // Only the latest copy is kept; older files are removed first.
+                let _ = std::fs::remove_dir_all(&root);
+                std::fs::create_dir_all(&root)?;
+                let path = root.join(clipboard_file_name(name.as_deref(), &url));
+                std::fs::write(&path, body)?;
+                return Ok(path);
+            }
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
+}
+
+/// Puts the downloaded file on the clipboard; if that fails the link is
+/// copied instead, as the desktop shell does when it has no file clipboard.
+pub fn apply_file_copy_result(result: Result<std::path::PathBuf>, fallback_url: &str, cx: &mut App) -> bool {
+    match result.and_then(|path| crate::clipboard_file::write_file(&path)) {
+        Ok(()) => true,
+        Err(err) => {
+            tracing::warn!("copy media file failed: {err:#}");
+            if !fallback_url.is_empty() {
+                cx.write_to_clipboard(ClipboardItem::new_string(fallback_url.to_owned()));
+            }
+            false
+        }
+    }
+}
+
 fn handle_copy_media(target: &MediaContextMenuTarget, cx: &mut App) {
     match copy_media_mode(target.kind) {
-        CopyMediaMode::Unsupported => {}
+        CopyMediaMode::Link => handle_copy_link(target, cx),
+        CopyMediaMode::File => {
+            let urls = copy_candidate_urls(target);
+            if urls.is_empty() {
+                return;
+            }
+            let name = target.default_name.as_ref().map(ToString::to_string);
+            let (client, fallback) = (cx.http_client(), target.url.to_string());
+            cx.spawn(async move |cx| {
+                let executor = cx.background_executor().clone();
+                let result = executor.spawn(fetch_to_temp_file(client, urls, name)).await;
+                let _ = cx.update(|cx| apply_file_copy_result(result, &fallback, cx));
+            })
+            .detach();
+        }
         CopyMediaMode::Image => {
             let urls = copy_candidate_urls(target);
             if urls.is_empty() {

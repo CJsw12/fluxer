@@ -153,6 +153,10 @@ pub struct Prefs {
     pub theme: ThemeKind,
     pub notifications: bool,
     pub sounds: bool,
+    /// Master volume of notification and voice sounds in percent (0..=200).
+    pub notification_volume: u16,
+    /// Settings ids (`notify::Sound::setting_id` and the message sound ids) of sounds switched off.
+    pub disabled_sounds: BTreeSet<String>,
     pub locale: String,
     pub autostart: bool,
     pub start_minimized: bool,
@@ -218,6 +222,8 @@ impl Default for Prefs {
             theme: ThemeKind::from_env(),
             notifications: true,
             sounds: true,
+            notification_volume: DEFAULT_VOICE_VOLUME,
+            disabled_sounds: BTreeSet::new(),
             locale: if cfg!(test) {
                 "en-US".to_owned()
             } else {
@@ -317,6 +323,17 @@ impl Prefs {
                 .get("sounds")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.sounds),
+            notification_volume: value
+                .get("notification_volume")
+                .and_then(Value::as_u64)
+                .and_then(|n| u16::try_from(n).ok())
+                .unwrap_or(default.notification_volume)
+                .clamp(MIN_VOICE_VOLUME, MAX_VOICE_VOLUME),
+            disabled_sounds: value
+                .get("disabled_sounds")
+                .and_then(Value::as_array)
+                .map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .unwrap_or_default(),
             locale: value
                 .get("locale")
                 .and_then(Value::as_str)
@@ -585,6 +602,8 @@ impl Prefs {
         map.insert("theme".into(), json!(self.theme.as_str()));
         map.insert("notifications".into(), json!(self.notifications));
         map.insert("sounds".into(), json!(self.sounds));
+        map.insert("notification_volume".into(), json!(self.notification_volume.clamp(MIN_VOICE_VOLUME, MAX_VOICE_VOLUME)));
+        map.insert("disabled_sounds".into(), json!(self.disabled_sounds));
         map.insert("locale".into(), json!(self.locale));
         map.insert("autostart".into(), json!(self.autostart));
         map.insert("start_minimized".into(), json!(self.start_minimized));
@@ -699,6 +718,18 @@ impl PrefsStore {
     pub fn set_sounds(&mut self, enabled: bool) {
         self.data.sounds = enabled;
         self.persist();
+    }
+
+    pub fn set_notification_volume(&mut self, volume: u16) {
+        self.data.notification_volume = volume.clamp(MIN_VOICE_VOLUME, MAX_VOICE_VOLUME);
+        self.persist();
+    }
+
+    pub fn set_sound_enabled(&mut self, id: &str, enabled: bool) {
+        let changed = if enabled { self.data.disabled_sounds.remove(id) } else { self.data.disabled_sounds.insert(id.to_owned()) };
+        if changed {
+            self.persist();
+        }
     }
 
     pub fn set_locale(&mut self, locale: &str) {
@@ -1153,6 +1184,12 @@ mod tests {
                 theme,
                 notifications: theme != ThemeKind::Light,
                 sounds: theme == ThemeKind::Black,
+                notification_volume: if theme == ThemeKind::Dark { 35 } else { 150 },
+                disabled_sounds: if theme == ThemeKind::Dark {
+                    BTreeSet::from(["direct_message".to_owned(), "mute".to_owned()])
+                } else {
+                    BTreeSet::new()
+                },
                 locale: "ko".to_owned(),
                 autostart: theme == ThemeKind::Darker,
                 start_minimized: theme == ThemeKind::Dark,
@@ -1278,6 +1315,25 @@ mod tests {
             let loaded = PrefsStore::open(path.clone());
             assert_eq!(loaded.data, store.data, "{theme:?}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn notification_volume_is_clamped_and_sound_switches_persist() {
+        let dir = temp_dir("sound-prefs");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join(FILE_NAME);
+        let mut store = PrefsStore::open(path.clone());
+        assert_eq!(store.data.notification_volume, DEFAULT_VOICE_VOLUME);
+        store.set_notification_volume(900);
+        assert_eq!(store.data.notification_volume, MAX_VOICE_VOLUME);
+        store.set_notification_volume(35);
+        store.set_sound_enabled("mute", false);
+        store.set_sound_enabled("user_join", false);
+        store.set_sound_enabled("user_join", true);
+        let loaded = PrefsStore::open(path);
+        assert_eq!(loaded.data.notification_volume, 35);
+        assert_eq!(loaded.data.disabled_sounds, BTreeSet::from(["mute".to_owned()]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1409,6 +1465,8 @@ mod tests {
             "theme",
             "notifications",
             "sounds",
+            "notification_volume",
+            "disabled_sounds",
             "locale",
             "autostart",
             "start_minimized",

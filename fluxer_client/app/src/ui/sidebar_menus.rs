@@ -2,8 +2,9 @@
 //! user-area settings button (`FluxerButtonContextMenu.tsx`,
 //! `FavoritesGuildContextMenu.tsx`, `SettingsContextMenu.tsx`).
 
+use gpui_kit::component::Icon;
 use gpui_kit::{
-    AnyElement, App, Context, MouseDownEvent, Pixels, Point, Role, Size, Window, div, prelude::*, px,
+    AnyElement, App, Context, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
 };
 use fluxer_client_core::state::{ChannelKind, Snowflake};
 
@@ -11,7 +12,9 @@ use super::settings::SettingsTab;
 use super::{l10n, overlay};
 use crate::client_view::ClientView;
 use crate::parity_probe::FlxExt as _;
+use crate::icons::AppIcon;
 use crate::theme::Theme;
+use crate::ui::composer::ComposerMenuAction;
 use crate::ui::overlay::Overlay;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,6 +23,15 @@ pub(crate) enum SidebarMenuKind {
     Favorites,
     Settings,
     Header(Snowflake),
+    /// Right-click menu of the message textarea.
+    Composer,
+    /// Right-click menu of the channel list background (`ChannelListContextMenu`).
+    ChannelList(Snowflake),
+    /// Right-click menu of a category row the user can manage (`CategoryContextMenu`).
+    Category(Snowflake),
+    /// Right-click menus of the user-area microphone and speaker buttons.
+    VoiceInput,
+    VoiceOutput,
 }
 
 #[derive(Clone, Copy)]
@@ -112,6 +124,7 @@ pub(crate) fn render_context_menu(
     let row = |id: &'static str, tag: &'static str, label: String| {
         div()
             .id(id)
+            .debug_selector(move || id.to_owned())
             .role(Role::Button)
             .aria_label(label.clone())
             .min_h(px(30.))
@@ -218,6 +231,190 @@ pub(crate) fn render_context_menu(
             }
             content
         }
+        SidebarMenuKind::Composer => {
+            let has_selection = view.composer.read(cx).selected_text().len() > 0;
+            // (separator before, action, id, flx, label, needs a selection)
+            let items: [(bool, ComposerMenuAction, &'static str, &'static str, &'static str, bool); 6] = [
+                (false, ComposerMenuAction::Undo, "composer-menu-undo", "channel.textarea.textarea-context-menu.menu-item.exec-command", "Undo", false),
+                (false, ComposerMenuAction::Redo, "composer-menu-redo", "channel.textarea.textarea-context-menu.menu-item.exec-command--2", "Redo", false),
+                (true, ComposerMenuAction::Cut, "composer-menu-cut", "channel.textarea.textarea-context-menu.menu-item.exec-command--3", "Cut", true),
+                (false, ComposerMenuAction::Copy, "composer-menu-copy", "channel.textarea.textarea-context-menu.menu-item.exec-command--4", "Copy", true),
+                (false, ComposerMenuAction::Paste, "composer-menu-paste", "channel.textarea.textarea-context-menu.menu-item.paste", "Paste", false),
+                (false, ComposerMenuAction::SelectAll, "composer-menu-select-all", "channel.textarea.textarea-context-menu.menu-item.exec-command--5", "Select all", false),
+            ];
+            // TODO(backlog): Spellcheck submenu (needs a spellcheck engine).
+            let mut content = content.flx("channel.textarea.textarea-context-menu.menu-group");
+            for (separator, action, id, tag, label, needs_selection) in items {
+                if separator {
+                    content = content.child(div().mx_1().my_1().h(px(1.)).bg(theme.border));
+                }
+                let enabled = !needs_selection || has_selection;
+                let item = row(id, tag, l10n::tr(label));
+                content = content.child(if enabled {
+                    item.on_click(cx.listener(move |view, _, window, cx| {
+                        close_context_menu(view, cx);
+                        view.run_composer_menu_action(action, window, cx);
+                    }))
+                } else {
+                    item.opacity(0.5).cursor_default()
+                });
+            }
+            content
+        }
+        SidebarMenuKind::ChannelList(guild_id) => {
+            let (hide_muted, can_invite) = {
+                let state = view.backend.state();
+                (
+                    state.guild_hides_muted_channels(guild_id),
+                    super::invite_modal::can_invite_in_guild(&state, guild_id, view.selected_channel),
+                )
+            };
+            let can_manage = view.can_manage_guild_channels;
+            let separator = || div().mx_1().my_1().h(px(1.)).bg(theme.border);
+            let mut content = content.flx("ui.action-menu.channel-list-context-menu.menu-group").child(
+                row("channel-list-menu-hide-muted", "ui.action-menu.channel-list-context-menu.checkbox-item", l10n::tr("Hide muted channels"))
+                    .child(div().flex_none().size(px(16.)).children(
+                        hide_muted.then(|| Icon::new(AppIcon::Check).size(px(16.)).text_color(theme.brand)),
+                    ))
+                    .justify_between()
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.toggle_hide_muted_channels(guild_id, cx);
+                    })),
+            );
+            if can_manage {
+                content = content
+                    .child(separator())
+                    .child(
+                        row("channel-list-menu-create-channel", "ui.action-menu.channel-list-context-menu.menu-item.create-channel", l10n::tr("Create channel"))
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_create_channel(None, window, cx);
+                            })),
+                    )
+                    .child(
+                        row("channel-list-menu-create-category", "ui.action-menu.channel-list-context-menu.menu-item.create-category", l10n::tr("Create category"))
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_create_category(window, cx);
+                            })),
+                    );
+            }
+            if can_invite {
+                content = content.child(separator()).child(
+                    row("channel-list-menu-invite", "ui.action-menu.channel-list-context-menu.menu-item.invite-people", l10n::tr("Invite people"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_invite_members(guild_id, window, cx);
+                        })),
+                );
+            }
+            content
+        }
+        SidebarMenuKind::Category(category_id) => {
+            // TODO(backlog): collapse/expand, mark as read, mute and delete category rows.
+            content
+                .flx("ui.action-menu.category-context-menu.menu-group")
+                .child(
+                    row("category-menu-create-channel", "ui.action-menu.category-context-menu.create-channel", l10n::tr("Create channel"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_create_channel(Some(category_id), window, cx);
+                        })),
+                )
+                .child(
+                    row("category-menu-edit", "ui.action-menu.category-context-menu.edit-category", l10n::tr("Edit category"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_edit_channel(category_id, window, cx);
+                        })),
+                )
+        }
+        SidebarMenuKind::VoiceInput | SidebarMenuKind::VoiceOutput => {
+            let input = menu.kind == SidebarMenuKind::VoiceInput;
+            let (devices, selected, volume) = if input {
+                (
+                    view.audio_devices.input_devices.clone(),
+                    view.prefs.data.voice_input_device.clone(),
+                    view.prefs.data.voice_input_volume,
+                )
+            } else {
+                (
+                    view.audio_devices.output_devices.clone(),
+                    view.prefs.data.voice_output_device.clone(),
+                    view.prefs.data.voice_output_volume,
+                )
+            };
+            let mut content = content.flx(if input {
+                "voice.voice-settings-menus.voice-input-settings-menu.voice-device-settings-menu"
+            } else {
+                "voice.voice-settings-menus.voice-output-settings-menu.voice-device-settings-menu"
+            });
+            let heading = |label: String| div().px_2().pt_1().pb_1().text_xs().text_color(theme.muted_foreground).child(label);
+            let separator = || div().mx_1().my_1().h(px(1.)).bg(theme.border);
+            content = content.child(heading(l10n::tr(if input { "Input device" } else { "Output device" })));
+            // A saved device that is no longer plugged in still shows as the selection.
+            let mut options: Vec<(Option<String>, String)> = vec![(None, l10n::tr("Default"))];
+            options.extend(devices.iter().map(|name| (Some(name.clone()), name.clone())));
+            if let Some(name) = selected.as_ref().filter(|name| !devices.contains(name)) {
+                options.push((Some(name.clone()), name.clone()));
+            }
+            for (ix, (device, label)) in options.into_iter().enumerate() {
+                let is_selected = device == selected;
+                let id = format!("voice-menu-{}-device-{ix}", if input { "input" } else { "output" });
+                content = content.child(
+                    menu_row(id, label, theme)
+                        .when(is_selected, |d| d.text_color(theme.brand))
+                        .child(div().flex_none().size(px(16.)).children(
+                            is_selected.then(|| Icon::new(AppIcon::Check).size(px(16.)).text_color(theme.brand)),
+                        ))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            if input {
+                                view.settings_set_voice_input_device(device.clone(), cx);
+                            } else {
+                                view.settings_set_voice_output_device(device.clone(), cx);
+                            }
+                        })),
+                );
+            }
+            content = content
+                .child(separator())
+                .child(heading(format!("{} {volume}%", l10n::tr(if input { "Input volume" } else { "Output volume" }))))
+                .child(div().flex().flex_row().gap_1().px_2().pb_1().children([0u16, 50, 100, 150, 200].map(|pct| {
+                    div()
+                        .id(SharedString::from(format!("voice-menu-volume-{pct}")))
+                        .debug_selector(move || format!("voice-menu-volume-{pct}"))
+                        .role(Role::Button)
+                        .flex_1()
+                        .h(px(26.))
+                        .rounded(px(4.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .text_xs()
+                        .when(volume == pct, |d| d.bg(theme.control_hover_bg).text_color(theme.brand))
+                        .hover(|style| style.bg(theme.control_hover_bg))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if input {
+                                view.settings_set_voice_input_volume(pct, cx);
+                            } else {
+                                view.settings_set_voice_output_volume(pct, cx);
+                            }
+                        }))
+                        .child(format!("{pct}%"))
+                })))
+                .child(separator())
+                .child(
+                    row("voice-menu-settings", "voice.voice-settings-menus.voice-settings-menu-item", l10n::tr("Voice settings"))
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            open_settings_tab(view, SettingsTab::VoiceVideo, window, cx);
+                        })),
+                );
+            content
+        }
         SidebarMenuKind::Settings => {
             let mut content = content.flx("ui.action-menu.settings-context-menu.menu-group");
             for tab in SETTINGS_MENU_TABS {
@@ -233,6 +430,27 @@ pub(crate) fn render_context_menu(
         }
     };
     Some(overlay::popover(content, anchor, theme, dismiss))
+}
+
+/// A menu row with a dynamic id: the label on the left and room for a trailing icon.
+fn menu_row(id: String, label: String, theme: &Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let selector = id.clone();
+    div()
+        .id(SharedString::from(id))
+        .debug_selector(move || selector.clone())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .min_h(px(30.))
+        .px_2()
+        .py_1()
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.control_hover_bg))
+        .child(div().min_w_0().truncate().child(label))
 }
 
 fn open_settings_tab(view: &mut ClientView, tab: SettingsTab, window: &mut Window, cx: &mut Context<ClientView>) {

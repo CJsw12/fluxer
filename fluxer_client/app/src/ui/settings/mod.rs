@@ -469,7 +469,6 @@ pub struct SettingsModal {
     pub notif_push_timeout_mins: u8,
     pub notif_push_menu_open: bool,
     pub notif_mention_preference: u8,
-    pub notif_master_volume: u16,
     pub notif_all_sounds_expanded: bool,
     pub notif_per_sound_expanded: bool,
     pub notif_tts_enabled: bool,
@@ -580,7 +579,6 @@ impl ClientView {
             notif_push_timeout_mins: 10,
             notif_push_menu_open: false,
             notif_mention_preference: 0,
-            notif_master_volume: 100,
             notif_all_sounds_expanded: false,
             notif_per_sound_expanded: false,
             notif_tts_enabled: true,
@@ -1215,6 +1213,29 @@ impl ClientView {
         self.prefs.set_sounds(enabled);
         self.notifier.sounds_enabled = enabled;
         cx.notify();
+    }
+
+    /// Master volume of notification and voice sounds (0..=200 percent), kept across restarts.
+    pub(crate) fn settings_set_notification_volume(&mut self, volume: u16, cx: &mut Context<Self>) {
+        self.prefs.set_notification_volume(volume);
+        crate::notify::set_master_volume(self.prefs.data.notification_volume);
+        cx.notify();
+    }
+
+    /// One sound's switch in the notification settings, kept across restarts.
+    pub(crate) fn settings_set_sound_enabled(&mut self, id: &'static str, enabled: bool, cx: &mut Context<Self>) {
+        self.prefs.set_sound_enabled(id, enabled);
+        self.notifier.set_sound_enabled(id, enabled);
+        cx.notify();
+    }
+
+    /// "Preview sound": plays the sound at the master volume.
+    pub(crate) fn settings_preview_sound(&mut self, id: &str) {
+        match crate::notify::sound_for_setting_id(id) {
+            Some(sound) => self.notifier.preview(sound),
+            // TODO(backlog): the incoming call ring is not bundled, so there is nothing to preview yet.
+            None => tracing::debug!(id, "no bundled sound to preview"),
+        }
     }
 
     pub(crate) fn settings_set_autostart(&mut self, enabled: bool, cx: &mut Context<Self>) {

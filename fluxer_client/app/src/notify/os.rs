@@ -26,6 +26,15 @@ const STREAM_START_SOUND: &[u8] = include_bytes!("../../assets/sounds/stream-sta
 const STREAM_STOP_SOUND: &[u8] = include_bytes!("../../assets/sounds/stream-stop.mp3");
 const VIEWER_JOIN_SOUND: &[u8] = include_bytes!("../../assets/sounds/viewer-join.mp3");
 const VIEWER_LEAVE_SOUND: &[u8] = include_bytes!("../../assets/sounds/viewer-leave.mp3");
+/// Master volume of every played sound in percent (0..=200), set from the
+/// notification settings.
+static MASTER_VOLUME_PERCENT: AtomicU32 = AtomicU32::new(100);
+
+/// Sets the master volume applied to every sound played from now on.
+pub fn set_master_volume(percent: u16) {
+    MASTER_VOLUME_PERCENT.store(u32::from(percent.min(200)), Ordering::Relaxed);
+}
+
 /// Played sounds are cut off after this long (both are under 2 s).
 const MAX_SOUND: Duration = Duration::from_secs(3);
 
@@ -236,7 +245,8 @@ fn play_once(sound: Sound) -> anyhow::Result<()> {
     let length = source.total_duration().unwrap_or(MAX_SOUND).min(MAX_SOUND);
     let mut sink = DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
-    sink.mixer().add(source);
+    let gain = MASTER_VOLUME_PERCENT.load(Ordering::Relaxed) as f32 / 100.0;
+    sink.mixer().add(source.amplify(gain));
     std::thread::sleep(length + Duration::from_millis(150));
     Ok(())
 }

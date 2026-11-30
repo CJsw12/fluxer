@@ -32,6 +32,19 @@ pub const VOICE_CHANNEL_BITRATE_MAX: u32 = 384_000;
 pub const VOICE_CHANNEL_USER_LIMIT_MAX: u32 = 99;
 /// `VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT` (`LimitConstants.ts:20`).
 pub const VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT: u32 = 5;
+/// `VOICE_CHANNEL_CONNECTION_LIMIT_MIN` / `_MAX` (`VoiceSettings.tsx` slider 1..=100).
+pub const VOICE_CHANNEL_CONNECTION_LIMIT_MIN: u32 = 1;
+pub const VOICE_CHANNEL_CONNECTION_LIMIT_MAX: u32 = 100;
+
+/// One entry of `GET /channels/{id}/rtc-regions`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct RtcRegion {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub emoji: String,
+}
 
 /// Request body for `POST /guilds/{guild_id}/channels`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -82,6 +95,12 @@ pub struct GuildChannelPatch {
     /// Voice only, 0 = unlimited (`0..=VOICE_CHANNEL_USER_LIMIT_MAX`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_limit: Option<u32>,
+    /// Voice only, per member across devices (`1..=VOICE_CHANNEL_CONNECTION_LIMIT_MAX`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_connection_limit: Option<u32>,
+    /// Voice only; `Some(None)` sends `"rtc_region": null` (automatic).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtc_region: Option<Option<String>>,
 }
 
 impl GuildChannelPatch {
@@ -95,6 +114,8 @@ impl GuildChannelPatch {
             && self.rate_limit_per_user.is_none()
             && self.bitrate.is_none()
             && self.user_limit.is_none()
+            && self.voice_connection_limit.is_none()
+            && self.rtc_region.is_none()
     }
 }
 
@@ -166,6 +187,16 @@ pub fn validate_guild_channel_patch(patch: &GuildChannelPatch) -> Result<(), Res
         && limit > VOICE_CHANNEL_USER_LIMIT_MAX
     {
         return Err(RestError::InvalidArgument("user_limit"));
+    }
+    if let Some(limit) = patch.voice_connection_limit
+        && !(VOICE_CHANNEL_CONNECTION_LIMIT_MIN..=VOICE_CHANNEL_CONNECTION_LIMIT_MAX).contains(&limit)
+    {
+        return Err(RestError::InvalidArgument("voice_connection_limit"));
+    }
+    if let Some(Some(region)) = &patch.rtc_region
+        && region.trim().is_empty()
+    {
+        return Err(RestError::InvalidArgument("rtc_region"));
     }
     Ok(())
 }
@@ -312,6 +343,14 @@ impl RestClient {
         let body = serde_json::to_value(&normalized).map_err(|err| RestError::Decode(err.to_string()))?;
         let path = format!("/channels/{channel_id}");
         self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await
+    }
+
+    /// `GET /channels/{channel_id}/rtc-regions`: regions selectable for a voice channel.
+    pub async fn get_channel_rtc_regions(&self, channel_id: &str) -> Result<Vec<RtcRegion>, RestError> {
+        check_snowflake(channel_id, "channel_id")?;
+        let path = format!("/channels/{channel_id}/rtc-regions");
+        let body = self.request(Method::GET, &path, &[], None, Auth::Required).await?;
+        serde_json::from_value(body).map_err(|err| RestError::Decode(err.to_string()))
     }
 
     /// `DELETE /channels/{channel_id}` (204): deletes a guild channel or category.

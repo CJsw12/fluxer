@@ -329,6 +329,12 @@ pub struct Channel {
     /// Voice channel participant cap, 0 = unlimited (`GUILD_VOICE` only).
     #[serde(default)]
     pub user_limit: Option<u32>,
+    /// Per-member connection cap across devices (`GUILD_VOICE` only, 1..=100).
+    #[serde(default)]
+    pub voice_connection_limit: Option<u32>,
+    /// Pinned RTC region id, `None` = automatic (`GUILD_VOICE` only).
+    #[serde(default)]
+    pub rtc_region: Option<String>,
 }
 
 /// Guild member (`GuildMemberSchemas.ts`), subset.

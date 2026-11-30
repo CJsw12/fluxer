@@ -104,6 +104,25 @@ impl Backend {
         });
     }
 
+    /// `GET /channels/{channel_id}/rtc-regions` for the voice region picker.
+    pub fn load_rtc_regions(&self, channel_id: Snowflake) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let regions = match rest.get_channel_rtc_regions(&channel_id.to_string()).await {
+                Ok(list) => list
+                    .into_iter()
+                    .map(|r| {
+                        let label = if r.emoji.is_empty() { r.name } else { format!("{} {}", r.emoji, r.name) };
+                        (r.id, label)
+                    })
+                    .collect(),
+                Err(_) => Vec::new(),
+            };
+            let _ = events.send(UiEvent::RtcRegionsLoaded { channel_id, regions });
+        });
+    }
+
     /// `DELETE /channels/{channel_id}`, echoing `seq`.
     pub fn delete_guild_channel(&self, seq: u64, channel_id: Snowflake) {
         #[cfg(test)]

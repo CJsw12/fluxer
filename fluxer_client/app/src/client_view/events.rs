@@ -233,6 +233,7 @@ impl ClientView {
                         }
                     }
                 }
+                UiEvent::RtcRegionsLoaded { channel_id, regions } => self.finish_rtc_regions(channel_id, regions, cx),
                 UiEvent::ChannelUpdated { seq, error, .. } => {
                     if !matches!(&self.overlay, Overlay::EditChannel(m) if m.seq == seq) {
                         if self.channel_mgmt_seq == seq && let Some(error) = error {

@@ -46,7 +46,7 @@ pub use api::{
     ReactionUsersQuery, SavedMessagesQuery, SendMessageRequest, THREAD_AUTO_ARCHIVE_DURATIONS,
     TYPING_IMMEDIATE_SEND_IDLE, TYPING_SEND_DELAY, TYPING_THROTTLE, TypingCooldown, TypingPlan,
     TypingThrottle, UserSettingsPatch, VOICE_CHANNEL_BITRATE_DEFAULT, VOICE_CHANNEL_BITRATE_MAX,
-    VOICE_CHANNEL_BITRATE_MIN, VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, VOICE_CHANNEL_USER_LIMIT_MAX, encode_uri_component, normalize_audit_log_reason,
+    VOICE_CHANNEL_BITRATE_MIN, VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, VOICE_CHANNEL_CONNECTION_LIMIT_MAX, VOICE_CHANNEL_CONNECTION_LIMIT_MIN, VOICE_CHANNEL_USER_LIMIT_MAX, encode_uri_component, normalize_audit_log_reason,
     parse_message_search_response, parse_user_tag, validate_audit_log_reason, validate_ban_request,
     validate_create_guild_channel, validate_guild_channel_patch, validate_member_patch,
     validate_search_request, validate_thread_name,

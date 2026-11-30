@@ -501,6 +501,8 @@ fn edit_channel_dirty_patch_topic_clear_and_row_propagation(cx: &mut TestAppCont
                 rate_limit_per_user: Some(300),
                 bitrate: None,
                 user_limit: None,
+                voice_connection_limit: None,
+                rtc_region: None,
             },
         }]
     );
@@ -1103,6 +1105,94 @@ fn edit_voice_channel_sends_bitrate_and_user_limit_in_dirty_patch(cx: &mut TestA
             patch: GuildChannelPatch { bitrate: Some(96_000), user_limit: Some(1), ..Default::default() },
         }]
     );
+}
+
+#[gpui_kit::test]
+fn edit_voice_channel_connection_limit_and_region_patch_only_when_changed(cx: &mut TestAppContext) {
+    let (_rt, backend, view, cx) = open_guild(cx, OWNER, bits::MANAGE_CHANNELS, 0);
+    let edit = cx.debug_bounds("edit-channel-13").expect("voice row edit button").center();
+    cx.simulate_click(edit, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    // Missing fields on the channel fall back to the official defaults: limit 5, automatic region.
+    assert!(view.read_with(cx, |v, _| matches!(
+        &v.overlay,
+        Overlay::EditChannel(m) if m.connection_limit == 5 && m.region.is_none()
+    )));
+    view.update(cx, |v, cx| {
+        v.finish_rtc_regions(VOICE, vec![("eu".into(), "EU".into()), ("us".into(), "US".into())], cx);
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("edit-channel-region-auto").is_some());
+    assert!(cx.debug_bounds("edit-channel-region-eu").is_some());
+    // Bounds clamp to 1..=100.
+    view.update(cx, |v, cx| v.set_edit_channel_connection_limit(0, cx));
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EditChannel(m) if m.connection_limit == 1)));
+    view.update(cx, |v, cx| v.set_edit_channel_connection_limit(500, cx));
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EditChannel(m) if m.connection_limit == 100)));
+    view.update(cx, |v, cx| {
+        v.set_edit_channel_connection_limit(7, cx);
+        v.set_edit_channel_region(Some("eu".into()), cx);
+    });
+    let patch = view.read_with(cx, |v, cx| match &v.overlay {
+        Overlay::EditChannel(m) => m.build_patch(cx),
+        _ => panic!("expected EditChannel"),
+    });
+    assert_eq!(patch.voice_connection_limit, Some(7));
+    assert_eq!(patch.rtc_region, Some(Some("eu".to_owned())));
+    // Back to automatic sends an explicit null; back to the original values sends nothing.
+    view.update(cx, |v, cx| v.set_edit_channel_region(None, cx));
+    let patch = view.read_with(cx, |v, cx| match &v.overlay {
+        Overlay::EditChannel(m) => m.build_patch(cx),
+        _ => panic!("expected EditChannel"),
+    });
+    assert_eq!(patch.rtc_region, None);
+    view.update(cx, |v, cx| v.set_edit_channel_connection_limit(5, cx));
+    assert!(view.read_with(cx, |v, cx| match &v.overlay {
+        Overlay::EditChannel(m) => m.build_patch(cx).is_empty(),
+        _ => false,
+    }));
+    // A pinned region missing from the loaded list falls back to automatic.
+    view.update(cx, |v, cx| {
+        v.set_edit_channel_region(Some("gone".into()), cx);
+        v.finish_rtc_regions(VOICE, vec![("eu".into(), "EU".into())], cx);
+    });
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EditChannel(m) if m.region.is_none())));
+    drop(backend);
+}
+
+#[test]
+fn guild_channel_patch_connection_limit_and_region_serialize_and_validate() {
+    use fluxer_client_core::rest::{RestError, validate_guild_channel_patch};
+    // Automatic region is an explicit null; a pinned one is the id string.
+    let auto = GuildChannelPatch { rtc_region: Some(None), voice_connection_limit: Some(5), ..Default::default() };
+    assert_eq!(serde_json::to_value(&auto).unwrap(), json!({ "voice_connection_limit": 5, "rtc_region": null }));
+    assert!(validate_guild_channel_patch(&auto).is_ok());
+    let pinned = GuildChannelPatch { rtc_region: Some(Some("eu-west".into())), ..Default::default() };
+    assert_eq!(serde_json::to_value(&pinned).unwrap(), json!({ "rtc_region": "eu-west" }));
+    assert!(!pinned.is_empty());
+    // Connection limit bounds: 1 and 100 pass, 0 and 101 fail.
+    for ok in [1, 100] {
+        let p = GuildChannelPatch { voice_connection_limit: Some(ok), ..Default::default() };
+        assert!(validate_guild_channel_patch(&p).is_ok(), "{ok}");
+    }
+    for bad in [0, 101] {
+        let p = GuildChannelPatch { voice_connection_limit: Some(bad), ..Default::default() };
+        assert!(matches!(validate_guild_channel_patch(&p), Err(RestError::InvalidArgument("voice_connection_limit"))), "{bad}");
+    }
+    let blank = GuildChannelPatch { rtc_region: Some(Some(" ".into())), ..Default::default() };
+    assert!(matches!(validate_guild_channel_patch(&blank), Err(RestError::InvalidArgument("rtc_region"))));
+}
+
+#[test]
+fn channel_decodes_connection_limit_and_region() {
+    let ch: fluxer_client_core::state::Channel = serde_json::from_value(
+        json!({ "id": "7", "type": 2, "voice_connection_limit": 12, "rtc_region": "eu-west" }),
+    )
+    .unwrap();
+    assert_eq!((ch.voice_connection_limit, ch.rtc_region.as_deref()), (Some(12), Some("eu-west")));
+    let plain: fluxer_client_core::state::Channel = serde_json::from_value(json!({ "id": "8", "type": 2 })).unwrap();
+    assert_eq!((plain.voice_connection_limit, plain.rtc_region), (None, None));
 }
 
 #[test]

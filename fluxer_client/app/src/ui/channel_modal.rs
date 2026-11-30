@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use fluxer_client_core::rest::{
     CreateGuildChannelRequest, GuildChannelPatch, MAX_CHANNEL_NAME_UTF16, MAX_CHANNEL_TOPIC_UTF16, RestError,
-    VOICE_CHANNEL_BITRATE_DEFAULT, VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, validate_create_guild_channel,
+    VOICE_CHANNEL_BITRATE_DEFAULT, VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, VOICE_CHANNEL_CONNECTION_LIMIT_MAX,
+    VOICE_CHANNEL_CONNECTION_LIMIT_MIN, validate_create_guild_channel,
     VOICE_CHANNEL_USER_LIMIT_MAX, validate_guild_channel_patch,
 };
 use fluxer_client_core::state::VOICE_BITRATE_MAX_STANDARD;
@@ -106,6 +107,13 @@ pub struct EditChannelModal {
     pub max_bitrate_kbps: u32,
     pub bitrate_kbps: u32,
     pub user_limit: u32,
+    /// Voice channels only: per-member connection cap (1..=100) and pinned RTC region (`None` = automatic).
+    pub original_connection_limit: u32,
+    pub connection_limit: u32,
+    pub original_region: Option<String>,
+    pub region: Option<String>,
+    /// `(id, label)` from `GET /channels/{id}/rtc-regions`; empty until loaded or when it failed.
+    pub regions: Vec<(String, String)>,
     pub can_manage_root: bool,
     pub can_manage_permissions: bool,
     pub can_change_parent: bool,
@@ -182,6 +190,9 @@ impl EditChannelModal {
         let bitrate_patch = (is_voice && self.bitrate_kbps != self.original_bitrate_kbps)
             .then(|| self.bitrate_kbps.min(self.max_bitrate_kbps) * 1000);
         let user_limit_patch = (is_voice && self.user_limit != self.original_user_limit).then_some(self.user_limit);
+        let connection_limit_patch = (is_voice && self.connection_limit != self.original_connection_limit)
+            .then(|| self.connection_limit.clamp(VOICE_CHANNEL_CONNECTION_LIMIT_MIN, VOICE_CHANNEL_CONNECTION_LIMIT_MAX));
+        let region_patch = (is_voice && self.region != self.original_region).then(|| self.region.clone());
         let slowmode_patch = (matches!(
             self.original_kind,
             ChannelKind::GuildText | ChannelKind::GuildAnnouncement
@@ -197,7 +208,21 @@ impl EditChannelModal {
             rate_limit_per_user: slowmode_patch,
             bitrate: bitrate_patch,
             user_limit: user_limit_patch,
+            voice_connection_limit: connection_limit_patch,
+            rtc_region: region_patch,
         }
+    }
+
+    /// Applies a loaded region list; a pinned region missing from the list falls back to
+    /// automatic (official `ChannelOverviewTab` resets unknown values to `null`).
+    pub fn set_regions(&mut self, regions: Vec<(String, String)>) {
+        if let Some(current) = &self.region
+            && !regions.iter().any(|(id, _)| id == current)
+        {
+            self.region = None;
+            self.original_region = None;
+        }
+        self.regions = regions;
     }
 }
 
@@ -545,6 +570,19 @@ impl ClientView {
 
         let can_change_parent =
             !kind.is_category() && (!categories.is_empty() || (can_manage_root && parent_id.is_some()));
+        let (connection_limit, region) = {
+            let state = self.backend.state();
+            let ch = state.channels.get(&channel_id);
+            (
+                ch.and_then(|c| c.voice_connection_limit)
+                    .unwrap_or(VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT)
+                    .clamp(VOICE_CHANNEL_CONNECTION_LIMIT_MIN, VOICE_CHANNEL_CONNECTION_LIMIT_MAX),
+                ch.and_then(|c| c.rtc_region.clone()).filter(|r| !r.is_empty()),
+            )
+        };
+        if kind == ChannelKind::GuildVoice {
+            self.backend.load_rtc_regions(channel_id);
+        }
 
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
@@ -629,6 +667,11 @@ impl ClientView {
             max_bitrate_kbps,
             bitrate_kbps,
             user_limit,
+            original_connection_limit: connection_limit,
+            connection_limit,
+            original_region: region.clone(),
+            region,
+            regions: Vec::new(),
             can_manage_root,
             can_manage_permissions,
             can_change_parent,
@@ -702,6 +745,35 @@ impl ClientView {
         modal.user_limit = limit.min(VOICE_CHANNEL_USER_LIMIT_MAX);
         modal.error = None;
         cx.notify();
+    }
+
+    pub(crate) fn set_edit_channel_connection_limit(&mut self, limit: u32, cx: &mut Context<Self>) {
+        let Overlay::EditChannel(modal) = &mut self.overlay else { return };
+        if modal.submitting || modal.original_kind != ChannelKind::GuildVoice {
+            return;
+        }
+        modal.connection_limit = limit.clamp(VOICE_CHANNEL_CONNECTION_LIMIT_MIN, VOICE_CHANNEL_CONNECTION_LIMIT_MAX);
+        modal.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn set_edit_channel_region(&mut self, region: Option<String>, cx: &mut Context<Self>) {
+        let Overlay::EditChannel(modal) = &mut self.overlay else { return };
+        if modal.submitting || modal.original_kind != ChannelKind::GuildVoice {
+            return;
+        }
+        modal.region = region;
+        modal.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn finish_rtc_regions(&mut self, channel_id: Snowflake, regions: Vec<(String, String)>, cx: &mut Context<Self>) {
+        if let Overlay::EditChannel(modal) = &mut self.overlay
+            && modal.channel_id == channel_id
+        {
+            modal.set_regions(regions);
+            cx.notify();
+        }
     }
 
     pub(crate) fn set_edit_channel_parent(&mut self, parent_id: Option<Snowflake>, cx: &mut Context<Self>) {
@@ -1240,6 +1312,73 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
         )
     });
 
+    let connection_limit_section = is_voice_channel.then(|| {
+        let limit = modal.connection_limit.clamp(VOICE_CHANNEL_CONNECTION_LIMIT_MIN, VOICE_CHANNEL_CONNECTION_LIMIT_MAX) as u16;
+        let shown = if limit == 1 { String::new() } else { format!("{limit}") };
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(voice_slider_row(
+                "Connection limit",
+                shown,
+                (u32::from(limit) != VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT).then_some((
+                    "edit-channel-connection-limit-reset",
+                    SettingsEffect::EditChannelConnectionLimitChanged(VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT as u16),
+                )),
+                SettingsSlider {
+                    id: "edit-channel-connection-limit",
+                    label: l10n::tr("Connection limit"),
+                    value: limit,
+                    range: VOICE_CHANNEL_CONNECTION_LIMIT_MIN as u16..=VOICE_CHANNEL_CONNECTION_LIMIT_MAX as u16,
+                    marks: (&[1u16, 25, 50, 75, 100][..]).into(),
+                    mark_suffix: "",
+                    highlight_mark: None,
+                    live: true,
+                    step: 1,
+                    theme: theme.clone(),
+                    view: cx.entity().downgrade(),
+                    effect: SettingsEffect::EditChannelConnectionLimitChanged,
+                },
+                theme,
+                cx,
+            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(l10n::tr("Per member, across all devices.")),
+            )
+    });
+    let region_section = is_voice_channel.then(|| {
+        let mut row = div().flex().flex_row().flex_wrap().gap_1();
+        row = row.child(
+            div().debug_selector(|| "edit-channel-region-auto".to_owned()).child(
+                Button::new("edit-channel-region-auto")
+                    .ghost()
+                    .small()
+                    .selected(modal.region.is_none())
+                    .label(l10n::tr("Automatic"))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_edit_channel_region(None, cx))),
+            ),
+        );
+        for (idx, (id, label)) in modal.regions.iter().enumerate() {
+            let sel = format!("edit-channel-region-{id}");
+            let id = id.clone();
+            row = row.child(
+                div().debug_selector(move || sel.clone()).child(
+                    Button::new(("edit-channel-region", idx as u64))
+                        .ghost()
+                        .small()
+                        .selected(modal.region.as_deref() == Some(id.as_str()))
+                        .label(label.clone())
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_edit_channel_region(Some(id.clone()), cx))),
+                ),
+            );
+        }
+        div().flex().flex_col().gap_1().child(section_label(l10n::tr("Region"), theme)).child(row)
+    });
+
     let parent_section = if modal.can_change_parent {
         let mut row = div().flex().flex_row().flex_wrap().gap_1();
         if modal.can_manage_root || modal.original_parent_id.is_none() {
@@ -1527,7 +1666,7 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
             first = false;
             card = card.child(sec);
         }
-        for sec in [bitrate_section, user_limit_section].into_iter().flatten() {
+        for sec in [bitrate_section, user_limit_section, connection_limit_section, region_section].into_iter().flatten() {
             if !first {
                 card = card.child(div().h(px(1.)).bg(theme.border));
             }

@@ -77,6 +77,8 @@ pub enum UiEvent {
     GroupDmLeft { channel_id: Snowflake, error: Option<String> },
     /// `POST /guilds/{guild_id}/channels` finished (`Ok(channel_id)`).
     ChannelCreated { seq: u64, guild_id: Snowflake, result: Result<Snowflake, String> },
+    /// `GET /channels/{channel_id}/rtc-regions` finished (empty on failure).
+    RtcRegionsLoaded { channel_id: Snowflake, regions: Vec<(String, String)> },
     /// `PATCH /channels/{channel_id}` finished.
     ChannelUpdated { seq: u64, channel_id: Snowflake, error: Option<String> },
     /// `DELETE /channels/{channel_id}` finished for a guild channel or category.

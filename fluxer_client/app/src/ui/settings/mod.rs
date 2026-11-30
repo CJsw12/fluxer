@@ -1094,6 +1094,9 @@ impl ClientView {
             SettingsEffect::EditChannelUserLimitChanged(limit) => {
                 self.set_edit_channel_user_limit(u32::from(limit), cx)
             }
+            SettingsEffect::EditChannelConnectionLimitChanged(limit) => {
+                self.set_edit_channel_connection_limit(u32::from(limit), cx)
+            }
             SettingsEffect::VoiceUserVolumeChanged(volume) => {
                 if let Some(menu) = &self.voice_context_menu
                     && let crate::ui::voice_panel::VoiceMenuKind::ParticipantTile(user_id)

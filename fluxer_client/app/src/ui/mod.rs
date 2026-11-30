@@ -8,6 +8,7 @@ pub mod channel_list;
 pub mod channel_modal;
 pub mod connection_notice;
 pub mod stream_hover;
+pub(crate) mod stream_preview_cache;
 pub mod channel_popouts;
 pub mod composer;
 pub mod create_thread_modal;

@@ -108,7 +108,9 @@ pub(crate) fn new_stream_preview_card(
     app: &mut App,
 ) -> Entity<StreamPreviewCard> {
     let StreamPreviewTarget { guild, channel, connection, track, watching, backend } = target;
-    let result = backend.fetch_stream_preview(guild, channel, connection);
+    // A preview younger than 60 s is reused instead of another REST fetch and JPEG decode.
+    let cached = super::stream_preview_cache::cached_preview(&connection);
+    let result = cached.is_none().then(|| backend.fetch_stream_preview(guild, channel, connection.clone()));
     let theme = *theme;
     app.new(|cx: &mut Context<StreamPreviewCard>| {
         cx.on_release(|this, cx| {
@@ -117,8 +119,13 @@ pub(crate) fn new_stream_preview_card(
             }
         })
         .detach();
+        let loading = result.is_some();
         let task = cx.spawn(async move |this, cx| {
+            let Some(result) = result else { return };
             let image = result.await.ok().flatten();
+            if let Some(image) = &image {
+                super::stream_preview_cache::store_preview(&connection, image.clone());
+            }
             let _ = this.update(cx, |card, cx| {
                 card.image = image;
                 card.loading = false;
@@ -130,8 +137,8 @@ pub(crate) fn new_stream_preview_card(
             view,
             track,
             watching,
-            image: None,
-            loading: true,
+            image: cached,
+            loading,
             bounds,
             close_on_watch,
             _task: task,

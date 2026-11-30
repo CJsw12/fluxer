@@ -161,7 +161,14 @@ impl ClientView {
         let user_id = member.user_id;
         if hovered {
             self.stream_hover.row_user = Some(user_id);
-            self.stream_hover.close_task = None;
+            let other_open = self.stream_hover.open_member.as_ref().is_some_and(|open| open.user_id != user_id);
+            if other_open {
+                // Moving to another row: the old card closes 150 ms after the pointer left its
+                // safe polygon instead of lingering through this row's 200 ms open delay.
+                self.stream_hover_pointer_moved(window.mouse_position(), cx);
+            } else {
+                self.stream_hover.close_task = None;
+            }
             if self.stream_hover.open_member.as_ref().is_some_and(|open| open.user_id == user_id) {
                 return;
             }
@@ -219,9 +226,15 @@ impl ClientView {
     /// Re-evaluates an open card against the pointer: inside the safe polygon keeps it open,
     /// outside starts the 150 ms close timer.
     pub(crate) fn stream_hover_pointer_moved(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(user_id) = self.stream_hover.open_member.as_ref().map(|m| m.user_id) else {
+        let Some(member) = self.stream_hover.open_member.clone() else {
             return;
         };
+        // The stream ended (or became unpreviewable) while the card was open.
+        if stream_preview_target(self, &member).is_none() {
+            self.close_stream_hover(cx);
+            return;
+        }
+        let user_id = member.user_id;
         let row = row_bounds(user_id);
         let card = self.stream_hover.card_bounds.get();
         let inside_row = row.is_some_and(|row| row.contains(&pos));

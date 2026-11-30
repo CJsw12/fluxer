@@ -88,8 +88,9 @@ pub fn render_with(
             .debug_selector(|| "composer-gif".to_owned())
             .flx("channel.textarea.textarea-buttons.textarea-button.expression-picker-toggle--2")
             .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
-                set_composer_tip(2, *hovered);
-                cx.notify();
+                if set_composer_tip(2, *hovered) {
+                    cx.notify();
+                }
             }))
             .child(crate::ui::channel_popouts::track_trigger("composer-gif-btn"))
             .child(
@@ -116,8 +117,9 @@ pub fn render_with(
             .debug_selector(|| "composer-sticker".to_owned())
             .flx("channel.textarea.textarea-buttons.textarea-button.expression-picker-toggle--3")
             .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
-                set_composer_tip(3, *hovered);
-                cx.notify();
+                if set_composer_tip(3, *hovered) {
+                    cx.notify();
+                }
             }))
             .child(crate::ui::channel_popouts::track_trigger("composer-sticker-btn"))
             .child(
@@ -144,8 +146,9 @@ pub fn render_with(
             .debug_selector(|| "composer-emoji".to_owned())
             .flx("channel.textarea.textarea-buttons.textarea-button.expression-picker-toggle--4")
             .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
-                set_composer_tip(4, *hovered);
-                cx.notify();
+                if set_composer_tip(4, *hovered) {
+                    cx.notify();
+                }
             }))
             .child(crate::ui::channel_popouts::track_trigger("composer-emoji-btn"))
             .child(
@@ -832,11 +835,12 @@ mod tests {
 /// Window-wide singleton because the composer owns no hover state of its own.
 static COMPOSER_TIP: AtomicU8 = AtomicU8::new(0);
 
-fn set_composer_tip(idx: u8, hovered: bool) {
+/// Returns whether the shown tooltip changed, so callers notify only then.
+fn set_composer_tip(idx: u8, hovered: bool) -> bool {
     if hovered {
-        COMPOSER_TIP.store(idx, Ordering::Relaxed);
+        COMPOSER_TIP.swap(idx, Ordering::Relaxed) != idx
     } else {
-        let _ = COMPOSER_TIP.compare_exchange(idx, 0, Ordering::Relaxed, Ordering::Relaxed);
+        COMPOSER_TIP.compare_exchange(idx, 0, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     }
 }
 

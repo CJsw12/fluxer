@@ -1139,3 +1139,33 @@ fn push_to_talk_gate_follows_key_hold_and_release_delay(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.ptt_held));
 }
+
+/// The system-wide hook feeds the same gate: Down opens it, Up closes it after the delay,
+/// and nothing happens outside push-to-talk mode.
+#[gpui_kit::test]
+fn global_ptt_events_drive_the_same_gate(cx: &mut TestAppContext) {
+    use crate::global_ptt::PttEvent;
+    let rt = runtime();
+    let (backend, events) = backend(&rt);
+    let (view, cx) = open(cx, backend, events);
+    view.update(cx, |v, _| {
+        v.prefs.data.voice_ptt_release_delay_ms = 200;
+        v.prefs.data.voice_push_to_talk = false;
+    });
+    view.update(cx, |v, cx| v.handle_global_ptt(PttEvent::Down, cx));
+    assert!(!view.read_with(cx, |v, _| v.ptt_held), "voice activity mode ignores the hook");
+
+    view.update(cx, |v, _| {
+        v.prefs.data.voice_push_to_talk = true;
+        v.sync_ptt_gate();
+    });
+    view.update(cx, |v, cx| v.handle_global_ptt(PttEvent::Down, cx));
+    assert!(view.read_with(cx, |v, _| v.ptt_held));
+    view.update(cx, |v, cx| v.handle_global_ptt(PttEvent::Up, cx));
+    cx.executor().advance_clock(std::time::Duration::from_millis(100));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.ptt_held), "closes only after the release delay");
+    cx.executor().advance_clock(std::time::Duration::from_millis(150));
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.ptt_held));
+}

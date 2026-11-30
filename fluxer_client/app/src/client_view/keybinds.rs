@@ -235,7 +235,8 @@ impl ClientView {
     }
 
     /// Push-to-talk key down (also fires on key repeat): opens the mic gate while the key is held.
-    /// Works while the app window has focus; a system-wide key hook is parked (TODO(backlog)).
+    /// The window-focus path; outside the window `global_ptt` reports the same key through
+    /// `handle_global_ptt`.
     pub(crate) fn trigger_voice_push_to_talk(&mut self, _cx: &mut Context<Self>) {
         self.open_ptt_gate();
     }
@@ -253,6 +254,35 @@ impl ClientView {
             self._ptt_release_task = None;
         }
         self.backend.set_voice_ptt_gate(gate);
+        // System-wide key hook only while push-to-talk is the input mode.
+        crate::global_ptt::configure(
+            self.prefs.data.voice_push_to_talk.then(|| crate::global_ptt::bindings_from_prefs(&self.prefs.data)),
+        );
+    }
+
+    /// Starts draining key events from the system-wide hook (once).
+    #[cfg(not(test))]
+    pub(crate) fn start_global_ptt_listener(&mut self, cx: &mut Context<Self>) {
+        use futures::StreamExt as _;
+        if self._global_ptt_task.is_some() {
+            return;
+        }
+        let mut events = crate::global_ptt::take_events();
+        self._global_ptt_task = Some(cx.spawn(async move |this, cx| {
+            while let Some(event) = events.next().await {
+                if this.update(cx, |view, cx| view.handle_global_ptt(event, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Key transition reported by the system-wide hook while another window has focus.
+    pub(crate) fn handle_global_ptt(&mut self, event: crate::global_ptt::PttEvent, cx: &mut Context<Self>) {
+        match event {
+            crate::global_ptt::PttEvent::Down => self.open_ptt_gate(),
+            crate::global_ptt::PttEvent::Up => self.schedule_ptt_release(cx),
+        }
     }
 
     fn open_ptt_gate(&mut self) {
@@ -283,6 +313,13 @@ impl ClientView {
             })
         });
         if !is_ptt_key {
+            return;
+        }
+        self.schedule_ptt_release(cx);
+    }
+
+    fn schedule_ptt_release(&mut self, cx: &mut Context<Self>) {
+        if !self.ptt_held || !self.prefs.data.voice_push_to_talk {
             return;
         }
         let generation = self.ptt_release_generation;

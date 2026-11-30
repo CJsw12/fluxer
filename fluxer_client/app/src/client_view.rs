@@ -411,6 +411,7 @@ pub struct ClientView {
     pub(crate) ptt_held: bool,
     ptt_release_generation: u64,
     _ptt_release_task: Option<Task<()>>,
+    _global_ptt_task: Option<Task<()>>,
     /// Captured external URLs opened via `launch_external_url` in headless tests.
     #[cfg(test)]
     pub(crate) opened_urls: Vec<String>,
@@ -680,6 +681,7 @@ impl ClientView {
             ptt_held: false,
             ptt_release_generation: 0,
             _ptt_release_task: None,
+            _global_ptt_task: None,
             #[cfg(test)]
             opened_urls: Vec::new(),
             _subscriptions: subscriptions,
@@ -711,6 +713,8 @@ impl ClientView {
         }
         self.prefs = prefs;
         self.sync_ptt_gate();
+        #[cfg(not(test))]
+        self.start_global_ptt_listener(cx);
         #[cfg(not(test))]
         self.start_auto_update_checks(cx);
         self.sidebar_width = self.prefs.data.sidebar_width as f32;

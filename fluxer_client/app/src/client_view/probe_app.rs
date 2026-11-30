@@ -228,6 +228,20 @@ impl ClientView {
                 cx.notify();
                 json!({"ok": true})
             }
+            "gdm_pick" => {
+                // Create-group-DM modal: picks `user_id` (same handler as a row click); `submit` presses Create.
+                let Some(uid) = args.get("user_id").and_then(Value::as_str).and_then(Snowflake::parse) else {
+                    return json!({"ok": false, "error": "user_id missing"});
+                };
+                if !matches!(self.overlay, Overlay::CreateGroupDm(_)) {
+                    return json!({"ok": false, "error": "create group DM modal is not open"});
+                }
+                self.toggle_group_dm_pick(uid, cx);
+                if args.get("submit").and_then(Value::as_bool).unwrap_or(false) {
+                    self.submit_create_group_dm(cx);
+                }
+                json!({"ok": true})
+            }
             "modal_submit" => {
                 match self.overlay {
                     Overlay::CreateChannel(_) => self.submit_create_channel(cx),
@@ -299,6 +313,14 @@ impl ClientView {
                 if let Some(mode) = args.get("mode").and_then(Value::as_bool) {
                     self.apply_settings_effect(crate::settings_model::SettingsEffect::VoicePushToTalkChanged(mode), window, cx);
                 }
+                if let Some(combo) = args.get("combo").and_then(Value::as_str) {
+                    // Test aid: replaces the push-to-talk keybind (`""` removes it) so the global hook gets a binding.
+                    self.prefs.remove_custom_keybinds_for_action("voice_push_to_talk");
+                    if !combo.is_empty() {
+                        self.prefs.add_custom_keybind(Some("voice_push_to_talk".to_owned()), combo.to_owned());
+                    }
+                    self.sync_ptt_gate();
+                }
                 if let Some(held) = args.get("held").and_then(Value::as_bool) {
                     if held {
                         self.trigger_voice_push_to_talk(cx);
@@ -307,7 +329,7 @@ impl ClientView {
                         self.sync_ptt_gate();
                     }
                 }
-                json!({"ok": true, "mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held})
+                json!({"ok": true, "mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held, "global_hook": crate::global_ptt::is_installed()})
             }
             "focus" => {
                 // `on: true/false` pins the notification focus state, `on: null` releases the pin.

@@ -9,8 +9,14 @@ const PLATFORM: &str = std::env::consts::OS;
 
 // Generate outside the repo: openssl genpkey -algorithm ED25519 -out <key.pem>.
 // Export with openssl pkey -in <key.pem> -pubout -outform DER. Encode the last
-// 32 bytes of that SPKI DER in base64 and replace None with Some("...").
-const UPDATE_PUBLIC_KEY: Option<&str> = None;
+// 32 bytes of that SPKI DER in base64 and pass it at build time through the
+// FLUXER_UPDATE_PUBLIC_KEY environment variable (scripts/package_fluxer_client.ps1
+// forwards it to cargo). Unset or blank means updates cannot be verified.
+const UPDATE_PUBLIC_KEY: Option<&str> = option_env!("FLUXER_UPDATE_PUBLIC_KEY");
+
+fn configured_key(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|key| !key.is_empty())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub(crate) struct SignedManifest {
@@ -30,7 +36,11 @@ impl SignedManifest {
     }
 
     pub(crate) fn verify(&self) -> Result<()> {
-        let key = UPDATE_PUBLIC_KEY.context("No update signing public key is configured")?;
+        self.verify_with_embedded_key(UPDATE_PUBLIC_KEY)
+    }
+
+    fn verify_with_embedded_key(&self, raw: Option<&str>) -> Result<()> {
+        let key = configured_key(raw).context("No update signing public key is configured")?;
         let key = STANDARD
             .decode(key)
             .context("Invalid embedded update public key")?;
@@ -118,4 +128,25 @@ fn rejects_forged_signature_and_modified_manifest() {
     modified = good;
     modified.platform = "other".into();
     assert!(modified.verify_with_key(public).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn embedded_public_key_unset_blank_and_configured_paths() {
+    use ring::signature::KeyPair as _;
+    let key = test_key();
+    let manifest = SignedManifest::signed("0.2.0", &"ab".repeat(32), &key);
+
+    for raw in [None, Some(""), Some("  \n")] {
+        let err = manifest.verify_with_embedded_key(raw).unwrap_err().to_string();
+        assert!(err.contains("No update signing public key is configured"), "{err}");
+    }
+    let bad = manifest.verify_with_embedded_key(Some("not base64!")).unwrap_err().to_string();
+    assert!(bad.contains("Invalid embedded update public key"), "{bad}");
+
+    let encoded = STANDARD.encode(key.public_key().as_ref());
+    manifest.verify_with_embedded_key(Some(&format!("{encoded}\n"))).unwrap();
+    let other = STANDARD.encode(test_key().public_key().as_ref());
+    assert!(manifest.verify_with_embedded_key(Some(&other)).is_err());
+    assert_eq!(configured_key(Some(" abc ")), Some("abc"));
 }

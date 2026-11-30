@@ -18,6 +18,9 @@
 # or FLUXER_UPDATE_FEED_URL) and verify the publisher signature and ZIP hash.
 # Release ZIP feeds require FLUXER_UPDATE_SIGNING_KEY, an absolute path to an
 # Ed25519 PKCS#8 PEM outside the repository. -Fast stages a ZIP for manual tests.
+# FLUXER_UPDATE_PUBLIC_KEY (base64 of the last 32 bytes of the SPKI DER of the
+# matching public key) is read by cargo via option_env! and embedded in the exe;
+# without it the built app rejects every update with "No update signing public key".
 # Example:
 #   scripts\package_fluxer_client.ps1 -IncludeVoiceWorker -Zip `
 #       -FeedBaseUrl https://updates.example.org/fluxer -Notes "Fixes voice join"
@@ -38,6 +41,10 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Zip -and -not $Fast -and [string]::IsNullOrWhiteSpace($env:FLUXER_UPDATE_SIGNING_KEY)) {
     throw 'Release ZIP feeds require FLUXER_UPDATE_SIGNING_KEY.'
+}
+
+if ($Zip -and -not $Fast -and [string]::IsNullOrWhiteSpace($env:FLUXER_UPDATE_PUBLIC_KEY)) {
+    Write-Warning 'FLUXER_UPDATE_PUBLIC_KEY is not set: this build cannot verify or apply updates.'
 }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot

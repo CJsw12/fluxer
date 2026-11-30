@@ -29,6 +29,7 @@ mod mic_meter;
 mod nav;
 mod notify;
 mod parity_probe;
+mod global_ptt;
 mod platform;
 mod prefs;
 mod profile;

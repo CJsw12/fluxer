@@ -33,6 +33,10 @@ impl ClientView {
         if active != self.window_active {
             self.window_active = active;
             self.backend.notify_focus().set_focused(active);
+            if !active {
+                // Keybinds may have changed while the window had focus; refresh the global hook's copy.
+                self.sync_ptt_gate();
+            }
             cx.notify();
         }
     }

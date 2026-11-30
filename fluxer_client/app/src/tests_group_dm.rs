@@ -61,6 +61,56 @@ fn open_home(
     (rt, backend, view, cx)
 }
 
+#[test]
+fn group_dm_submit_plan_branches_on_recipient_count() {
+    use crate::ui::group_dm::{GroupDmSubmit, plan_group_dm_submit};
+    assert_eq!(plan_group_dm_submit(&[ALICE]), GroupDmSubmit::OpenDm(ALICE));
+    assert_eq!(plan_group_dm_submit(&[ALICE, BOB]), GroupDmSubmit::CreateGroup(vec![ALICE, BOB]));
+    assert_eq!(plan_group_dm_submit(&[ALICE, BOB, CAROL]), GroupDmSubmit::CreateGroup(vec![ALICE, BOB, CAROL]));
+}
+
+fn pick_single_and_submit(cx: &mut gpui_kit::VisualTestContext) {
+    let btn = cx.debug_bounds("create-group-dm-btn").expect("create group DM button drawn").center();
+    cx.simulate_click(btn, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    let pick = cx.debug_bounds("gdm-pick-201").expect("Alice row drawn").center();
+    cx.simulate_click(pick, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    let submit = cx.debug_bounds("create-group-dm-submit").expect("submit drawn").center();
+    cx.simulate_click(submit, Modifiers::default());
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn single_pick_opens_existing_dm_instead_of_group(cx: &mut TestAppContext) {
+    let dm = json!({
+        "id": "301",
+        "type": 1,
+        "recipients": [{ "id": ALICE.to_string(), "username": "alice", "global_name": "Alice" }]
+    });
+    let (rt, backend, view, cx) = open_home(cx, vec![dm]);
+    pick_single_and_submit(cx);
+    assert!(lock_sent(&backend.sent_group_dm).is_empty());
+    assert!(lock_sent(&backend.opened_dms).is_empty(), "existing DM is reused, no REST call");
+    assert_eq!(
+        view.read_with(cx, |v, _| (matches!(v.overlay, Overlay::None), v.selected_channel)),
+        (true, Some(Snowflake(301)))
+    );
+    drop(rt);
+}
+
+#[gpui_kit::test]
+fn single_pick_without_dm_requests_open_dm(cx: &mut TestAppContext) {
+    let (rt, backend, view, cx) = open_home(cx, Vec::new());
+    pick_single_and_submit(cx);
+    assert!(lock_sent(&backend.sent_group_dm).is_empty());
+    assert_eq!(*lock_sent(&backend.opened_dms), vec![ALICE]);
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+    drop(rt);
+}
+
 #[gpui_kit::test]
 fn create_group_dm_modal_picks_friends_handles_error_and_opens_channel(cx: &mut TestAppContext) {
     let (rt, backend, view, cx) = open_home(cx, Vec::new());

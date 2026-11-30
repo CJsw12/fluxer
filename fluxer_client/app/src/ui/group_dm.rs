@@ -219,6 +219,21 @@ impl ClientView {
             }
             modal.selected.iter().copied().collect()
         };
+        // Official `CreateDMModalUtils.tsx`: a single pick opens (or reuses) the 1:1 DM.
+        if let GroupDmSubmit::OpenDm(user_id) = plan_group_dm_submit(&recipients) {
+            self.overlay = Overlay::None;
+            let (composer, handle) = (self.composer.clone(), self.window_handle);
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    let focus = composer.read(cx).focus_handle(cx);
+                    window.focus(&focus, cx);
+                });
+            });
+            self.place = Place::Home;
+            self.open_or_create_dm(user_id, cx);
+            cx.notify();
+            return;
+        }
         let seq = self.next_group_dm_seq();
         if let Overlay::CreateGroupDm(modal) = &mut self.overlay {
             modal.loading = true;
@@ -689,4 +704,18 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
                 ),
         )
         .into_any_element()
+}
+
+/// What submitting the create-group-DM modal should do for a given pick list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum GroupDmSubmit {
+    OpenDm(Snowflake),
+    CreateGroup(Vec<Snowflake>),
+}
+
+pub(crate) fn plan_group_dm_submit(recipients: &[Snowflake]) -> GroupDmSubmit {
+    match recipients {
+        [only] => GroupDmSubmit::OpenDm(*only),
+        _ => GroupDmSubmit::CreateGroup(recipients.to_vec()),
+    }
 }

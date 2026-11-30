@@ -19,11 +19,12 @@
 - 기존 UI 행 수·칩 인덱스·표시용 콤보(`default_shortcut_rows` 등)는 명시적 요청 없이 바꾸지 않고, 수정으로 대상 장면의 `deltas`/`missing`이 늘면 즉시 원복한다.
 - `flx` 태그·구조를 바꾼 뒤 `verify_all` 전에 `cycle.py --skip-tests` + `spec_delta.py <S.json> --live --scope <flx>`로 해당 장면 deltas가 늘지 않았는지 먼저 확인한다. 늘면 공식 rect·부모 구조·스크롤 위치를 맞추거나 그 묶음만 되돌린다.
 - 실기 테스트 후 반드시 원래 길드 채널·다크 테마·음성 퇴장·마이크 켜짐(`Mute microphone`) 상태로 복원한다. `cycle.py` 재시작 뒤 클라이언트는 Friends 화면이고 길드 딥링크는 `#한국어`로 열리므로, 장면 측정·`spec_gate` 전에 `rust_probe.py inspect`로 확인하며 `#markdown`을 클릭해 선택한다. 아이콘 호출을 추가·이동한 배치는 통합 검증 전에 `check_icons.py --sync`로 manifest를 맞추고 결과를 보고한다.
+- **속도 우선(2026-11-30):** 기본은 빠른 게이트 `verify_all.py --build --only build,colors`(아이콘 변경 시 `icons` 추가) + 고친 화면·기능 실기 스크린샷 1장이고, 전체 게이트는 브리프가 요구할 때만 돌린다. 목표는 친구들이 매일 쓰는 핵심 기능이며, 픽셀 맞추기는 브리프가 지정한 화면만 하고 범위 밖 장면 deltas 증가로 작업을 되돌리지 않는다.
 - 실기 클라이언트를 조작하는 에이전트는 동시에 하나뿐이다. 모든 장시간 명령에 시간 제한을 둔다.
 - shots 기준 캐시(시작 SHA)는 `verify_all.py --build`가 없으면 별도 소스 export로 자동 빌드·시드하니 `git stash`로 직접 만들지 않는다. 의도한 shots 장면 변경만 `--expect-changed more/장면[,more/장면] --shots-official-dir DIR`를 쓰고(공식 캡처 필요, 공식 대비 MAE가 늘면 실패), shots 장면이 아닌 화면은 생략해 모든 장면이 변하지 않아야 한다.
 
 ## 금지
-- `Logs/`, `../Logs`, `%APPDATA%`, 키·자격 증명 접근, 병렬 하위 워커의 커밋·push(배치 워커는 모든 게이트 PASS 후 `desktop-rs`에 커밋·push까지 마친다), 사용자 개인 공식 앱 조작, `SSL_CERT_FILE` 설정.
+- `Logs/`, `../Logs`, `%APPDATA%`, 키·자격 증명 접근, 병렬 하위 워커의 커밋·push(배치 워커는 빠른 게이트 PASS 후 `desktop-rs`에 커밋·push까지 마친다), 사용자 개인 공식 앱 조작, `SSL_CERT_FILE` 설정.
 
 ## 보고
 - 모든 보고(`worker_done` 본문, 결과 JSON의 요약·마찰)는 한국어로 쓴다. 병렬 워커는 배치 워커에게 25줄 이내로 수정 전후, 남은 차이와 이유, 검사 합계, 클라이언트 복원 여부와 **Friction(실패한 명령·재시도·낭비·주의점, 0~3줄)**을 보고한다. `swarm`은 `@coordinator`를 멘션하고, Codex는 상위 에이전트에 결과를 반환한다.

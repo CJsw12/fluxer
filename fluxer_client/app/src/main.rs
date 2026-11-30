@@ -316,8 +316,11 @@ fn run(update_start: bool) -> Result<()> {
         // `img()` loads attachment previews and avatars through this client.
         cx.set_http_client(Arc::new(images));
         let desktop_prefs = initial_prefs.as_ref().map(|prefs| &prefs.data);
+        let (restored_bounds, restored_display) = window_state::restore(desktop_prefs, cx);
         let options = WindowOptions {
-            window_bounds: Some(window_state::restore(desktop_prefs, cx)),
+            window_bounds: Some(restored_bounds),
+            // The saved logical coordinates only make sense on the monitor they were captured on.
+            display_id: restored_display,
             show: !start_hidden,
             focus: !start_hidden,
             ..TitleBar::window_options()
@@ -334,7 +337,7 @@ fn run(update_start: bool) -> Result<()> {
             });
             let close_root = root.downgrade();
             window.on_window_should_close(cx, move |window, cx| {
-                if let Some(bounds) = window_state::capture(window) {
+                if let Some(bounds) = window_state::capture(window, cx) {
                     let _ = close_root.update(cx, |root, cx| window_state::save(root, bounds, cx));
                 }
                 if tray::should_intercept_close() {

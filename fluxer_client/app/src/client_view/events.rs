@@ -183,6 +183,7 @@ impl ClientView {
                             self.place = Place::Home;
                             self.selected_channel = None;
                         }
+                        self.show_toast(l10n::tr("Left community"), cx);
                     }
                 }
                 UiEvent::SearchLoaded { seq, result } => {

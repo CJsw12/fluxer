@@ -1140,7 +1140,10 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.hover_bg))
                 .when_some(stream_preview, |row, preview| {
-                    row.hoverable_tooltip(preview)
+                    // Official `StreamWatchHoverPopout`: open delay 200ms.
+                    // TODO(backlog): anchor the card right of the row (+16px), close delay 150ms and
+                    // safePolygon; gpui's hoverable tooltip follows the pointer with a fixed 500ms hide delay.
+                    row.tooltip_show_delay(std::time::Duration::from_millis(200)).hoverable_tooltip(preview)
                 })
                 .flx("app.voice-participant-item.participant-row.click")
                 .on_mouse_down(
@@ -1203,16 +1206,19 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                                             div()
                                                 .id(("voice-member-live", uid.0))
                                                 .debug_selector(move || format!("voice-member-live-{}", uid.0))
-                                                .px_1()
-                                                .rounded(px(3.))
+                                                // Official `LiveBadge.module.css`: pill, 6px/2px padding, 10px/600, line-height 1.
+                                                .px(px(6.))
+                                                .py(px(2.))
+                                                .rounded(px(9999.))
                                                 .bg(theme.danger)
                                                 .text_color(theme.on_fill)
-                                                .text_size(px(9.))
-                                                .font_weight(FontWeight::BOLD)
+                                                .text_size(px(10.))
+                                                .line_height(px(10.))
+                                                .font_weight(FontWeight::SEMIBOLD)
                                                 .flx("app.voice-state-icons.tooltip")
                                                 .when(!has_stream_preview, |badge| {
                                                     badge.tooltip(move |window, cx| {
-                                                        Tooltip::new(l10n::tr("Live"))
+                                                        Tooltip::new(l10n::tr("Screen sharing"))
                                                             .build(window, cx)
                                                     })
                                                 })

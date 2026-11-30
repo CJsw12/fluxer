@@ -263,10 +263,8 @@ pub fn render_join(modal: &JoinGuildModal, theme: &Theme, cx: &mut Context<Clien
 }
 
 pub fn render_leave(modal: &LeaveGuildModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let prompt = l10n::tr_args(
-        "Are you sure you want to leave {guildName}?",
-        &[("guildName", modal.guild_name.as_ref())],
-    );
+    // TODO(backlog): official `Delete my messages` switch (`?delete_messages=true`) is T3 (message deletion).
+    let prompt = l10n::tr("Leave this community? You won't see its messages anymore.");
     let content = div()
         .id("leave-guild-modal")
         .key_context(LEAVE_CONTEXT)

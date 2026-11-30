@@ -3,6 +3,62 @@
 use super::*;
 
 impl ClientView {
+    /// Success toast: official `Toast.module.css` pill (1.5s minimum timeout, top centre).
+    pub(crate) fn show_toast(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.toast = Some(text.into());
+        self._toast_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+            let _ = this.update(cx, |view, cx| {
+                view.toast = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn render_toast(&self, theme: &Theme) -> Option<AnyElement> {
+        let text = self.toast.clone()?;
+        Some(
+            div()
+                .absolute()
+                .top(px(24.))
+                .left(px(0.))
+                .right(px(0.))
+                .flex()
+                .flex_row()
+                .justify_center()
+                .child(
+                    div()
+                        .id("toast")
+                        .debug_selector(|| "toast".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.))
+                        .px(px(20.))
+                        .py(px(12.))
+                        .rounded(px(9999.))
+                        .border_1()
+                        .border_color(theme.background_modifier_accent)
+                        .bg(theme.background)
+                        .child(
+                            gpui_kit::component::Icon::new(crate::icons::AppIcon::Check)
+                                .with_size(px(20.))
+                                .text_color(theme.status_online),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(16.))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .line_height(px(22.))
+                                .text_color(theme.foreground)
+                                .child(text),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_jump_to_present(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let label = if self.loading_history { l10n::tr("Loading…") } else { l10n::tr("Jump to present") };
         div()

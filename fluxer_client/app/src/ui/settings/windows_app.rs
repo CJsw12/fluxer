@@ -75,7 +75,9 @@ pub(super) fn render_windows_app_tab(
             },
             cx,
         ),
-        // TODO(backlog): Persist and apply the remaining desktop settings.
+        // TODO(backlog): Persist and apply the remaining desktop settings. They need new prefs fields
+        // (storage format change, T3): Start minimized, Remember window size and position, Show system
+        // tray icon, Use colored tray icon, Use dark taskbar badge, Minimize to tray.
         windows_switch_row(
             "settings-start-minimized",
             "settings-windows-start-minimized",

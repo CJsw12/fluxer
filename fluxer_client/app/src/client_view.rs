@@ -158,6 +158,9 @@ pub struct ClientView {
     pub(crate) window_title: String,
     acks: AckScheduler,
     _ack_timer: Option<Task<()>>,
+    /// Success toast (official `ToastCommands.createToast`), cleared by `_toast_timer`.
+    pub(crate) toast: Option<SharedString>,
+    _toast_timer: Option<Task<()>>,
     /// Rows shown by the scroller; shared with its row renderer.
     pub(crate) rows: Rc<RefCell<Vec<MessageRow>>>,
     /// Contiguous ranges in [`Self::rows`] rendered as `channel.message-group.group`
@@ -519,6 +522,8 @@ impl ClientView {
             window_title: String::new(),
             acks: AckScheduler::default(),
             _ack_timer: None,
+            toast: None,
+            _toast_timer: None,
             rows: Rc::new(RefCell::new(Vec::new())),
             row_groups: Rc::new(RefCell::new(Vec::new())),
             has_more_before: false,
@@ -1139,6 +1144,7 @@ impl Render for ClientView {
             .children(ui::user_panel::render_popout(self, &theme, window.viewport_size(), cx))
             .child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx))
             .children(overlay)
+            .children(self.render_toast(&theme))
             .children(ui::voice_panel::render_context_menu(self, window.viewport_size(), &theme, cx))
             .children(ui::sidebar_menus::render_context_menu(self, window.viewport_size(), &theme, cx))
     }

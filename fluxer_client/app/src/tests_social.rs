@@ -540,7 +540,7 @@ fn leave_guild_non_owner_vs_owner(cx: &mut TestAppContext) {
         );
     });
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| v.error.is_some()));
+    assert!(view.read_with(cx, |v, _| v.error.is_some() && v.toast.is_none()));
 
     // GUILD_DELETE + GuildLeft returns cleanly to Home Friends
     backend.state().apply(&Dispatch {
@@ -553,6 +553,9 @@ fn leave_guild_non_owner_vs_owner(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(view.read_with(cx, |v, _| (v.place, v.selected_channel, v.last_guild)), (Place::Home, None, None));
+    assert_eq!(view.read_with(cx, |v, _| v.toast.clone()).as_deref(), Some("Left community"));
+    draw(cx);
+    assert!(cx.debug_bounds("toast").is_some(), "success toast drawn");
 
     // Owner guild hides leave option and ignores open_leave_guild
     view.update(cx, |v, cx| v.select_place(Place::Guild(GUILD_OWNER), cx));

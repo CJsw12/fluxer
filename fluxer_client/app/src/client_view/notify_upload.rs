@@ -29,6 +29,7 @@ impl ClientView {
     }
 
     pub(super) fn window_activation_changed(&mut self, active: bool, cx: &mut Context<Self>) {
+        let active = self.probe.focus_override.unwrap_or(active);
         if active != self.window_active {
             self.window_active = active;
             self.backend.notify_focus().set_focused(active);
@@ -39,6 +40,7 @@ impl ClientView {
     /// A message raised a notification on the gateway side.
     pub(super) fn notify(&mut self, notification: &Notification, cx: &mut Context<Self>) {
         let outcome = self.notifier.handle(notification);
+        self.probe.record_notification(notification, outcome, self.window_active);
         // `flashFrame` while unfocused, like the desktop client.
         if outcome == Outcome::Toast && !self.window_active {
             let handle = self.window_handle;

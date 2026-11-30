@@ -443,6 +443,8 @@ pub enum ProbeRequest {
     Scroll { flx: String, dy: f32, pixels: bool, count: u32, interval_ms: u64 },
     Hover(Target),
     Key(String),
+    /// App-level command run on the view by `ClientView::probe_app` (routed in `single_instance`).
+    App { cmd: String, args: Value },
 }
 
 fn parse_target(val: &Value) -> Option<Target> {
@@ -504,6 +506,11 @@ pub fn parse_request(action: &str, val: &Value) -> Option<ProbeRequest> {
         "probe_key" => {
             let k = val.get("keystroke").and_then(Value::as_str)?;
             (!k.is_empty() && k.len() <= 64).then(|| ProbeRequest::Key(k.to_owned()))
+        }
+        "probe_app" => {
+            let cmd = val.get("cmd").and_then(Value::as_str)?;
+            (!cmd.is_empty() && cmd.len() <= 32)
+                .then(|| ProbeRequest::App { cmd: cmd.to_owned(), args: val.get("args").cloned().unwrap_or(Value::Null) })
         }
         _ => None,
     }
@@ -784,6 +791,9 @@ pub fn execute(req: ProbeRequest, window: &mut Window, cx: &mut App, reply: Send
                     });
                 });
             });
+        }
+        ProbeRequest::App { .. } => {
+            let _ = reply.send(error_reply("probe_app needs the app root"));
         }
         ProbeRequest::Key(spec) => {
             let Ok(keystroke) = Keystroke::parse_with_os(&spec, OperatingSystem::Windows) else {

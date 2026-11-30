@@ -1,0 +1,301 @@
+"""Code-mode API of the parity lab: drive the Rust client, the test server and the spec tools from one script.
+
+Everything a worker needs in a single import, so several steps run in one process and only a summary is
+printed (instead of one CLI round trip per step):
+
+    import sys; sys.path.insert(0, "tools/parity_lab")
+    import probe_api as p
+
+    p.open_channel("general")                      # deep link + wait until the header shows the channel
+    p.set_text("안녕 ✓"); p.submit()                 # tester1 (Rust client) types and sends
+    rest = p.rest()                                # tester2 REST (official app session, CDP 9334)
+    last = rest.get(f"/channels/{p.channel_id('general')}/messages?limit=1").json[0]
+    p.wait(lambda: p.texts("channel.user-message.message-text"), 5)
+    p.click("channel.message-action-bar.button.click", 0); p.key("escape")
+    p.shot("target/parity-tmp/x.png")              # Rust window screenshot
+    print(p.state(channels=[p.channel_id("general")]))   # app state readout (probe_app IPC)
+    print(p.spec_query("baseline"))                # spec_query.py / spec_delta.py CLI wrappers
+
+IPC functions (`inspect`, `click`, `hover`, `key`, `link`, `shot`, `resize`, `app`, `state`, `set_text`,
+`submit`, `attach`, `reconnect`, `focus`) use the same single-instance channel as `rust_probe.py` (probe
+mode only). `rest()` calls the test server as tester2 from inside the official app's page; the token is
+observed there, kept in the helper process and never printed or stored. Test server and test accounts only.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+
+import rust_probe as _rp  # noqa: E402
+
+# ---------------------------------------------------------------------------------------------- Rust IPC
+
+
+def send(action: str, **fields: Any) -> dict:
+    return _rp.send(action, **fields)
+
+
+def inspect() -> list[dict]:
+    """Current frame's tagged elements: [{flx,x,y,w,h,text,...}]."""
+    r = send("probe_inspect")
+    return r.get("elements", []) if r.get("ok") else []
+
+
+def _target(flx: str, index: int) -> dict:
+    return {"flx": flx, **({"index": index} if index else {})}
+
+
+def click(flx: str, index: int = 0) -> dict:
+    return send("probe_click", **_target(flx, index))
+
+
+def click_el(el: dict) -> dict:
+    """Clicks the center of one inspect() element (pick the right one when a flx tag repeats)."""
+    x, y, w, h = el["rect"]
+    return send("probe_click", x=x + w / 2, y=y + h / 2)
+
+
+def elements(flx: str) -> list[dict]:
+    """All inspect() elements with exactly this flx tag, in snapshot order."""
+    return [e for e in inspect() if e["flx"] == flx]
+
+
+def right_click(flx: str, index: int = 0) -> dict:
+    return send("probe_right_click", **_target(flx, index))
+
+
+def hover(flx: str, index: int = 0) -> dict:
+    return send("probe_hover", **_target(flx, index))
+
+
+def key(keystroke: str) -> dict:
+    return send("probe_key", keystroke=keystroke)
+
+
+def resize(w: float, h: float) -> dict:
+    return send("probe_resize", w=float(w), h=float(h))
+
+
+def link(url: str) -> dict:
+    return _rp.deep_link(url)
+
+
+def shot(path: str | Path) -> dict:
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return _rp.shot(out)
+
+
+def texts(flx_prefix: str, *, exact: bool = False) -> list[str]:
+    """Texts of the visible elements whose flx tag starts with (or equals) `flx_prefix`."""
+    return [
+        e.get("text") or ""
+        for e in inspect()
+        if (e["flx"] == flx_prefix if exact else e["flx"].startswith(flx_prefix))
+    ]
+
+
+def wait(pred: Callable[[], Any], timeout: float = 8.0, interval: float = 0.25) -> Any:
+    """Polls `pred` until it returns something truthy (returned) or `timeout` passes (returns None/falsy)."""
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            val = pred()
+        except Exception:  # noqa: BLE001 - polling tolerates transient IPC errors
+            val = None
+        if val or time.monotonic() >= end:
+            return val
+        time.sleep(interval)
+
+
+def wait_text(text: str, timeout: float = 8.0, flx_prefix: str = "") -> bool:
+    """True once any visible tagged element (under `flx_prefix`) contains `text`."""
+    return bool(
+        wait(
+            lambda: any(text in (e.get("text") or "") for e in inspect() if e["flx"].startswith(flx_prefix)),
+            timeout,
+        )
+    )
+
+
+# ----------------------------------------------------------------------------------- app-level (probe_app)
+
+
+def app(cmd: str, **args: Any) -> dict:
+    """App-level probe command (needs the live view): state, set_text, submit, attach, reconnect, focus."""
+    return send("probe_app", cmd=cmd, args=args)
+
+
+def state(channels: list[str] | None = None) -> dict:
+    return app("state", channels=channels or [])
+
+
+def set_text(text: str) -> dict:
+    return app("set_text", text=text)
+
+
+def submit() -> dict:
+    return app("submit")
+
+
+def attach(paths: list[str | Path]) -> dict:
+    return app("attach", paths=[str(Path(x).resolve()) for x in paths])
+
+
+def reconnect() -> dict:
+    return app("reconnect")
+
+
+def focus(on: bool | None) -> dict:
+    """Pins the notification focus state (False = window counts as inactive); None releases the pin."""
+    return app("focus", on=on)
+
+
+# --------------------------------------------------------------------------------------------- test server
+
+
+@dataclass
+class Reply:
+    ok: bool
+    status: int | None
+    json: Any
+    error: str | None = None
+
+
+class Rest:
+    """REST as tester2 through a `cdp_rest.mjs` helper process (line protocol)."""
+
+    def __init__(self, port: int = 9334) -> None:
+        self._proc = subprocess.Popen(
+            ["node", str(HERE / "cdp_rest.mjs"), "--attach", str(port)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            encoding="utf-8",
+            cwd=str(ROOT),
+        )
+        self._lock = threading.Lock()
+        self._seq = 0
+        ready = self._proc.stdout.readline()
+        if '"ready"' not in ready:
+            raise RuntimeError("cdp_rest helper did not start (official app on CDP port?)")
+
+    def request(self, method: str, path: str, body: Any = None, files: list[dict] | None = None) -> Reply:
+        with self._lock:
+            self._seq += 1
+            req = {"id": self._seq, "method": method, "path": path, "body": body, "files": files}
+            self._proc.stdin.write(json.dumps(req) + "\n")
+            self._proc.stdin.flush()
+            line = self._proc.stdout.readline()
+        if not line:
+            return Reply(False, None, None, "helper exited")
+        d = json.loads(line)
+        return Reply(bool(d.get("ok")), d.get("status"), d.get("json"), d.get("error") or d.get("text"))
+
+    def get(self, path: str) -> Reply:
+        return self.request("GET", path)
+
+    def post(self, path: str, body: Any = None, files: list[dict] | None = None) -> Reply:
+        return self.request("POST", path, body, files)
+
+    def put(self, path: str, body: Any = None) -> Reply:
+        return self.request("PUT", path, body)
+
+    def delete(self, path: str) -> Reply:
+        return self.request("DELETE", path)
+
+    def close(self) -> None:
+        try:
+            self._proc.stdin.close()
+            self._proc.wait(timeout=5)
+        except Exception:  # noqa: BLE001
+            self._proc.kill()
+
+
+_REST: Rest | None = None
+
+
+def rest() -> Rest:
+    global _REST
+    if _REST is None or _REST._proc.poll() is not None:
+        import env
+
+        _REST = Rest(env.load_config().official_cdp_port)
+    return _REST
+
+
+def file_part(path: str | Path, mime: str) -> dict:
+    p = Path(path)
+    return {"name": p.name, "type": mime, "b64": base64.b64encode(p.read_bytes()).decode()}
+
+
+def guild_id() -> str:
+    import env
+
+    m = re.match(r"/channels/(\d+)/(\d+)", env.load_config().markdown_route)
+    if not m:
+        raise RuntimeError("markdown_route has no guild id")
+    return m.group(1)
+
+
+_CHANNELS: dict[str, dict] = {}
+
+
+def channel(name: str) -> dict:
+    """Guild channel by name via REST (cached): {id, name, type}."""
+    if not _CHANNELS:
+        r = rest().get(f"/guilds/{guild_id()}/channels")
+        if not r.ok or not isinstance(r.json, list):
+            raise RuntimeError(f"channel list failed: {r.status} {r.error}")
+        for c in r.json:
+            _CHANNELS.setdefault(c["name"], c)
+    return _CHANNELS[name]
+
+
+def channel_id(name: str) -> str:
+    return channel(name)["id"]
+
+
+def open_channel(name: str, timeout: float = 10.0) -> bool:
+    """Opens `#name` of the test guild in the Rust client and waits for the header."""
+    link(f"fluxer://channels/{guild_id()}/{channel_id(name)}")
+    return wait_text(name, timeout, "channel.channel-header.channel-name")
+
+
+# ------------------------------------------------------------------------------------------- spec tools
+
+
+def _run(script: str, *args: str, timeout: float = 120.0) -> str:
+    r = subprocess.run(
+        [sys.executable, "-I", str(HERE / script), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=timeout,
+        cwd=str(ROOT),
+    )
+    return (r.stdout + r.stderr).strip()
+
+
+def spec_query(*args: str) -> str:
+    """`spec_query.py baseline [scene] | spec <S.json> --flx <re> | delta <path>` output."""
+    return _run("spec_query.py", *args)
+
+
+def spec_delta(*args: str) -> str:
+    """`spec_delta.py <S.json> --live [--scope <flx>]` output."""
+    return _run("spec_delta.py", *args, timeout=300.0)

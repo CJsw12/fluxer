@@ -132,6 +132,8 @@ pub(crate) enum Command {
     Send(String),
     /// Presence `d`; remembered for IDENTIFY and re-sent after RESUMED.
     Presence(Value),
+    /// Drops the socket and runs the normal reconnect/RESUME path (parity probe).
+    Reconnect,
 }
 
 /// Cloneable control handle. Commands are queued (bounded) and sent once the
@@ -159,6 +161,12 @@ impl GatewayHandle {
     pub fn update_presence(&self, presence: Value) -> Result<(), GatewayError> {
         encode_frame(op::PRESENCE_UPDATE, &presence)?;
         self.push(Command::Presence(presence))
+    }
+
+    /// Drops the current socket without ending the task, so the gateway reconnects and resumes
+    /// like after a network loss (measurement probe: forced reconnect scenario).
+    pub fn force_reconnect(&self) -> Result<(), GatewayError> {
+        self.push(Command::Reconnect)
     }
 
     /// Closes the connection with code 1000 (server drops the session) and

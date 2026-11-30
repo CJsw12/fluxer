@@ -264,6 +264,8 @@ pub struct ClientView {
     pub(crate) notifier: Notifier,
     /// Whether the OS window is active (notification decision, title).
     pub(crate) window_active: bool,
+    /// Parity-probe bookkeeping (forced focus, gateway/notification records).
+    pub(crate) probe: probe_app::ProbeLog,
     /// Unread mentions over all guilds and DMs ("(N) " title prefix).
     pub(crate) mention_total: u32,
     /// Files queued for the next message, per channel.
@@ -569,6 +571,7 @@ impl ClientView {
             frecency: FrecencyStore::default(),
             notifier,
             window_active,
+            probe: probe_app::ProbeLog::default(),
             mention_total: 0,
             attachments: AttachmentTray::default(),
             uploads: BTreeMap::new(),
@@ -1137,6 +1140,7 @@ mod keyboard;
 mod messages;
 mod navigation;
 mod notify_upload;
+mod probe_app;
 mod render;
 mod resize;
 mod unread;

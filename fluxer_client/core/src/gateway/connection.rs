@@ -425,6 +425,7 @@ where
                 conn.send_text(&payload).await?;
                 Ok(None)
             }
+            Step::Command(Some(Command::Reconnect)) => Ok(Some(Exit::reconnect(None, true))),
             Step::Command(Some(Command::Presence(presence))) => {
                 let payload = encode_frame(op::PRESENCE_UPDATE, &presence)?;
                 self.presence = Some(presence);

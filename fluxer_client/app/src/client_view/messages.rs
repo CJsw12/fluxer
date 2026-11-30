@@ -111,7 +111,7 @@ impl ClientView {
     /// Replaces the input (text and tokens). `set_value` emits no change
     /// event, so the popup computed for the old text is dropped here: its
     /// byte range would otherwise be applied to the new text.
-    fn set_composer(&mut self, content: impl Into<InputContent>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_composer(&mut self, content: impl Into<InputContent>, window: &mut Window, cx: &mut Context<Self>) {
         self.autocomplete = None;
         self.composer_seq.set(self.composer_seq.get().wrapping_add(1));
         self.pending_composer = None;

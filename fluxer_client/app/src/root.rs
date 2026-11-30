@@ -572,6 +572,23 @@ impl AppRoot {
         }
     }
 
+    /// Parity probe: runs an app-level command on the active client view.
+    pub(crate) fn probe_app(
+        &mut self,
+        cmd: &str,
+        args: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Value {
+        match &self.screen {
+            Screen::Client(client) => {
+                let client = client.clone();
+                client.update(cx, |v, cx| v.probe_app(cmd, args, window, cx))
+            }
+            _ => serde_json::json!({"ok": false, "error": "no active client view"}),
+        }
+    }
+
     /// The client view logged out (REST logout already sent): forget the
     /// saved account and show the login form.
     fn logged_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {

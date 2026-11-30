@@ -1,0 +1,480 @@
+"""P0 core-feature scenario runner: drives the Rust client (tester1) and the test server (tester2) end to end.
+
+    python -I tools/parity_lab/scenario.py --list
+    python -I tools/parity_lab/scenario.py run message            # one scenario
+    python -I tools/parity_lab/scenario.py run all [--timeout 90]  # every scenario, one table line each
+
+Rust side (tester1) uses the probe IPC (`probe_api.py`, client started by `env.py`/`cycle.py` with the probe on);
+the other account (tester2) and server state go through the official app's session (`cdp_rest.mjs`, CDP 9334).
+Test server and test accounts only. Messages land in the test guild's `#general` and `Voice Room`.
+
+Output: one `name STATUS sec detail` line per scenario and `target/parity-tmp/scenario/<time>/summary.json`
+(`{total_sec, longest_step, head, steps:[{name,status,first_status,detail,sec,evidence}]}`) plus screenshots.
+Afterwards the client is restored (dark theme, `#markdown`, voice left, forced focus released).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import struct
+import subprocess
+import sys
+import threading
+import time
+import zlib
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+
+import probe_api as p  # noqa: E402
+
+TEXT_CHANNEL = "general"
+VOICE_CHANNEL = "Voice Room"
+THUMB_UP = "\U0001f44d"
+
+
+class Skip(Exception):
+    """Scenario cannot be judged here (reason is the detail)."""
+
+
+class Ctx:
+    def __init__(self, out: Path) -> None:
+        self.out = out
+        self.evidence: dict = {}
+        self.notes: list[str] = []
+        self._tester1: str | None = None
+
+    def shot(self, name: str) -> str:
+        path = self.out / f"{self.current}_{name}.png"
+        p.shot(path)
+        self.evidence.setdefault("shots", []).append(path.name)
+        return path.name
+
+    @property
+    def rest(self) -> p.Rest:
+        return p.rest()
+
+    @property
+    def tester1_id(self) -> str:
+        if self._tester1 is None:
+            r = self.rest.get(f"/guilds/{p.guild_id()}/members?limit=100")
+            if r.ok and isinstance(r.json, list):
+                for m in r.json:
+                    if m.get("user", {}).get("username") == "tester1":
+                        self._tester1 = m["user"]["id"]
+            if self._tester1 is None:
+                raise Skip("tester1 user id not found via REST")
+        return self._tester1
+
+    current = ""
+
+
+def marker(tag: str) -> str:
+    return f"[scn-{tag}-{datetime.now():%H%M%S}]"
+
+
+def server_messages(ctx: Ctx, channel: str, limit: int = 15) -> list[dict]:
+    r = ctx.rest.get(f"/channels/{p.channel_id(channel)}/messages?limit={limit}")
+    return r.json if r.ok and isinstance(r.json, list) else []
+
+
+def find_server(ctx: Ctx, channel: str, needle: str, author: str | None = None) -> dict | None:
+    for m in server_messages(ctx, channel):
+        if needle in (m.get("content") or "") and (author is None or m["author"]["username"] == author):
+            return m
+    return None
+
+
+def client_msgs(last: int = 12) -> list[dict]:
+    r = p.app("state", channels=[], last=last)
+    return r.get("messages", []) if r.get("ok") else []
+
+
+def find_client(needle: str) -> dict | None:
+    return next((m for m in client_msgs() if needle in m["content"]), None)
+
+
+def tester2_post(ctx: Ctx, channel: str, content: str) -> dict:
+    r = ctx.rest.post(f"/channels/{p.channel_id(channel)}/messages", {"content": content})
+    if not r.ok:
+        raise AssertionError(f"tester2 POST failed: HTTP {r.status} {r.error}")
+    return r.json
+
+
+def must(cond: object, why: str) -> None:
+    if not cond:
+        raise AssertionError(why)
+
+
+def message_text_elements() -> int:
+    return len(p.elements("channel.user-message.message-text"))
+
+
+# --------------------------------------------------------------------------------------------- scenarios
+
+
+def sc_message(ctx: Ctx) -> str:
+    """1. Korean message tester1 -> server (REST), tester2 message -> live in the Rust view."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    mk = marker("msg")
+    text = f"{mk} 한글 전송 테스트 ✓"
+    p.set_text(text)
+    must(p.state().get("composer_text") == text, "composer text IPC mismatch")
+    p.submit()
+    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 10)
+    must(srv, "tester1 message not found on the server")
+    must(srv["content"] == text, f"server content differs: {srv['content']!r}")
+    own = p.wait(lambda: find_client(mk), 5)
+    must(own, "own message missing in the client view model")
+    t2 = f"{mk} 수신 확인 ✓ tester2"
+    tester2_post(ctx, TEXT_CHANNEL, t2)
+    live = p.wait(lambda: find_client("수신 확인 ✓ tester2"), 8)
+    must(live, "tester2 message did not arrive live in the Rust client")
+    time.sleep(0.4)
+    n = message_text_elements()
+    must(n >= 2, f"only {n} rendered message-text elements")
+    ctx.shot("after")
+    ctx.evidence["rest"] = ["GET /channels/{c}/messages", "POST /channels/{c}/messages (tester2)"]
+    ctx.evidence["flx"] = ["channel.user-message.message-text"]
+    return f"서버 REST 수신 일치(한글), tester2 실시간 수신 표시(message-text {n}개)"
+
+
+def sc_reaction(ctx: Ctx) -> str:
+    """2a. Reaction added by tester2 shows as a pill; tester1 toggles it on and off through the pill."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    mk = marker("react")
+    msg = tester2_post(ctx, TEXT_CHANNEL, f"{mk} reaction target")
+    mid, cid = msg["id"], p.channel_id(TEXT_CHANNEL)
+    must(p.wait(lambda: find_client(mk), 8), "target message not shown")
+    emoji_path = f"/channels/{cid}/messages/{mid}/reactions/{quote(THUMB_UP)}/@me"
+    must(ctx.rest.put(emoji_path).ok, "tester2 PUT reaction failed")
+
+    def reaction() -> dict | None:
+        m = find_client(mk)
+        return next((r for r in (m or {}).get("reactions", []) if r["emoji"] == THUMB_UP), None)
+
+    must(p.wait(reaction, 8), "tester2 reaction did not arrive live")
+    time.sleep(0.5)
+    pills = p.elements("channel.message-reactions.message-reaction-item.reaction-button.click")
+    must(pills, "no reaction pill rendered")
+    ctx.shot("pill")
+    pill = max(pills, key=lambda e: e["rect"][1])  # newest message is lowest
+    p.click_el(pill)
+    r = p.wait(lambda: (x := reaction()) and x["me"] and x["count"] == 2 and x, 8)
+    must(r, f"toggle on failed (state={reaction()})")
+    srv = ctx.rest.get(f"/channels/{cid}/messages/{mid}").json or {}
+    srv_count = next((x["count"] for x in srv.get("reactions", []) if x["emoji"]["name"] == THUMB_UP), 0)
+    must(srv_count == 2, f"server reaction count {srv_count} after tester1 toggle on")
+    pill = max(p.elements("channel.message-reactions.message-reaction-item.reaction-button.click"), key=lambda e: e["rect"][1])
+    p.click_el(pill)
+    r = p.wait(lambda: (x := reaction()) and not x["me"] and x["count"] == 1 and x, 8)
+    must(r, f"toggle off failed (state={reaction()})")
+    ctx.rest.delete(emoji_path)
+    ctx.evidence["rest"] = ["PUT/DELETE .../reactions/{emoji}/@me (tester2)", "GET .../messages/{m}"]
+    return "tester2 반응 실시간 pill 표시, tester1 pill 클릭 토글 on(2)/off(1) 서버 일치"
+
+
+def sc_mention(ctx: Ctx) -> str:
+    """2b. A mention received in a channel that is not open raises the unread/mention counters."""
+    must(p.open_channel("announcements"), "could not open #announcements")
+    cid = p.channel_id(TEXT_CHANNEL)
+    base = p.state(channels=[cid])
+    base_total = base["mention_total"]
+    mk = marker("mention")
+    tester2_post(ctx, TEXT_CHANNEL, f"<@{ctx.tester1_id}> {mk} 멘션 알림 테스트")
+
+    def got() -> dict | None:
+        s = p.state(channels=[cid])
+        c = s["channels"][0]
+        return s if c["mentions"] >= 1 and s["mention_total"] > base_total else None
+
+    s = p.wait(got, 10)
+    must(s, f"no mention badge in state (mentions={p.state(channels=[cid])['channels']})")
+    time.sleep(0.4)
+    ctx.shot("badge")
+    mentions = s["channels"][0]["mentions"]
+    p.open_channel(TEXT_CHANNEL)
+    cleared = p.wait(lambda: p.state(channels=[cid])["channels"][0]["mentions"] == 0, 8)
+    ctx.evidence["state"] = ["channels[].mentions", "mention_total"]
+    return f"#general 멘션 배지 {mentions}개·합계 {s['mention_total']} 표시, 채널 열면 {'해제' if cleared else '해제 지연(미확인)'}"
+
+
+def tiny_png(path: Path, size: int = 64) -> None:
+    raw = b"".join(
+        b"\x00" + b"".join(bytes((x * 4 % 256, y * 4 % 256, 160)) for x in range(size)) for y in range(size)
+    )
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def sc_attach(ctx: Ctx) -> str:
+    """3. An image and a text file queue in the tray, upload with a message and exist on the server."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    mk = marker("attach")
+    tag = mk.strip("[]")
+    png, txt = ctx.out / f"{tag}.png", ctx.out / f"{tag}.txt"
+    tiny_png(png)
+    txt.write_text("scenario attachment 한글\n", encoding="utf-8")
+    r = p.attach([png, txt])
+    must(r.get("ok") and r.get("queued") == 2, f"tray did not queue 2 files: {r}")
+    time.sleep(0.5)
+    must(p.elements("channel.channel-attachment-area.sortable-attachment-item"), "no tray items rendered")
+    ctx.shot("tray")
+    p.set_text(f"{mk} 첨부 업로드")
+    p.submit()
+    names = {png.name, txt.name}
+    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 15)
+    must(srv, "uploaded message not found on the server")
+    got = {a["filename"] for a in srv.get("attachments", [])}
+    must(names <= got, f"server attachments {sorted(got)} lack {sorted(names - got)}")
+    shown = p.wait(lambda: (m := find_client(mk)) and set(m["attachments"]) >= names and m, 8)
+    must(shown, "attachments not shown in the client view model")
+    time.sleep(0.6)
+    ctx.shot("sent")
+    ctx.evidence["rest"] = ["POST /channels/{c}/messages (multipart)", "GET /channels/{c}/messages"]
+    return f"트레이 2개 대기 → 업로드 → 서버 첨부 {sorted(got)} 확인, 화면 반영"
+
+
+def sc_paste(ctx: Ctx) -> str:
+    """3b. Clipboard image pasted with Ctrl+V into the composer queues as an attachment."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    mk = marker("paste")
+    png = ctx.out / "paste.png"
+    tiny_png(png, 96)
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+        f"[System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile('{png}'))"
+    )
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        raise Skip(f"clipboard image could not be set: {r.stderr.strip()[:120]}")
+    comp = p.elements("channel.lexical-channel-textarea-content.flx-channel-textarea-composer")
+    must(comp, "composer not found")
+    p.click_el(comp[0])
+    p.key("ctrl-v")
+    ok = p.wait(lambda: p.state().get("attachments", 0) >= 1, 6)
+    must(ok, "pasted image did not queue as an attachment")
+    ctx.shot("tray")
+    p.set_text(f"{mk} 붙여넣기 업로드")
+    p.submit()
+    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 15)
+    must(srv and srv.get("attachments"), "pasted upload not on the server")
+    return f"클립보드 이미지 Ctrl+V → 트레이 → 서버 첨부 {[a['filename'] for a in srv['attachments']]}"
+
+
+def sc_reconnect(ctx: Ctx) -> str:
+    """4. Forced gateway reconnect, then messages flow both ways."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    before = p.state()
+    r = p.reconnect()
+    must(r.get("ok"), f"reconnect IPC failed: {r}")
+
+    def back() -> dict | None:
+        s = p.state()
+        return s if s["gateway_reconnects"] > before["gateway_reconnects"] and s["connection"] == "Online" and s["gateway_readies"] > before["gateway_readies"] else None
+
+    s = p.wait(back, 40, interval=0.5)
+    must(s, f"gateway did not reconnect (state={ {k: p.state()[k] for k in ('connection', 'gateway_reconnects', 'gateway_readies')} })")
+    mk = marker("reconn")
+    tester2_post(ctx, TEXT_CHANNEL, f"{mk} after reconnect tester2")
+    must(p.wait(lambda: find_client("after reconnect tester2"), 10), "tester2 message not received after reconnect")
+    p.set_text(f"{mk} after reconnect tester1")
+    p.submit()
+    must(p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk + " after reconnect tester1", "tester1"), 10), "tester1 message not on server after reconnect")
+    ctx.evidence["state"] = ["gateway_reconnects", "gateway_readies", "connection"]
+    return f"강제 재연결 후 Online 복구(reconnects +{s['gateway_reconnects'] - before['gateway_reconnects']}, ready +{s['gateway_readies'] - before['gateway_readies']}), 양방향 송수신 정상"
+
+
+def sc_voice(ctx: Ctx) -> str:
+    """5. Join and leave a voice channel; microphone device state is recorded (no real audio checked)."""
+    vid, gid = p.channel_id(VOICE_CHANNEL), p.guild_id()
+    before = p.state()
+    muted_before = before["voice"]["self_mute"]
+    p.link(f"fluxer://scene/voice/{gid}/{vid}")
+    joined = p.wait(lambda: (s := p.state())["voice"]["state"] == "Connected" and s["voice"]["channel_id"] == vid and s, 25, 0.5)
+    must(joined, f"voice did not connect (state={p.state()['voice']})")
+    ctx.shot("joined")
+    p.link("fluxer://scene/settings/voice")
+    time.sleep(1.0)
+    dev_rows = [e for e in p.inspect() if "voice" in e["flx"] and ("device" in e["flx"] or "select" in e["flx"])]
+    ctx.shot("settings")
+    p.link("fluxer://scene/close-overlays")
+    s_in = p.state()
+    p.link("fluxer://scene/voice-leave")
+    left = p.wait(lambda: p.state()["voice"]["state"] == "Disconnected", 10)
+    must(left, "voice did not disconnect")
+    after = p.state()
+    must(after["voice"]["self_mute"] == muted_before, "mute state not restored after leaving")
+    ctx.evidence["state"] = ["voice.state", "voice.channel_id", "voice_input_device"]
+    ctx.notes.append("실제 음성 송수신(소리)은 이 러너에서 확인하지 않음")
+    dev = s_in["voice_input_device"] or "시스템 기본"
+    return f"입장(Connected)→설정 장치 행 {len(dev_rows)}개 확인→퇴장(Disconnected), 마이크 장치={dev}, 소리 확인은 SKIP 범위"
+
+
+def sc_toast(ctx: Ctx) -> str:
+    """6. Mention while the window counts as inactive records a toast; an active, viewed channel does not."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    t1 = ctx.tester1_id
+    detail = []
+    p.focus(None)
+    if p.state()["window_active"]:
+        mk = marker("toastctl")
+        tester2_post(ctx, TEXT_CHANNEL, f"<@{t1}> {mk} control")
+        p.wait(lambda: find_client(mk), 8)
+        time.sleep(1.0)
+        recs = [n for n in p.state()["notifications"] if mk in n["body"] and n["outcome"] == "Toast"]
+        must(not recs, "toast fired although the window is active and the channel is open")
+        detail.append("활성+열린 채널은 토스트 없음")
+    else:
+        detail.append("창이 비활성이라 대조(활성) 생략")
+    try:
+        p.focus(False)
+        must(not p.state()["window_active"], "focus override did not take")
+        mk = marker("toast")
+        tester2_post(ctx, TEXT_CHANNEL, f"<@{t1}> {mk} 토스트 알림")
+
+        def rec() -> dict | None:
+            return next((n for n in p.state()["notifications"] if mk in n["body"]), None)
+
+        n = p.wait(rec, 10)
+        must(n, "no notification record for the mention while inactive")
+        must(n["outcome"] == "Toast", f"outcome is {n['outcome']}, expected Toast")
+        detail.append(f"비활성 멘션 → 토스트 기록 title={n['title']!r}")
+    finally:
+        p.focus(None)
+    ctx.evidence["state"] = ["notifications[]"]
+    ctx.notes.append("OS 토스트 자체는 확인 불가: 클라이언트 내부 알림 기록(outcome=Toast)으로 판정")
+    return "; ".join(detail)
+
+
+SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
+    "message": (sc_message, "메시지 전송(한글)·tester2 실시간 수신"),
+    "reaction": (sc_reaction, "반응 pill 표시·토글"),
+    "mention": (sc_mention, "멘션 수신 시 안읽음·멘션 배지"),
+    "attach": (sc_attach, "이미지·파일 첨부 업로드"),
+    "paste": (sc_paste, "클립보드 이미지 붙여넣기 업로드"),
+    "reconnect": (sc_reconnect, "게이트웨이 강제 재연결 후 송수신"),
+    "voice": (sc_voice, "음성 채널 입장·퇴장·마이크 장치 상태"),
+    "toast": (sc_toast, "비활성 창 멘션 토스트(내부 기록)"),
+}
+
+
+# ------------------------------------------------------------------------------------------------ runner
+
+
+def restore() -> list[str]:
+    notes = []
+    try:
+        p.focus(None)
+        s = p.state()
+        if s["voice"]["state"] != "Disconnected":
+            p.link("fluxer://scene/voice-leave")
+            time.sleep(1.5)
+        p.link("fluxer://scene/close-overlays")
+        p.set_text("")
+        p.link("fluxer://scene/theme/dark")
+        import env
+
+        p.link("fluxer://" + env.load_config().markdown_route.lstrip("/"))
+        ok = p.wait_text("markdown", 10, "channel.channel-header.channel-name")
+        notes.append("restored #markdown/dark" if ok else "restore: #markdown header not confirmed")
+    except Exception as exc:  # noqa: BLE001
+        notes.append(f"restore failed: {exc}")
+    return notes
+
+
+def run_one(name: str, ctx: Ctx, timeout: float) -> dict:
+    fn, title = SCENARIOS[name]
+    ctx.current, ctx.evidence, ctx.notes = name, {}, []
+    box: dict = {}
+
+    def target() -> None:
+        try:
+            box["status"], box["detail"] = "PASS", fn(ctx)
+        except Skip as exc:
+            box["status"], box["detail"] = "SKIP", str(exc)
+        except AssertionError as exc:
+            box["status"], box["detail"] = "FAIL", str(exc)
+        except Exception as exc:  # noqa: BLE001
+            box["status"], box["detail"] = "FAIL", f"{type(exc).__name__}: {exc}"
+
+    started = time.monotonic()
+    th = threading.Thread(target=target, daemon=True)
+    th.start()
+    th.join(timeout)
+    if th.is_alive():
+        box["status"], box["detail"] = "FAIL", f"timeout after {timeout:.0f}s"
+    sec = round(time.monotonic() - started, 1)
+    ev = dict(ctx.evidence)
+    if ctx.notes:
+        ev["notes"] = list(ctx.notes)
+    return {
+        "name": name,
+        "title": title,
+        "status": box["status"],
+        "first_status": box["status"],
+        "detail": box["detail"],
+        "sec": sec,
+        "evidence": ev,
+    }
+
+
+def head_sha() -> str:
+    r = subprocess.run(["git", "rev-parse", "--short=9", "HEAD"], capture_output=True, text=True, cwd=ROOT)
+    return r.stdout.strip()
+
+
+def main(argv: list[str]) -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--list", action="store_true", help="list scenarios")
+    ap.add_argument("--timeout", type=float, default=90.0, help="per-scenario time limit in seconds")
+    ap.add_argument("--out", type=Path, help="output directory (default target/parity-tmp/scenario/<time>)")
+    sub = ap.add_subparsers(dest="cmd")
+    run = sub.add_parser("run")
+    run.add_argument("names", nargs="+", help="scenario names or `all`")
+    args = ap.parse_args(argv)
+    if args.list or not args.cmd:
+        for n, (_, title) in SCENARIOS.items():
+            print(f"{n:10} {title}")
+        return 0
+    names = list(SCENARIOS) if "all" in args.names else args.names
+    unknown = [n for n in names if n not in SCENARIOS]
+    if unknown:
+        print(f"unknown scenario(s): {unknown}; see --list")
+        return 2
+    out = args.out or ROOT / "target" / "parity-tmp" / "scenario" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out.mkdir(parents=True, exist_ok=True)
+    ctx = Ctx(out)
+    t0 = time.monotonic()
+    steps = []
+    try:
+        for n in names:
+            step = run_one(n, ctx, args.timeout)
+            steps.append(step)
+            print(f"{n:10} {step['status']:5} {step['sec']:6.1f}s  {step['detail']}", flush=True)
+    finally:
+        notes = restore()
+        if p._REST is not None:
+            p._REST.close()
+    total = round(time.monotonic() - t0, 1)
+    longest = max(steps, key=lambda s: s["sec"])["name"] if steps else ""
+    summary = {"total_sec": total, "longest_step": longest, "head": head_sha(), "steps": steps, "restore": notes}
+    (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    counts = {k: sum(1 for s in steps if s["status"] == k) for k in ("PASS", "FAIL", "SKIP")}
+    print(f"scenario: {counts['PASS']} PASS, {counts['FAIL']} FAIL, {counts['SKIP']} SKIP -> {out / 'summary.json'}")
+    return 1 if counts["FAIL"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

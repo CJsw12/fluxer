@@ -395,7 +395,15 @@ pub fn install(
                 SingleInstanceMessage::Probe(request, reply) => {
                     let failed = reply.clone();
                     if window_handle
-                        .update(cx, |_, window, cx| parity_probe::execute(request, window, cx, reply))
+                        .update(cx, |_, window, cx| match request {
+                            parity_probe::ProbeRequest::App { cmd, args } => {
+                                let out = root
+                                    .update(cx, |r, cx| r.probe_app(&cmd, &args, window, cx))
+                                    .unwrap_or_else(|_| serde_json::json!({"ok": false, "error": "app root gone"}));
+                                let _ = reply.send(out.to_string());
+                            }
+                            request => parity_probe::execute(request, window, cx, reply),
+                        })
                         .is_err()
                     {
                         let _ = failed.send(r#"{"ok":false,"error":"window unavailable"}"#.to_owned());

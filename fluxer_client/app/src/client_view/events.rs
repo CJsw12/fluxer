@@ -23,6 +23,7 @@ impl ClientView {
                     guild_available |= self.place == Place::Guild(guild_id);
                 }
                 UiEvent::Gateway(status) => {
+                    self.probe.record_gateway(&status);
                     // READY/RESUMED: subscriptions are sent again (with
                     // `sync`) by the refresh below.
                     if status == GatewayStatus::Ready {

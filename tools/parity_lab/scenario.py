@@ -1431,6 +1431,152 @@ def sc_role_edit(ctx: Ctx) -> str:
     return "; ".join(detail)
 
 
+def danger_rest(action: str, **args):
+    started = p.app("danger_rest", guild=p.guild_id(), action=action, **args)
+    must(started.get("ok"), f"{action}: owner test probe unavailable: {started}")
+
+    def completed():
+        result = p.app("danger_rest_result")
+        return None if result.get("pending") else result
+
+    result = p.wait(completed, 65 if action == "restore-default-role" else 35)
+    must(result and result.get("ok"), f"{action}: REST failed: {result}")
+    return result["value"]
+
+
+def sc_default_role_edit(ctx: Ctx) -> str:
+    gid = p.guild_id()
+    path = f"/guilds/{gid}/roles"
+    change_nickname = 1 << 26
+
+    def permissions() -> int:
+        reply = ctx.rest.get(path)
+        must(reply.ok and isinstance(reply.json, list), f"GET roles failed: {reply.status}")
+        return int(next(role["permissions"] for role in reply.json if role["id"] == gid))
+
+    original = permissions()
+    expected = original ^ change_nickname
+    ctx.evidence["permissions"] = {"original": str(original)}
+    must(danger_rest("default-role") == str(original), "owner and observer disagree on @everyone permissions")
+    close_overlays()
+    p.resize(1280, 800)
+    p.link(f"fluxer://scene/guild-settings/{gid}/roles")
+    must(p.wait(lambda: overlay() == "Access", 8), "roles settings did not open")
+    must(p.click("probe.roles.everyone").get("ok"), "could not select @everyone")
+    must(p.click("probe.roles.change-nickname").get("ok"), "could not toggle Change nickname")
+    ctx.shot("toggled")
+    try:
+        must(p.click("probe.roles.save").get("ok"), "could not save @everyone")
+        must(p.wait(lambda: permissions() == expected, 40, 0.75), "REST did not show the expected single-bit change")
+        ctx.evidence["permissions"]["saved"] = str(expected)
+    finally:
+        try:
+            danger_rest("restore-default-role", original=str(original))
+            must(permissions() == original, "REST did not confirm @everyone rollback")
+            ctx.evidence["permissions"]["restored"] = str(original)
+        finally:
+            close_overlays()
+    return f"@everyone Change nickname {original} → {expected} → {original} (REST 확인)"
+
+
+def sc_danger_confirm(ctx: Ctx) -> str:
+    gid, cid = p.guild_id(), p.channel_id("markdown")
+    tester1, tester2 = ctx.tester1_id, user_id(ctx, "tester2")
+    guild = ctx.rest.get(f"/guilds/{gid}")
+    must(guild.ok and isinstance(guild.json, dict), f"GET guild failed: {guild.status}")
+
+    def member(uid: str) -> dict:
+        path = f"/guilds/{gid}/members/{uid}"
+        reply = ctx.rest.get(path)
+        must(reply.ok and isinstance(reply.json, dict), f"GET guild member failed: {reply.status}")
+        return reply.json
+
+    def dismiss(confirm_open: Callable[[], bool], shot: str) -> None:
+        must(p.wait(confirm_open, 5), "confirmation UI did not open")
+        ctx.shot(shot)
+        p.key("escape")
+        must(p.wait(lambda: not confirm_open(), 5), "Escape did not cancel confirmation")
+
+    def channel_delete() -> None:
+        baseline = server_channel(ctx, cid)
+        p.link(f"fluxer://scene/channel-settings/{gid}/{cid}/overview")
+        must(p.wait(lambda: overlay() == "EditChannel", 6), "channel settings did not open")
+        delete = "app.desktop-channel-settings-view.settings-modal-sidebar-item.delete-channel"
+        must(p.click(delete).get("ok"), "could not open channel delete confirmation")
+        dismiss(lambda: bool(p.elements("channel.channel-delete-modal.modal-root")), "channel_delete")
+        must(server_channel(ctx, cid) == baseline, "channel REST state changed")
+
+    def guild_leave() -> None:
+        if guild.json.get("owner_id") == tester1:
+            raise Skip("시험 길드 소유자 tester1에게 탈퇴 메뉴가 표시되지 않음")
+        baseline = member(tester1)
+        guild_menu("Leave community")
+        dismiss(lambda: overlay() == "LeaveGuild", "guild_leave")
+        must(member(tester1) == baseline, "guild membership REST state changed")
+
+    def open_test_profile() -> None:
+        must(p.open_channel("markdown"), "could not open #markdown")
+        for index in range(len(p.elements(MEMBER_ROW))):
+            p.click(MEMBER_ROW, index)
+            info = p.wait(lambda: p.state().get("overlay_info"), 4)
+            if info and info.get("user_id") == tester2:
+                return
+            close_overlays()
+        raise AssertionError("tester2 profile did not open")
+
+    def moderate(action: str) -> None:
+        baseline = member(tester2)
+        bans = danger_rest("bans") if action == "ban" else None
+        open_test_profile()
+        must(p.click(f"probe.profile.{action}").get("ok"), f"{action} action unavailable")
+        dismiss(lambda: overlay() == "MemberModeration", action)
+        must(member(tester2) == baseline, "moderated member REST state changed")
+        if bans is not None:
+            must(sorted(danger_rest("bans")) == sorted(bans), "ban list REST state changed")
+
+    def block() -> None:
+        def relationships() -> list[tuple]:
+            return sorted(tuple(row) for row in danger_rest("relationships"))
+
+        baseline = relationships()
+        if (tester2, 2) in baseline:
+            raise Skip("tester2가 이미 차단되어 있음")
+        open_test_profile()
+        must(p.click("probe.profile.block").get("ok"), "Block action unavailable")
+        dismiss(dialog_open, "block")
+        must(relationships() == baseline, "relationship REST state changed")
+
+    steps = {
+        "channel-delete": channel_delete,
+        "guild-leave": guild_leave,
+        "member-kick": lambda: moderate("kick"),
+        "member-ban": lambda: moderate("ban"),
+        "user-block": block,
+    }
+    outcomes: dict[str, str] = {}
+    ctx.evidence["steps"] = outcomes
+    for name, action in steps.items():
+        try:
+            close_overlays()
+            action()
+            outcomes[name] = "PASS"
+        except Skip as exc:
+            outcomes[name] = f"parked: {exc}"
+        except Exception as exc:
+            outcomes[name] = f"FAIL: {exc}"
+        finally:
+            try:
+                close_overlays()
+            except Exception as exc:
+                outcomes[name] = f"FAIL: {outcomes.get(name, 'interrupted')}; cleanup: {exc}"
+
+    detail = ", ".join(f"{name} {result}" for name, result in outcomes.items())
+    must(not any(result.startswith("FAIL") for result in outcomes.values()), detail)
+    if any(result.startswith("parked") for result in outcomes.values()):
+        raise Skip(detail)
+    return detail
+
+
 def sc_invite_join(ctx: Ctx) -> str:
     """19. Confirming a fresh invite for a guild the account already joined: the dialog resolves without error or a duplicate guild."""
     p.resize(1280, 800)
@@ -2235,6 +2381,8 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "friends-tabs": (sc_friends_tabs, "친구 탭 4개 전환·행 수가 관계 목록과 일치(요청 없음)"),
     "channel-mute": (sc_channel_mute, "채널 15분 음소거 → 멘션 알림·소리 억제 → 해제 복원"),
     "role-edit": (sc_role_edit, "시험 역할 scn-role 생성·권한 토글 저장·서버 일치·복원"),
+    "default-role-edit": (sc_default_role_edit, "@everyone 권한 하나 저장·REST PATCH 원복 확인"),
+    "danger-confirm": (sc_danger_confirm, "삭제·탈퇴·킥·밴·차단 확인창 취소와 REST 상태 유지"),
     "invite-join": (sc_invite_join, "이미 참가한 길드 초대 확인 경로(오류·중복 없음)"),
     "scroll-bulk": (sc_scroll_bulk, "메시지 320개 끝까지 위로·아래로 스크롤: 페이지 로드 누락·중복·위치 튐·프레임 간격(--timeout 400)"),
     "presence": (sc_presence, "상태 online→idle→dnd→invisible→online 공식 멤버 목록 반영·tester2 상태 변경 Rust 반영·복원"),
@@ -2246,8 +2394,8 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
 
 # Scenarios that run for minutes: skipped by `run all`, named explicitly (`run reconnect-idle --timeout 800`).
 LONG = {"reconnect-idle"}
-# Scenarios that legitimately need more than the default `--timeout` (seeding 320 messages hits the rate limit).
-MIN_TIMEOUT = {"scroll-bulk": 400.0}
+# Scenarios that need extra time for rate limits, independent steps, or rollback.
+MIN_TIMEOUT = {"scroll-bulk": 400.0, "default-role-edit": 240.0, "danger-confirm": 240.0}
 
 
 # ------------------------------------------------------------------------------------------------ runner

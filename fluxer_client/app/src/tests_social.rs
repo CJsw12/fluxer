@@ -12,7 +12,7 @@ use crate::tests::{draw, focus_composer, offline_rest, open_client, runtime};
 use crate::ui::friends::FriendsTab;
 use crate::ui::overlay::Overlay;
 use crate::view_model::Place;
-use gpui_kit::Focusable as _;
+use gpui_kit::{Focusable as _, component::WindowExt as _};
 
 const ME: Snowflake = Snowflake(100);
 const ALICE: Snowflake = Snowflake(201);
@@ -214,6 +214,27 @@ fn friends_surface_tabs_badges_and_add_friend(cx: &mut TestAppContext) {
     draw(cx);
     assert!(cx.debug_bounds("friends-error").is_some());
     drop(rt);
+}
+
+#[gpui_kit::test]
+fn profile_block_escape_does_not_send_request(cx: &mut TestAppContext) {
+    let (_rt, backend, view, cx) = open_social_fixture(cx);
+    view.update_in(cx, |view, window, cx| {
+        view.open_profile(ALICE, None, point(px(200.), px(200.)), window, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let block = cx.debug_bounds("profile-block-btn").unwrap().center();
+    cx.simulate_click(block, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(lock_sent(&backend.sent_social).is_empty());
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(lock_sent(&backend.sent_social).is_empty());
 }
 
 #[gpui_kit::test]

@@ -24,6 +24,7 @@ pub(crate) struct ProbeLog {
     pub(crate) gateway_reconnects: u32,
     pub(crate) gateway_readies: u32,
     pub(crate) notifications: VecDeque<Value>,
+    danger_rest: Option<tokio::sync::oneshot::Receiver<Result<Value, fluxer_client_core::rest::RestError>>>,
 }
 
 impl ProbeLog {
@@ -55,6 +56,34 @@ impl ClientView {
     /// Runs one probe command and returns its JSON reply (`ok` plus fields).
     pub(crate) fn probe_app(&mut self, cmd: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
         match cmd {
+            "danger_rest" => {
+                if self.probe.danger_rest.is_some() {
+                    return json!({"ok": false, "error": "danger REST result pending"});
+                }
+                let (Some(guild), Some(action)) = (
+                    args.get("guild").and_then(Value::as_str).and_then(Snowflake::parse),
+                    args.get("action").and_then(Value::as_str),
+                ) else {
+                    return json!({"ok": false, "error": "guild and action required"});
+                };
+                let original = args.get("original").and_then(Value::as_str).and_then(|value| value.parse().ok());
+                self.probe.danger_rest = self.backend.start_danger_probe(guild, action, original);
+                json!({"ok": self.probe.danger_rest.is_some()})
+            }
+            "danger_rest_result" => {
+                use tokio::sync::oneshot::error::TryRecvError;
+                let Some(rx) = &mut self.probe.danger_rest else {
+                    return json!({"ok": false, "error": "no danger REST request"});
+                };
+                let result = match rx.try_recv() {
+                    Ok(Ok(value)) => json!({"ok": true, "value": value}),
+                    Ok(Err(err)) => json!({"ok": false, "error": err.to_string()}),
+                    Err(TryRecvError::Empty) => return json!({"ok": true, "pending": true}),
+                    Err(TryRecvError::Closed) => json!({"ok": false, "error": "danger REST request failed"}),
+                };
+                self.probe.danger_rest = None;
+                result
+            }
             "state" => {
                 let mut state = self.probe_state(args, cx);
                 // Alert dialogs (delete / pin confirm) live in the gpui-kit Root, outside `Overlay`.

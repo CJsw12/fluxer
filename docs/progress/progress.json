@@ -443,7 +443,8 @@
         {
           "name": "차단·관계 관리",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "시나리오 danger-confirm: 프로필의 차단 확인창을 Escape로 취소한 뒤 REST 관계 목록이 그대로임을 확인했다."
         },
         {
           "name": "그룹 DM",
@@ -476,18 +477,20 @@
         {
           "name": "채널 생성·편집",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "시나리오 danger-confirm: 채널 설정의 삭제 확인 모달을 Escape로 취소한 뒤 REST 채널 정보가 그대로임을 확인했다."
         },
         {
           "name": "역할·권한 편집",
           "status": "implemented",
           "verified": true,
-          "note": "core5 role-edit: 시험 역할 scn-role 생성·권한 토글 저장·서버 일치·원복. 채널 overwrite 편집과 역할 삭제는 실행하지 않았다."
+          "note": "시나리오 default-role-edit: @everyone의 Change nickname 권한을 저장하고 REST PATCH로 원복했다. core5 role-edit는 시험 역할 scn-role의 생성·저장·원복을 검증했다. 채널 overwrite 편집과 역할 삭제는 실행하지 않았다."
         },
         {
           "name": "멤버 관리(킥·밴)",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "시나리오 danger-confirm: 킥과 밴 확인창을 각각 Escape로 취소한 뒤 REST 멤버 정보와 밴 목록이 그대로임을 확인했다."
         },
         {
           "name": "채널 음소거",

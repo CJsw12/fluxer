@@ -19,6 +19,7 @@ use gpui_kit::{
 
 use crate::client_view::ClientView;
 use crate::css_generated::modal as modal_css;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
 use crate::ui::{l10n, overlay};
@@ -987,70 +988,72 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
         format!("# {}", modal.original_name)
     };
 
-    let sidebar_footer = if modal.confirming_delete {
-        div()
-            .flex_none()
-            .px_3()
-            .py_3()
-            .border_t_1()
-            .border_color(theme.border)
+    let delete_dialog = modal.confirming_delete.then(|| {
+        let view = cx.weak_entity();
+        let prompt = l10n::tr_args(
+            "Are you sure you want to delete {channelName}? This cannot be undone.",
+            &[("channelName", modal.original_name.as_str())],
+        );
+        let content = div()
+            .debug_selector(|| "edit-channel-delete-dialog".to_owned())
+            .flx("channel.channel-delete-modal.modal-root")
+            .p(px(modal_css::LAYOUT_PADDING))
             .flex()
             .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .truncate()
-                    .child(format!("{delete_label}: {}", modal.original_name)),
-            )
+            .gap_3()
+            .child(div().text_lg().font_weight(FontWeight::BOLD).child(delete_label.clone()))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(prompt))
             .child(
                 div()
                     .flex()
                     .flex_row()
+                    .justify_end()
                     .gap_2()
                     .child(
-                        div().flex_1().debug_selector(|| "edit-channel-delete-cancel".to_owned()).child(
+                        div().debug_selector(|| "edit-channel-delete-cancel".to_owned()).child(
                             Button::new("edit-channel-delete-cancel")
                                 .ghost()
                                 .small()
-                                .w_full()
                                 .disabled(modal.submitting)
                                 .label(l10n::tr("Cancel"))
                                 .on_click(cx.listener(|this, _, window, cx| this.cancel_edit_channel_delete(window, cx))),
                         ),
                     )
                     .child(
-                        div().flex_1().debug_selector(|| "edit-channel-delete-confirm".to_owned()).child(
+                        div().debug_selector(|| "edit-channel-delete-confirm".to_owned()).child(
                             Button::new("edit-channel-delete-confirm")
                                 .danger()
                                 .small()
-                                .w_full()
                                 .disabled(modal.submitting)
-                                .label(if modal.submitting { l10n::tr("Loading…") } else { delete_label })
+                                .label(if modal.submitting { l10n::tr("Loading…") } else { delete_label.clone() })
                                 .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_channel(cx))),
                         ),
                     ),
-            )
-    } else {
-        div()
-            .flex_none()
-            .px_3()
-            .py_3()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                div().debug_selector(|| "edit-channel-delete".to_owned()).child(
+            );
+        overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
+            let _ = view.update(cx, |view, cx| view.cancel_edit_channel_delete(window, cx));
+        })
+    });
+    let sidebar_footer = div()
+        .flex_none()
+        .px_3()
+        .py_3()
+        .border_t_1()
+        .border_color(theme.border)
+        .child(
+            div()
+                .debug_selector(|| "edit-channel-delete".to_owned())
+                .flx("app.desktop-channel-settings-view.settings-modal-sidebar-item.delete-channel")
+                .child(
                     Button::new("edit-channel-delete")
                         .danger()
                         .small()
                         .w_full()
-                        .disabled(modal.submitting)
+                        .disabled(modal.submitting || modal.confirming_delete)
                         .label(delete_label)
                         .on_click(cx.listener(|this, _, window, cx| this.request_edit_channel_delete(window, cx))),
                 ),
-            )
-    };
+        );
 
     let sidebar = div()
         .flex_1()
@@ -1264,5 +1267,6 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
                 let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
             },
         ))
+        .children(delete_dialog)
         .into_any_element()
 }

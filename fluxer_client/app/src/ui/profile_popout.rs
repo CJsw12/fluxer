@@ -3,8 +3,8 @@
 
 use fluxer_client_core::rest::UserProfileFull;
 use fluxer_client_core::state::{ChannelKind, ClientState, RelationshipKind, Snowflake};
-use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
@@ -25,6 +25,26 @@ use crate::ui::{l10n, overlay};
 use crate::view_model::Place;
 
 pub const CONTEXT: &str = "ProfilePopout";
+
+impl ClientView {
+    pub(crate) fn confirm_block_user(&mut self, user_id: Snowflake, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.weak_entity();
+        let prompt = l10n::tr_args("Block {userName}? They won't be able to message or friend you.", &[("userName", name)]);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let view = view.clone();
+            alert
+                .confirm()
+                .title(l10n::tr("Block user"))
+                .description(prompt.clone())
+                .ok_text(l10n::tr("Block"))
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, _, cx| {
+                    let _ = view.update(cx, |view, _| view.backend.block_user(user_id));
+                    true
+                })
+        });
+    }
+}
 const POPOUT_WIDTH: f32 = 300.;
 const BANNER_HEIGHT: f32 = 105.;
 const AVATAR_SIZE: f32 = 80.;
@@ -448,13 +468,6 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                                     .tooltip(l10n::tr("Send friend request"))
                                     .on_click(cx.listener(move |this, _, _, _| this.backend.send_friend_request(user_id))),
                             ),
-                    )
-                    .child(
-                        Button::new("profile-block-btn")
-                            .danger()
-                            .small()
-                            .label(l10n::tr("Block"))
-                            .on_click(cx.listener(move |this, _, _, _| this.backend.block_user(user_id))),
                     );
             }
             Some(RelationshipKind::Friend) => {
@@ -472,13 +485,6 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                                     .tooltip(l10n::tr("Remove friend"))
                                     .on_click(cx.listener(move |this, _, _, _| this.backend.remove_relationship(user_id))),
                             ),
-                    )
-                    .child(
-                        Button::new("profile-block-btn")
-                            .danger()
-                            .small()
-                            .label(l10n::tr("Block"))
-                            .on_click(cx.listener(move |this, _, _, _| this.backend.block_user(user_id))),
                     );
             }
             Some(RelationshipKind::IncomingRequest) => {
@@ -503,13 +509,6 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                             .small()
                             .label(l10n::tr("Ignore"))
                             .on_click(cx.listener(move |this, _, _, _| this.backend.remove_relationship(user_id))),
-                    )
-                    .child(
-                        Button::new("profile-block-btn")
-                            .danger()
-                            .small()
-                            .label(l10n::tr("Block"))
-                            .on_click(cx.listener(move |this, _, _, _| this.backend.block_user(user_id))),
                     );
             }
             Some(RelationshipKind::OutgoingRequest) => {
@@ -527,13 +526,6 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                                     .tooltip(l10n::tr("Cancel friend request"))
                                     .on_click(cx.listener(move |this, _, _, _| this.backend.remove_relationship(user_id))),
                             ),
-                    )
-                    .child(
-                        Button::new("profile-block-btn")
-                            .danger()
-                            .small()
-                            .label(l10n::tr("Block"))
-                            .on_click(cx.listener(move |this, _, _, _| this.backend.block_user(user_id))),
                     );
             }
             Some(RelationshipKind::Blocked) => {
@@ -552,6 +544,18 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                         ),
                 );
             }
+        }
+        if card.relationship != Some(RelationshipKind::Blocked) {
+            let name = card.display_name.clone();
+            actions = actions.child(
+                div().debug_selector(|| "profile-block-btn".to_owned()).flx("probe.profile.block").child(
+                    Button::new("profile-block-btn")
+                        .danger()
+                        .small()
+                        .label(l10n::tr("Block"))
+                        .on_click(cx.listener(move |this, _, window, cx| this.confirm_block_user(user_id, &name, window, cx))),
+                ),
+            );
         }
         body = body.child(actions);
     }
@@ -624,7 +628,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
             }
             if pop.can_kick {
                 mod_row = mod_row.child(
-                    div().debug_selector(|| "profile-kick-btn".to_owned()).child(
+                    div().debug_selector(|| "profile-kick-btn".to_owned()).flx("probe.profile.kick").child(
                         Button::new("profile-kick-btn")
                             .danger()
                             .small()
@@ -637,7 +641,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
             }
             if pop.can_ban {
                 mod_row = mod_row.child(
-                    div().debug_selector(|| "profile-ban-btn".to_owned()).child(
+                    div().debug_selector(|| "profile-ban-btn".to_owned()).flx("probe.profile.ban").child(
                         Button::new("profile-ban-btn")
                             .danger()
                             .small()

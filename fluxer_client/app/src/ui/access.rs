@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use crate::backend::access::{AccessChange, find_overwrite};
 use crate::client_view::ClientView;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::{
     l10n,
@@ -361,13 +362,17 @@ fn permission_rows(
         } else {
             let enabled = allow & bit != 0;
             row = row.child(
-                Button::new(("role-perm", bit))
-                    .small()
-                    .ghost()
-                    .selected(enabled)
-                    .label(l10n::tr(if enabled { "On" } else { "Off" }))
-                    .disabled(busy || !enabled && editable & bit == 0)
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_permission(bit, Some(!enabled), cx))),
+                div()
+                    .when(bit == bits::CHANGE_NICKNAME, |d| d.flx("probe.roles.change-nickname"))
+                    .child(
+                        Button::new(("role-perm", bit))
+                            .small()
+                            .ghost()
+                            .selected(enabled)
+                            .label(l10n::tr(if enabled { "On" } else { "Off" }))
+                            .disabled(busy || !enabled && editable & bit == 0)
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_permission(bit, Some(!enabled), cx))),
+                    ),
             );
         }
         list = list.child(row);
@@ -403,7 +408,7 @@ fn role_rows(
             role.name.clone()
         };
         let mut row = div().flex().items_center().gap_1().child(
-            div().flex_1().min_w_0().child(
+            div().flex_1().min_w_0().when(id == guild.0, |d| d.flx("probe.roles.everyone")).child(
                 Button::new(("access-role", id))
                     .small()
                     .ghost()
@@ -825,12 +830,14 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
             );
         }
         footer = footer.child(
-            Button::new("access-save")
-                .small()
-                .primary()
-                .label(l10n::tr("Save"))
-                .disabled(busy || !can_save || modal.confirming_delete)
-                .on_click(cx.listener(|this, _, _, cx| this.submit_access(false, cx))),
+            div().flx("probe.roles.save").child(
+                Button::new("access-save")
+                    .small()
+                    .primary()
+                    .label(l10n::tr("Save"))
+                    .disabled(busy || !can_save || modal.confirming_delete)
+                    .on_click(cx.listener(|this, _, _, cx| this.submit_access(false, cx))),
+            ),
         );
     } else {
         footer = footer.child(

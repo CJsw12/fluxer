@@ -38,6 +38,64 @@ fn member_remove_dispatch(guild_id: Snowflake, user_id: Snowflake) -> Dispatch {
 }
 
 impl Backend {
+    pub(crate) fn start_danger_probe(
+        &self,
+        guild: Snowflake,
+        action: &str,
+        original: Option<u64>,
+    ) -> Option<tokio::sync::oneshot::Receiver<Result<Value, fluxer_client_core::rest::RestError>>> {
+        use fluxer_client_core::rest::{RestError, RolePatch};
+        use fluxer_client_core::state::bits::CHANGE_NICKNAME;
+
+        let state = self.state();
+        let me = state.current_user_id()?;
+        if state.users.get(&me)?.username != "tester1" || state.guilds.get(&guild)?.owner_id != Some(me) {
+            return None;
+        }
+        drop(state);
+
+        let rest = self.rest.clone();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let action = action.to_owned();
+        self.runtime.spawn(async move {
+            let result = async {
+                match action.as_str() {
+                    "bans" => {
+                        let bans = rest.list_guild_bans(&guild.to_string()).await?;
+                        Ok(json!(bans.into_iter().map(|ban| ban.user.id).collect::<Vec<_>>()))
+                    }
+                    "relationships" => {
+                        let data = rest.list_relationships().await?;
+                        let rows = data.as_array().ok_or_else(|| RestError::Decode("expected relationships".to_owned()))?;
+                        Ok(json!(rows.iter().map(|row| (&row["id"], &row["type"])).collect::<Vec<_>>()))
+                    }
+                    "default-role" | "restore-default-role" => {
+                        let roles = rest.list_guild_roles(guild).await?;
+                        let role = roles.iter().find(|role| role.id == guild)
+                            .ok_or(RestError::InvalidArgument("default role"))?;
+                        if action == "default-role" {
+                            return Ok(json!(role.permissions.to_string()));
+                        }
+                        let original = original.ok_or(RestError::InvalidArgument("original permissions"))?;
+                        match original ^ role.permissions {
+                            0 => {}
+                            CHANGE_NICKNAME => {
+                                let patch = RolePatch { permissions: Some(original), ..Default::default() };
+                                rest.update_guild_role(guild, guild, &patch).await?;
+                            }
+                            _ => return Err(RestError::InvalidArgument("unrelated default role permissions changed")),
+                        }
+                        Ok(json!(original.to_string()))
+                    }
+                    _ => Err(RestError::InvalidArgument("danger probe action")),
+                }
+            }
+            .await;
+            let _ = tx.send(result);
+        });
+        Some(rx)
+    }
+
     /// `DELETE /guilds/{guild_id}/members/{user_id}`, echoing `seq`.
     pub fn kick_member(&self, seq: u64, guild_id: Snowflake, user_id: Snowflake, reason: Option<String>) {
         #[cfg(test)]

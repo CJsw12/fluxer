@@ -463,6 +463,7 @@ fn active_now_empty_glyph(color: Hsla) -> impl IntoElement {
 
 fn render_row(row: &FriendRow, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let uid = row.user_id;
+    let block_name = row.display_name.clone();
     let subtitle: SharedString = match row.kind {
         RelationshipKind::IncomingRequest => l10n::tr("Incoming friend request").into(),
         RelationshipKind::OutgoingRequest => l10n::tr("Outgoing friend request").into(),
@@ -492,7 +493,7 @@ fn render_row(row: &FriendRow, theme: &Theme, cx: &mut Context<ClientView>) -> A
                         .danger()
                         .small()
                         .label(l10n::tr("Block"))
-                        .on_click(cx.listener(move |this, _, _, _| this.backend.block_user(uid))),
+                        .on_click(cx.listener(move |this, _, window, cx| this.confirm_block_user(uid, &block_name, window, cx))),
                 );
         }
         RelationshipKind::IncomingRequest => {
@@ -516,7 +517,7 @@ fn render_row(row: &FriendRow, theme: &Theme, cx: &mut Context<ClientView>) -> A
                         .danger()
                         .small()
                         .label(l10n::tr("Block"))
-                        .on_click(cx.listener(move |this, _, _, _| this.backend.block_user(uid))),
+                        .on_click(cx.listener(move |this, _, window, cx| this.confirm_block_user(uid, &block_name, window, cx))),
                 );
         }
         RelationshipKind::OutgoingRequest => {

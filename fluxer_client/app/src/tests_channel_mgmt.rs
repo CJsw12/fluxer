@@ -556,6 +556,7 @@ fn delete_channel_two_step_escape_failure_fallback_and_category_detach(cx: &mut 
     cx.run_until_parked();
     draw(cx);
     assert!(lock_sent(&backend.sent_guild_channels).is_empty());
+    assert!(cx.debug_bounds("edit-channel-delete-dialog").is_some());
     assert!(cx.debug_bounds("edit-channel-delete-confirm").is_some());
     assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EditChannel(m) if m.confirming_delete)));
 

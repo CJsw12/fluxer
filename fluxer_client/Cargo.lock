@@ -2081,6 +2081,7 @@ dependencies = [
  "image",
  "notify-rust",
  "rand 0.9.5",
+ "raw-window-handle",
  "reqwest",
  "ring",
  "rodio",

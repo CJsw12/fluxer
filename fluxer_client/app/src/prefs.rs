@@ -129,6 +129,8 @@ pub struct Prefs {
     pub sounds: bool,
     pub locale: String,
     pub autostart: bool,
+    pub start_minimized: bool,
+    pub minimize_to_tray: bool,
     pub close_to_tray: bool,
     /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
     pub update_feed_url: Option<String>,
@@ -188,6 +190,8 @@ impl Default for Prefs {
                 fluxer_client_i18n::I18n::from_system().locale().to_owned()
             },
             autostart: false,
+            start_minimized: false,
+            minimize_to_tray: false,
             close_to_tray: true,
             update_feed_url: None,
             font_size: DEFAULT_FONT_SIZE,
@@ -281,6 +285,14 @@ impl Prefs {
                 .get("autostart")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.autostart),
+            start_minimized: value
+                .get("start_minimized")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.start_minimized),
+            minimize_to_tray: value
+                .get("minimize_to_tray")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.minimize_to_tray),
             close_to_tray: value
                 .get("close_to_tray")
                 .and_then(Value::as_bool)
@@ -513,12 +525,14 @@ impl Prefs {
     }
 
     fn to_value(&self) -> Value {
-        let mut map = serde_json::Map::with_capacity(48);
+        let mut map = serde_json::Map::with_capacity(50);
         map.insert("theme".into(), json!(self.theme.as_str()));
         map.insert("notifications".into(), json!(self.notifications));
         map.insert("sounds".into(), json!(self.sounds));
         map.insert("locale".into(), json!(self.locale));
         map.insert("autostart".into(), json!(self.autostart));
+        map.insert("start_minimized".into(), json!(self.start_minimized));
+        map.insert("minimize_to_tray".into(), json!(self.minimize_to_tray));
         map.insert("close_to_tray".into(), json!(self.close_to_tray));
         if let Some(url) = &self.update_feed_url {
             map.insert("update_feed_url".into(), json!(url));
@@ -631,6 +645,16 @@ impl PrefsStore {
 
     pub fn set_autostart(&mut self, enabled: bool) {
         self.data.autostart = enabled;
+        self.persist();
+    }
+
+    pub fn set_start_minimized(&mut self, enabled: bool) {
+        self.data.start_minimized = enabled;
+        self.persist();
+    }
+
+    pub fn set_minimize_to_tray(&mut self, enabled: bool) {
+        self.data.minimize_to_tray = enabled;
         self.persist();
     }
 
@@ -1042,6 +1066,8 @@ mod tests {
                 sounds: theme == ThemeKind::Black,
                 locale: "ko".to_owned(),
                 autostart: theme == ThemeKind::Darker,
+                start_minimized: theme == ThemeKind::Dark,
+                minimize_to_tray: theme == ThemeKind::Light,
                 close_to_tray: theme != ThemeKind::System,
                 update_feed_url: None,
                 font_size: if theme == ThemeKind::Light { 16 } else { 14 },
@@ -1211,6 +1237,8 @@ mod tests {
         assert!(store.data.sounds);
         assert_eq!(store.data.locale, "ko");
         assert!(!store.data.autostart);
+        assert!(!store.data.start_minimized);
+        assert!(!store.data.minimize_to_tray);
         assert!(store.data.close_to_tray);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1229,13 +1257,15 @@ mod tests {
             .keys()
             .map(String::as_str)
             .collect();
-        assert_eq!(keys.len(), 48);
+        assert_eq!(keys.len(), 50);
         for key in [
             "theme",
             "notifications",
             "sounds",
             "locale",
             "autostart",
+            "start_minimized",
+            "minimize_to_tray",
             "close_to_tray",
             "font_size",
             "ui_zoom",

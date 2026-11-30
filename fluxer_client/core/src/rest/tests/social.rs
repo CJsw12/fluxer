@@ -41,7 +41,12 @@ async fn role_and_channel_access_routes_preserve_wire_bitfields() {
 
     assert_eq!(client.list_guild_roles(guild).await.unwrap()[0].id, role);
     assert_eq!(client.create_guild_role(guild, "  Helpers ").await.unwrap().id, role);
-    let patch = RolePatch { permissions: Some(1 << 53), mentionable: Some(false), ..RolePatch::default() };
+    let patch = RolePatch {
+        permissions: Some(1 << 53),
+        mentionable: Some(false),
+        color: Some(123_456),
+        ..RolePatch::default()
+    };
     assert_eq!(client.update_guild_role(guild, role, &patch).await.unwrap().permissions, 1 << 53);
     client.reorder_guild_roles(guild, &[(role, 2)]).await.unwrap();
     client.delete_guild_role(guild, role).await.unwrap();
@@ -67,7 +72,7 @@ async fn role_and_channel_access_routes_preserve_wire_bitfields() {
     assert_eq!(lines(&fixture), expected);
     let reqs = fixture.requests();
     assert_eq!(reqs[1].json(), json!({ "name": "Helpers" }));
-    assert_eq!(reqs[2].json(), json!({ "permissions": "9007199254740992", "mentionable": false }));
+    assert_eq!(reqs[2].json(), json!({ "permissions": "9007199254740992", "mentionable": false, "color": 123_456 }));
     assert_eq!(reqs[3].json(), json!([{ "id": "121", "position": 2 }]));
     assert_eq!(reqs[5].json(), json!({ "type": 0, "allow": "9007199254740992", "deny": "2048" }));
     assert_eq!(reqs[7].json(), json!([{ "id": "122", "parent_id": "123", "lock_permissions": true }]));
@@ -430,6 +435,20 @@ async fn guild_channel_crud_routes() {
                 bitrate: Some(VOICE_CHANNEL_BITRATE_DEFAULT),
                 user_limit: Some(0),
                 voice_connection_limit: Some(VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT),
+                permission_overwrites: vec![
+                    crate::state::PermissionOverwrite {
+                        id: crate::state::Snowflake::parse(GUILD).unwrap(),
+                        kind: 0,
+                        allow: 0,
+                        deny: crate::state::bits::VIEW_CHANNEL,
+                    },
+                    crate::state::PermissionOverwrite {
+                        id: crate::state::Snowflake::parse(USER).unwrap(),
+                        kind: 1,
+                        allow: crate::state::bits::VIEW_CHANNEL | crate::state::bits::CONNECT,
+                        deny: 0,
+                    },
+                ],
             },
         )
         .await
@@ -470,6 +489,10 @@ async fn guild_channel_crud_routes() {
             "bitrate": VOICE_CHANNEL_BITRATE_DEFAULT,
             "user_limit": 0,
             "voice_connection_limit": VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT,
+            "permission_overwrites": [
+                {"id": GUILD, "type": 0, "allow": "0", "deny": "1024"},
+                {"id": USER, "type": 1, "allow": "1049600", "deny": "0"},
+            ],
         })
     );
     assert_eq!(
@@ -499,6 +522,7 @@ async fn guild_channel_crud_routes() {
                 bitrate: None,
                 user_limit: None,
                 voice_connection_limit: None,
+                permission_overwrites: Vec::new(),
             })
             .await,
         Err(RestError::InvalidArgument("guild_id"))

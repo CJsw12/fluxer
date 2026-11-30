@@ -283,11 +283,16 @@ fn run(update_start: bool) -> Result<()> {
     };
     if let Some(prefs) = &initial_prefs {
         tray::set_close_to_tray(prefs.data.close_to_tray);
+        tray::set_minimize_to_tray(prefs.data.minimize_to_tray);
         platform::sync_autostart_on_startup(prefs.data.autostart);
         if std::env::var_os("FLUXER_LOCALE").is_none() {
             ui::l10n::set_locale(&prefs.data.locale);
         }
     }
+    let start_hidden = !update_start && tray::should_start_hidden(
+        autostart_launch,
+        initial_prefs.as_ref().is_some_and(|prefs| prefs.data.start_minimized),
+    );
     let initial_theme = if std::env::var_os("FLUXER_THEME").is_some() {
         theme::ThemeKind::from_env()
     } else {
@@ -309,6 +314,8 @@ fn run(update_start: bool) -> Result<()> {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            show: !start_hidden,
+            focus: !start_hidden,
             ..TitleBar::window_options()
         };
         let opened = gpui_kit::open_window(options, cx, |window, cx| {
@@ -330,14 +337,12 @@ fn run(update_start: bool) -> Result<()> {
                 }
             });
             tray::install(window.window_handle(), root.downgrade(), cx);
+            tray::observe_minimize(window);
             if let Some(rx) = ipc_rx {
                 single_instance::install(rx, window.window_handle(), root.downgrade(), cx);
             }
             if let Some(url) = initial_deep_link {
                 root.update(cx, |r, cx| r.handle_deep_link(&url, window, cx));
-            }
-            if autostart_launch && tray::close_to_tray() && tray::is_active() {
-                window.minimize_window();
             }
             #[cfg(windows)]
             if update_start {
@@ -348,8 +353,11 @@ fn run(update_start: bool) -> Result<()> {
             root
         });
         match opened {
-            Ok(_) => {
-                if !autostart_launch {
+            Ok((handle, _)) => {
+                if start_hidden && !tray::is_active() {
+                    let _ = handle.update(cx, |_, window, _| window.activate_window());
+                }
+                if !start_hidden || !tray::is_active() {
                     cx.activate(true);
                 }
             }

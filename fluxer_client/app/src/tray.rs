@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
+static MINIMIZE_TO_TRAY: AtomicBool = AtomicBool::new(false);
 static TRAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -12,6 +13,14 @@ pub fn set_close_to_tray(enabled: bool) {
 
 pub fn close_to_tray() -> bool {
     CLOSE_TO_TRAY.load(Ordering::SeqCst)
+}
+
+pub fn set_minimize_to_tray(enabled: bool) {
+    MINIMIZE_TO_TRAY.store(enabled, Ordering::SeqCst);
+}
+
+pub fn should_start_hidden(autostart_launch: bool, start_minimized: bool) -> bool {
+    cfg!(windows) && autostart_launch && start_minimized
 }
 
 pub fn is_active() -> bool {
@@ -94,9 +103,13 @@ mod imp {
     use std::sync::atomic::Ordering;
 
     use gpui_kit::{AnyWindowHandle, App, AsyncApp, Global, WeakEntity};
+    use gpui_kit::Window;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use tokio::sync::mpsc;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible, SW_HIDE, ShowWindowAsync};
 
     use super::{TRAY_ACTIVE, TrayAction, fallback_rgba_icon, request_quit};
     use crate::platform;
@@ -121,6 +134,34 @@ mod imp {
         }
         let (rgba, width, height) = fallback_rgba_icon();
         Icon::from_rgba(rgba, width, height).ok()
+    }
+
+    fn native_handle(window: &Window) -> Option<HWND> {
+        let handle = HasWindowHandle::window_handle(window).ok()?;
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else { return None };
+        Some(HWND(handle.hwnd.get() as *mut _))
+    }
+
+    pub fn window_shown(window: &Window) -> bool {
+        native_handle(window).is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd).as_bool() })
+    }
+
+    pub fn observe_minimize(window: &mut Window) {
+        window.observe_window_visibility(|visibility, window, _| {
+            if visibility.is_visible()
+                || !super::MINIMIZE_TO_TRAY.load(Ordering::SeqCst)
+                || !super::is_active()
+            {
+                return;
+            }
+            let Some(hwnd) = native_handle(window) else { return };
+            // A newly created window can also be hidden.
+            unsafe {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindowAsync(hwnd, SW_HIDE);
+                }
+            }
+        }).detach();
     }
 
     pub fn install(window_handle: AnyWindowHandle, root: WeakEntity<AppRoot>, cx: &mut App) {
@@ -255,7 +296,15 @@ mod imp {
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::install;
+pub use imp::{install, observe_minimize, window_shown};
+
+#[cfg(not(target_os = "windows"))]
+pub fn observe_minimize(_window: &mut gpui_kit::Window) {}
+
+#[cfg(not(target_os = "windows"))]
+pub fn window_shown(window: &gpui_kit::Window) -> bool {
+    window.visibility().is_visible()
+}
 
 #[cfg(not(target_os = "windows"))]
 pub fn install(
@@ -268,6 +317,14 @@ pub fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_login_launch_with_start_minimized_starts_hidden() {
+        assert!(!should_start_hidden(false, false));
+        assert!(!should_start_hidden(false, true));
+        assert!(!should_start_hidden(true, false));
+        assert_eq!(should_start_hidden(true, true), cfg!(windows));
+    }
 
     #[test]
     fn close_policy_respects_quit_flag_and_tray_state() {

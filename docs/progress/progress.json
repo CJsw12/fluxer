@@ -44,6 +44,13 @@
     },
     "core12": {
       "note": "probe_app에 voice_volume·voice_user_mute·voice_ptt 명령과 워커 --audit-sessions(세션 볼륨·엔드포인트 피크 읽기)를 추가했다."
+    },
+    "core16": {
+      "commit": "2033c20ee",
+      "note": "자동 음성 재참가 뒤 화면 공유를 복원하고 채널 퇴장 전에 공유 미리보기를 삭제한다. 게이트웨이 재개 시 RESUMED까지 이벤트를 보관하고 실패 시 시퀀스를 되돌리며 재연결 대기 상한을 조정한다."
+    },
+    "core17": {
+      "note": "프라이빗 채널 생성, 역할 색상 편집, Windows의 로그인 시 트레이 시작과 최소화 동작을 연결했다. channel-create·tray 시나리오와 빠른 게이트를 통과했다."
     }
   },
   "areas": [
@@ -91,7 +98,7 @@
           "name": "재연결·장시간 안정성",
           "status": "done",
           "verified": true,
-          "note": "시나리오 reconnect, reconnect-outage(6초 끊김 중 tester2 메시지가 재연결 뒤 표시), reconnect-idle(10분 유휴 재연결 0회·수신·메모리 -5.9MB)로 확인했다. 30분 이상 장시간은 측정하지 않았다."
+          "note": "시나리오 reconnect, reconnect-outage(6초 끊김 중 tester2 메시지가 재연결 뒤 표시), reconnect-idle(10분 유휴 재연결 0회·수신·메모리 -5.9MB)로 확인했다. 30분 이상 장시간은 측정하지 않았다. core16은 RESUMED까지 재생 이벤트를 보관하고 재생 실패 시 시퀀스를 되돌리도록 했다."
         }
       ]
     },
@@ -494,13 +501,13 @@
           "name": "채널 생성·편집",
           "status": "done",
           "verified": true,
-          "note": "시나리오 danger-confirm: 채널 설정의 삭제 확인 모달을 Escape로 취소한 뒤 REST 채널 정보가 그대로임을 확인했다."
+          "note": "시나리오 danger-confirm: 채널 설정의 삭제 확인 모달을 Escape로 취소한 뒤 REST 채널 정보가 그대로임을 확인했다. core17: 생성 POST에 @everyone의 보기 거부와 허용 역할·멤버를 함께 보낸다. 공식 앱에서 tester2에 허용한 채널만 보이는 것을 확인했다."
         },
         {
           "name": "역할·권한 편집",
           "status": "implemented",
           "verified": true,
-          "note": "시나리오 default-role-edit: @everyone의 Change nickname 권한을 저장하고 REST PATCH로 원복했다. core5 role-edit는 시험 역할 scn-role의 생성·저장·원복을 검증했다. 채널 overwrite 편집과 역할 삭제는 실행하지 않았다."
+          "note": "시나리오 default-role-edit: @everyone의 Change nickname 권한을 저장하고 REST PATCH로 원복했다. core5 role-edit는 시험 역할 scn-role의 생성·저장·원복을 검증했다. core17: 색 프리셋, 사용자 지정 HEX, 0으로 초기화가 서버에 반영되고 tester1의 멤버 이름에 같은 색이 두 앱에서 표시되는 것을 확인했다. Rust UI에서 멤버에게 역할을 할당하는 기능은 남아 있다."
         },
         {
           "name": "멤버 관리(킥·밴)",
@@ -605,7 +612,7 @@
           "name": "트레이·자동 시작",
           "status": "done",
           "verified": true,
-          "note": "core3 tray: 트레이 설치(active), 닫기→최소화, ShowWindow 복원, 자동 시작 스위치 경로로 HKCU Run 값 생성·삭제를 확인했다."
+          "note": "core3 tray: 트레이 설치(active), 닫기→최소화, ShowWindow 복원, 자동 시작 스위치 경로로 HKCU Run 값 생성·삭제를 확인했다. core17: 로그인 시 시작 최소화 분기를 IPC로 검사하고, Minimize to tray를 켜면 창이 숨겨졌다가 복원되는 것을 Windows 앱에서 확인했다. 실제 Windows 로그인은 다시 실행하지 않았다."
         },
         {
           "name": "파일 로그",
@@ -632,7 +639,8 @@
         {
           "name": "화면 공유 송신",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "core16: 연결 끊김 후 자동 재참가가 완료되면 공유를 복원하고, 음성 퇴장 업데이트 전에 공유 미리보기를 삭제한다."
         },
         {
           "name": "화면 공유 수신",

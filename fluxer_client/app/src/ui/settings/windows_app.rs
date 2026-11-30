@@ -50,7 +50,7 @@ fn windows_switch_row(
                     )
                 }),
         )
-        .child(official_switch(id, l10n::tr(label), checked, disabled, theme, on_change, cx))
+        .child(div().flx(id).child(official_switch(id, l10n::tr(label), checked, disabled, theme, on_change, cx)))
         .into_any_element()
 }
 
@@ -75,18 +75,19 @@ pub(super) fn render_windows_app_tab(
             },
             cx,
         ),
-        // TODO(backlog): Persist and apply the remaining desktop settings. They need new prefs fields
-        // (storage format change, T3): Start minimized, Remember window size and position, Show system
-        // tray icon, Use colored tray icon, Use dark taskbar badge, Minimize to tray.
+        // TODO(backlog): Apply window placement, tray icon appearance and the taskbar badge.
         windows_switch_row(
             "settings-start-minimized",
             "settings-windows-start-minimized",
             "Start minimized",
             Some("When launched at login, start in the system tray instead of opening the window"),
-            false,
+            view.prefs.data.start_minimized,
             !autostart,
             theme,
-            |_, _, _, _| {},
+            |this, checked, _, cx| {
+                this.prefs.set_start_minimized(*checked);
+                cx.notify();
+            },
             cx,
         ),
         windows_switch_row(
@@ -140,10 +141,14 @@ pub(super) fn render_windows_app_tab(
             "settings-windows-minimize-to-tray",
             "Minimize to tray",
             None,
-            false,
+            view.prefs.data.minimize_to_tray,
             false,
             theme,
-            |_, _, _, _| {},
+            |this, checked, _, cx| {
+                this.prefs.set_minimize_to_tray(*checked);
+                crate::tray::set_minimize_to_tray(*checked);
+                cx.notify();
+            },
             cx,
         ),
         windows_switch_row(

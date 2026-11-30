@@ -93,7 +93,7 @@ pub struct Role {
 }
 
 /// Channel permission overwrite. `kind` 0 = role, 1 = member.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionOverwrite {
     pub id: Snowflake,
     #[serde(rename = "type", default)]

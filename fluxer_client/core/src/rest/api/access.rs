@@ -13,6 +13,8 @@ pub struct RolePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hoist: Option<bool>,
@@ -53,6 +55,9 @@ impl RestClient {
     ) -> Result<Role, RestError> {
         if let Some(name) = &patch.name {
             validate_role_name(name)?;
+        }
+        if patch.color.is_some_and(|color| color > 0xFF_FF_FF) {
+            return Err(RestError::InvalidArgument("color"));
         }
         let mut body = serde_json::to_value(patch).map_err(|error| RestError::Decode(error.to_string()))?;
         if let Some(name) = &patch.name {
@@ -139,5 +144,22 @@ impl RestClient {
         self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required)
             .await
             .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn role_patch_distinguishes_setting_clearing_and_omitting_color() {
+        for (color, body) in [
+            (Some(1_234_567), json!({"color": 1_234_567})),
+            (Some(0), json!({"color": 0})),
+            (None, json!({})),
+        ] {
+            let patch = RolePatch { color, ..RolePatch::default() };
+            assert_eq!(serde_json::to_value(patch).unwrap(), body);
+        }
     }
 }

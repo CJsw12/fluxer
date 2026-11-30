@@ -154,6 +154,7 @@ fn guild_popout_create_category_opens_category_modal_and_submits(cx: &mut TestAp
                 bitrate: None,
                 user_limit: None,
                 voice_connection_limit: None,
+                permission_overwrites: Vec::new(),
             },
         }]
     );

@@ -8,7 +8,7 @@ use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EntityInputHandler as _, FocusHandle, Focusable as _, FontWeight,
-    SharedString, Subscription, Window, div, prelude::*, px,
+    SharedString, Subscription, Window, div, prelude::*, px, rgb,
 };
 
 use crate::backend::access::{AccessChange, find_overwrite};
@@ -22,6 +22,71 @@ use crate::ui::{
 use crate::view_model::Place;
 
 pub const CONTEXT: &str = "AccessEditor";
+
+// Fluxer setup branding's THEME_COLOR_PRESETS, in source order.
+const COLOR_PRESETS: &[(&str, u32)] = &[
+    ("Indigo", 0x4641d9),
+    ("Violet", 0x7c3aed),
+    ("Fuchsia", 0xc026d3),
+    ("Rose", 0xe11d48),
+    ("Orange", 0xea580c),
+    ("Amber", 0xca8a04),
+    ("Green", 0x16a34a),
+    ("Teal", 0x0d9488),
+    ("Sky blue", 0x0284c7),
+    ("Slate gray", 0x475569),
+];
+
+fn parse_role_color(value: &str) -> Option<u32> {
+    let value = value.trim();
+    let hex = value.strip_prefix('#').unwrap_or(value);
+    if !matches!(hex.len(), 3 | 6) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let color = u32::from_str_radix(hex, 16).ok()?;
+    if hex.len() == 6 {
+        return Some(color);
+    }
+    let [r, g, b] = [color >> 8, (color >> 4) & 0xf, color & 0xf];
+    Some((r * 17 << 16) | (g * 17 << 8) | b * 17)
+}
+
+fn role_color_field(
+    modal: &AccessModal, disabled: bool, theme: &Theme, cx: &mut Context<ClientView>,
+) -> impl IntoElement {
+    let value = modal.color_input.read(cx).value();
+    let color = parse_role_color(&value);
+    let mut colors = div().flex().flex_wrap().gap_1();
+    for &(name, preset) in COLOR_PRESETS {
+        colors = colors.child(
+            div().flx_text("access-role-color-preset", format!("{preset:06x}")).child(
+                Button::new(("access-role-color", preset as usize))
+                    .ghost()
+                    .small()
+                    .selected(color == Some(preset))
+                    .disabled(disabled)
+                    .accessibility_label(l10n::tr(name))
+                    .tooltip(l10n::tr(name))
+                    .child(div().size(px(16.)).rounded_full().bg(rgb(preset)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_role_color(preset, window, cx);
+                    })),
+            ),
+        );
+    }
+    let invalid = color.is_none().then(|| l10n::tr("Enter a valid hex color."));
+    div().flex().flex_col().gap_2()
+        .child(div().text_xs().font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.muted_foreground).child(l10n::tr("Role color")))
+        .child(div().flex().items_center().gap_2()
+            .child(div().flex_1().child(Input::new(&modal.color_input).small().disabled(disabled)))
+            .child(div().flx("access-role-color-clear").child(
+                Button::new("access-role-color-clear").ghost().small().disabled(disabled || color == Some(0))
+                .label(l10n::tr("Reset"))
+                .on_click(cx.listener(|this, _, window, cx| this.set_role_color(0, window, cx))))))
+        .child(colors)
+        .when_some(invalid, |field, error| field.child(div().text_xs().text_color(theme.danger).child(error)))
+}
 
 #[derive(Clone, Copy)]
 pub enum Scope {
@@ -68,10 +133,12 @@ pub struct AccessModal {
     scope: Scope,
     draft: Draft,
     input: Entity<InputState>,
+    color_input: Entity<InputState>,
     focus: FocusHandle,
     confirming_delete: bool,
     error: Option<String>,
     _subscription: Subscription,
+    _color_subscription: Subscription,
 }
 
 impl AccessModal {
@@ -83,9 +150,22 @@ impl AccessModal {
     pub(crate) fn name_input(&self) -> Entity<InputState> {
         self.input.clone()
     }
+
+    pub(crate) fn color_input(&self) -> Entity<InputState> {
+        self.color_input.clone()
+    }
 }
 
 impl ClientView {
+    fn set_role_color(&mut self, color: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if let Overlay::Access(modal) = &self.overlay
+            && matches!(modal.draft, Draft::Role { .. })
+        {
+            modal.color_input.update(cx, |input, cx| input.set_value(format!("#{color:06X}"), window, cx));
+            cx.notify();
+        }
+    }
+
     pub(crate) fn open_access(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
         if self.access_pending.is_some() || !scope.allows(self.place, &self.backend.state()) {
             return;
@@ -108,14 +188,22 @@ impl ClientView {
         );
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let color_input = cx.new(|cx| InputState::new(window, cx).placeholder("#RRGGBB"));
+        let color_subscription = cx.subscribe(&color_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         self.overlay = Overlay::Access(AccessModal {
             scope,
             draft: Draft::List,
             input,
+            color_input,
             focus,
             confirming_delete: false,
             error: None,
             _subscription: subscription,
+            _color_subscription: color_subscription,
         });
         cx.notify();
     }
@@ -126,6 +214,10 @@ impl ClientView {
         };
         if self.access_pending.is_some() {
             return;
+        }
+        if let Draft::Role { before, .. } = &draft {
+            let color = format!("#{:06X}", before.color);
+            modal.color_input.update(cx, |input, cx| input.set_value(color, window, cx));
         }
         match &draft {
             Draft::NewRole => {
@@ -192,8 +284,14 @@ impl ClientView {
                 hoist,
                 mentionable,
             } if !delete => {
+                let Some(color) = parse_role_color(&modal.color_input.read(cx).value()) else {
+                    modal.error = Some(l10n::tr("Enter a valid hex color."));
+                    cx.notify();
+                    return;
+                };
                 let patch = RolePatch {
                     name: (before.id != guild && name != before.name).then_some(name),
+                    color: (i64::from(color) != before.color).then_some(color),
                     permissions: (*permissions != before.permissions).then_some(*permissions),
                     hoist: (*hoist != before.hoist).then_some(*hoist),
                     mentionable: (*mentionable != before.mentionable).then_some(*mentionable),
@@ -273,6 +371,21 @@ impl ClientView {
             self.error = Some(error.into());
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::*;
+
+    #[test]
+    fn role_color_input_accepts_full_short_and_reset_values() {
+        assert_eq!(parse_role_color(" #28A7ff "), Some(2_664_447));
+        assert_eq!(parse_role_color("#abc"), Some(11_189_196));
+        assert_eq!(parse_role_color("#000000"), Some(0));
+        for invalid in ["", "#12", "#12345g", "+12345", "#12345678"] {
+            assert_eq!(parse_role_color(invalid), None);
+        }
     }
 }
 
@@ -408,7 +521,8 @@ fn role_rows(
             role.name.clone()
         };
         let mut row = div().flex().items_center().gap_1().child(
-            div().flex_1().min_w_0().when(id == guild.0, |d| d.flx("probe.roles.everyone")).child(
+            div().flex_1().min_w_0().flx_text("probe.roles.role", label.clone())
+                .when(id == guild.0, |d| d.flx("probe.roles.everyone")).child(
                 Button::new(("access-role", id))
                     .small()
                     .ghost()
@@ -669,6 +783,7 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
                 save = true;
                 can_delete = editable && before.id != guild;
                 can_save = editable
+                    && parse_role_color(&modal.color_input.read(cx).value()).is_some()
                     && (*permissions == before.permissions
                         || state.can_write_role_permissions(guild, *permissions));
                 body = body
@@ -738,6 +853,7 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
                                 ),
                         )
                     })
+                    .child(role_color_field(modal, busy || !editable, theme, cx))
                     .child(
                         div()
                             .p_4()
@@ -961,7 +1077,7 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
                 .child(nav_tabs)
                 .when(allowed && matches!(modal.scope, Scope::Guild(_)), |d| {
                     d.child(
-                        Button::new("access-new-role")
+                        div().flx("probe.roles.create").child(Button::new("access-new-role")
                             .small()
                             .primary()
                             .w_full()
@@ -969,7 +1085,7 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.change_access_draft(Draft::NewRole, window, cx)
-                            })),
+                            }))),
                     )
                 }),
         )

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::check_snowflake;
 use crate::rest::client::{Auth, RestClient};
 use crate::rest::error::RestError;
-use crate::state::{ChannelKind, Snowflake};
+use crate::state::{ChannelKind, PermissionOverwrite, Snowflake};
 
 /// `MAX_GROUP_DM_OTHER_RECIPIENTS` (`packages/constants/src/LimitConstants.ts:68`).
 pub const MAX_GROUP_DM_OTHER_RECIPIENTS: usize = 49;
@@ -48,6 +48,8 @@ pub struct CreateGuildChannelRequest {
     pub user_limit: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_connection_limit: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub permission_overwrites: Vec<PermissionOverwrite>,
 }
 
 /// Partial update body for `PATCH /channels/{channel_id}` on a guild channel.
@@ -348,6 +350,7 @@ mod tests {
             bitrate: None,
             user_limit: None,
             voice_connection_limit: None,
+            permission_overwrites: Vec::new(),
         }
     }
 

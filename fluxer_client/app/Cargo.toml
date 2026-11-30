@@ -50,6 +50,7 @@ cpal = "0.18"
 [target.'cfg(windows)'.dependencies]
 # System tray icon and HKCU Run autostart registry access (cached locally).
 tray-icon = { version = "0.20", default-features = false }
+raw-window-handle = "0.6"
 windows-registry = "0.6.1"
 # Win32 AUMID, Start menu shortcut and fatal-error dialog. The version is the
 # copy already in the lockfile (transitive via gpui-pre).

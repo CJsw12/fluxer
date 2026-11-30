@@ -192,6 +192,7 @@ fn channel_mgmt_permissions_gate_sidebar_header_and_category_scope(cx: &mut Test
                 bitrate: None,
                 user_limit: None,
                 voice_connection_limit: None,
+                permission_overwrites: Vec::new(),
             },
         }]
     );
@@ -328,6 +329,7 @@ fn create_channel_validation_payloads_dedup_stale_seq_and_selection(cx: &mut Tes
                 bitrate: Some(VOICE_CHANNEL_BITRATE_DEFAULT),
                 user_limit: Some(0),
                 voice_connection_limit: Some(VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT),
+                permission_overwrites: Vec::new(),
             },
         }
     );
@@ -385,6 +387,7 @@ fn create_channel_validation_payloads_dedup_stale_seq_and_selection(cx: &mut Tes
                 bitrate: None,
                 user_limit: None,
                 voice_connection_limit: None,
+                permission_overwrites: Vec::new(),
             },
         }
     );
@@ -810,6 +813,7 @@ fn spawn_role_mock_server(
                         json!({
                             "id": "500",
                             "name": name,
+                            "color": body["color"],
                             "permissions": permissions,
                             "position": 1,
                             "hoist": hoist,
@@ -945,6 +949,7 @@ fn role_create_edit_and_delete_backend_rest_round_trip() {
                 before: helpers_role,
                 patch: fluxer_client_core::rest::RolePatch {
                     name: Some("Supporters".to_owned()),
+                    color: Some(123_456),
                     permissions: Some(bits::SEND_MESSAGES),
                     hoist: Some(true),
                     mentionable: None,
@@ -960,6 +965,7 @@ fn role_create_edit_and_delete_backend_rest_round_trip() {
             .cloned()
             .expect("updated Supporters role");
         assert_eq!(supporters_role.name, "Supporters");
+        assert_eq!(supporters_role.color, 123_456);
 
         // 3. Delete role "Supporters"
         backend.change_access(
@@ -981,6 +987,7 @@ fn role_create_edit_and_delete_backend_rest_round_trip() {
     assert_eq!(reqs[1].method, "PATCH");
     assert_eq!(reqs[1].path, "/api/v1/guilds/1/roles/500");
     assert_eq!(reqs[1].body["name"], json!("Supporters"));
+    assert_eq!(reqs[1].body["color"], json!(123_456));
     assert_eq!(reqs[2].method, "DELETE");
     assert_eq!(reqs[2].path, "/api/v1/guilds/1/roles/500");
 }

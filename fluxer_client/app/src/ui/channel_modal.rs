@@ -1,15 +1,18 @@
 //! Guild channel create (`Overlay::CreateChannel`) and edit/delete
 //! (`Overlay::EditChannel`) modals.
 
+use std::collections::BTreeSet;
+
 use fluxer_client_core::rest::{
     CreateGuildChannelRequest, GuildChannelPatch, MAX_CHANNEL_NAME_UTF16, MAX_CHANNEL_TOPIC_UTF16, RestError,
     VOICE_CHANNEL_BITRATE_DEFAULT, VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, validate_create_guild_channel,
     validate_guild_channel_patch,
 };
-use fluxer_client_core::state::{ChannelKind, ClientState, Snowflake};
+use fluxer_client_core::state::{ChannelKind, ClientState, PermissionOverwrite, Snowflake, bits};
 use crate::icons::AppIcon;
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::{
@@ -52,9 +55,35 @@ pub struct CreateChannelModal {
     pub kind: ChannelKind,
     pub name_input: Entity<InputState>,
     pub nsfw: bool,
+    private: bool,
+    access_step: bool,
+    access_search: Entity<InputState>,
+    access_targets: BTreeSet<(u8, Snowflake)>,
     pub submitting: bool,
     pub error: Option<String>,
     pub _subscription: Subscription,
+    _access_subscription: Subscription,
+}
+
+fn can_create_private(state: &ClientState, guild: Snowflake, parent: Option<Snowflake>) -> bool {
+    let permissions = match parent {
+        Some(parent) => state.channel_permissions(parent),
+        None => state.guild_permissions(guild),
+    };
+    permissions & bits::MANAGE_ROLES != 0
+}
+
+fn private_channel_overwrites(
+    guild: Snowflake,
+    kind: ChannelKind,
+    creator: Snowflake,
+    mut targets: BTreeSet<(u8, Snowflake)>,
+) -> Vec<PermissionOverwrite> {
+    targets.insert((1, creator));
+    let access = if kind == ChannelKind::GuildVoice { bits::VIEW_CHANNEL | bits::CONNECT } else { bits::VIEW_CHANNEL };
+    std::iter::once(PermissionOverwrite { id: guild, kind: 0, allow: 0, deny: bits::VIEW_CHANNEL })
+        .chain(targets.into_iter().map(|(kind, id)| PermissionOverwrite { id, kind, allow: access, deny: 0 }))
+        .collect()
 }
 
 pub struct EditChannelModal {
@@ -249,7 +278,7 @@ impl ClientView {
                     if input_entity.update(cx, |s, cx| s.marked_text_range(window, cx)).is_some() {
                         return;
                     }
-                    this.submit_create_channel(cx);
+                    this.submit_create_channel(window, cx);
                 }
                 InputEvent::Change => {
                     if let Overlay::CreateChannel(modal) = &mut this.overlay {
@@ -260,6 +289,12 @@ impl ClientView {
                 _ => {}
             });
         let focus = name_input.read(cx).focus_handle(cx);
+        let access_search = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Search members or roles")));
+        let access_subscription = cx.subscribe(&access_search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         self.overlay = Overlay::CreateChannel(CreateChannelModal {
             seq,
             guild_id,
@@ -269,9 +304,14 @@ impl ClientView {
             kind: initial_kind,
             name_input,
             nsfw: false,
+            private: false,
+            access_step: false,
+            access_search,
+            access_targets: BTreeSet::new(),
             submitting: false,
             error: None,
             _subscription: subscription,
+            _access_subscription: access_subscription,
         });
         window.focus(&focus, cx);
         cx.notify();
@@ -296,6 +336,7 @@ impl ClientView {
         if kind == ChannelKind::GuildCategory {
             modal.parent_id = None;
             modal.nsfw = false;
+            modal.private = false;
         }
         cx.notify();
     }
@@ -324,7 +365,7 @@ impl ClientView {
         cx.notify();
     }
 
-    pub(crate) fn submit_create_channel(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn submit_create_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (guild_id, request) = {
             let Overlay::CreateChannel(modal) = &mut self.overlay else { return };
             if modal.submitting {
@@ -350,6 +391,24 @@ impl ClientView {
                 cx.notify();
                 return;
             }
+            let mut permission_overwrites = Vec::new();
+            if modal.private {
+                let state = self.backend.state();
+                let Some(creator) = state.current_user_id().filter(|_| can_create_private(&state, modal.guild_id, parent_id))
+                else {
+                    modal.error = Some(l10n::tr("Missing Permissions"));
+                    cx.notify();
+                    return;
+                };
+                if modal.access_step {
+                    permission_overwrites = private_channel_overwrites(
+                        modal.guild_id,
+                        kind,
+                        creator,
+                        modal.access_targets.clone(),
+                    );
+                }
+            }
             let raw_name = modal.name_input.read(cx).value().to_string();
             let req = CreateGuildChannelRequest {
                 name: raw_name.trim().to_owned(),
@@ -362,9 +421,17 @@ impl ClientView {
                 user_limit: (kind == ChannelKind::GuildVoice).then_some(0),
                 voice_connection_limit: (kind == ChannelKind::GuildVoice)
                     .then_some(VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT),
+                permission_overwrites,
             };
             if let Err(err) = validate_create_guild_channel(&req) {
                 modal.error = Some(friendly_channel_error(err));
+                cx.notify();
+                return;
+            }
+            if modal.private && !modal.access_step {
+                modal.access_step = true;
+                modal.error = None;
+                modal.access_search.read(cx).focus_handle(cx).focus(window, cx);
                 cx.notify();
                 return;
             }
@@ -693,7 +760,9 @@ impl ClientView {
     }
 }
 
-pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+pub fn render_create(
+    modal: &CreateChannelModal, state: &ClientState, theme: &Theme, cx: &mut Context<ClientView>,
+) -> AnyElement {
     let type_choices: &[(ChannelKind, &str, &str)] = if modal.can_manage_root {
         &[
             (ChannelKind::GuildText, "Text", "create-channel-type-text"),
@@ -778,7 +847,10 @@ pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context
             )
     });
 
-    let title = if modal.kind == ChannelKind::GuildCategory {
+    let can_create_private = can_create_private(state, modal.guild_id, modal.parent_id);
+    let title = if modal.access_step {
+        l10n::tr("Add members or roles")
+    } else if modal.kind == ChannelKind::GuildCategory {
         l10n::tr("Create category")
     } else {
         l10n::tr("Create channel")
@@ -797,9 +869,10 @@ pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context
             this.close_overlay(window, cx);
         }))
         .child(div().text_lg().font_weight(FontWeight::BOLD).child(title))
-        .child(div().flex().flex_col().gap_1().child(section_label(l10n::tr("Channel type"), theme)).child(type_row))
-        .child(
-            div()
+        .when(modal.access_step, |d| d.child(render_create_access(modal, state, theme, cx)))
+        .when(!modal.access_step, |d| {
+            d.child(div().flex().flex_col().gap_1().child(section_label(l10n::tr("Channel type"), theme)).child(type_row))
+            .child(div()
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -811,10 +884,25 @@ pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context
                     },
                     theme,
                 ))
-                .child(Input::new(&modal.name_input).small()),
-        )
-        .children(parent_section)
-        .children(nsfw_row)
+                .child(Input::new(&modal.name_input).small()))
+            .children(parent_section)
+            .children(nsfw_row)
+            .when(!modal.kind.is_category(), |d| {
+                d.child(div().flex().items_center().justify_between()
+                    .child(div().text_sm().child(l10n::tr("Private channel")))
+                    .child(div().flx("create-channel-private").child(Switch::new("create-channel-private")
+                        .accessibility_label(l10n::tr("Private channel"))
+                        .checked(modal.private)
+                        .disabled(modal.submitting || !can_create_private && !modal.private)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            if let Overlay::CreateChannel(modal) = &mut this.overlay {
+                                modal.private = *checked;
+                                modal.error = None;
+                                cx.notify();
+                            }
+                        })))))
+            })
+        })
         .when_some(modal.error.clone(), |d, err| {
             d.child(div().text_xs().text_color(theme.danger).child(err))
         })
@@ -825,28 +913,44 @@ pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context
                 .justify_end()
                 .gap(px(modal_css::LAYOUT_FOOTER_GAP))
                 .child(
-                    div().debug_selector(|| "create-channel-cancel".to_owned()).child(
+                    div().debug_selector(|| "create-channel-cancel".to_owned()).flx("create-channel-cancel").child(
                         Button::new("create-channel-cancel")
                             .ghost()
                             .small()
-                            .label(l10n::tr("Cancel"))
-                            .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+                            .disabled(modal.access_step && modal.submitting)
+                            .label(l10n::tr(if modal.access_step { "Back" } else { "Cancel" }))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if let Overlay::CreateChannel(modal) = &mut this.overlay
+                                    && modal.access_step
+                                {
+                                    modal.access_step = false;
+                                    modal.error = None;
+                                    modal.name_input.read(cx).focus_handle(cx).focus(window, cx);
+                                    cx.notify();
+                                } else {
+                                    this.close_overlay(window, cx);
+                                }
+                            })),
                     ),
                 )
                 .child(
-                    div().debug_selector(|| "create-channel-submit".to_owned()).child(
+                    div().debug_selector(|| "create-channel-submit".to_owned()).flx("create-channel-submit").child(
                         Button::new("create-channel-submit")
                             .primary()
                             .small()
                             .disabled(modal.submitting)
                             .label(if modal.submitting {
                                 l10n::tr("Loading…")
+                            } else if modal.access_step && modal.access_targets.is_empty() {
+                                l10n::tr("Skip")
+                            } else if modal.private && !modal.access_step {
+                                l10n::tr("Next")
                             } else if modal.kind == ChannelKind::GuildCategory {
                                 l10n::tr("Create category")
                             } else {
                                 l10n::tr("Create channel")
                             })
-                            .on_click(cx.listener(|this, _, _, cx| this.submit_create_channel(cx))),
+                            .on_click(cx.listener(|this, _, window, cx| this.submit_create_channel(window, cx))),
                     ),
                 ),
         );
@@ -855,6 +959,86 @@ pub fn render_create(modal: &CreateChannelModal, theme: &Theme, cx: &mut Context
     overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
+}
+
+fn render_create_access(
+    modal: &CreateChannelModal, state: &ClientState, theme: &Theme, cx: &mut Context<ClientView>,
+) -> impl IntoElement {
+    let guild = modal.guild_id;
+    let query = modal.access_search.read(cx).value().trim().to_lowercase();
+    let mut roles: Vec<_> = state.guilds.get(&guild).into_iter().flat_map(|g| g.roles.values())
+        .filter(|role| role.id != guild && role.name.to_lowercase().contains(&query))
+        .collect();
+    roles.sort_by_key(|role| (std::cmp::Reverse(role.position), role.id));
+    // shortcut: search covers cached members, add gateway member search for large guilds.
+    let mut members: Vec<_> = state.members.get(&guild).into_iter().flat_map(|members| members.values())
+        .filter(|member| Some(member.user.id) != state.current_user_id())
+        .filter_map(|member| {
+            let name = member.nick.as_deref().unwrap_or_else(|| member.user.display_name());
+            (name.to_lowercase().contains(&query) || member.user.username.to_lowercase().contains(&query))
+                .then_some((member.user.id, name))
+        })
+        .collect();
+    members.sort_by_key(|&(id, name)| (name, id));
+    let mut rows = div().id("create-channel-access").max_h(px(240.)).overflow_y_scroll()
+        .flex().flex_col().items_start().gap_1();
+    let targets = roles.into_iter().map(|role| (0, role.id, role.name.as_str()))
+        .chain(members.into_iter().map(|(id, name)| (1, id, name)));
+    let mut last_kind = None;
+    for (kind, id, name) in targets {
+        if last_kind != Some(kind) {
+            rows = rows.child(section_label(l10n::tr(if kind == 0 { "Roles" } else { "Members" }), theme));
+            last_kind = Some(kind);
+        }
+        rows = rows.child(
+            div().flx_text("create-channel-access-target", format!("{kind}:{id}")).child(
+                Checkbox::new((if kind == 0 { "create-channel-role" } else { "create-channel-member" }, id.0))
+                    .label(name.to_owned())
+                    .checked(modal.access_targets.contains(&(kind, id)))
+                    .disabled(modal.submitting)
+                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                        if let Overlay::CreateChannel(modal) = &mut this.overlay {
+                            if *checked {
+                                modal.access_targets.insert((kind, id));
+                            } else {
+                                modal.access_targets.remove(&(kind, id));
+                            }
+                            cx.notify();
+                        }
+                    })),
+            ),
+        );
+    }
+    div().flex().flex_col().gap_2()
+        .child(Input::new(&modal.access_search).small())
+        .child(div().text_sm().text_color(theme.muted_foreground)
+            .child(l10n::tr("Only the members and roles you pick, plus admins, can view this channel.")))
+        .when(last_kind.is_none(), |d| d.child(l10n::tr("No matching members or roles")))
+        .child(rows)
+}
+
+#[cfg(test)]
+mod private_channel_tests {
+    use super::*;
+
+    #[test]
+    fn private_channels_deny_everyone_and_keep_creator_access() {
+        let guild = Snowflake(10);
+        let role = Snowflake(20);
+        let creator = Snowflake(30);
+        let targets = BTreeSet::from([(0, role), (1, creator)]);
+        for (kind, allow) in [
+            (ChannelKind::GuildText, bits::VIEW_CHANNEL),
+            (ChannelKind::GuildVoice, bits::VIEW_CHANNEL | bits::CONNECT),
+        ] {
+            let overwrites = private_channel_overwrites(guild, kind, creator, targets.clone());
+            assert_eq!(overwrites, [
+                PermissionOverwrite { id: guild, kind: 0, allow: 0, deny: bits::VIEW_CHANNEL },
+                PermissionOverwrite { id: role, kind: 0, allow, deny: 0 },
+                PermissionOverwrite { id: creator, kind: 1, allow, deny: 0 },
+            ]);
+        }
+    }
 }
 
 pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {

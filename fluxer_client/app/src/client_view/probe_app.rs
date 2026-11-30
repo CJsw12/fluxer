@@ -219,6 +219,7 @@ impl ClientView {
                     (Overlay::EditChannel(m), "name") => Some(m.name_input.clone()),
                     (Overlay::EditChannel(m), "topic") => m.topic_input.clone(),
                     (Overlay::Access(m), "name") => Some(m.name_input()),
+                    (Overlay::Access(m), "color") => Some(m.color_input()),
                     _ => None,
                 };
                 let Some(input) = input else {
@@ -244,7 +245,7 @@ impl ClientView {
             }
             "modal_submit" => {
                 match self.overlay {
-                    Overlay::CreateChannel(_) => self.submit_create_channel(cx),
+                    Overlay::CreateChannel(_) => self.submit_create_channel(window, cx),
                     Overlay::EditChannel(_) => self.submit_edit_channel(cx),
                     _ => return json!({"ok": false, "error": "no submittable modal open"}),
                 }
@@ -259,6 +260,17 @@ impl ClientView {
                 // Same call as `TrayAction::ShowWindow` in `tray.rs`.
                 window.activate_window();
                 json!({"ok": true, "window_active": window.is_window_active()})
+            }
+            "window_tray_state" => {
+                let prefs = &self.prefs.data;
+                json!({
+                    "ok": true,
+                    "shown": crate::tray::window_shown(window),
+                    "minimize_to_tray": prefs.minimize_to_tray,
+                    "start_minimized": prefs.start_minimized,
+                    "hide_on_login": crate::tray::should_start_hidden(true, prefs.start_minimized),
+                    "hide_on_manual_launch": crate::tray::should_start_hidden(false, prefs.start_minimized),
+                })
             }
             "autostart" => {
                 // The settings switch path (`AutostartChanged`) with OS integration forced on for this call only:

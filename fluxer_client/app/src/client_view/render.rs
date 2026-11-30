@@ -112,7 +112,9 @@ impl ClientView {
             Overlay::LeaveGroupDm(modal) => Some(ui::group_dm::render_leave_modal(modal, theme, cx)),
             Overlay::MediaViewer(modal) => Some(ui::media_viewer::render(modal, theme, window, cx)),
             Overlay::LinkWarning(modal) => Some(ui::link_warning::render(modal, theme, cx)),
-            Overlay::CreateChannel(modal) => Some(ui::channel_modal::render_create(modal, theme, cx)),
+            Overlay::CreateChannel(modal) => {
+                Some(ui::channel_modal::render_create(modal, &self.backend.state(), theme, cx))
+            }
             Overlay::EditChannel(modal) => Some(ui::channel_modal::render_edit(modal, theme, cx)),
             Overlay::MemberModeration(modal) => Some(ui::moderation_modal::render_action(modal, theme, cx)),
             Overlay::GuildBans(modal) => Some(ui::moderation_modal::render_bans(modal, theme, cx)),

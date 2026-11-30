@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use gpui_kit::component::WindowExt as _;
+
 use super::*;
 use crate::notify::{Notification, Outcome};
 use crate::ui::overlay::Overlay;
@@ -53,7 +55,12 @@ impl ClientView {
     /// Runs one probe command and returns its JSON reply (`ok` plus fields).
     pub(crate) fn probe_app(&mut self, cmd: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
         match cmd {
-            "state" => self.probe_state(args, cx),
+            "state" => {
+                let mut state = self.probe_state(args, cx);
+                // Alert dialogs (delete / pin confirm) live in the gpui-kit Root, outside `Overlay`.
+                state["dialog_open"] = json!(window.has_active_dialog(cx));
+                state
+            }
             "set_text" => {
                 let Some(text) = args.get("text").and_then(Value::as_str) else {
                     return json!({"ok": false, "error": "text missing"});
@@ -75,6 +82,21 @@ impl ClientView {
                     return json!({"ok": false, "error": "search panel not open"});
                 };
                 input.update(cx, |s, cx| s.set_value(text, window, cx));
+                cx.notify();
+                json!({"ok": true})
+            }
+            "emoji_search" => {
+                // Fills the open emoji picker's search input (the key IPC sends no text input).
+                let Some(text) = args.get("text").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "text missing"});
+                };
+                let Overlay::EmojiPicker(picker) = &self.overlay else {
+                    return json!({"ok": false, "error": "emoji picker not open"});
+                };
+                let input = picker.input.clone();
+                input.update(cx, |s, cx| s.set_value(text, window, cx));
+                // `set_value` may not emit the Change event the picker listens to: run the same query handler directly.
+                self.emoji_picker_query_changed(cx);
                 cx.notify();
                 json!({"ok": true})
             }
@@ -494,6 +516,25 @@ fn overlay_info(overlay: &Overlay, cx: &Context<ClientView>) -> Value {
             "error": m.error,
             "name": m.name_input.read(cx).value().to_string(),
             "topic": m.topic_input.as_ref().map(|t| t.read(cx).value().to_string()),
+        }),
+        Overlay::Profile(m) => json!({
+            "user_id": m.user_id.0.to_string(),
+            "display_name": m.card.display_name,
+            "username_tag": m.card.username_tag,
+            "badges": m.card.profile_badges.len(),
+            "connected_accounts": m.card.connected_accounts.len(),
+            "roles": m.card.roles.len(),
+            "mutual_guilds": m.card.mutual_guilds.len(),
+            "is_self": m.card.is_self,
+            "error": m.error,
+        }),
+        Overlay::EmojiPicker(m) => json!({
+            "target": format!("{:?}", m.target),
+            "query": m.input.read(cx).value().to_string(),
+            "searching": m.search_results.is_some(),
+            "choices": m.active_choices().len(),
+            "selected": m.selected_index,
+            "first": m.active_choices().iter().take(5).map(|c| c.shortcode.clone()).collect::<Vec<_>>(),
         }),
         _ => Value::Null,
     }

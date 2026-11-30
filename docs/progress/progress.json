@@ -229,7 +229,8 @@
         {
           "name": "삭제 확인",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "core9 delete-modal: 빈 편집 제출 → 삭제 확인 모달 열림, Escape 취소 후 클라이언트·서버에 메시지 유지(실삭제 없음)."
         },
         {
           "name": "반응 추가·토글",
@@ -244,7 +245,8 @@
         {
           "name": "이모지 피커",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "core9 emoji-picker: composer 삽입(Enter 닫힘·Shift+Enter 유지)·검색 결과·반응 추가/제거 서버 일치."
         },
         {
           "name": "첨부 업로드",
@@ -366,7 +368,8 @@
         {
           "name": "신뢰 도메인 경고",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "core9 trusted-domain: 미신뢰 링크 클릭 → 경고 모달, Escape 취소·trusted_domains 불변(신뢰 저장·브라우저 실행은 하지 않음)."
         }
       ]
     },
@@ -450,7 +453,8 @@
         {
           "name": "프로필 배지·연결 계정",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "core9 profile-popout: 팝아웃 열림·이름·역할 수 서버 일치. 시험 계정에 배지·연결 계정이 없어 해당 영역의 데이터 표시는 미검증."
         }
       ]
     },

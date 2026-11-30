@@ -1966,7 +1966,245 @@ def sc_search_filters(ctx: Ctx) -> str:
     return "; ".join(detail)
 
 
+ACTION_BAR_BTN = "channel.message-action-bar.message-action-bar-button.button.click"
+
+
+def newest_message_index() -> int:
+    els = p.elements("channel.user-message.message-text")
+    must(els, "no message-text elements rendered")
+    return els.index(max(els, key=lambda e: e["rect"][1]))
+
+
+def dialog_open() -> bool:
+    return bool(p.state().get("dialog_open"))
+
+
+def sc_delete_modal(ctx: Ctx) -> str:
+    """core9-1. Own message: Edit → empty text → submit opens the delete confirm dialog; Escape cancels and the message stays (no real delete)."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    mk = marker("del")
+    p.set_text(f"{mk} delete-modal target")
+    p.submit()
+    mine = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 10)
+    must(mine, "own message not on the server")
+    must(p.wait(lambda: find_client(mk), 5), "own message not in the client view model")
+    p.app("jump_to_present")
+    time.sleep(0.6)
+
+    def hovered() -> list | None:
+        p.hover("channel.user-message.message-text", newest_message_index())
+        time.sleep(0.4)
+        return p.elements(ACTION_BAR_BTN) or None
+
+    must(p.wait(hovered, 6, 0.3), "action bar did not appear on hover")
+    p.click(ACTION_BAR_BTN, 1)  # Edit (own message: React, Edit, Reply, Forward, More)
+    must(p.wait(lambda: mk in (p.state().get("composer_text") or ""), 4), "Edit did not load the message into the composer")
+    p.app("set_text", text="")
+    time.sleep(0.3)
+    p.app("submit")
+    must(p.wait(dialog_open, 4), "empty edit submit did not open the delete confirm dialog")
+    ctx.shot("modal")
+    must(overlay() in (None, "None"), f"unexpected app overlay with the dialog open: {overlay()}")
+    p.key("escape")
+    must(p.wait(lambda: not dialog_open(), 4), "Escape did not close the delete dialog")
+    must(find_client(mk), "message vanished from the client after cancel")
+    time.sleep(0.8)
+    srv = ctx.rest.get(f"/channels/{p.channel_id(TEXT_CHANNEL)}/messages/{mine['id']}")
+    must(srv.ok, f"message gone on the server after cancel: HTTP {srv.status}")
+    p.key("escape")  # leave edit mode
+    time.sleep(0.3)
+    p.set_text("")
+    ctx.shot("after_cancel")
+    ctx.evidence["state"] = ["dialog_open", "messages[]"]
+    return "빈 편집 제출 → 삭제 확인 모달 열림, Escape 취소 후 클라이언트·서버에 메시지 유지(삭제 실행 없음)"
+
+
+EMOJI_TOGGLE = "channel.textarea.textarea-buttons.textarea-button.expression-picker-toggle--4"
+REACTION_PILL = "channel.message-reactions.message-reaction-item.reaction-button.click"
+
+
+def picker_info() -> dict:
+    s = p.state()
+    return {"overlay": s.get("overlay"), "info": s.get("overlay_info") or {}, "composer": s.get("composer_text") or ""}
+
+
+def sc_emoji_picker(ctx: Ctx) -> str:
+    """core9-2. Emoji picker: composer insert (Enter closes, Shift+Enter keeps open), search results, reaction add/remove on a message."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    p.app("jump_to_present")
+    p.set_text("")
+    detail: list[str] = []
+    # 1. composer insert
+    p.click(EMOJI_TOGGLE)
+    must(p.wait(lambda: picker_info()["overlay"] == "EmojiPicker", 4), "emoji toggle button did not open the picker")
+    info = picker_info()["info"]
+    must(info.get("target") == "Composer", f"picker target {info.get('target')}")
+    must(info.get("choices", 0) > 0, "picker lists no emoji")
+    ctx.shot("picker")
+    p.key("enter")
+    must(p.wait(lambda: picker_info()["overlay"] in ("None", None), 3), "Enter did not close the picker")
+    one = picker_info()["composer"]
+    must(one.strip(), "Enter did not insert an emoji into the composer")
+    p.click(EMOJI_TOGGLE)
+    must(p.wait(lambda: picker_info()["overlay"] == "EmojiPicker", 4), "picker did not reopen")
+    p.key("shift-enter")
+    time.sleep(0.5)
+    two = picker_info()
+    must(two["overlay"] == "EmojiPicker", "Shift+Enter closed the picker (should stay open)")
+    must(len(two["composer"]) > len(one), "Shift+Enter did not insert a second emoji")
+    detail.append(f"composer 삽입 Enter(닫힘)·Shift+Enter(유지) '{two['composer'].strip()}'")
+    # 2. search
+    must(p.app("emoji_search", text="pizza").get("ok"), "emoji_search IPC failed")
+    found = p.wait(lambda: (i := picker_info()["info"]) and i.get("searching") and i.get("choices", 0) > 0 and i, 4)
+    must(found, f"search 'pizza' returned no results: {picker_info()['info']}")
+    must(any("pizza" in c for c in found["first"]), f"first result is not pizza: {found['first']}")
+    ctx.shot("search")
+    n_hit = found["choices"]
+    p.app("emoji_search", text="zzzqqxx")
+    none = p.wait(lambda: (i := picker_info()["info"]) and i.get("searching") and i.get("choices") == 0 and i, 4)
+    must(none, f"nonsense query still has results: {picker_info()['info']}")
+    p.app("emoji_search", text="")
+    back = p.wait(lambda: (i := picker_info()["info"]) and not i.get("searching") and i.get("choices", 0) > 0 and i, 4)
+    must(back, "clearing the query did not restore the sections")
+    detail.append(f"검색 pizza {n_hit}건·무의미 0건·지우면 섹션 복원")
+    p.key("escape")
+    must(p.wait(lambda: picker_info()["overlay"] in ("None", None), 3), "Escape did not close the picker")
+    p.set_text("")
+    # 3. reaction add / remove on own fresh message
+    mk = marker("emoji")
+    p.set_text(f"{mk} reaction target")
+    p.submit()
+    mine = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 10)
+    must(mine, "reaction target message not on the server")
+    must(p.wait(lambda: find_client(mk), 5), "reaction target not in the client")
+    p.app("jump_to_present")
+    time.sleep(0.6)
+
+    def hovered() -> list | None:
+        p.hover("channel.user-message.message-text", newest_message_index())
+        time.sleep(0.4)
+        return p.elements(ACTION_BAR_BTN) or None
+
+    must(p.wait(hovered, 6, 0.3), "action bar did not appear on hover")
+    p.click(ACTION_BAR_BTN, 0)  # React: swaps the bar for the quick-reaction row, whose last button "+" opens the full picker
+    bar = p.wait(lambda: next(iter(p.elements("channel.message-action-bar.message-action-bar-core.action-bar-container")), None), 4)
+    must(bar, "React button did not show the quick-reaction row")
+    ctx.shot("quick_row")
+    bx, by, bw, bh = bar["rect"]
+    # The quick-reaction buttons carry only debug selectors (no flx): "+" sits 27px left of the container's right edge.
+    r = p.send("probe_click", x=bx + bw - 27, y=by + bh / 2)
+    must(r.get("ok"), f"coordinate click on '+' failed: {r}")
+    must(p.wait(lambda: picker_info()["overlay"] == "EmojiPicker", 4), "the quick row's '+' did not open the full picker")
+    target = picker_info()["info"].get("target", "")
+    must(target.startswith("Reaction"), f"picker target {target} (expected Reaction)")
+    ctx.shot("reaction_picker")
+    p.key("enter")
+    cid = p.channel_id(TEXT_CHANNEL)
+
+    def reaction() -> dict | None:
+        m = find_client(mk)
+        return next(iter((m or {}).get("reactions", [])), None)
+
+    r = p.wait(lambda: (x := reaction()) and x["me"] and x, 8)
+    must(r, f"reaction not added in the client (state={reaction()})")
+    srv = p.wait(lambda: (ctx.rest.get(f"/channels/{cid}/messages/{mine['id']}").json or {}).get("reactions") or None, 6)
+    must(srv, "reaction not on the server")
+    glyph = r["emoji"]
+    time.sleep(0.6)
+    ctx.shot("reaction_added")
+    pills = p.elements(REACTION_PILL)
+    must(pills, "no reaction pill rendered")
+    p.click_el(max(pills, key=lambda e: e["rect"][1]))
+    gone = p.wait(lambda: not reaction() or not reaction()["me"], 8)
+    must(gone, f"reaction not removed (state={reaction()})")
+    srv2 = p.wait(lambda: not (ctx.rest.get(f"/channels/{cid}/messages/{mine['id']}").json or {}).get("reactions"), 6)
+    must(srv2, "reaction still on the server after removal")
+    detail.append(f"반응 추가({glyph})·pill 클릭 제거 서버 일치")
+    ctx.evidence["state"] = ["overlay", "overlay_info", "composer_text", "messages[].reactions"]
+    return "; ".join(detail)
+
+
+def sc_trusted_domain(ctx: Ctx) -> str:
+    """core9-3. Clicking an untrusted external link opens the warning modal (host + URL); Escape cancels without opening a browser or saving trust."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    host = "example.invalid"
+    url = f"https://{host}/scn-trusted-domain"
+    before = (ctx.rest.get("/users/@me/settings").json or {}).get("trusted_domains")
+    mk = marker("link")
+    # the link first so its start sits at the row's left edge (the click point does not depend on text metrics)
+    tester2_post(ctx, TEXT_CHANNEL, f"{url} {mk}")
+    must(p.wait(lambda: find_client(mk), 8), "link message did not arrive")
+    p.app("jump_to_present")
+    time.sleep(0.8)
+    el = p.elements("channel.user-message.message-text")
+    must(el, "no message-text rendered")
+    x, y, w, h = max(el, key=lambda e: e["rect"][1])["rect"]
+    # negative control: a click on the empty right part of the row opens nothing
+    p.send("probe_click", x=x + w - 20, y=y + h / 2)
+    time.sleep(0.5)
+    must(overlay() in (None, "None"), f"click beside the link opened {overlay()}")
+    r = p.send("probe_click", x=x + 40, y=y + h / 2)
+    must(r.get("ok"), f"link click failed: {r}")
+    must(p.wait(lambda: overlay() == "LinkWarning", 4), f"link click did not open the warning modal (overlay={overlay()})")
+    ctx.shot("warning")
+    p.key("escape")
+    must(p.wait(lambda: overlay() in (None, "None"), 3), "Escape did not close the link warning")
+    after = (ctx.rest.get("/users/@me/settings").json or {}).get("trusted_domains")
+    must(after == before, f"trusted_domains changed: {before} -> {after}")
+    ctx.shot("after_cancel")
+    ctx.evidence["state"] = ["overlay"]
+    ctx.evidence["rest"] = ["GET /users/@me/settings (trusted_domains unchanged)"]
+    return f"미신뢰 링크({host}) 클릭 → 경고 모달, 링크 밖 클릭은 무반응, Escape 취소·trusted_domains 불변·브라우저 미실행"
+
+
+MEMBER_ROW = "channel.member-list-item.focus-ring-wrapper"
+
+
+def sc_profile_popout(ctx: Ctx) -> str:
+    """core9-4. A member list click opens the profile popout: name, username, banner/actions/mutual-communities blocks, role count equals the server."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    gid = p.guild_id()
+    members = ctx.rest.get(f"/guilds/{gid}/members?limit=100")
+    must(members.ok and isinstance(members.json, list), "member list REST failed")
+    by_name = {m["user"]["username"]: m for m in members.json}
+    rows = p.elements(MEMBER_ROW)
+    must(len(rows) >= 2, f"member list shows {len(rows)} rows")
+    seen: list[str] = []
+    for i in range(len(rows)):
+        p.click(MEMBER_ROW, i)
+        must(p.wait(lambda: overlay() == "Profile", 4), f"member row {i} did not open the profile popout")
+        info = p.wait(lambda: (x := p.state().get("overlay_info")) and x.get("display_name") and x, 6)
+        must(info, "profile card never loaded a name")
+        time.sleep(1.0)
+        info = p.state().get("overlay_info") or info  # the REST profile (mutual guilds, badges) lands after the cached card
+        user = next((m for m in members.json if m["user"]["id"] == info["user_id"]), None)
+        must(user, f"profile user {info['user_id']} not in the guild member list")
+        name = user["user"].get("global_name") or user["user"]["username"]
+        must(info["display_name"] in (name, user.get("nick") or name), f"profile name {info['display_name']!r} != server {name!r}")
+        must(len(user.get("roles", [])) == info["roles"], f"roles {info['roles']} != server {len(user.get('roles', []))}")
+        flx_blocks = {e["flx"] for e in p.inspect()}
+        for need in (
+            "user.profile.profile-card.profile-card-banner.banner-wrapper.banner-context-menu",
+            "user.profile.profile-card.profile-card-user-info.display-name-tooltip",
+        ):
+            must(need in flx_blocks, f"profile popout lacks {need}")
+        if not info["is_self"] and info["mutual_guilds"]:  # the own card has no mutual-communities list
+            must("user.user-profile-modal.mutual-guild-item.button.click" in flx_blocks, "profile popout lacks the mutual-guild row")
+        ctx.shot(f"popout_{user['user']['username']}")
+        seen.append(f"{user['user']['username']}(역할 {info['roles']}·배지 {info['badges']}·연결 {info['connected_accounts']}·공동 서버 {info['mutual_guilds']})")
+        p.key("escape")
+        must(p.wait(lambda: overlay() in (None, "None"), 3), "Escape did not close the profile popout")
+        time.sleep(0.3)
+    ctx.evidence["state"] = ["overlay", "overlay_info"]
+    ctx.evidence["rest"] = ["GET /guilds/{g}/members"]
+    return "프로필 팝아웃 열림·닫힘, 이름·역할 수 서버 일치, 배너·이름·공동 서버 블록 표시: " + ", ".join(seen)
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
+    "profile-popout": (sc_profile_popout, "멤버 클릭 프로필 팝아웃 열림·이름·역할 수 서버 일치·닫힘"),
+    "trusted-domain": (sc_trusted_domain, "외부 링크 신뢰 도메인 경고 모달 열림·취소(신뢰 저장 없음)"),
+    "emoji-picker": (sc_emoji_picker, "이모지 피커 composer 삽입·검색·반응 추가/제거"),
+    "delete-modal": (sc_delete_modal, "자기 메시지 삭제 확인 모달 열림·취소(실삭제 없음)"),
     "message": (sc_message, "메시지 전송(한글)·tester2 실시간 수신"),
     "reaction": (sc_reaction, "반응 pill 표시·토글"),
     "mention": (sc_mention, "멘션 수신 시 안읽음·멘션 배지"),

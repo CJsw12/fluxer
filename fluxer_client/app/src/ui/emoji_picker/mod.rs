@@ -280,7 +280,7 @@ impl ClientView {
         picker.input.update(cx, |s, cx| s.marked_text_range(window, cx)).is_some()
     }
 
-    fn emoji_picker_query_changed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn emoji_picker_query_changed(&mut self, cx: &mut Context<Self>) {
         let query = {
             let Overlay::EmojiPicker(picker) = &self.overlay else { return };
             if picker.active_tab != ExpressionTab::Emojis {

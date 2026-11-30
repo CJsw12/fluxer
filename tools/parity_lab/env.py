@@ -1350,7 +1350,9 @@ def selftest() -> None:
         assert tunnel_cmd[1:3] == ["-i", key]
         assert tunnel_cmd[-3:] == ["-L", f"{DEFAULT_TUNNEL_LOCAL}:127.0.0.1:22", target], tunnel_cmd
         assert tunnel_cmd.count("-o") == 3 and "ExitOnForwardFailure=yes" in tunnel_cmd
-        assert official_command(cfg) == [str(cfg.official_exe), "--remote-debugging-port=9334"]
+        official_cmd = official_command(cfg)
+        assert official_cmd[:2] == [str(cfg.official_exe), "--remote-debugging-port=9334"], official_cmd
+        assert "--disable-features=CalculateNativeWinOcclusion" in official_cmd
         assert official_env(cfg, base={"PATH": "p"})["FLUXER_DISABLE_MODULE_UPDATES"] == "1"
         assert rust_command(cfg) == [str(cfg.rust_exe), "--no-os-integration"]
         rust_e = rust_env(cfg, base={"SSL_CERT_FILE": "x", "PATH": "p"})

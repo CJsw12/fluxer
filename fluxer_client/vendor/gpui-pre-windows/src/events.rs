@@ -30,6 +30,9 @@ pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
 pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_USER + 10;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
+// fluxer patch: debounces the `moved` callback for pure moves (see `handle_move_msg`).
+const MOVE_NOTIFY_TIMER_ID: usize = 2;
+const MOVE_NOTIFY_DELAY_MS: u32 = 300;
 
 /// Coordinates window draws on the UI thread. Owned by the platform and
 /// shared with every window (like `WindowsPlatformState::cursor_visible`),
@@ -202,13 +205,26 @@ impl WindowsWindowInner {
         // it calls `Window::refresh()` and re-renders the whole window for every `WM_MOVE`, which
         // saturates the UI thread during a title-bar drag and throttles the OS move loop.
         // `Window::bounds()` reads the origin from the platform state, so nothing goes stale.
+        // fluxer patch: observers (`observe_window_bounds`, used to remember the window position)
+        // still need to hear about a pure move, so it is reported once after the drag settles:
+        // every `WM_MOVE` restarts a short timer and `handle_timer_msg` runs the callback.
         if display_changed {
-            if let Some(mut callback) = self.state.callbacks.moved.take() {
-                callback();
-                self.state.callbacks.moved.set(Some(callback));
+            unsafe { KillTimer(Some(handle), MOVE_NOTIFY_TIMER_ID).ok() };
+            self.run_moved_callback();
+        } else {
+            let ret = unsafe { SetTimer(Some(handle), MOVE_NOTIFY_TIMER_ID, MOVE_NOTIFY_DELAY_MS, None) };
+            if ret == 0 {
+                log::error!("unable to create move timer: {}", std::io::Error::last_os_error());
             }
         }
         Some(0)
+    }
+
+    fn run_moved_callback(&self) {
+        if let Some(mut callback) = self.state.callbacks.moved.take() {
+            callback();
+            self.state.callbacks.moved.set(Some(callback));
+        }
     }
 
     fn handle_get_min_max_info_msg(&self, lparam: LPARAM) -> Option<isize> {
@@ -314,6 +330,10 @@ impl WindowsWindowInner {
                 WindowsDispatcher::execute_runnable(runnable);
             }
             self.handle_paint_msg(handle)
+        } else if wparam.0 == MOVE_NOTIFY_TIMER_ID {
+            unsafe { KillTimer(Some(handle), MOVE_NOTIFY_TIMER_ID).log_err() };
+            self.run_moved_callback();
+            Some(0)
         } else {
             None
         }

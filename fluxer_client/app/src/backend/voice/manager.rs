@@ -226,6 +226,8 @@ pub(crate) struct VoiceManager {
     /// restarted once the automatic rejoin is connected again (official
     /// `prepareScreenShareReconnect` / `restoreScreenShareAfterReconnect`).
     pub(super) pending_screen_share_restore: Option<ScreenShareOptions>,
+    /// When the transport dropped with a screen share to restore (timing log only).
+    pub(super) screen_share_drop_at: Option<std::time::Instant>,
 }
 
 impl VoiceManager {
@@ -268,6 +270,7 @@ impl VoiceManager {
             reconnect: VoiceReconnectPolicy::default(),
             preview_cleaner: None,
             pending_screen_share_restore: None,
+            screen_share_drop_at: None,
         }
     }
 
@@ -992,6 +995,7 @@ impl VoiceManager {
     pub(super) fn remember_screen_share_for_restore(&mut self) {
         if self.self_stream {
             self.pending_screen_share_restore = Some(self.last_screen_share_options.clone());
+            self.screen_share_drop_at = Some(std::time::Instant::now());
         }
     }
 
@@ -1002,6 +1006,9 @@ impl VoiceManager {
             return None;
         }
         let opts = self.pending_screen_share_restore.take()?;
+        if let Some(dropped) = self.screen_share_drop_at.take() {
+            tracing::info!(elapsed_ms = dropped.elapsed().as_millis() as u64, "screen share restore requested after voice transport drop");
+        }
         self.last_screen_preview_upload = None;
         self.self_stream = true;
         self.screen_share_audio = opts.with_audio;

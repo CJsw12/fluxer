@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::{id_field, is_newer, parse, parse_list};
 use crate::state::client::{ClientState, SavedMessageEntry, StateChange};
 use crate::state::ids::Snowflake;
-use crate::state::model::{Message, overlay};
+use crate::state::model::{Message, MessageState, overlay};
 
 /// What a reply's header shows (`ReplyPreview` in the TS message view).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -131,9 +131,11 @@ impl ClientState {
         if self.saved_messages.remove(&id).is_some() {
             out.push(StateChange::SavedMessagesChanged);
         }
+        let read_changed = self.forget_deleted_in_read_state(channel_id, &[id]);
         if self.messages.remove(channel_id, &[id]) {
             out.push(StateChange::MessagesChanged { channel_id });
         }
+        self.rewind_last_message_id(channel_id, &[id], read_changed, out);
     }
 
     pub(in crate::state) fn apply_message_delete_bulk(&mut self, d: &Value, out: &mut Vec<StateChange>) {
@@ -146,8 +148,73 @@ impl ClientState {
         if saved_changed {
             out.push(StateChange::SavedMessagesChanged);
         }
+        let read_changed = self.forget_deleted_in_read_state(channel_id, &ids);
         if self.messages.remove(channel_id, &ids) {
             out.push(StateChange::MessagesChanged { channel_id });
+        }
+        self.rewind_last_message_id(channel_id, &ids, read_changed, out);
+    }
+
+    /// A deleted unread mention no longer counts (`ReadStateEntry.rebuild`
+    /// recounts from the loaded messages). Must run before the messages are
+    /// removed from the window. Returns whether the mention count changed.
+    fn forget_deleted_in_read_state(&mut self, channel_id: Snowflake, ids: &[Snowflake]) -> bool {
+        let self_id = self.current_user_id();
+        let Some(channel) = self.channels.get(&channel_id) else { return false };
+        let (guild_id, is_private) = (channel.guild_id, channel.kind.is_private());
+        let Some(rs) = self.read_states.get(&channel_id) else { return false };
+        if rs.mention_count == 0 {
+            return false;
+        }
+        let ack = rs.ack_message_id;
+        let Some(window) = self.messages.window(channel_id) else { return false };
+        let dropped = window
+            .messages
+            .iter()
+            .filter(|m| ids.contains(&m.id) && ack.is_none_or(|a| m.id > a) && self_id != Some(m.author.id))
+            .filter(|m| self.mentions_current_user(m, guild_id, is_private))
+            .count();
+        if dropped == 0 {
+            return false;
+        }
+        let Some(rs) = self.read_states.get_mut(&channel_id) else { return false };
+        let dropped = u32::try_from(dropped).unwrap_or(u32::MAX);
+        rs.mention_count = rs.mention_count.saturating_sub(dropped);
+        true
+    }
+
+    /// The channel's newest message was deleted: `last_message_id` drives the
+    /// unread dot, the DM order and the ack target, so it must not keep
+    /// pointing at the deleted id. It falls back to the newest remaining
+    /// loaded message, or `None` when nothing is loaded (the channel then
+    /// reads as caught up; the server ack stays untouched). Call after the
+    /// messages left the window.
+    fn rewind_last_message_id(&mut self, channel_id: Snowflake, ids: &[Snowflake], read_changed: bool, out: &mut Vec<StateChange>) {
+        let Some(old_last) = self.channels.get(&channel_id).and_then(|c| c.last_message_id) else {
+            if read_changed {
+                out.push(StateChange::ReadStateChanged { channel_id });
+            }
+            return;
+        };
+        if !ids.contains(&old_last) {
+            if read_changed {
+                out.push(StateChange::ReadStateChanged { channel_id });
+            }
+            return;
+        }
+        let new_last = self.messages.window(channel_id).and_then(|w| {
+            w.messages
+                .iter()
+                .filter(|m| m.state == MessageState::Sent && m.id < old_last)
+                .map(|m| m.id)
+                .max()
+        });
+        let Some(channel) = self.channels.get_mut(&channel_id) else { return };
+        channel.last_message_id = new_last;
+        let guild_id = channel.guild_id;
+        out.push(StateChange::ReadStateChanged { channel_id });
+        if channel.kind.is_private() {
+            out.push(StateChange::ChannelUpserted { channel_id, guild_id });
         }
     }
 

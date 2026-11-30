@@ -790,6 +790,62 @@ fn message_update_merges_partial_payload_and_delete_removes() {
     assert_eq!(state.reply_preview(reply), ReplyPreview::Deleted);
 }
 
+#[test]
+fn deleting_newest_message_rewinds_last_message_id() {
+    let mut state = ready_state();
+    let msg = |n: u64| serde_json::from_value::<Message>(message_json(mid(n), GENERAL, OTHER, "m")).unwrap();
+    // Newest first, as pages are loaded. ack = mid(8), last = mid(10).
+    state.messages.load(sf(GENERAL), vec![msg(10), msg(9), msg(7)], LoadMode::Replace);
+    assert!(state.channel_unread(sf(GENERAL)).unread);
+
+    let changes = state.apply(&dispatch("MESSAGE_DELETE", json!({"id": mid(10).to_string(), "channel_id": GENERAL.to_string()})));
+    assert!(changes.contains(&StateChange::ReadStateChanged { channel_id: sf(GENERAL) }));
+    assert_eq!(state.channels[&sf(GENERAL)].last_message_id, Some(mid(9)));
+    assert!(state.channel_unread(sf(GENERAL)).unread, "mid(9) is still unread");
+    assert_eq!(state.read_states[&sf(GENERAL)].ack_message_id, Some(mid(8)), "server ack is untouched");
+
+    // Deleting a non-newest message leaves it alone.
+    state.apply(&dispatch("MESSAGE_DELETE", json!({"id": mid(7).to_string(), "channel_id": GENERAL.to_string()})));
+    assert_eq!(state.channels[&sf(GENERAL)].last_message_id, Some(mid(9)));
+
+    // The remaining unread message goes too: nothing left to be unread.
+    state.apply(&dispatch("MESSAGE_DELETE", json!({"id": mid(9).to_string(), "channel_id": GENERAL.to_string()})));
+    assert_eq!(state.channels[&sf(GENERAL)].last_message_id, None);
+    assert!(!state.channel_unread(sf(GENERAL)).unread);
+    assert_eq!(state.read_states[&sf(GENERAL)].ack_message_id, Some(mid(8)));
+}
+
+#[test]
+fn bulk_delete_rewinds_last_message_id_and_unloaded_channel_clears_it() {
+    let mut state = ready_state();
+    let msg = |n: u64| serde_json::from_value::<Message>(message_json(mid(n), GENERAL, OTHER, "m")).unwrap();
+    state.messages.load(sf(GENERAL), vec![msg(10), msg(9), msg(6)], LoadMode::Replace);
+    state.apply(&dispatch(
+        "MESSAGE_DELETE_BULK",
+        json!({"ids": [mid(10).to_string(), mid(9).to_string()], "channel_id": GENERAL.to_string()}),
+    ));
+    assert_eq!(state.channels[&sf(GENERAL)].last_message_id, Some(mid(6)));
+    assert!(!state.channel_unread(sf(GENERAL)).unread, "mid(6) is below the ack");
+
+    // Channel whose messages are not loaded: the deleted id must not stay.
+    let mut state = ready_state();
+    state.apply(&dispatch("MESSAGE_DELETE", json!({"id": mid(10).to_string(), "channel_id": GENERAL.to_string()})));
+    assert_eq!(state.channels[&sf(GENERAL)].last_message_id, None);
+    assert!(!state.channel_unread(sf(GENERAL)).unread);
+}
+
+#[test]
+fn deleting_unread_mention_lowers_mention_count() {
+    let mut state = ready_state();
+    let mut json = message_json(mid(10), GENERAL, OTHER, "hi @me");
+    json["mention_everyone"] = json!(true);
+    let msg: Message = serde_json::from_value(json).unwrap();
+    state.messages.load(sf(GENERAL), vec![msg], LoadMode::Replace);
+    assert_eq!(state.channel_unread(sf(GENERAL)).mention_count, 1);
+    state.apply(&dispatch("MESSAGE_DELETE", json!({"id": mid(10).to_string(), "channel_id": GENERAL.to_string()})));
+    assert_eq!(state.channel_unread(sf(GENERAL)).mention_count, 0);
+}
+
 // ---- unread -------------------------------------------------------------------
 
 #[test]

@@ -31,13 +31,32 @@ impl Backend {
     /// Starts joining a guild or DM voice channel via gateway opcode 4.
     /// Same-channel calls while already connecting/connected/reconnecting are serialized (no-op).
     pub fn join_voice(&self, guild_id: Option<Snowflake>, channel_id: Snowflake) -> bool {
-        let Some((payload, _handles)) = lock(&self.voice).begin_join(guild_id, channel_id) else {
-            return true;
+        let (payload, attempt_id, preview_cleanup) = {
+            let mut mgr = lock(&self.voice);
+            let Some((payload, _handles)) = mgr.begin_join(guild_id, channel_id) else {
+                return true;
+            };
+            // The server only accepts the previous channel's stream-preview DELETE while this
+            // connection is still there, so the new join waits for it (bounded, like `leave_voice`).
+            let cleanup = mgr.screen_preview_request_task.take().filter(|task| !task.is_finished());
+            (payload, mgr.attempt_id, cleanup)
         };
         #[cfg(test)]
         lock(&self.sent_voice_states).push(payload.clone());
         let sent = if self.gateway.is_some() {
-            send_voice_gateway_update(self.gateway.as_ref(), &payload)
+            if preview_cleanup.is_some() {
+                let gateway = self.gateway.clone();
+                let voice = self.voice.clone();
+                send_after_preview_cleanup(&self.runtime, preview_cleanup, move || {
+                    // A newer join or leave while waiting supersedes this one.
+                    if lock(&voice).attempt_id == attempt_id {
+                        let _ = send_voice_gateway_update(gateway.as_ref(), &payload);
+                    }
+                });
+                true
+            } else {
+                send_voice_gateway_update(self.gateway.as_ref(), &payload)
+            }
         } else {
             #[cfg(test)]
             {

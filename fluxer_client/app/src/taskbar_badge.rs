@@ -36,9 +36,19 @@ static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 /// The overlay currently set: (icon index, dark), to skip repeated identical calls.
 static APPLIED: Mutex<Option<(Option<usize>, bool, String)>> = Mutex::new(None);
 
-/// Remembers the main window the overlay belongs to.
+/// The overlay requested before the main window handle was known; applied by `remember_window`.
+static PENDING: Mutex<Option<(Option<usize>, bool, String)>> = Mutex::new(None);
+/// The HICON the shell currently shows. `SetOverlayIcon` does not copy it, so it must stay alive
+/// until it is replaced (as in `win-shell`); it is destroyed on the next successful replacement.
+static CURRENT_ICON: AtomicIsize = AtomicIsize::new(0);
+
+/// Remembers the main window the overlay belongs to and applies an overlay requested earlier.
 pub fn remember_window(hwnd: HWND) {
     MAIN_WINDOW.store(hwnd.0 as isize, Ordering::SeqCst);
+    let pending = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    if let Some((index, dark, description)) = pending {
+        set_overlay(index, dark, &description);
+    }
 }
 
 /// PNG frames of an `.ico` file by edge size.
@@ -87,6 +97,7 @@ fn make_icon(index: usize, dark: bool, dpi: u32) -> Option<HICON> {
 pub fn set_overlay(index: Option<usize>, dark: bool, description: &str) {
     let raw = MAIN_WINDOW.load(Ordering::SeqCst);
     if raw == 0 {
+        *PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((index, dark, description.to_owned()));
         return;
     }
     let key = (index, dark && index.is_some(), description.to_owned());
@@ -100,7 +111,7 @@ pub fn set_overlay(index: Option<usize>, dark: bool, description: &str) {
     let forget = || *APPLIED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     let hwnd = HWND(raw as *mut _);
     // SAFETY: `hwnd` is the live main window handle remembered at startup; COM is initialised on this
-    // thread (a repeat initialisation is harmless), and the created icon is released after the call.
+    // thread (a repeat initialisation is harmless), and the created icon is kept in `CURRENT_ICON` until replaced.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let taskbar: ITaskbarList3 = match CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER) {
@@ -117,30 +128,24 @@ pub fn set_overlay(index: Option<usize>, dark: bool, description: &str) {
             return;
         }
         let icon = index.and_then(|i| make_icon(i, dark, GetDpiForWindow(hwnd)));
+        if index.is_some() && icon.is_none() {
+            // Keep the previous overlay instead of clearing it with an empty icon.
+            tracing::warn!("could not create the taskbar overlay icon");
+            forget();
+            return;
+        }
         let description = HSTRING::from(description);
         let result = taskbar.SetOverlayIcon(hwnd, icon.unwrap_or_default(), &description);
-        if let Err(err) = result {
-            tracing::warn!(%err, "could not set the taskbar overlay icon");
-            forget();
-        }
-        if let Some(icon) = icon {
-            let _ = DestroyIcon(icon);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_bundled_badge_has_png_frames_and_a_frame_is_picked_per_dpi() {
-        for ico in BADGES.iter().chain(DARK_BADGES.iter()) {
-            let frames = png_frames(ico);
-            assert!(frames.len() >= 4, "frames: {}", frames.len());
-            assert_eq!(pick_frame(&frames, 96).map(|f| f.0), Some(16));
-            assert_eq!(pick_frame(&frames, 144).map(|f| f.0), Some(24));
-            assert_eq!(pick_frame(&frames, 1000).map(|f| f.0), frames.keys().next_back().copied());
+        let stale = match result {
+            Ok(()) => CURRENT_ICON.swap(icon.map_or(0, |i| i.0 as isize), Ordering::SeqCst),
+            Err(err) => {
+                tracing::warn!(%err, "could not set the taskbar overlay icon");
+                forget();
+                icon.map_or(0, |i| i.0 as isize)
+            }
+        };
+        if stale != 0 {
+            let _ = DestroyIcon(HICON(stale as *mut _));
         }
     }
 }

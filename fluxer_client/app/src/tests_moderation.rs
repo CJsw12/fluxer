@@ -861,6 +861,28 @@ fn guild_members_search_sends_query_role_filter_pages_and_drops_stale_results(cx
     assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::GuildMembers(m) if m.members.len() == 2)
         && v.overlay_parent.is_none()));
 
+    // Right-clicking a row opens the member menu over the modal; dismissing restores the modal.
+    let row = cx.debug_bounds("guild-member-row-8").unwrap();
+    cx.simulate_mouse_down(row.center(), gpui_kit::MouseButton::Right, Modifiers::default());
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| matches!(
+        &v.overlay,
+        Overlay::ChannelPopout(p) if matches!(p.kind, crate::ui::channel_popouts::ChannelPopoutKind::MemberContextMenu { .. })
+    ) && matches!(&v.overlay_parent, Some(Overlay::GuildMembers(_)))));
+    assert!(cx.debug_bounds("member-menu-profile").is_some());
+    assert!(cx.debug_bounds("member-menu-mention").is_none());
+    cx.update(|window, app| view.update(app, |v, cx| v.dismiss_profile(window, cx)));
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::GuildMembers(m) if m.members.len() == 2)
+        && v.overlay_parent.is_none()));
+    // The menu's Profile item swaps the menu for the profile, still over the modal.
+    cx.simulate_mouse_down(row.center(), gpui_kit::MouseButton::Right, Modifiers::default());
+    draw(cx);
+    let item = cx.debug_bounds("member-menu-profile").unwrap();
+    cx.simulate_click(item.center(), Modifiers::default());
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::Profile(_))
+        && matches!(&v.overlay_parent, Some(Overlay::GuildMembers(_)))));
+    cx.update(|window, app| view.update(app, |v, cx| v.dismiss_profile(window, cx)));
+
     // Next page keeps the query and role filter and advances the offset by one page.
     view.update(cx, |v, cx| v.member_search_page(true, cx));
     assert_eq!(

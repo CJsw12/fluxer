@@ -26,6 +26,63 @@ use crate::view_model::Place;
 
 pub const CONTEXT: &str = "ProfilePopout";
 
+/// Most recently used profiles kept for the popout (official keeps a bounded profile store).
+pub const PROFILE_CACHE_CAP: usize = 500;
+
+type ProfileKey = (Snowflake, Option<Snowflake>);
+
+/// Bounded LRU of fetched full profiles: reads (`get`) and writes refresh recency, and an
+/// insert beyond [`PROFILE_CACHE_CAP`] drops the least recently used entry.
+pub struct ProfileCache {
+    entries: std::collections::HashMap<ProfileKey, (UserProfileFull, std::cell::Cell<u64>)>,
+    tick: std::cell::Cell<u64>,
+    cap: usize,
+}
+
+impl Default for ProfileCache {
+    fn default() -> Self {
+        Self::with_capacity(PROFILE_CACHE_CAP)
+    }
+}
+
+impl ProfileCache {
+    pub fn with_capacity(cap: usize) -> Self {
+        Self { entries: std::collections::HashMap::new(), tick: std::cell::Cell::new(0), cap: cap.max(1) }
+    }
+
+    fn next_tick(&self) -> u64 {
+        let t = self.tick.get() + 1;
+        self.tick.set(t);
+        t
+    }
+
+    pub fn get(&self, key: &ProfileKey) -> Option<&UserProfileFull> {
+        let (profile, used) = self.entries.get(key)?;
+        used.set(self.next_tick());
+        Some(profile)
+    }
+
+    pub fn insert(&mut self, key: ProfileKey, profile: UserProfileFull) {
+        let tick = self.next_tick();
+        self.entries.insert(key, (profile, std::cell::Cell::new(tick)));
+        while self.entries.len() > self.cap {
+            let Some(oldest) = self.entries.iter().min_by_key(|(_, (_, used))| used.get()).map(|(k, _)| *k) else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+    }
+
+    pub fn remove(&mut self, key: &ProfileKey) {
+        self.entries.remove(key);
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
 impl ClientView {
     pub(crate) fn confirm_block_user(&mut self, user_id: Snowflake, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.weak_entity();
@@ -1102,4 +1159,41 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
             .into_any_element();
     }
     profile
+}
+
+#[cfg(test)]
+mod profile_cache_tests {
+    use super::*;
+
+    fn key(n: u64) -> ProfileKey {
+        (Snowflake(n), None)
+    }
+
+    #[test]
+    fn lru_drops_least_recently_used_beyond_cap() {
+        let mut cache = ProfileCache::with_capacity(3);
+        for n in 1..=3 {
+            cache.insert(key(n), UserProfileFull::default());
+        }
+        // Reading key 1 refreshes it, so inserting a 4th evicts key 2.
+        assert!(cache.get(&key(1)).is_some());
+        cache.insert(key(4), UserProfileFull::default());
+        assert_eq!(cache.len(), 3);
+        assert!(cache.get(&key(2)).is_none());
+        assert!(cache.get(&key(1)).is_some() && cache.get(&key(3)).is_some() && cache.get(&key(4)).is_some());
+    }
+
+    #[test]
+    fn default_cap_is_500_and_reinsert_does_not_grow() {
+        let mut cache = ProfileCache::default();
+        for n in 0..600 {
+            cache.insert(key(n), UserProfileFull::default());
+        }
+        assert_eq!(cache.len(), PROFILE_CACHE_CAP);
+        assert!(cache.get(&key(0)).is_none() && cache.get(&key(599)).is_some());
+        cache.insert(key(599), UserProfileFull::default());
+        assert_eq!(cache.len(), PROFILE_CACHE_CAP);
+        cache.remove(&key(599));
+        assert_eq!(cache.len(), PROFILE_CACHE_CAP - 1);
+    }
 }

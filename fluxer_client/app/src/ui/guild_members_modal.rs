@@ -234,6 +234,7 @@ fn member_row(
 ) -> AnyElement {
     let uid: u64 = hit.user_id.parse().unwrap_or_default();
     let view = cx.weak_entity();
+    let menu_view = cx.weak_entity();
     let role_names: Vec<&str> = hit
         .role_ids
         .iter()
@@ -262,6 +263,10 @@ fn member_row(
         .bg(theme.background)
         .cursor_pointer()
         .hover(|s| s.bg(theme.muted))
+        .on_mouse_down(gpui_kit::MouseButton::Right, move |ev, _, cx| {
+            cx.stop_propagation();
+            let _ = menu_view.update(cx, |v, cx| v.open_member_context_menu_over_modal(Snowflake(uid), ev.position, cx));
+        })
         .on_click(move |ev, window, cx| {
             let pos = ev.position();
             let _ = view.update(cx, |v, cx| v.open_profile_over_modal(Snowflake(uid), Some(guild_id), pos, window, cx));
@@ -498,7 +503,7 @@ pub fn render(view: &ClientView, modal: &GuildMembersModal, theme: &Theme, cx: &
         .capture_action(cx.listener(|this, _: &Escape, window, cx| {
             cx.stop_propagation();
             // While a profile popout sits on top of this modal, Escape only closes the profile.
-            if matches!(this.overlay, Overlay::Profile(_)) {
+            if this.is_stacked_over_modal() {
                 this.dismiss_profile(window, cx);
             } else {
                 this.close_overlay(window, cx);
@@ -511,7 +516,7 @@ pub fn render(view: &ClientView, modal: &GuildMembersModal, theme: &Theme, cx: &
             theme,
             move |window, cx| {
                 let _ = view.update(cx, |v, cx| {
-                    if matches!(v.overlay, Overlay::Profile(_)) {
+                    if v.is_stacked_over_modal() {
                         v.dismiss_profile(window, cx);
                     } else {
                         v.close_overlay(window, cx);

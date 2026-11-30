@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use fluxer_client_core::rest::{DiscoveryGuild, DiscoveryGuildQuery, UserProfileFull};
+use fluxer_client_core::rest::{DiscoveryGuild, DiscoveryGuildQuery};
 use fluxer_client_core::state::{MessageState, PartialEmoji, Snowflake, Status, Unread};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -228,7 +228,7 @@ pub struct ClientView {
     /// when the profile is dismissed with Escape or an outside click.
     pub(crate) overlay_parent: Option<Overlay>,
     /// Fetched user profiles keyed by `(user_id, guild_id)`.
-    pub(crate) profile_cache: BTreeMap<(Snowflake, Option<Snowflake>), UserProfileFull>,
+    pub(crate) profile_cache: crate::ui::profile_popout::ProfileCache,
     /// In-flight profile fetches to coalesce duplicate opens.
     pub(crate) profile_in_flight: BTreeSet<(Snowflake, Option<Snowflake>)>,
     /// Device-local settings persisted next to the session store.
@@ -582,7 +582,7 @@ impl ClientView {
             member_subscriptions,
             overlay: Overlay::None,
             overlay_parent: None,
-            profile_cache: BTreeMap::new(),
+            profile_cache: crate::ui::profile_popout::ProfileCache::default(),
             profile_in_flight: BTreeSet::new(),
             prefs: PrefsStore::default(),
             recent_visits: Vec::new(),
@@ -948,7 +948,7 @@ impl Render for ClientView {
         crate::parity_probe::count_render();
         self.sync_watched_video_frame();
         self.sync_vad_meter(cx);
-        if self.overlay_parent.is_some() && !matches!(self.overlay, Overlay::Profile(_)) {
+        if self.overlay_parent.is_some() && !self.is_stacked_over_modal() {
             self.overlay_parent = None;
         }
         self.sync_local_screen_preview(window, cx);

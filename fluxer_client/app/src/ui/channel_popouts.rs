@@ -187,6 +187,64 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Opens the member menu on top of the server-settings Members modal (official
+    /// `GuildMembersPageContextMenu`): the modal moves to `overlay_parent`, stays drawn
+    /// underneath and returns when the menu is dismissed.
+    pub(crate) fn open_member_context_menu_over_modal(
+        &mut self,
+        user_id: Snowflake,
+        anchor: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.overlay, Overlay::GuildMembers(_)) {
+            return;
+        }
+        let parent = std::mem::replace(&mut self.overlay, Overlay::None);
+        self.open_member_context_menu(user_id, anchor, cx);
+        self.overlay_parent = Some(parent);
+    }
+
+    /// A profile popout or member menu sits on top of a modal kept in `overlay_parent`.
+    pub(crate) fn is_stacked_over_modal(&self) -> bool {
+        self.overlay_parent.is_some()
+            && matches!(
+                &self.overlay,
+                Overlay::Profile(_)
+                    | Overlay::ChannelPopout(ChannelPopout { kind: ChannelPopoutKind::MemberContextMenu { .. }, .. })
+            )
+    }
+
+    /// Guild the member menu acts on: the Members modal's guild when stacked over it.
+    fn member_menu_guild(&self) -> Option<Snowflake> {
+        match &self.overlay_parent {
+            Some(Overlay::GuildMembers(modal)) => Some(modal.guild_id),
+            _ => self.current_guild_id(),
+        }
+    }
+
+    /// Menu "Profile"/"Add Note": over the Members modal the menu is replaced by the profile
+    /// (the modal stays underneath), otherwise the usual profile popout.
+    fn open_profile_from_member_menu(
+        &mut self,
+        user_id: Snowflake,
+        anchor: Point<Pixels>,
+        focus_note: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let guild = self.member_menu_guild();
+        if let Some(parent) = self.overlay_parent.take() {
+            self.overlay = parent;
+            self.open_profile_over_modal(user_id, guild, anchor, window, cx);
+        } else {
+            self.open_profile(user_id, guild, anchor, window, cx);
+        }
+        if focus_note && let Overlay::Profile(pop) = &self.overlay {
+            let focus = pop.note_input.read(cx).focus_handle(cx);
+            window.defer(cx, move |window, cx| focus.focus(window, cx));
+        }
+    }
+
     fn toggle_channel_popout_key(
         &mut self,
         key: &'static str,
@@ -639,18 +697,18 @@ pub fn render(
         }
         ChannelPopoutKind::MemberContextMenu { user_id, .. } => {
             let state = view.backend.state();
-            let roles = view
-                .current_guild_id()
-                .is_some_and(|guild| member_roles::has_visible_roles(&state, guild, *user_id));
+            let menu_guild = view.member_menu_guild();
+            let roles = menu_guild.is_some_and(|guild| member_roles::has_visible_roles(&state, guild, *user_id));
             let is_other = state.current_user_id() != Some(*user_id);
             let can_message = is_other
                 && state.relationship_kind(*user_id)
                     != Some(fluxer_client_core::state::RelationshipKind::Blocked);
+            // Over the settings modal there is no composer to insert into, so "Mention" is hidden.
             let mention = view
                 .selected_channel
-                .filter(|&id| view.can_send && state.can_send_messages(id))
+                .filter(|&id| view.overlay_parent.is_none() && view.can_send && state.can_send_messages(id))
                 .and_then(|_| {
-                    let member = view.current_guild_id()
+                    let member = menu_guild
                         .and_then(|guild| state.members.get(&guild)?.get(user_id));
                     let user = member.map(|member| &member.user).or_else(|| state.users.get(user_id))?;
                     Some(member.and_then(|member| member.nick.as_deref())
@@ -704,7 +762,11 @@ pub fn render(
     let dismiss_out = move |_: &gpui_kit::MouseDownEvent, window: &mut Window, cx: &mut gpui_kit::App| {
         let _ = weak_dismiss.update(cx, |v, cx| {
             v.dismissed_channel_popout = Some(key);
-            v.close_overlay(window, cx);
+            if v.is_stacked_over_modal() {
+                v.dismiss_profile(window, cx);
+            } else {
+                v.close_overlay(window, cx);
+            }
         });
     };
     // Side submenu column: (element, width incl. gap, top offset from the panel top).
@@ -721,7 +783,7 @@ pub fn render(
         }
         ChannelPopoutKind::MemberContextMenu { user_id, roles_submenu: true } => {
             let state = view.backend.state();
-            view.current_guild_id().and_then(|guild| {
+            view.member_menu_guild().and_then(|guild| {
                 let rows = member_roles::role_rows(&state, guild, *user_id);
                 (!rows.is_empty()).then(|| {
                     let list = member_roles::render_role_rows(&rows, guild, *user_id, "member-role", theme, hover_bg, cx);
@@ -764,7 +826,11 @@ pub fn render(
         .overflow_hidden()
         .capture_action(cx.listener(|this, _: &Escape, window, cx| {
             cx.stop_propagation();
-            this.close_overlay(window, cx);
+            if this.is_stacked_over_modal() {
+                this.dismiss_profile(window, cx);
+            } else {
+                this.close_overlay(window, cx);
+            }
         }))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .flx(flx)
@@ -909,7 +975,7 @@ fn render_member_menu(
             close_roles(context_menu_item("member-menu-profile".to_owned(), hover_bg), cx)
                 .child(l10n::tr("Profile"))
                 .on_click(cx.listener(move |view, _, window, cx| {
-                    view.open_profile(user_id, view.current_guild_id(), anchor, window, cx);
+                    view.open_profile_from_member_menu(user_id, anchor, false, window, cx);
                 })),
         )
         .when_some(mention, |menu, name| {
@@ -945,11 +1011,7 @@ fn render_member_menu(
                 close_roles(context_menu_item("member-menu-note".to_owned(), hover_bg), cx)
                     .child(l10n::tr("Add Note"))
                     .on_click(cx.listener(move |view, _, window, cx| {
-                        view.open_profile(user_id, view.current_guild_id(), anchor, window, cx);
-                        if let Overlay::Profile(pop) = &view.overlay {
-                            let focus = pop.note_input.read(cx).focus_handle(cx);
-                            window.defer(cx, move |window, cx| focus.focus(window, cx));
-                        }
+                        view.open_profile_from_member_menu(user_id, anchor, true, window, cx);
                     })),
             )
         })

@@ -708,7 +708,10 @@ fn voice_stage_lifecycle_tiles_screen_share_controls_and_back_to_chat(cx: &mut T
             vec![crate::backend::voice::ScreenSourceInfo { id: 1, kind: "screen".into(), title: "Display 1".into(), display_id: 1 }];
     });
     draw(vcx);
-    let go_live_pos = vcx.debug_bounds("screen-share-go-live-btn").unwrap().center();
+    // Clicking a source card starts the share (official picker has no separate Go Live button).
+    view.update(vcx, |v, cx| v.set_screen_share_picker_tab(crate::ui::screen_share_modal::ScreenShareTab::Screens, cx));
+    draw(vcx);
+    let go_live_pos = vcx.debug_bounds("screen-share-source-0").unwrap().center();
     vcx.simulate_click(go_live_pos, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
@@ -1093,13 +1096,14 @@ fn screen_share_picker_modal_sources_quality_active_speakers_and_stage_header(cx
         v.set_screen_share_picker_audio(true, cx);
     });
     draw(vcx);
-    let go_live_pos = vcx.debug_bounds("screen-share-go-live-btn").unwrap().center();
+    // The window tab lists source 20 first; clicking its card starts the share.
+    let go_live_pos = vcx.debug_bounds("screen-share-source-0").unwrap().center();
     vcx.simulate_click(go_live_pos, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
 
     view.read_with(vcx, |v, _| {
-        assert!(matches!(v.overlay, Overlay::None), "picker closes after Go Live");
+        assert!(matches!(v.overlay, Overlay::None), "picker closes after sharing starts");
         assert!(v.voice.self_stream);
         assert!(v.voice.screen_share_audio);
     });

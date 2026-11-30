@@ -29,11 +29,9 @@ STAGE = (405, 125, 1002, 508)  # fallback watched-stream area in the Rust voice 
 
 FLX_CONTROL_BAR_BTN = "voice.voice-control-bar.voice-control-bar-inner.button.undefined"
 FLX_PANEL_MEDIA_BTN = "voice.voice-connection-status.local-participant-controls.media-button.undefined"
-FLX_PICKER_MODAL = "voice.screen-share-modal.container"
-FLX_PICKER_SOURCE = "voice.screen-share-modal.source-item"
-FLX_PICKER_RES_1080P = "voice.screen-share-modal.quality.1080p"
-FLX_PICKER_FPS_30 = "voice.screen-share-modal.fps.30"
-FLX_PICKER_GO_LIVE = "voice.screen-share-modal.go-live"
+FLX_PICKER_MODAL = "voice.screen-share-picker-modal.preloader.root"
+FLX_PICKER_TAB = "ui.tabs.tab.button"  # index 1 = "Entire screen"
+FLX_PICKER_SOURCE = "voice.screen-share-picker-modal.card.button"  # clicking a card starts the share
 FLX_WATCH_STREAM = "voice.voice-stage.watch-stream"
 FLX_VIEWER_HEADER = "voice.video-viewer.header"
 FLX_VIEWER_STAGE = "voice.video-viewer.stage"
@@ -164,16 +162,12 @@ def main(argv: list[str]) -> int:
         time.sleep(1.5)
         picker_els = inspect_elements()
         picker_open = bool(find_flx(picker_els, FLX_PICKER_MODAL))
-        source_items = find_flx(picker_els, FLX_PICKER_SOURCE)
-        picker_steps = {
-            "picker_open": picker_open,
-            "source_count": len(source_items),
-            "select_1080p": rp.send("probe_click", flx=FLX_PICKER_RES_1080P),
-            "select_30fps": rp.send("probe_click", flx=FLX_PICKER_FPS_30),
-        }
-        if source_items:
-            picker_steps["select_source"] = rp.send("probe_click", flx=FLX_PICKER_SOURCE, index=0)
-        picker_steps["go_live"] = rp.send("probe_click", flx=FLX_PICKER_GO_LIVE)
+        picker_steps = {"picker_open": picker_open, "select_screens_tab": rp.send("probe_click", flx=FLX_PICKER_TAB, index=1)}
+        time.sleep(1.0)
+        source_items = find_flx(inspect_elements(), FLX_PICKER_SOURCE)
+        picker_steps["source_count"] = len(source_items)
+        # The official-style picker has no Go Live button: the source card click starts sharing.
+        picker_steps["go_live"] = rp.send("probe_click", flx=FLX_PICKER_SOURCE, index=0) if source_items else {"ok": False}
         report["rust_picker"] = picker_steps
         time.sleep(6)
         rp.screenshot(out / "rust_sharing.png")

@@ -77,7 +77,7 @@ impl ClientView {
                 Some(ui::guild_settings_modals::render_purge_personal_notes(modal, theme, cx))
             }
             Overlay::DiscoveryPreview(modal) => Some(ui::explore::render_preview_modal(self, modal, theme, cx)),
-            Overlay::ScreenSharePicker(modal) => Some(ui::screen_share_modal::render(self, modal, theme, cx)),
+            Overlay::ScreenSharePicker(modal) => Some(ui::screen_share_modal::render(self, modal, theme, window, cx)),
             Overlay::None => None,
         }
     }

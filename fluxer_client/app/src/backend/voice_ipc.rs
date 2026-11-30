@@ -816,8 +816,8 @@ async fn run_event_reader<R>(
                 height,
                 rgba_b64,
             } => {
-                if width <= 320
-                    && height <= 180
+                if width <= 640
+                    && height <= 360
                     && let Some((_, width, height, data)) =
                         decode_worker_video_frame(String::new(), width, height, &rgba_b64)
                     && let Some(image) = crate::ui::video_viewer::decoded_frame_to_render_image(

@@ -663,8 +663,8 @@ fn capture_screen_source_thumbnails(tx: mpsc::Sender<WorkerEvent>) {
                     usize::try_from(frame.stride()).ok()?,
                     u32::try_from(frame.width()).ok()?,
                     u32::try_from(frame.height()).ok()?,
-                    320,
-                    180,
+                    640,
+                    360,
                 )
             });
             let _ = result_tx.try_send(preview);

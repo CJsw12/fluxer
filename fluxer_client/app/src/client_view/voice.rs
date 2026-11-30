@@ -175,7 +175,8 @@ impl ClientView {
         }
         self.prepare_overlay_replace(cx);
         self.backend.request_screen_sources();
-        let modal = ui::screen_share_modal::ScreenSharePickerModal::from_prefs(
+        let modal = ui::screen_share_modal::ScreenSharePickerModal::from_prefs_mode(
+            &self.prefs.data.streaming_mode,
             &self.prefs.data.video_resolution,
             self.prefs.data.video_fps,
             &self.prefs.data.video_codec,
@@ -194,8 +195,10 @@ impl ClientView {
             modal.selected_source_kind = match tab {
                 ui::screen_share_modal::ScreenShareTab::Screens => "screen".to_owned(),
                 ui::screen_share_modal::ScreenShareTab::Applications => "window".to_owned(),
+                ui::screen_share_modal::ScreenShareTab::Devices => "device".to_owned(),
             };
             modal.selected_source_id = None;
+            modal.menu = None;
             cx.notify();
         }
     }
@@ -213,15 +216,57 @@ impl ClientView {
         }
     }
 
-    /// Re-requests the capture source list; the modal keeps its selected ID, and the
-    /// render resolves it against the refreshed list (Missing if it disappeared).
-    pub(crate) fn refresh_screen_share_sources(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.overlay, Overlay::ScreenSharePicker(_)) {
-            return;
+    /// A source card was clicked: select it and start sharing with the current settings.
+    pub(crate) fn start_screen_share_from_picker(
+        &mut self,
+        source_id: u64,
+        source_kind: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_screen_share_source(source_id, source_kind, cx);
+        self.confirm_screen_share_picker(window, cx);
+    }
+
+    pub(crate) fn toggle_screen_share_picker_menu(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
+            modal.menu = if modal.menu.is_some() {
+                None
+            } else {
+                Some(ui::screen_share_modal::ShareMenu::Settings)
+            };
+            cx.notify();
         }
-        self.backend.request_screen_sources();
-        self.voice = self.backend.voice_snapshot();
-        cx.notify();
+    }
+
+    pub(crate) fn set_screen_share_picker_menu(
+        &mut self,
+        menu: Option<ui::screen_share_modal::ShareMenu>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
+            modal.menu = menu;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_screen_share_picker_mode(
+        &mut self,
+        mode: ui::screen_share_modal::StreamMode,
+        cx: &mut Context<Self>,
+    ) {
+        if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
+            modal.mode = mode;
+            modal.apply_mode_preset();
+            modal.menu = Some(ui::screen_share_modal::ShareMenu::Settings);
+            let (resolution, fps) = (modal.resolution.clone(), modal.fps);
+            self.prefs.set_streaming_mode(mode.pref_key());
+            if mode == ui::screen_share_modal::StreamMode::Custom {
+                self.prefs.set_video_resolution(&resolution);
+                self.prefs.set_video_fps(u8::try_from(fps).unwrap_or(30));
+            }
+            cx.notify();
+        }
     }
 
     pub(crate) fn set_screen_share_picker_resolution(
@@ -231,6 +276,8 @@ impl ClientView {
     ) {
         if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
             modal.resolution = resolution;
+            modal.mode = ui::screen_share_modal::StreamMode::Custom;
+            self.prefs.set_video_resolution(&modal.resolution);
             cx.notify();
         }
     }
@@ -238,10 +285,13 @@ impl ClientView {
     pub(crate) fn set_screen_share_picker_fps(&mut self, fps: u32, cx: &mut Context<Self>) {
         if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
             modal.fps = fps;
+            modal.mode = ui::screen_share_modal::StreamMode::Custom;
+            self.prefs.set_video_fps(u8::try_from(fps).unwrap_or(30));
             cx.notify();
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn set_screen_share_picker_codec(&mut self, codec: String, cx: &mut Context<Self>) {
         if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
             modal.codec = codec;
@@ -256,6 +306,14 @@ impl ClientView {
     ) {
         if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
             modal.include_audio = include_audio;
+            cx.notify();
+        }
+    }
+
+    /// `Hide preview thumbnail` checkbox: `hidden` is the new state of that checkbox.
+    pub(crate) fn set_screen_share_picker_preview(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
+            modal.include_preview = !hidden;
             cx.notify();
         }
     }

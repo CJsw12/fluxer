@@ -766,7 +766,7 @@ impl PrefsStore {
                 self.data.video_resolution = "1080p".to_owned();
                 self.data.video_fps = 30;
             } else if mode == "gaming" {
-                self.data.video_resolution = "1080p".to_owned();
+                self.data.video_resolution = "1440p".to_owned();
                 self.data.video_fps = 60;
             }
             self.persist();
@@ -782,7 +782,7 @@ impl PrefsStore {
     }
 
     pub fn set_video_fps(&mut self, fps: u8) {
-        if matches!(fps, 15 | 30 | 60) {
+        if matches!(fps, 15 | 30 | 60 | 120) {
             self.data.video_fps = fps;
             self.data.streaming_mode = "custom".to_owned();
             self.persist();

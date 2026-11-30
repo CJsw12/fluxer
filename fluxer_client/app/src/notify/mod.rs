@@ -213,11 +213,20 @@ fn resolve_token(state: &ClientState, guild_id: Option<Snowflake>, message: &Mes
     Some(format!(":{name}:"))
 }
 
-/// The two bundled sounds (`SoundUtils.ts`; DMs reuse the message sound).
+/// The bundled sounds (`SoundUtils.ts`; DMs reuse the message sound).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
     Message,
     SameChannel,
+    Mute,
+    Unmute,
+    Deaf,
+    Undeaf,
+    UserJoin,
+    UserLeave,
+    VoiceDisconnect,
+    ScreenShareStart,
+    ScreenShareStop,
 }
 
 /// A toast to show; clicking it opens `channel_id`.
@@ -274,18 +283,29 @@ pub struct Notifier {
     /// Sound requests handed to the player and the newest one (measurement probe counter).
     pub sounds_requested: u32,
     pub last_sound: Option<Sound>,
+    voice_gate: voice_sounds::CooldownGate,
     recent: VecDeque<Snowflake>,
 }
 
 impl Notifier {
     pub fn new(toaster: Box<dyn Toaster>, sounds: Box<dyn SoundPlayer>) -> Self {
-        Self { toaster, sounds, enabled: true, sounds_enabled: true, sounds_requested: 0, last_sound: None, recent: VecDeque::new() }
+        Self { toaster, sounds, enabled: true, sounds_enabled: true, sounds_requested: 0, last_sound: None, voice_gate: voice_sounds::CooldownGate::default(), recent: VecDeque::new() }
     }
 
     fn play(&mut self, sound: Sound) {
         self.sounds_requested = self.sounds_requested.saturating_add(1);
         self.last_sound = Some(sound);
         self.sounds.play(sound);
+    }
+
+    /// Plays a voice/screen-share sound unless sounds are off or its
+    /// cooldown group played too recently (toasts and the bell toggle do not apply).
+    pub fn play_voice(&mut self, sound: Sound, now: std::time::Instant) -> bool {
+        if !self.sounds_enabled || !self.voice_gate.allow(sound, now) {
+            return false;
+        }
+        self.play(sound);
+        true
     }
 
     /// Plays the sound and shows the toast `n` asks for.
@@ -316,6 +336,8 @@ impl Notifier {
         Outcome::Toast
     }
 }
+
+pub mod voice_sounds;
 
 #[cfg(test)]
 pub(crate) mod tests;

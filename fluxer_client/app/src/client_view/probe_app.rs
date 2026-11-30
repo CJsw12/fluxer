@@ -585,6 +585,7 @@ impl ClientView {
             "composer_text": composer,
             "attachments": channel.map_or(0, |c| self.attachments.files(c).len()),
             "mention_total": self.mention_total,
+            "app_badge": self.applied_badge,
             "friends_tab": format!("{:?}", self.friends_tab),
             "friend_rows": self.friend_rows.len(),
             "unread_bar": self.unread_anchor.is_some() && self.selected_channel.is_some() && !self.guild_unavailable,

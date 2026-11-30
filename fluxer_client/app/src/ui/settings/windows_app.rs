@@ -142,16 +142,20 @@ pub(super) fn render_windows_app_tab(
             },
             cx,
         ),
-        // TODO(backlog): Apply the taskbar badge when the Windows overlay is implemented.
         windows_switch_row(
             "settings-dark-badge",
             "settings-windows-dark-badge",
             "Use dark taskbar badge",
             Some("Draw the unread badge on the Fluxer taskbar button in dark gray instead of red."),
-            false,
+            view.prefs.data.dark_taskbar_badge,
             false,
             theme,
-            |_, _, _, _| {},
+            |this, checked, _, cx| {
+                this.prefs.data.dark_taskbar_badge = *checked;
+                this.prefs.persist();
+                this.sync_app_badge(cx);
+                cx.notify();
+            },
             cx,
         ),
         windows_switch_row(

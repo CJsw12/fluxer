@@ -545,7 +545,17 @@ where
     }
 }
 
-/// A parsed message body, reused while the message is not edited.
+/// The "(edited)" label of an edited message with the edit time as its tooltip.
+fn edited_label(m: &Message, time: &TimeFormat) -> Option<fluxer_client_markdown::Edited> {
+    let edited_at = m.edited_timestamp.as_deref()?;
+    let tooltip = DateTime::parse_from_rfc3339(edited_at)
+        .ok()
+        .and_then(|at| u64::try_from(at.timestamp()).ok())
+        .and_then(|unix| fluxer_client_markdown::timestamp::format_full_date_time(unix, time));
+    Some(fluxer_client_markdown::Edited { label: l10n::tr("(edited)"), tooltip })
+}
+
+/// A parsed body, reused while the message is not edited.
 struct CachedDocument {
     edited: Option<String>,
     source: SharedString,
@@ -631,11 +641,8 @@ impl RowContext<'_> {
                 None => body.push_str(&format!("📎 {}", a.filename)),
             }
         }
-        let mut time = at.map(|at| format_message_time(at, now)).unwrap_or_default();
+        let time = at.map(|at| format_message_time(at, now)).unwrap_or_default();
         let short_time = at.map(format_short_time).unwrap_or_default();
-        if m.is_edited() {
-            time.push_str(" (edited)");
-        }
         let author = self.user_name(&m.author);
         let mentioned = m.mentions.first().map(|u| self.user_name(u));
         let system = system_text(m, &author, mentioned.as_deref())
@@ -703,7 +710,7 @@ impl RowContext<'_> {
             Some(cached) => cached.document,
             None => {
                 let resolver = StateMentions { state: self.state, guild_id: self.guild_id, message: m };
-                Arc::new(parse(
+                let mut document = parse(
                     body,
                     &LowerOptions {
                         context: MarkdownContext::StandardWithJumbo,
@@ -712,7 +719,11 @@ impl RowContext<'_> {
                         time: self.time,
                         disable_animated_emoji: false,
                     },
-                ))
+                );
+                if let Some(edited) = edited_label(m, self.time) {
+                    document.push_edited(edited);
+                }
+                Arc::new(document)
             }
         };
         documents.current.insert(
@@ -1143,6 +1154,19 @@ mod tests {
         assert!(!Arc::ptr_eq(&first[1], &after[1]));
         assert_eq!(after[1].plain_text(), "b edited");
         assert_eq!(first[1].plain_text(), "b @Mods");
+        // Only the edited message ends with the "(edited)" label, which carries the edit time.
+        let edited_label = |doc: &Document| match doc.blocks.last() {
+            Some(fluxer_client_markdown::Block::Paragraph(spans)) => match spans.last().map(|s| &s.content) {
+                Some(fluxer_client_markdown::SpanContent::Edited(e)) => Some(e.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        assert_eq!(edited_label(&first[1]), None);
+        assert_eq!(edited_label(&after[0]), None);
+        let label = edited_label(&after[1]).expect("edited label");
+        assert_eq!(label.label, "(edited)");
+        assert!(label.tooltip.is_some_and(|t| t.contains("2026")), "tooltip is the edit time");
     }
 
     #[test]

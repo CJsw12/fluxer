@@ -19,7 +19,7 @@ impl ClientView {
                             cx.drop_image(image.clone(), None);
                         }
                     }
-                    self.voice = next;
+                    self.set_voice(next);
                     self.sync_watched_video_frame();
                 }
                 UiEvent::GuildAvailable { guild_id } => {
@@ -742,7 +742,8 @@ impl ClientView {
     /// Re-reads the state and updates every snapshot, the scroller rows and
     /// the composer.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
+        let mut edit_restore = None;
         let (
             pane,
             can_send,
@@ -941,19 +942,16 @@ impl ClientView {
                 (Place::Home, Some(id)) => ui::group_dm::build_snapshot(&state, self.backend.media(), id, include_addable),
                 _ => None,
             };
-            // A reply whose target was deleted is dropped.
-            let reply_gone = match self.composer_mode.mode() {
-                ComposerMode::Replying(t)
-                    if state.messages.window(t.channel_id).is_some_and(|window| {
-                        window.ready && window.messages.iter().all(|message| message.id != t.message_id)
-                    }) =>
-                {
-                    Some(t.message_id)
-                }
-                _ => None,
-            };
-            if let Some(id) = reply_gone {
-                self.composer_mode.message_deleted(id);
+            // A reply or edit whose target was deleted is dropped; an edit gives the stashed draft back.
+            let target_gone = self.composer_mode.missing_target(|channel_id, message_id| {
+                state
+                    .messages
+                    .window(channel_id)
+                    .filter(|window| window.ready)
+                    .map(|window| window.messages.iter().any(|message| message.id == message_id))
+            });
+            if let Some(id) = target_gone {
+                edit_restore = self.composer_mode.message_deleted(id);
             }
             self.can_ban_members = match self.place {
                 Place::Guild(gid) => state.can_ban_members(gid),
@@ -1076,9 +1074,18 @@ impl ClientView {
                 });
             });
         }
+        if let Some(restore) = edit_restore {
+            let (view, handle) = (cx.weak_entity(), self.window_handle);
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| v.set_composer(restore, window, cx));
+                });
+            });
+        }
         self.refresh_open_profile();
         self.subscribe_member_list();
         self.maybe_ack(cx);
+        self.sync_app_badge(cx);
         cx.notify();
     }
 }

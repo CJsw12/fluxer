@@ -15,6 +15,15 @@ use crate::backend::UiEvent;
 
 const MESSAGE_SOUND: &[u8] = include_bytes!("../../assets/sounds/message.mp3");
 const SAME_CHANNEL_SOUND: &[u8] = include_bytes!("../../assets/sounds/in-channel-notification.ogg");
+const MUTE_SOUND: &[u8] = include_bytes!("../../assets/sounds/mute.mp3");
+const UNMUTE_SOUND: &[u8] = include_bytes!("../../assets/sounds/unmute.mp3");
+const DEAF_SOUND: &[u8] = include_bytes!("../../assets/sounds/deaf.mp3");
+const UNDEAF_SOUND: &[u8] = include_bytes!("../../assets/sounds/undeaf.mp3");
+const USER_JOIN_SOUND: &[u8] = include_bytes!("../../assets/sounds/user-join.mp3");
+const USER_LEAVE_SOUND: &[u8] = include_bytes!("../../assets/sounds/user-leave.mp3");
+const VOICE_DISCONNECT_SOUND: &[u8] = include_bytes!("../../assets/sounds/voice-disconnect.mp3");
+const STREAM_START_SOUND: &[u8] = include_bytes!("../../assets/sounds/stream-start.mp3");
+const STREAM_STOP_SOUND: &[u8] = include_bytes!("../../assets/sounds/stream-stop.mp3");
 /// Played sounds are cut off after this long (both are under 2 s).
 const MAX_SOUND: Duration = Duration::from_secs(3);
 
@@ -209,6 +218,15 @@ fn play_once(sound: Sound) -> anyhow::Result<()> {
     let bytes = match sound {
         Sound::Message => MESSAGE_SOUND,
         Sound::SameChannel => SAME_CHANNEL_SOUND,
+        Sound::Mute => MUTE_SOUND,
+        Sound::Unmute => UNMUTE_SOUND,
+        Sound::Deaf => DEAF_SOUND,
+        Sound::Undeaf => UNDEAF_SOUND,
+        Sound::UserJoin => USER_JOIN_SOUND,
+        Sound::UserLeave => USER_LEAVE_SOUND,
+        Sound::VoiceDisconnect => VOICE_DISCONNECT_SOUND,
+        Sound::ScreenShareStart => STREAM_START_SOUND,
+        Sound::ScreenShareStop => STREAM_STOP_SOUND,
     };
     let source = Decoder::try_from(Cursor::new(bytes))?;
     let length = source.total_duration().unwrap_or(MAX_SOUND).min(MAX_SOUND);

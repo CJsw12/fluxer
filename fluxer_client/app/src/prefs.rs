@@ -162,6 +162,8 @@ pub struct Prefs {
     pub window_state: Option<crate::window_state::SavedBounds>,
     pub show_tray_icon: bool,
     pub colored_tray_icon: bool,
+    /// Dark-gray unread badge on the taskbar button instead of red (`darkTaskbarBadge`).
+    pub dark_taskbar_badge: bool,
     pub tray_icon_tone: crate::tray::TrayTone,
     /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
     pub update_feed_url: Option<String>,
@@ -229,6 +231,7 @@ impl Default for Prefs {
             window_state: None,
             show_tray_icon: true,
             colored_tray_icon: false,
+            dark_taskbar_badge: false,
             tray_icon_tone: crate::tray::TrayTone::Auto,
             update_feed_url: None,
             font_size: DEFAULT_FONT_SIZE,
@@ -342,6 +345,8 @@ impl Prefs {
                 .unwrap_or(default.show_tray_icon),
             colored_tray_icon: value.get("colored_tray_icon").and_then(Value::as_bool)
                 .unwrap_or(default.colored_tray_icon),
+            dark_taskbar_badge: value.get("dark_taskbar_badge").and_then(Value::as_bool)
+                .unwrap_or(default.dark_taskbar_badge),
             tray_icon_tone: value.get("tray_icon_tone")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .unwrap_or_default(),
@@ -589,6 +594,7 @@ impl Prefs {
         map.insert("window_state".into(), json!(self.window_state));
         map.insert("show_tray_icon".into(), json!(self.show_tray_icon));
         map.insert("colored_tray_icon".into(), json!(self.colored_tray_icon));
+        map.insert("dark_taskbar_badge".into(), json!(self.dark_taskbar_badge));
         map.insert("tray_icon_tone".into(), json!(self.tray_icon_tone));
         if let Some(url) = &self.update_feed_url {
             map.insert("update_feed_url".into(), json!(url));
@@ -1156,6 +1162,7 @@ mod tests {
                 window_state: (theme == ThemeKind::Dark).then_some(crate::window_state::SavedBounds::new(-30, 40, 1280, 800, true)),
                 show_tray_icon: theme != ThemeKind::Darker,
                 colored_tray_icon: theme == ThemeKind::Light,
+                dark_taskbar_badge: theme == ThemeKind::Dark,
                 tray_icon_tone: match theme {
                     ThemeKind::Dark => crate::tray::TrayTone::White,
                     ThemeKind::Light => crate::tray::TrayTone::Black,
@@ -1454,6 +1461,7 @@ mod tests {
             "window_state",
             "show_tray_icon",
             "colored_tray_icon",
+            "dark_taskbar_badge",
             "tray_icon_tone",
         ];
         assert_eq!(keys.len(), expected_keys.len());

@@ -102,6 +102,52 @@ pub fn map_menu_action<Id: PartialEq>(
     }
 }
 
+/// `TrayIconImage.ts` `paintTrayIndicatorDot`: cuts a gap and paints a red unread dot into the
+/// top-right corner of an RGBA image.
+pub fn paint_indicator_dot(rgba: &mut [u8], width: u32, height: u32) {
+    const DOT_RADIUS_RATIO: f32 = 0.22;
+    const DOT_GAP_RATIO: f32 = 0.0625;
+    const SUBSAMPLES: u32 = 4;
+    const DOT_RGB: [u8; 3] = [0xdd, 0x00, 0x00];
+    let (w, h) = (width as usize, height as usize);
+    if rgba.len() != w * h * 4 || w == 0 || h == 0 {
+        return;
+    }
+    let size = width.min(height) as f32;
+    let radius = size * DOT_RADIUS_RATIO;
+    let cut_radius = radius + size * DOT_GAP_RATIO;
+    let (center_x, center_y) = (width as f32 - radius, radius);
+    let coverage = |x: usize, y: usize, r: f32| -> f32 {
+        let mut hits = 0;
+        for sy in 0..SUBSAMPLES {
+            let dy = y as f32 + (sy as f32 + 0.5) / SUBSAMPLES as f32 - center_y;
+            for sx in 0..SUBSAMPLES {
+                let dx = x as f32 + (sx as f32 + 0.5) / SUBSAMPLES as f32 - center_x;
+                if dx * dx + dy * dy <= r * r {
+                    hits += 1;
+                }
+            }
+        }
+        hits as f32 / (SUBSAMPLES * SUBSAMPLES) as f32
+    };
+    let min_x = (center_x - cut_radius).floor().max(0.0) as usize;
+    let max_y = ((center_y + cut_radius).ceil().max(0.0) as usize).min(h);
+    for y in 0..max_y {
+        for x in min_x..w {
+            let cut = coverage(x, y, cut_radius);
+            if cut == 0.0 {
+                continue;
+            }
+            let dot = coverage(x, y, radius);
+            let at = (y * w + x) * 4;
+            for channel in 0..3 {
+                rgba[at + channel] = (f32::from(rgba[at + channel]) * (1.0 - cut) + f32::from(DOT_RGB[channel]) * dot).round() as u8;
+            }
+            rgba[at + 3] = (f32::from(rgba[at + 3]) * (1.0 - cut) + 255.0 * dot).round() as u8;
+        }
+    }
+}
+
 /// Computes the next desktop notification enabled state when toggled from the tray.
 pub fn toggle_notifications_state(currently_enabled: bool) -> bool {
     !currently_enabled
@@ -150,10 +196,14 @@ mod imp {
         tray: Option<TrayIcon>,
         menu: Menu,
         appearance: Option<TrayAppearance>,
+        /// The app badge the tray icon and tooltip currently show.
+        badge: i32,
+        /// What the tray image was last built from: appearance and unread indicator.
+        applied: Option<(TrayAppearance, bool)>,
     }
     impl Global for HeldTray {}
 
-    fn load_icon(appearance: TrayAppearance) -> Option<Icon> {
+    fn load_icon(appearance: TrayAppearance, indicator: bool) -> Option<Icon> {
         const COLORED: &[u8] = include_bytes!("../../../fluxer_desktop/build_resources/icons-stable/16x16.png");
         const MONO: &[u8] = include_bytes!("../../../fluxer_desktop/build_resources/icons-stable/FluxerTrayTemplate.png");
         let (mut rgba, width, height) = match image::load_from_memory(if appearance == TrayAppearance::Colored { COLORED } else { MONO }) {
@@ -173,6 +223,9 @@ mod imp {
                 pixel[..3].fill(tone);
             }
         }
+        if indicator {
+            super::paint_indicator_dot(&mut rgba, width, height);
+        }
         Icon::from_rgba(rgba, width, height).ok()
     }
 
@@ -184,6 +237,7 @@ mod imp {
         if !prefs.show_tray_icon {
             held.tray = None;
             held.appearance = None;
+            held.applied = None;
             TRAY_ACTIVE.store(false, Ordering::SeqCst);
             return;
         }
@@ -192,14 +246,17 @@ mod imp {
             .and_then(|key| key.get_u32("SystemUsesLightTheme"))
             .is_ok_and(|value| value != 0);
         let appearance = appearance(prefs.colored_tray_icon, prefs.tray_icon_tone, light_taskbar);
-        if held.appearance == Some(appearance) {
+        let indicator = held.badge != 0;
+        if held.applied == Some((appearance, indicator)) && held.tray.is_some() {
             return;
         }
-        let Some(icon) = load_icon(appearance) else { return };
+        let Some(icon) = load_icon(appearance, indicator) else { return };
         let result = match &held.tray {
-            Some(tray) => tray.set_icon(Some(icon)),
+            Some(tray) => tray
+                .set_icon(Some(icon))
+                .and_then(|()| tray.set_tooltip(Some(crate::badge::tooltip(platform::APP_DISPLAY_NAME, held.badge)))),
             None => TrayIconBuilder::new()
-                .with_tooltip(platform::APP_DISPLAY_NAME)
+                .with_tooltip(crate::badge::tooltip(platform::APP_DISPLAY_NAME, held.badge))
                 .with_icon(icon)
                 .with_menu(Box::new(held.menu.clone()))
                 .with_menu_on_left_click(false)
@@ -209,10 +266,26 @@ mod imp {
         match result {
             Ok(()) => {
                 held.appearance = Some(appearance);
+                held.applied = Some((appearance, indicator));
                 TRAY_ACTIVE.store(true, Ordering::SeqCst);
             }
             Err(err) => tracing::warn!(%err, "could not apply the system tray icon"),
         }
+    }
+
+    /// Shows the app badge on the tray icon (red dot, tooltip) and the taskbar button (overlay icon).
+    pub fn set_unread_badge(badge: i32, prefs: &Prefs, cx: &mut App) {
+        crate::taskbar_badge::set_overlay(
+            crate::badge::overlay_index(badge),
+            prefs.dark_taskbar_badge,
+            &crate::badge::describe(badge).unwrap_or_else(|| l10n::tr("No Notifications")),
+        );
+        let Some(held) = cx.try_global::<HeldTray>() else { return };
+        if held.badge == badge {
+            return;
+        }
+        cx.global_mut::<HeldTray>().badge = badge;
+        apply(prefs, cx);
     }
 
     pub fn current_appearance(cx: &App) -> Option<TrayAppearance> {
@@ -230,6 +303,9 @@ mod imp {
     }
 
     pub fn observe_minimize(window: &mut Window) {
+        if let Some(hwnd) = native_handle(window) {
+            crate::taskbar_badge::remember_window(hwnd);
+        }
         window.observe_window_visibility(|visibility, window, _| {
             if visibility.is_visible()
                 || !super::MINIMIZE_TO_TRAY.load(Ordering::SeqCst)
@@ -281,7 +357,7 @@ mod imp {
             return;
         }
 
-        cx.set_global(HeldTray { tray: None, menu, appearance: None });
+        cx.set_global(HeldTray { tray: None, menu, appearance: None, badge: 0, applied: None });
         apply(prefs, cx);
 
         let (tx, mut rx) = mpsc::unbounded_channel::<TrayAction>();
@@ -360,13 +436,16 @@ mod imp {
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::{apply, current_appearance, install, observe_minimize, window_shown};
+pub use imp::{apply, current_appearance, install, observe_minimize, set_unread_badge, window_shown};
 
 #[cfg(not(target_os = "windows"))]
 pub fn apply(_prefs: &crate::prefs::Prefs, _cx: &mut gpui_kit::App) {}
 
 #[cfg(not(target_os = "windows"))]
 pub fn current_appearance(_cx: &gpui_kit::App) -> Option<TrayAppearance> { None }
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_unread_badge(_badge: i32, _prefs: &crate::prefs::Prefs, _cx: &mut gpui_kit::App) {}
 
 #[cfg(not(target_os = "windows"))]
 pub fn observe_minimize(_window: &mut gpui_kit::Window) {}

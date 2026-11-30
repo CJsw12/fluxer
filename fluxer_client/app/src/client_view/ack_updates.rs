@@ -66,6 +66,19 @@ impl ClientView {
         }
     }
 
+    /// The app badge (mentions plus friend requests, else an unread dot) for the taskbar and tray.
+    pub(crate) fn app_badge(&self) -> i32 {
+        let has_unread = self.home_unread.unread || self.guilds.iter().any(|g| g.unread.unread);
+        crate::badge::compute(self.mention_total, self.pending_incoming, has_unread, self.prefs.data.unread_badge_enabled)
+    }
+
+    /// Pushes the app badge to the taskbar overlay and tray icon (they skip unchanged values).
+    pub(crate) fn sync_app_badge(&mut self, cx: &mut Context<Self>) {
+        let badge = self.app_badge();
+        self.applied_badge = badge;
+        crate::tray::set_unread_badge(badge, &self.prefs.data, cx);
+    }
+
     /// Schedules a read ack when the open channel is unread and the list is
     /// at the bottom; it is sent after `ACK_DELAY` if that still holds.
     pub(crate) fn maybe_ack(&mut self, cx: &mut Context<Self>) {

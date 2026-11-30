@@ -1168,6 +1168,7 @@ impl ClientView {
             }
             SettingsEffect::UnreadBadgeEnabledChanged(enabled) => {
                 self.prefs.set_unread_badge_enabled(enabled);
+                self.sync_app_badge(cx);
                 cx.notify();
             }
             SettingsEffect::TimeFormat24hChanged(enabled) => {

@@ -334,6 +334,10 @@ pub struct ClientView {
     pub(crate) saved_accounts: Vec<crate::accounts::SavedAccountItem>,
     /// UI-safe snapshot of the active voice session and channel voice members.
     pub(crate) voice: crate::backend::voice::VoiceSnapshot,
+    /// When the local user last joined a voice channel (silences the initial roster's join sounds).
+    voice_joined_at: Option<std::time::Instant>,
+    /// The app badge last pushed to the taskbar and tray (measurement probe).
+    pub(crate) applied_badge: i32,
     /// When true and voice is active, the central pane renders `ui::voice_stage`.
     pub(crate) voice_stage_open: bool,
     /// When true, `ui::voice_stage` fills the central pane; when false, renders top call stage + bottom text chat split view.
@@ -629,6 +633,8 @@ impl ClientView {
             accounts_enabled: false,
             saved_accounts: Vec::new(),
             voice: crate::backend::voice::VoiceSnapshot::default(),
+            voice_joined_at: None,
+            applied_badge: 0,
             voice_stage_open: false,
             voice_stage_expanded: true,
             voice_context_menu: None,

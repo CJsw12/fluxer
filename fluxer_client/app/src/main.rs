@@ -30,6 +30,7 @@ mod nav;
 mod notify;
 mod parity_probe;
 mod global_ptt;
+mod badge;
 mod platform;
 mod prefs;
 mod profile;
@@ -40,6 +41,8 @@ mod single_instance;
 mod theme;
 mod css_generated;
 mod theme_tokens_generated;
+#[cfg(target_os = "windows")]
+mod taskbar_badge;
 mod tray;
 mod window_state;
 mod trusted_domains;

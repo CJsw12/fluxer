@@ -485,6 +485,17 @@ impl ComposerController {
         }
     }
 
+    /// The reply or edit target a loaded message window no longer holds (deleted elsewhere).
+    /// `contains(channel, message)` is `None` while that window is not loaded.
+    pub fn missing_target(&self, contains: impl Fn(Snowflake, Snowflake) -> Option<bool>) -> Option<Snowflake> {
+        let (channel_id, message_id) = match &self.mode {
+            ComposerMode::Replying(t) => (t.channel_id, t.message_id),
+            ComposerMode::Editing(t) => (t.channel_id, t.message_id),
+            ComposerMode::Normal => return None,
+        };
+        (contains(channel_id, message_id) == Some(false)).then_some(message_id)
+    }
+
     pub fn typing_signal(&self, text: &str) -> TypingSignal {
         if matches!(self.mode, ComposerMode::Editing(_)) {
             TypingSignal::None
@@ -690,6 +701,32 @@ mod tests {
         assert_eq!(c.mode(), &ComposerMode::Normal);
         c.start_edit(edit_target(), "again");
         assert_eq!(c.channel_changed(), Some("again".into()));
+    }
+
+    #[test]
+    fn deleted_target_ends_the_edit_and_restores_the_draft() {
+        let mut c = ComposerController::new();
+        let target = edit_target();
+        let (channel, message) = (target.channel_id, target.message_id);
+        c.start_edit(target, "my draft");
+        // Still there, or the window is not loaded: nothing happens.
+        assert_eq!(c.missing_target(|_, _| Some(true)), None);
+        assert_eq!(c.missing_target(|_, _| None), None);
+        // Another user deleted it.
+        let gone = c.missing_target(|ch, m| {
+            assert_eq!((ch, m), (channel, message));
+            Some(false)
+        });
+        assert_eq!(gone, Some(message));
+        assert_eq!(c.message_deleted(message), Some("my draft".into()));
+        assert_eq!(c.mode(), &ComposerMode::Normal);
+        assert_eq!(c.missing_target(|_, _| Some(false)), None);
+        // A reply to a deleted message is dropped without a draft.
+        c.start_reply(reply_target(true));
+        let reply = reply_target(true).message_id;
+        assert_eq!(c.missing_target(|_, _| Some(false)), Some(reply));
+        assert_eq!(c.message_deleted(reply), None);
+        assert_eq!(c.mode(), &ComposerMode::Normal);
     }
 
     /// The stashed draft keeps its mention token, so restoring it after an

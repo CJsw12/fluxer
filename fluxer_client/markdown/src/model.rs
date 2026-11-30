@@ -226,6 +226,17 @@ pub enum SpanContent {
     Mention(Mention),
     Emoji(Emoji),
     Timestamp(Timestamp),
+    /// The "(edited)" label after an edited message (`UserMessage.tsx` `editedLabel`).
+    Edited(Edited),
+}
+
+/// The label of an edited message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edited {
+    /// Text shown after the message, e.g. `(edited)`.
+    pub label: String,
+    /// Tooltip text: when the message was edited; `None` for an invalid date.
+    pub tooltip: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -688,6 +699,8 @@ impl Span {
             SpanContent::Mention(mention) => &mention.label,
             SpanContent::Emoji(emoji) => &emoji.copy_text,
             SpanContent::Timestamp(timestamp) => &timestamp.text,
+            // The label is not selectable text (`user-select: none`).
+            SpanContent::Edited(_) => "",
         }
     }
 }
@@ -698,6 +711,15 @@ pub fn spans_text(spans: &[Span]) -> String {
 }
 
 impl Document {
+    /// Appends the edited label to the last paragraph, or after the last block when that is not a paragraph.
+    pub fn push_edited(&mut self, edited: Edited) {
+        let span = Span { content: SpanContent::Edited(edited), style: SpanStyle::default() };
+        match self.blocks.last_mut() {
+            Some(Block::Paragraph(spans)) => spans.push(span),
+            _ => self.blocks.push(Block::Paragraph(vec![span])),
+        }
+    }
+
     /// The whole message as plain text, as copying all of it in the web
     /// client gives: spoilers show their text, mentions their label, custom
     /// emoji `<:name:id>`; blocks on their own lines.

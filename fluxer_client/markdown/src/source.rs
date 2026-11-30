@@ -12,7 +12,7 @@
 //! link text is the object's copy text.
 
 use crate::model::{Alignment, Block, Document, Span, SpanContent, SpanStyle, SpoilerId, blocks_text, spans_text};
-use crate::model::{Emoji, Mention, Timestamp};
+use crate::model::{Edited, Emoji, Mention, Timestamp};
 
 /// URL scheme of inline-object placeholder links.
 pub(crate) const OBJECT_SCHEME: &str = "fluxer-md:";
@@ -23,6 +23,7 @@ pub enum InlineObject {
     Mention(Mention),
     Emoji(Emoji),
     Timestamp(Timestamp),
+    Edited(Edited),
     /// One word (with its trailing whitespace) of a hidden spoiler; words
     /// are separate objects so a long spoiler wraps.
     /// `start`/`end` mark the first and last word of the whole spoiler: only
@@ -309,6 +310,7 @@ impl Writer<'_> {
             SpanContent::Timestamp(timestamp) => {
                 self.object(InlineObject::Timestamp(timestamp.clone()), in_link, out)
             }
+            SpanContent::Edited(edited) => self.object(InlineObject::Edited(edited.clone()), in_link, out),
         }
     }
 
@@ -386,6 +388,7 @@ pub(crate) fn object_copy_text(object: &InlineObject) -> &str {
         InlineObject::Mention(mention) => &mention.label,
         InlineObject::Emoji(emoji) => &emoji.copy_text,
         InlineObject::Timestamp(timestamp) => &timestamp.text,
+        InlineObject::Edited(edited) => &edited.label,
         InlineObject::HiddenSpoiler { text, .. } => text,
     }
 }

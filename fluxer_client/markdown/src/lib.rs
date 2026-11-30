@@ -30,7 +30,7 @@ pub mod timestamp;
 mod view;
 
 pub use model::{
-    AlertKind, Alignment, Block, Document, Emoji, LinkRef, LowerOptions, MarkdownContext, Mention, MentionResolver,
+    AlertKind, Alignment, Block, Document, Edited, Emoji, LinkRef, LowerOptions, MarkdownContext, Mention, MentionResolver,
     MentionTarget, NoMentions, ResolvedRole, Span, SpanContent, SpanStyle, SpoilerId, Table, Timestamp, TimestampStyle,
     custom_emoji_url, lower, parse,
 };

@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
 use gpui_kit::component::highlighter::HighlightTheme;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::text::{
     InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     TextView, TextViewStyle, markdown_ast,
@@ -364,6 +365,23 @@ impl MarkdownPlugin for ObjectPlugin {
                         .child(emoji.text.clone())
                         .into_any_element(),
                 }
+            }
+            InlineObject::Edited(edited) => {
+                // `.editedLabel`: 10px (`--message-edited-label-font-size`), normal weight, muted,
+                // after a space; the tooltip is the edit time (`TimestampWithTooltip`).
+                let tooltip = edited.tooltip.clone();
+                div()
+                    .id(ElementId::named_usize("fluxer-md-edited", index))
+                    .ml(px(4.))
+                    .text_size(px(10.))
+                    .line_height(line_height)
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(self.style.quote_text)
+                    .when_some(tooltip, |d, tip| {
+                        d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    })
+                    .child(edited.label.clone())
+                    .into_any_element()
             }
             InlineObject::Timestamp(timestamp) => div()
                 .px(px(2.))

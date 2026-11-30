@@ -54,6 +54,23 @@ impl ClientView {
         self.select_settings_tab(ui::settings::SettingsTab::VoiceVideo, cx);
     }
 
+    /// Stores the new voice snapshot and plays the voice/screen-share sounds its change implies.
+    pub(crate) fn set_voice(&mut self, next: crate::backend::voice::VoiceSnapshot) {
+        let now = std::time::Instant::now();
+        let me = self.backend.state().current_user_id();
+        let settled = self
+            .voice_joined_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= crate::notify::voice_sounds::ROSTER_SETTLE);
+        let sounds = crate::notify::voice_sounds::voice_sounds(&self.voice, &next, me, settled);
+        if sounds.contains(&crate::notify::Sound::UserJoin) && next.channel_id != self.voice.channel_id {
+            self.voice_joined_at = Some(now);
+        }
+        self.voice = next;
+        for sound in sounds {
+            self.notifier.play_voice(sound, now);
+        }
+    }
+
     pub(crate) fn join_voice_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
         if self.voice.channel_id == Some(channel_id)
             && matches!(
@@ -97,7 +114,7 @@ impl ClientView {
         // Saved device/volume/VAD prefs reach the backend only on change, so push them before every join.
         self.sync_voice_audio_settings();
         self.backend.join_voice(target, channel_id);
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         self.voice_stage_open = self.voice.channel_id.is_some();
         cx.notify();
     }
@@ -149,7 +166,7 @@ impl ClientView {
 
     pub(crate) fn leave_voice_channel(&mut self, cx: &mut Context<Self>) {
         self.backend.leave_voice();
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         self.voice_stage_open = false;
         self.voice_popout = None;
         self.sync_watched_video_frame();
@@ -161,25 +178,25 @@ impl ClientView {
         let muted = !self.voice.playback_muted_users.contains(&user_id);
         self.prefs.set_voice_user_playback_muted(user_id, muted);
         self.backend.set_voice_user_playback_muted(user_id, muted);
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         cx.notify();
     }
 
     pub(crate) fn set_voice_user_volume(&mut self, user_id: Snowflake, volume: u16) {
         self.prefs.set_voice_user_volume(user_id, volume);
         self.backend.set_voice_user_volume(user_id, volume);
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
     }
 
     pub(crate) fn toggle_voice_mute(&mut self, cx: &mut Context<Self>) {
         self.backend.toggle_voice_mute();
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         cx.notify();
     }
 
     pub(crate) fn toggle_voice_deaf(&mut self, cx: &mut Context<Self>) {
         self.backend.toggle_voice_deaf();
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         cx.notify();
     }
 
@@ -187,7 +204,7 @@ impl ClientView {
         if self.voice.self_stream {
             self.backend.stop_screen_share();
             self.error = None;
-            self.voice = self.backend.voice_snapshot();
+            self.set_voice(self.backend.voice_snapshot());
             cx.notify();
         } else {
             self.open_screen_share_picker(cx);
@@ -371,7 +388,7 @@ impl ClientView {
                 self.error = Some(l10n::tr(err).into());
             }
         }
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         cx.notify();
     }
 
@@ -386,7 +403,7 @@ impl ClientView {
                 Err(err) => self.error = Some(l10n::tr(err).into()),
             }
         }
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         cx.notify();
     }
 
@@ -398,7 +415,7 @@ impl ClientView {
             Ok(()) => self.error = None,
             Err(err) => self.error = Some(l10n::tr(err).into()),
         }
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         cx.notify();
     }
 
@@ -416,7 +433,7 @@ impl ClientView {
                 Err(err) => self.error = Some(l10n::tr(err).into()),
             }
         }
-        self.voice = self.backend.voice_snapshot();
+        self.set_voice(self.backend.voice_snapshot());
         self.sync_watched_video_frame();
         cx.notify();
     }

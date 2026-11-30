@@ -224,6 +224,9 @@ pub struct ClientView {
     pub(crate) member_subscriptions: MemberListSubscriptions,
     /// The modal / popover slot (quick switcher, emoji picker, profile, settings).
     pub(crate) overlay: Overlay,
+    /// Modal that stays underneath a profile popout opened from it (server settings Members list); restored
+    /// when the profile is dismissed with Escape or an outside click.
+    pub(crate) overlay_parent: Option<Overlay>,
     /// Fetched user profiles keyed by `(user_id, guild_id)`.
     pub(crate) profile_cache: BTreeMap<(Snowflake, Option<Snowflake>), UserProfileFull>,
     /// In-flight profile fetches to coalesce duplicate opens.
@@ -578,6 +581,7 @@ impl ClientView {
             member_scroll,
             member_subscriptions,
             overlay: Overlay::None,
+            overlay_parent: None,
             profile_cache: BTreeMap::new(),
             profile_in_flight: BTreeSet::new(),
             prefs: PrefsStore::default(),
@@ -763,6 +767,7 @@ impl ClientView {
             return;
         }
         self.prepare_overlay_replace(cx);
+        self.overlay_parent = None;
         let restore_composer = matches!(
             self.overlay,
             Overlay::QuickSwitcher(_)
@@ -942,6 +947,10 @@ impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::parity_probe::count_render();
         self.sync_watched_video_frame();
+        self.sync_vad_meter(cx);
+        if self.overlay_parent.is_some() && !matches!(self.overlay, Overlay::Profile(_)) {
+            self.overlay_parent = None;
+        }
         self.sync_local_screen_preview(window, cx);
         let title = self.title_text();
         if title != self.window_title {
@@ -975,6 +984,7 @@ impl Render for ClientView {
         let show_explore = !show_voice_stage && self.place == Place::Explore;
         let sidebar_w = self.effective_sidebar_width();
         let split_height = self.effective_voice_call_height(window);
+        let overlay_parent = self.render_parent_overlay(&theme, window, cx);
         let overlay = self.render_overlay(&theme, window, cx);
         let main_pane = self.render_main_pane(
             handle,
@@ -1180,6 +1190,7 @@ impl Render for ClientView {
             })
             .children(ui::user_panel::render_popout(self, &theme, window.viewport_size(), cx))
             .child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx))
+            .children(overlay_parent)
             .children(overlay)
             .children(self.render_toast(&theme))
             .child(ui::stream_hover::track_root())

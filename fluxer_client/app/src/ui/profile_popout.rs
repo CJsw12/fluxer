@@ -119,6 +119,37 @@ fn normalized_note(raw: &str) -> String {
 }
 
 impl ClientView {
+    /// Opens the profile on top of the current modal (official `ModalCommands.push`): the modal moves to
+    /// `overlay_parent`, stays drawn underneath and returns when the profile is dismissed.
+    pub(crate) fn open_profile_over_modal(
+        &mut self,
+        user_id: Snowflake,
+        guild_id: Option<Snowflake>,
+        anchor: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(self.overlay, Overlay::Profile(_)) {
+            return;
+        }
+        let parent = std::mem::replace(&mut self.overlay, Overlay::None);
+        self.open_profile(user_id, guild_id, anchor, window, cx);
+        self.overlay_parent = Some(parent);
+    }
+
+    /// Escape / outside click on a profile: close it and bring back the modal underneath, if any.
+    pub(crate) fn dismiss_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let parent = self.overlay_parent.take();
+        self.close_overlay(window, cx);
+        if let Some(parent) = parent {
+            if let Overlay::GuildMembers(modal) = &parent {
+                modal.focus_search(window, cx);
+            }
+            self.overlay = parent;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn open_profile(
         &mut self,
         user_id: Snowflake,
@@ -1028,7 +1059,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
         .capture_action(cx.listener(|this, _: &Escape, window, cx| {
             cx.stop_propagation();
             if !this.close_profile_guild_menu(cx) {
-                this.close_overlay(window, cx);
+                this.dismiss_profile(window, cx);
             }
         }))
         .child(header_block)
@@ -1036,7 +1067,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
 
     let view = cx.weak_entity();
     let profile = overlay::popover(content, pop.anchor, theme, move |window, cx| {
-        let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
+        let _ = view.update(cx, |v, cx| v.dismiss_profile(window, cx));
     });
     if let Some((guild_id, anchor)) = pop.mutual_guild_menu {
         let view = cx.weak_entity();

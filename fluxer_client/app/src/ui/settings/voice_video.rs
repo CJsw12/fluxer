@@ -266,7 +266,13 @@ pub(crate) struct SettingsSlider {
     pub label: String,
     pub value: u16,
     pub range: std::ops::RangeInclusive<u16>,
-    pub marks: &'static [u16],
+    pub marks: std::borrow::Cow<'static, [u16]>,
+    /// Suffix printed after every mark number (`"%"` for volume sliders, empty for kbps/limits).
+    pub mark_suffix: &'static str,
+    /// Mark highlighted in the "online" colour (volume sliders use 100).
+    pub highlight_mark: Option<u16>,
+    /// Also emit `effect` continuously while dragging (not only on release).
+    pub live: bool,
     pub step: u16,
     pub theme: Theme,
     pub view: WeakEntity<ClientView>,
@@ -279,16 +285,20 @@ impl RenderOnce for SettingsSlider {
         let max = *self.range.end();
         let first = self.marks[0];
         let last = self.marks[self.marks.len() - 1];
+        let live = self.live;
         let fraction = |value: u16| gpui_kit::relative(f32::from(value - first) / f32::from(last - first));
         let effect = self.effect;
         let view = self.view;
         let state = window.use_keyed_state((self.id, 0u32), cx, |window, cx| {
             cx.subscribe_in(&cx.entity(), window, move |_, _, event: &SliderEvent, window, cx| {
-                if let SliderEvent::Release(value) = event {
-                    let _ = view.update(cx, |view, cx| {
-                        view.apply_settings_effect(effect(value.end() as u16), window, cx)
-                    });
-                }
+                let value = match event {
+                    SliderEvent::Release(value) => value,
+                    SliderEvent::Change(value) if live => value,
+                    SliderEvent::Change(_) => return,
+                };
+                let _ = view.update(cx, |view, cx| {
+                    view.apply_settings_effect(effect(value.end() as u16), window, cx)
+                });
             })
             .detach();
             SliderState::new()
@@ -312,8 +322,10 @@ impl RenderOnce for SettingsSlider {
             gpui_kit::linear_color_stop(self.theme.brand, 0.),
             gpui_kit::linear_color_stop(self.theme.brand.blend(self.theme.foreground.opacity(0.65)), 1.),
         );
+        let highlight = self.highlight_mark;
+        let suffix = self.mark_suffix;
         let marks = self.marks.iter().copied().map(|mark| {
-            let color = if mark == 100 {
+            let color = if Some(mark) == highlight {
                 self.theme.status_online
             } else {
                 self.theme.foreground
@@ -335,14 +347,14 @@ impl RenderOnce for SettingsSlider {
                         .line_height(px(slider_css::MARK_VALUE_LINE_HEIGHT))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(color)
-                        .child(format!("{mark}%")),
+                        .child(format!("{mark}{suffix}")),
                 )
                 .child(
                     div()
                         .w(px(slider_css::MARK_DASH_WIDTH))
                         .h(px(slider_css::MARK_DASH_HEIGHT))
                         .rounded(px(slider_css::MARK_DASH_BORDER_RADIUS))
-                        .bg(if mark == 100 { color } else { track_color }),
+                        .bg(if Some(mark) == highlight { color } else { track_color }),
                 )
         });
 
@@ -473,7 +485,10 @@ pub(super) fn voice_volume_row(
             label: l10n::tr(label),
             value: clamped,
             range: MIN_VOICE_VOLUME..=MAX_VOICE_VOLUME,
-            marks: &[0, 50, 100, 150, 200],
+            marks: (&[0u16, 50, 100, 150, 200][..]).into(),
+            mark_suffix: "%",
+            highlight_mark: Some(100),
+            live: false,
             step: 10,
             theme: theme.clone(),
             view: cx.entity().downgrade(),
@@ -872,6 +887,11 @@ pub(super) fn render_voice_tab(
                         .gap_2()
                         .flx("user.voice-tab.render-custom-profile.sensitivity-slider-wrapper")
                         .child(
+                            div().flex().flex_col().gap_1()
+                                .child(div().text_sm().child(l10n::tr("Voice input level")))
+                                .child(crate::ui::mic_level::mic_level_meter(view.mic_meter_level(), theme)),
+                        )
+                        .child(
                             div().flex().items_center().justify_between()
                                 .child(div().text_sm().child(l10n::tr("Activity threshold")))
                                 .when(vad_threshold != 50, |d| {
@@ -893,7 +913,10 @@ pub(super) fn render_voice_tab(
                             label: l10n::tr("Activity threshold"),
                             value: u16::from(vad_threshold),
                             range: 0..=100,
-                            marks: &[0, 50, 100],
+                            marks: (&[0, 50, 100][..]).into(),
+                            mark_suffix: "%",
+                            highlight_mark: Some(100),
+                            live: false,
                             step: 1,
                             theme: theme.clone(),
                             view: cx.entity().downgrade(),

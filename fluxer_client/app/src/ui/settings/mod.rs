@@ -1092,6 +1092,10 @@ impl ClientView {
                 self.sync_voice_audio_settings();
                 cx.notify();
             }
+            SettingsEffect::EditChannelBitrateChanged(kbps) => self.set_edit_channel_bitrate(u32::from(kbps), cx),
+            SettingsEffect::EditChannelUserLimitChanged(limit) => {
+                self.set_edit_channel_user_limit(u32::from(limit), cx)
+            }
             SettingsEffect::VoiceUserVolumeChanged(volume) => {
                 if let Some(menu) = &self.voice_context_menu
                     && let crate::ui::voice_panel::VoiceMenuKind::ParticipantTile(user_id)

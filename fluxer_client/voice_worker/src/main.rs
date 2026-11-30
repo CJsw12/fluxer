@@ -1140,7 +1140,10 @@ async fn run_worker() -> i32 {
     }
 
     let mut playback_muted = initial_playback_muted;
+    // `muted_users` is the effective set (per-user mute toggle plus a 0 % user volume, see below).
     let mut muted_users: HashSet<String> = HashSet::new();
+    let mut manual_muted_users: HashSet<String> = HashSet::new();
+    let mut zero_volume_users: HashSet<String> = HashSet::new();
     apply_playback_mute(&room, playback_muted, &muted_users);
     for participant in room.remote_participants().values() {
         for publication in participant.track_publications().values() {
@@ -1206,10 +1209,11 @@ async fn run_worker() -> i32 {
                                 let user_id = user_id.trim().to_owned();
                                 if !user_id.is_empty() {
                                     if muted {
-                                        muted_users.insert(user_id);
+                                        manual_muted_users.insert(user_id);
                                     } else {
-                                        muted_users.remove(&user_id);
+                                        manual_muted_users.remove(&user_id);
                                     }
+                                    muted_users = manual_muted_users.union(&zero_volume_users).cloned().collect();
                                     apply_playback_mute(&room, playback_muted, &muted_users);
                                 }
                             }
@@ -1499,8 +1503,23 @@ async fn run_worker() -> i32 {
                                 }
                             }
                             WorkerCommand::SetParticipantVolume { user_id, volume } => {
+                                let user_id = user_id.trim().to_owned();
                                 if let Some(engine) = &native_engine {
-                                    engine.set_user_volume(user_id.trim(), volume.min(200));
+                                    engine.set_user_volume(&user_id, volume.min(200));
+                                } else if !user_id.is_empty() {
+                                    // PlatformAudio (default path): the SDK exposes no per-track gain (livekit
+                                    // 0.10.1 / libwebrtc 0.4 have no volume API) and the remote audio goes straight
+                                    // to the OS device, so only 0 % (unsubscribe) and 100 % can take effect.
+                                    if volume != 0 && volume != 100 {
+                                        eprintln!("voice_worker: per-user volume {volume}% for {user_id} needs the native audio engine; only 0% and 100% apply on PlatformAudio");
+                                    }
+                                    if volume == 0 {
+                                        zero_volume_users.insert(user_id);
+                                    } else {
+                                        zero_volume_users.remove(&user_id);
+                                    }
+                                    muted_users = manual_muted_users.union(&zero_volume_users).cloned().collect();
+                                    apply_playback_mute(&room, playback_muted, &muted_users);
                                 }
                             }
                             WorkerCommand::SetWatchedVideoTrack { track_sid } => {

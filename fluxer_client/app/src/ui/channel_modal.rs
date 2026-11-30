@@ -26,6 +26,8 @@ use crate::css_generated::modal as modal_css;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
+use crate::settings_model::SettingsEffect;
+use crate::ui::settings::voice_video::SettingsSlider;
 use crate::ui::{l10n, overlay};
 use crate::view_model::{Place, channel_name};
 
@@ -223,6 +225,38 @@ fn friendly_channel_error(err: RestError) -> String {
 
 fn section_label(label: String, theme: &Theme) -> gpui_kit::Div {
     div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground).child(label)
+}
+
+/// Official `SettingsControlRow` + `Slider`: label on the left, current value and a Reset button on the right.
+fn voice_slider_row(
+    label: &str,
+    value_text: String,
+    reset: Option<(&'static str, SettingsEffect)>,
+    slider: SettingsSlider,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> gpui_kit::Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(div().flex_1().child(section_label(l10n::tr(label), theme)))
+                .child(div().text_xs().text_color(theme.foreground).child(value_text))
+                .when_some(reset, |d, (id, effect)| {
+                    d.child(div().debug_selector(move || id.to_owned()).child(
+                        Button::new(id).ghost().small().label(l10n::tr("Reset")).on_click(cx.listener(
+                            move |this, _, window, cx| this.apply_settings_effect(effect.clone(), window, cx),
+                        )),
+                    ))
+                }),
+        )
+        .child(slider)
 }
 
 impl ClientView {
@@ -1154,42 +1188,56 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
 
     let is_voice_channel = modal.original_kind == ChannelKind::GuildVoice;
     let bitrate_section = is_voice_channel.then(|| {
-        let max = modal.max_bitrate_kbps;
-        let mut marks: Vec<u32> = [8u32, 64, 128, 256].into_iter().filter(|m| *m < max).collect();
-        marks.push(max);
-        let mut row = div().flex().flex_row().flex_wrap().gap_1();
-        for kbps in marks {
-            let sel = format!("edit-channel-bitrate-{kbps}");
-            row = row.child(
-                div().debug_selector(move || sel.clone()).child(
-                    Button::new(("edit-channel-bitrate", u64::from(kbps)))
-                        .ghost()
-                        .small()
-                        .selected(modal.bitrate_kbps == kbps)
-                        .label(format!("{kbps} kbps"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_edit_channel_bitrate(kbps, cx))),
-                ),
-            );
-        }
-        div().flex().flex_col().gap_1().child(section_label(l10n::tr("Bitrate"), theme)).child(row)
+        let max = modal.max_bitrate_kbps.max(9);
+        let mut marks: Vec<u16> = [8u16, 64, 128, 256].into_iter().filter(|m| u32::from(*m) < max).collect();
+        marks.push(max as u16);
+        let kbps = modal.bitrate_kbps.clamp(8, max) as u16;
+        voice_slider_row(
+            "Voice quality",
+            format!("{kbps} kbps"),
+            (kbps != 64).then_some(("edit-channel-bitrate-reset", SettingsEffect::EditChannelBitrateChanged(64))),
+            SettingsSlider {
+                id: "edit-channel-bitrate",
+                label: l10n::tr("Voice quality"),
+                value: kbps,
+                range: 8..=max as u16,
+                marks: marks.into(),
+                mark_suffix: "",
+                highlight_mark: None,
+                live: true,
+                step: 1,
+                theme: theme.clone(),
+                view: cx.entity().downgrade(),
+                effect: SettingsEffect::EditChannelBitrateChanged,
+            },
+            theme,
+            cx,
+        )
     });
     let user_limit_section = is_voice_channel.then(|| {
-        let mut row = div().flex().flex_row().flex_wrap().gap_1();
-        for limit in [0u32, 1, 2, 5, 10, 25, 50, 99] {
-            let sel = format!("edit-channel-user-limit-{limit}");
-            let label = if limit == 0 { l10n::tr("∞ No limit").to_string() } else { limit.to_string() };
-            row = row.child(
-                div().debug_selector(move || sel.clone()).child(
-                    Button::new(("edit-channel-user-limit", u64::from(limit)))
-                        .ghost()
-                        .small()
-                        .selected(modal.user_limit == limit)
-                        .label(label)
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_edit_channel_user_limit(limit, cx))),
-                ),
-            );
-        }
-        div().flex().flex_col().gap_1().child(section_label(l10n::tr("User limit"), theme)).child(row)
+        let limit = modal.user_limit.min(VOICE_CHANNEL_USER_LIMIT_MAX) as u16;
+        let shown = if limit == 0 { l10n::tr("∞ No limit").to_string() } else { format!("{limit}") };
+        voice_slider_row(
+            "User limit",
+            shown,
+            (limit != 0).then_some(("edit-channel-user-limit-reset", SettingsEffect::EditChannelUserLimitChanged(0))),
+            SettingsSlider {
+                id: "edit-channel-user-limit",
+                label: l10n::tr("User limit"),
+                value: limit,
+                range: 0..=VOICE_CHANNEL_USER_LIMIT_MAX as u16,
+                marks: (&[0u16, 25, 50, 75, 99][..]).into(),
+                mark_suffix: "",
+                highlight_mark: None,
+                live: true,
+                step: 1,
+                theme: theme.clone(),
+                view: cx.entity().downgrade(),
+                effect: SettingsEffect::EditChannelUserLimitChanged,
+            },
+            theme,
+            cx,
+        )
     });
 
     let parent_section = if modal.can_change_parent {

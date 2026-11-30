@@ -102,6 +102,10 @@ pub enum SettingsEffect {
     VoiceAutoGainControlChanged(bool),
     VoiceVadAutoThresholdChanged(bool),
     VoiceVadThresholdChanged(u8),
+    /// Edit-channel modal voice bitrate slider (kbps).
+    EditChannelBitrateChanged(u16),
+    /// Edit-channel modal user-limit slider (0 = unlimited).
+    EditChannelUserLimitChanged(u16),
     /// Participant context-menu "User volume" slider (0..=200) for the menu's user.
     VoiceUserVolumeChanged(u16),
     VoicePttReleaseDelayChanged(u16),

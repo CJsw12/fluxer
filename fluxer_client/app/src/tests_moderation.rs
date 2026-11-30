@@ -852,6 +852,15 @@ fn guild_members_search_sends_query_role_filter_pages_and_drops_stale_results(cx
     )));
     assert!(cx.debug_bounds("guild-member-row-8").is_some());
 
+    // A row click opens the profile on top of the Members modal; dismissing it returns to the list.
+    let row = cx.debug_bounds("guild-member-row-8").unwrap();
+    cx.simulate_click(row.center(), Modifiers::default());
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::Profile(_))
+        && matches!(&v.overlay_parent, Some(Overlay::GuildMembers(_)))));
+    cx.update(|window, app| view.update(app, |v, cx| v.dismiss_profile(window, cx)));
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::GuildMembers(m) if m.members.len() == 2)
+        && v.overlay_parent.is_none()));
+
     // Next page keeps the query and role filter and advances the offset by one page.
     view.update(cx, |v, cx| v.member_search_page(true, cx));
     assert_eq!(

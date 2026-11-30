@@ -59,6 +59,11 @@ pub struct GuildMembersModal {
 }
 
 impl GuildMembersModal {
+    pub fn focus_search(&self, window: &mut Window, cx: &mut gpui_kit::App) {
+        let focus = self.search_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    }
+
     /// Request for the current query, role filter and page.
     pub fn request(&self, cx: &gpui_kit::App) -> GuildMemberSearchRequest {
         let query = self.search_input.read(cx).value().trim().to_owned();
@@ -220,8 +225,15 @@ pub fn members_tab(theme: &Theme, cx: &mut Context<ClientView>) -> impl IntoElem
         .child(div().text_sm().truncate().child(l10n::tr("Members")))
 }
 
-fn member_row(hit: &GuildMemberSearchHit, roles: &[(Snowflake, String)], theme: &Theme) -> AnyElement {
+fn member_row(
+    hit: &GuildMemberSearchHit,
+    roles: &[(Snowflake, String)],
+    guild_id: Snowflake,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     let uid: u64 = hit.user_id.parse().unwrap_or_default();
+    let view = cx.weak_entity();
     let role_names: Vec<&str> = hit
         .role_ids
         .iter()
@@ -248,6 +260,12 @@ fn member_row(hit: &GuildMemberSearchHit, roles: &[(Snowflake, String)], theme: 
         .border_1()
         .border_color(theme.border)
         .bg(theme.background)
+        .cursor_pointer()
+        .hover(|s| s.bg(theme.muted))
+        .on_click(move |ev, window, cx| {
+            let pos = ev.position();
+            let _ = view.update(cx, |v, cx| v.open_profile_over_modal(Snowflake(uid), Some(guild_id), pos, window, cx));
+        })
         .child(
             div()
                 .flex_1()
@@ -301,7 +319,7 @@ pub fn render(view: &ClientView, modal: &GuildMembersModal, theme: &Theme, cx: &
         list = list.child(div().py_3().text_xs().text_color(theme.muted_foreground).child(l10n::tr("No results")));
     } else {
         for hit in &modal.members {
-            list = list.child(member_row(hit, &roles, theme));
+            list = list.child(member_row(hit, &roles, guild_id, theme, cx));
         }
     }
 
@@ -479,7 +497,12 @@ pub fn render(view: &ClientView, modal: &GuildMembersModal, theme: &Theme, cx: &
         .size_full()
         .capture_action(cx.listener(|this, _: &Escape, window, cx| {
             cx.stop_propagation();
-            this.close_overlay(window, cx);
+            // While a profile popout sits on top of this modal, Escape only closes the profile.
+            if matches!(this.overlay, Overlay::Profile(_)) {
+                this.dismiss_profile(window, cx);
+            } else {
+                this.close_overlay(window, cx);
+            }
         }))
         .child(overlay::settings_modal(
             sidebar,
@@ -487,7 +510,13 @@ pub fn render(view: &ClientView, modal: &GuildMembersModal, theme: &Theme, cx: &
             body,
             theme,
             move |window, cx| {
-                let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
+                let _ = view.update(cx, |v, cx| {
+                    if matches!(v.overlay, Overlay::Profile(_)) {
+                        v.dismiss_profile(window, cx);
+                    } else {
+                        v.close_overlay(window, cx);
+                    }
+                });
             },
         ))
         .into_any_element()

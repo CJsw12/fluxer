@@ -92,7 +92,17 @@ impl ClientView {
 
     #[inline(never)]
     pub(super) fn render_overlay(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        match &self.overlay {
+        self.render_overlay_of(&self.overlay, theme, window, cx)
+    }
+
+    /// The modal kept underneath a profile popout (`overlay_parent`).
+    pub(super) fn render_parent_overlay(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let parent = self.overlay_parent.as_ref()?;
+        self.render_overlay_of(parent, theme, window, cx)
+    }
+
+    fn render_overlay_of(&self, overlay: &Overlay, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        match overlay {
             Overlay::QuickSwitcher(sw) => Some(ui::quick_switcher::render(sw, theme, cx)),
             Overlay::EmojiPicker(picker) => {
                 Some(ui::emoji_picker::render(self, picker, self.backend.media(), window.viewport_size(), theme, cx))

@@ -45,6 +45,7 @@ pub mod settings;
 pub mod titlebar;
 pub mod typing;
 pub mod member_list;
+pub(crate) mod mic_level;
 pub mod member_roles;
 pub mod attachments;
 pub mod autocomplete;

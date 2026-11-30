@@ -150,16 +150,48 @@ impl ClientView {
             cx.notify();
             return;
         }
+        self.start_mic_capture(cx);
+        cx.notify();
+    }
+
+    /// The capture is only needed while Settings is open and the mic test runs or the voice tab shows the
+    /// manual-sensitivity level meter.
+    fn mic_capture_wanted(&self) -> bool {
+        use crate::ui::overlay::Overlay;
+        match &self.overlay {
+            Overlay::Settings(modal) => {
+                self.mic_test_active
+                    || (modal.active_tab == crate::ui::settings::SettingsTab::VoiceVideo
+                        && !self.prefs.data.voice_vad_auto_threshold)
+            }
+            _ => false,
+        }
+    }
+
+    /// Called every render: starts the level capture for the manual-sensitivity meter while the voice tab is
+    /// visible and releases it again as soon as nothing needs it (the poll task also stops it on close).
+    pub(crate) fn sync_vad_meter(&mut self, cx: &mut Context<Self>) {
+        if self.mic_test_active {
+            return;
+        }
+        let wanted = self.mic_capture_wanted();
+        if wanted && self.mic_meter.is_none() {
+            self.start_mic_capture(cx);
+        } else if !wanted && self.mic_meter.is_some() {
+            self.stop_mic_test();
+        }
+    }
+
+    fn start_mic_capture(&mut self, cx: &mut Context<Self>) {
         #[cfg(not(test))]
         {
-            use crate::ui::overlay::Overlay;
             self.mic_meter = Some(MicMeter::start(self.prefs.data.voice_input_device.clone()));
             self._mic_meter_task = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(REFRESH).await;
                     let keep = this
                         .update(cx, |view, cx| {
-                            let keep = view.mic_test_active && matches!(view.overlay, Overlay::Settings(_));
+                            let keep = view.mic_capture_wanted();
                             if !keep {
                                 view.mic_test_active = false;
                                 view.stop_mic_test();
@@ -174,7 +206,8 @@ impl ClientView {
                 }
             }));
         }
-        cx.notify();
+        #[cfg(test)]
+        let _ = cx;
     }
 
     pub(crate) fn stop_mic_test(&mut self) {

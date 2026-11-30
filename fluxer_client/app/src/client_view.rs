@@ -713,6 +713,7 @@ impl ClientView {
             self.refresh_status_text();
         }
         self.prefs = prefs;
+        self.voice = self.backend.restore_voice_participants(&self.prefs.data.voice_participants);
         self.sync_ptt_gate();
         #[cfg(not(test))]
         self.start_global_ptt_listener(cx);

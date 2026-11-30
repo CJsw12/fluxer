@@ -15,6 +15,7 @@ use crate::view_model::Place;
 const ME: Snowflake = Snowflake(100);
 const OWNER: Snowflake = Snowflake(999);
 const FRIEND: Snowflake = Snowflake(201);
+const FRIEND_WITHOUT_DM: Snowflake = Snowflake(202);
 const GUILD: Snowflake = Snowflake(1);
 const CAT_MAIN: Snowflake = Snowflake(10);
 const CAT_MUTED: Snowflake = Snowflake(15);
@@ -80,6 +81,11 @@ fn guild_ready(owner_id: Snowflake, role_perms: u64, with_dm: bool) -> Dispatch 
                 }]
             }],
             "private_channels": dms,
+            "relationships": [
+                { "id": FRIEND.to_string(), "type": 1, "user": { "id": FRIEND.to_string(), "username": "friend" } },
+                { "id": FRIEND_WITHOUT_DM.to_string(), "type": 1, "user": { "id": FRIEND_WITHOUT_DM.to_string(), "username": "new_friend" } },
+                { "id": "203", "type": 3, "user": { "id": "203", "username": "pending" } }
+            ],
             "user_guild_settings": [{
                 "guild_id": GUILD.to_string(),
                 "channel_overrides": [
@@ -203,7 +209,7 @@ fn guild_popout_invite_members_creates_copies_sends_and_regenerates(cx: &mut Tes
 
     let first_seq = view.read_with(cx, |v, _| match &v.overlay {
         Overlay::InviteMembers(m) => {
-            assert_eq!(m.channel_id, GENERAL);
+            assert_eq!(m.channel_id, Some(GENERAL));
             assert!(m.loading);
             m.seq
         }
@@ -247,7 +253,9 @@ fn guild_popout_invite_members_creates_copies_sends_and_regenerates(cx: &mut Tes
     );
     assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::InviteMembers(m) if m.copied)));
 
-    click_selector(cx, "invite-send-dm-50");
+    assert!(cx.debug_bounds("invite-send-dm-202").is_some());
+    assert!(cx.debug_bounds("invite-send-dm-203").is_none());
+    click_selector(cx, "invite-send-dm-201");
     {
         let sent = lock_sent(&backend.sent);
         assert_eq!(sent.len(), 1);
@@ -278,7 +286,7 @@ fn guild_popout_invite_members_creates_copies_sends_and_regenerates(cx: &mut Tes
         );
     }
 
-    // Guild disabling invites dismisses/hides Invite members item.
+    // An already open modal shows the unavailable state after invites are disabled.
     backend.state().apply(&Dispatch {
         t: "GUILD_UPDATE".to_owned(),
         s: 2,
@@ -292,7 +300,9 @@ fn guild_popout_invite_members_creates_copies_sends_and_regenerates(cx: &mut Tes
     view.update(cx, |v, cx| v.handle_events(vec![UiEvent::StateChanged], cx));
     cx.run_until_parked();
     draw(cx);
-    assert!(!view.read_with(cx, |v, _| v.overlay.is_open()));
+    assert!(cx.debug_bounds("invite-unavailable").is_some());
+    assert!(cx.debug_bounds("invite-copy-btn").is_none());
+    click_selector(cx, "invite-close-btn");
     click_selector(cx, "guild-header-menu-btn");
     assert!(cx.debug_bounds("guild-popout-invite").is_none());
 }

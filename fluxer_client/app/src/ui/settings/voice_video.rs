@@ -850,7 +850,8 @@ pub(super) fn render_voice_tab(
                             ),
                     )
                     .child(
-                        div().debug_selector(|| "settings-vad-auto-threshold".to_owned()).child(
+                        div().debug_selector(|| "settings-vad-auto-threshold".to_owned())
+                            .flx("user.voice-tab.render-custom-profile.switch.update").child(
                             Switch::new("settings-vad-auto-threshold")
                                 .checked(vad_auto)
                                 .on_change(cx.listener(|this, checked: &bool, window, cx| {
@@ -863,81 +864,43 @@ pub(super) fn render_voice_tab(
                         ),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(div().text_sm().child(l10n::tr("Activity threshold")))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div().debug_selector(|| "settings-vad-threshold-dec".to_owned()).child(
-                                    Button::new("settings-vad-threshold-dec")
-                                        .ghost()
-                                        .small()
-                                        .disabled(vad_auto)
-                                        .label("-")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.apply_settings_effect(
-                                                SettingsEffect::VoiceVadThresholdChanged(
-                                                    vad_threshold.saturating_sub(5),
-                                                ),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                ),
-                            )
-                            .child(
-                                div()
-                                    .px_2()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(format!("{vad_threshold}%")),
-                            )
-                            .child(
-                                div().debug_selector(|| "settings-vad-threshold-inc".to_owned()).child(
-                                    Button::new("settings-vad-threshold-inc")
-                                        .ghost()
-                                        .small()
-                                        .disabled(vad_auto)
-                                        .label("+")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.apply_settings_effect(
-                                                SettingsEffect::VoiceVadThresholdChanged(
-                                                    (vad_threshold + 5).min(100),
-                                                ),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                ),
-                            )
-                            .child(
-                                div().debug_selector(|| "settings-vad-threshold-reset".to_owned()).child(
-                                    Button::new("settings-vad-threshold-reset")
-                                        .ghost()
-                                        .small()
-                                        .disabled(vad_auto)
-                                        .label(l10n::tr("Reset"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.apply_settings_effect(
-                                                SettingsEffect::VoiceVadThresholdChanged(50),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                ),
-                            ),
-                    ),
-            )
+            .when(!vad_auto, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .flx("user.voice-tab.render-custom-profile.sensitivity-slider-wrapper")
+                        .child(
+                            div().flex().items_center().justify_between()
+                                .child(div().text_sm().child(l10n::tr("Activity threshold")))
+                                .when(vad_threshold != 50, |d| {
+                                    d.child(
+                                        Button::new("settings-vad-threshold-reset")
+                                            .ghost()
+                                            .small()
+                                            .label(l10n::tr("Reset"))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.apply_settings_effect(
+                                                    SettingsEffect::VoiceVadThresholdChanged(50), window, cx,
+                                                );
+                                            })),
+                                    )
+                                }),
+                        )
+                        .child(SettingsSlider {
+                            id: "settings-vad-threshold",
+                            label: l10n::tr("Activity threshold"),
+                            value: u16::from(vad_threshold),
+                            range: 0..=100,
+                            marks: &[0, 50, 100],
+                            step: 1,
+                            theme: theme.clone(),
+                            view: cx.entity().downgrade(),
+                            effect: |value| SettingsEffect::VoiceVadThresholdChanged(value as u8),
+                        }),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -1123,7 +1086,9 @@ pub(super) fn render_voice_tab(
                                                 ),
                                         )
                                         .child(
-                                            div().debug_selector(move || sel_id.clone()).child(btn.on_click(
+                                            div().debug_selector(move || sel_id.clone())
+                                                .flx_text("ui.radio-group.radio-group.radio-option-item.radio-group-option", val)
+                                                .child(btn.on_click(
                                                 cx.listener(move |this, _, window, cx| {
                                                     this.apply_settings_effect(
                                                         SettingsEffect::VoiceProcessingModeChanged(val_owned.clone()),

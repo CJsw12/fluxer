@@ -315,8 +315,7 @@ impl ClientView {
                     return json!({"ok": false, "error": "user_id required"});
                 };
                 let volume = args.get("volume").and_then(Value::as_u64).map_or(100, |v| u16::try_from(v).unwrap_or(200));
-                self.backend.set_voice_user_volume(user_id, volume);
-                self.voice = self.backend.voice_snapshot();
+                self.set_voice_user_volume(user_id, volume);
                 json!({"ok": true, "volume": self.voice.user_volumes.get(&user_id).copied().unwrap_or(100)})
             }
             "voice_vad" => {
@@ -328,7 +327,12 @@ impl ClientView {
                     let threshold = u8::try_from(threshold.min(100)).unwrap_or(100);
                     self.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceVadThresholdChanged(threshold), window, cx);
                 }
-                json!({"ok": true, "auto": self.prefs.data.voice_vad_auto_threshold, "threshold": self.prefs.data.voice_vad_threshold})
+                json!({
+                    "ok": true,
+                    "auto": self.prefs.data.voice_vad_auto_threshold,
+                    "threshold": self.prefs.data.voice_vad_threshold,
+                    "profile": self.prefs.data.voice_processing_mode,
+                })
             }
             "voice_user_mute" => {
                 // Participant menu "Mute playback" for `user_id`; `on` sets the wanted state.
@@ -668,7 +672,7 @@ fn overlay_info(overlay: &Overlay, cx: &Context<ClientView>) -> Value {
     match overlay {
         Overlay::InviteMembers(m) => json!({
             "code": m.invite.as_ref().map(|i| i.code.clone()),
-            "channel_id": m.channel_id.0.to_string(),
+            "channel_id": m.channel_id.map(|id| id.to_string()),
             "guild_id": m.guild_id.0.to_string(),
             "loading": m.loading,
             "error": m.error,

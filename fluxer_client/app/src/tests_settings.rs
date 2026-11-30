@@ -672,6 +672,16 @@ fn m5_user_area_popout_and_interactive_settings_prefs_work(cx: &mut TestAppConte
     vcx.run_until_parked();
     draw(vcx);
     assert!(vcx.debug_bounds("settings-noise-suppression").is_some());
+    assert!(vcx.debug_bounds("settings-vad-threshold").is_none());
+    let auto_switch = vcx.debug_bounds("settings-vad-auto-threshold").unwrap().center();
+    vcx.simulate_click(auto_switch, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-vad-threshold").is_some());
+    vcx.simulate_click(auto_switch, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-vad-threshold").is_none());
 
     let ptt_btn = vcx.debug_bounds("settings-input-mode-ptt").unwrap().center();
     vcx.simulate_click(ptt_btn, gpui_kit::Modifiers::default());

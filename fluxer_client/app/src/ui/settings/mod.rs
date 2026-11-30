@@ -1097,7 +1097,7 @@ impl ClientView {
                     && let crate::ui::voice_panel::VoiceMenuKind::ParticipantTile(user_id)
                     | crate::ui::voice_panel::VoiceMenuKind::ParticipantAvatar(user_id) = menu.kind
                 {
-                    self.backend.set_voice_user_volume(user_id, volume);
+                    self.set_voice_user_volume(user_id, volume);
                 }
                 cx.notify();
             }

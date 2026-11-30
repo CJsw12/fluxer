@@ -538,7 +538,7 @@ impl ClientView {
                 UiEvent::InviteCreated { seq, channel_id, result } => {
                     if let Overlay::InviteMembers(modal) = &mut self.overlay
                         && modal.seq == seq
-                        && modal.channel_id == channel_id
+                        && modal.channel_id == Some(channel_id)
                     {
                         modal.loading = false;
                         match result {
@@ -861,10 +861,7 @@ impl ClientView {
                         || !state.can_ban_members(m.guild_id)
                 }
                 Overlay::Access(m) => !m.allowed(self.place, &state),
-                Overlay::InviteMembers(m) => {
-                    !state.guilds.contains_key(&m.guild_id)
-                        || !ui::invite_modal::can_invite_in_guild(&state, m.guild_id, Some(m.channel_id))
-                }
+                Overlay::InviteMembers(m) => !state.guilds.contains_key(&m.guild_id),
                 Overlay::GuildNotifications(m) => !state.guilds.contains_key(&m.guild_id),
                 Overlay::GuildPrivacy(m) => !state.guilds.contains_key(&m.guild_id),
                 Overlay::GuildProfile(m) => !state.guilds.contains_key(&m.guild_id),

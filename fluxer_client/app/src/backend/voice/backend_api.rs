@@ -154,7 +154,14 @@ impl Backend {
         mgr.apply_audio_mute_flags();
     }
 
-    /// Mutes or unmutes one remote user's playback for the local user (not persisted).
+    pub(crate) fn restore_voice_participants(&self, prefs: &crate::prefs::VoiceParticipantPrefs) -> VoiceSnapshot {
+        let mut mgr = lock(&self.voice);
+        mgr.user_volumes.clone_from(&prefs.volumes);
+        mgr.playback_muted_users.clone_from(&prefs.local_mutes);
+        mgr.snapshot()
+    }
+
+    /// Applies one remote user's local playback mute to the active room.
     pub fn set_voice_user_playback_muted(&self, user_id: Snowflake, muted: bool) {
         let mut mgr = lock(&self.voice);
         if muted {
@@ -169,7 +176,7 @@ impl Backend {
         let _ = self.events.send(UiEvent::VoiceChanged);
     }
 
-    /// Sets one remote user's playback volume (`0..=200`, 100 = unchanged; not persisted).
+    /// Applies one remote user's local playback volume (`0..=200`, 100 = unchanged).
     pub fn set_voice_user_volume(&self, user_id: Snowflake, volume: u16) {
         let volume = volume.min(200);
         let mut mgr = lock(&self.voice);

@@ -14,6 +14,7 @@ struct FakeRoom {
     screen_share_audio: AtomicBool,
     audio_settings: Mutex<Vec<VoiceAudioSettings>>,
     user_playback_muted: Mutex<Vec<(String, bool)>>,
+    user_volumes: Mutex<Vec<(String, u16)>>,
     watched_video_tracks: Mutex<Vec<Option<String>>>,
     closed: AtomicBool,
     close_count: AtomicUsize,
@@ -28,6 +29,7 @@ impl FakeRoom {
             screen_share_audio: AtomicBool::new(false),
             audio_settings: Mutex::new(Vec::new()),
             user_playback_muted: Mutex::new(Vec::new()),
+            user_volumes: Mutex::new(Vec::new()),
             watched_video_tracks: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
             close_count: AtomicUsize::new(0),
@@ -36,6 +38,10 @@ impl FakeRoom {
 }
 
 impl VoiceRoom for FakeRoom {
+    fn set_user_volume(&self, user_id: &str, volume: u16) {
+        self.user_volumes.lock().unwrap().push((user_id.to_owned(), volume));
+    }
+
     fn set_user_playback_muted(&self, user_id: &str, muted: bool) {
         self.user_playback_muted.lock().unwrap().push((user_id.to_owned(), muted));
     }
@@ -1627,6 +1633,25 @@ fn per_user_playback_mute_reaches_the_room_without_deafening() {
     backend.set_voice_user_playback_muted(user, false);
     assert_eq!(room.user_playback_muted.lock().unwrap().last(), Some(&("42".to_owned(), false)));
     assert!(backend.voice_snapshot().playback_muted_users.is_empty());
+}
+
+#[test]
+fn restored_voice_participants_reach_the_room_on_connect() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (backend, mut rx) = test_backend(&rt);
+    let user = Snowflake(42);
+    let snapshot = backend.restore_voice_participants(&crate::prefs::VoiceParticipantPrefs {
+        volumes: [(user, 150)].into(),
+        local_mutes: [user].into(),
+    });
+    assert_eq!(snapshot.user_volumes.get(&user), Some(&150));
+    assert!(snapshot.playback_muted_users.contains(&user));
+
+    let room = seed_guild_voice_channel_and_connect(
+        &rt, &backend, &mut rx, bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK,
+    );
+    assert_eq!(*room.user_volumes.lock().unwrap(), [("42".to_owned(), 150)]);
+    assert_eq!(*room.user_playback_muted.lock().unwrap(), [("42".to_owned(), true)]);
 }
 
 #[test]

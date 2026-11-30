@@ -4,7 +4,7 @@ use fluxer_client_core::Dispatch;
 use fluxer_client_core::rest::AckRequest;
 use fluxer_client_core::state::Snowflake;
 
-use super::{Backend, UiEvent, lock};
+use super::{Backend, UiEvent};
 
 /// `ReadStateAckRequest.read_states` max length.
 const ACKS_PER_REQUEST: usize = 100;
@@ -51,26 +51,49 @@ impl Backend {
     pub fn open_dm(&self, user_id: Snowflake) {
         #[cfg(test)]
         super::lock_sent(&self.opened_dms).push(user_id);
-        let rest = self.rest.clone();
-        let state = self.state.clone();
-        let events = self.events.clone();
+        let backend = self.clone();
         self.runtime.spawn(async move {
-            let event = match rest.open_dm(&user_id.to_string()).await {
-                Ok(body) => {
-                    let channel_id = body.get("id").and_then(|v| v.as_str()).and_then(Snowflake::parse);
-                    match channel_id {
-                        Some(channel_id) => {
-                            let dispatch = Dispatch { t: "CHANNEL_CREATE".to_owned(), s: 0, d: body };
-                            lock(&state).apply(&dispatch);
-                            UiEvent::DmOpened { channel_id }
-                        }
-                        None => UiEvent::ActionFailed { error: "Could not open the DM: bad response".to_owned() },
-                    }
-                }
-                Err(err) => UiEvent::ActionFailed { error: format!("Could not open the DM: {err}") },
+            let event = match backend.ensure_dm(user_id).await {
+                Ok(channel_id) => UiEvent::DmOpened { channel_id },
+                Err(error) => UiEvent::ActionFailed { error },
             };
-            let _ = events.send(event);
+            let _ = backend.events.send(event);
         });
+    }
+
+    async fn ensure_dm(&self, user_id: Snowflake) -> Result<Snowflake, String> {
+        let body = self.rest.open_dm(&user_id.to_string()).await.map_err(|err| format!("Could not open the DM: {err}"))?;
+        let channel_id = body.get("id").and_then(|v| v.as_str()).and_then(Snowflake::parse)
+            .ok_or_else(|| "Could not open the DM: bad response".to_owned())?;
+        self.state().apply(&Dispatch { t: "CHANNEL_CREATE".to_owned(), s: 0, d: body });
+        Ok(channel_id)
+    }
+
+    /// Sends an invite without navigating away, even if the recipient has no DM yet.
+    pub fn send_invite_in_background(
+        &self, recipient: Snowflake, channel_id: Option<Snowflake>, url: String,
+    ) -> tokio::task::JoinHandle<Result<(), String>> {
+        let request = super::SendMessageRequest {
+            content: Some(url), nonce: self.next_nonce().to_string(), ..Default::default()
+        };
+        #[cfg(test)]
+        if let Some(id) = channel_id {
+            super::lock_sent(&self.sent).push((id, request.clone()));
+        }
+        let backend = self.clone();
+        self.runtime.spawn(async move {
+            let channel_id = match channel_id {
+                Some(id) => id,
+                None => backend.ensure_dm(recipient).await?,
+            };
+            let body = backend.rest.send_message_request(&channel_id.to_string(), &request)
+                .await.map_err(|err| format!("Could not send the invite: {err}"))?;
+            if let Ok(message) = serde_json::from_value(body) {
+                backend.state().messages.apply_incoming(message);
+            }
+            let _ = backend.events.send(UiEvent::StateChanged);
+            Ok(())
+        })
     }
 
     /// Marks `message_id` (and newer messages) unread (`ReadStateCommands.markAsUnread`).

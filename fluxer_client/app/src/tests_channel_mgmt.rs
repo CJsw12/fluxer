@@ -1063,7 +1063,7 @@ fn channel_row_affordances_match_official_invite_and_gear(cx: &mut TestAppContex
     cx.simulate_click(invite, Modifiers::default());
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| {
-        matches!(&v.overlay, Overlay::InviteMembers(m) if m.channel_id == ANNOUNCE && m.guild_id == GUILD)
+        matches!(&v.overlay, Overlay::InviteMembers(m) if m.channel_id == Some(ANNOUNCE) && m.guild_id == GUILD)
     }));
     assert!(view.read_with(cx, |v, _| v.selected_channel != Some(ANNOUNCE)));
 }

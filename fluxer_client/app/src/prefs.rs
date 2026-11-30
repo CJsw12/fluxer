@@ -2,9 +2,12 @@
 //! store. The file holds only theme, notification/sound, autostart/tray
 //! switches and the locale; it never contains account tokens.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
+use fluxer_client_core::state::Snowflake;
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::theme::{
@@ -122,6 +125,29 @@ impl CustomKeybindEntry {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct VoiceParticipantPrefs {
+    #[serde(deserialize_with = "deserialize_participant_volumes")]
+    pub volumes: BTreeMap<Snowflake, u16>,
+    #[serde(deserialize_with = "deserialize_participant_mutes")]
+    pub local_mutes: BTreeSet<Snowflake>,
+}
+
+fn deserialize_participant_volumes<'de, D: serde::Deserializer<'de>>(input: D) -> Result<BTreeMap<Snowflake, u16>, D::Error> {
+    let value = Value::deserialize(input)?;
+    Ok(value.as_object().into_iter().flatten().filter_map(|(id, volume)| {
+        let id = Snowflake::parse(id)?;
+        let volume = volume.as_u64()?.min(u64::from(MAX_VOICE_VOLUME)) as u16;
+        (volume != DEFAULT_VOICE_VOLUME).then_some((id, volume))
+    }).collect())
+}
+
+fn deserialize_participant_mutes<'de, D: serde::Deserializer<'de>>(input: D) -> Result<BTreeSet<Snowflake>, D::Error> {
+    let value = Value::deserialize(input)?;
+    Ok(value.as_array().into_iter().flatten().filter_map(|id| Snowflake::deserialize(id).ok()).collect())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: ThemeKind,
@@ -142,6 +168,7 @@ pub struct Prefs {
     pub voice_output_device: Option<String>,
     pub voice_input_volume: u16,
     pub voice_output_volume: u16,
+    pub voice_participants: VoiceParticipantPrefs,
     pub voice_push_to_talk: bool,
     pub voice_noise_suppression: bool,
     pub voice_processing_mode: String,
@@ -208,6 +235,7 @@ impl Default for Prefs {
             voice_echo_cancellation: true,
             voice_noise_suppression_backend: "standard".to_owned(),
             voice_auto_gain_control: true,
+            voice_participants: VoiceParticipantPrefs::default(),
             voice_vad_auto_threshold: true,
             voice_vad_threshold: 50,
             voice_ptt_release_delay_ms: 250,
@@ -366,6 +394,9 @@ impl Prefs {
                 .get("voice_auto_gain_control")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.voice_auto_gain_control),
+            voice_participants: value.get("voice_participants")
+                .and_then(|value| VoiceParticipantPrefs::deserialize(value).ok())
+                .unwrap_or_default(),
             voice_vad_auto_threshold: value
                 .get("voice_vad_auto_threshold")
                 .and_then(Value::as_bool)
@@ -552,6 +583,7 @@ impl Prefs {
         map.insert("voice_noise_suppression_backend".into(), json!(self.voice_noise_suppression_backend));
         map.insert("voice_auto_gain_control".into(), json!(self.voice_auto_gain_control));
         map.insert("voice_vad_auto_threshold".into(), json!(self.voice_vad_auto_threshold));
+        map.insert("voice_participants".into(), json!(self.voice_participants));
         map.insert("voice_vad_threshold".into(), json!(self.voice_vad_threshold.clamp(0, 100)));
         map.insert("voice_ptt_release_delay_ms".into(), json!(self.voice_ptt_release_delay_ms.clamp(20, 2000)));
         map.insert("camera_resolution".into(), json!(self.camera_resolution));
@@ -770,6 +802,25 @@ impl PrefsStore {
 
     pub fn set_voice_vad_auto_threshold(&mut self, enabled: bool) {
         self.data.voice_vad_auto_threshold = enabled;
+        self.persist();
+    }
+
+    pub fn set_voice_user_volume(&mut self, user_id: Snowflake, volume: u16) {
+        let volume = volume.min(MAX_VOICE_VOLUME);
+        if volume == DEFAULT_VOICE_VOLUME {
+            self.data.voice_participants.volumes.remove(&user_id);
+        } else {
+            self.data.voice_participants.volumes.insert(user_id, volume);
+        }
+        self.persist();
+    }
+
+    pub fn set_voice_user_playback_muted(&mut self, user_id: Snowflake, muted: bool) {
+        if muted {
+            self.data.voice_participants.local_mutes.insert(user_id);
+        } else {
+            self.data.voice_participants.local_mutes.remove(&user_id);
+        }
         self.persist();
     }
 
@@ -1104,6 +1155,7 @@ mod tests {
                     "standard".to_owned()
                 },
                 voice_auto_gain_control: theme != ThemeKind::Light,
+                voice_participants: VoiceParticipantPrefs::default(),
                 voice_vad_auto_threshold: theme != ThemeKind::Black,
                 voice_vad_threshold: if theme == ThemeKind::Light { 35 } else { 50 },
                 voice_ptt_release_delay_ms: if theme == ThemeKind::Darker { 500 } else { 250 },
@@ -1222,6 +1274,40 @@ mod tests {
     }
 
     #[test]
+    fn voice_participants_round_trip_from_legacy_preferences() {
+        let dir = temp_dir("voice-participants");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        std::fs::write(&path, br#"{"locale":"ko","voice_output_volume":80}"#).unwrap();
+        let mut store = PrefsStore::open(path.clone());
+        assert_eq!(store.data.voice_participants, VoiceParticipantPrefs::default());
+        let user = Snowflake(u64::MAX);
+        store.set_voice_user_volume(user, 300);
+        store.set_voice_user_playback_muted(user, true);
+        let mut loaded = PrefsStore::open(path.clone());
+        assert_eq!(loaded.data.voice_participants.volumes.get(&user), Some(&200));
+        assert!(loaded.data.voice_participants.local_mutes.contains(&user));
+        assert_eq!(loaded.data.locale, "ko");
+        assert_eq!(loaded.data.voice_output_volume, 80);
+        loaded.set_voice_user_volume(user, DEFAULT_VOICE_VOLUME);
+        loaded.set_voice_user_playback_muted(user, false);
+        assert_eq!(PrefsStore::open(path).data.voice_participants, VoiceParticipantPrefs::default());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn voice_participants_keep_valid_entries_when_one_is_malformed() {
+        let prefs = Prefs::from_value(&json!({
+            "voice_participants": {
+                "volumes": {"1": "invalid", "2": 150, "3": 70_000},
+                "local_mutes": ["invalid", "2"]
+            }
+        }));
+        assert_eq!(prefs.voice_participants.volumes, [(Snowflake(2), 150), (Snowflake(3), 200)].into());
+        assert_eq!(prefs.voice_participants.local_mutes, [Snowflake(2)].into());
+    }
+
+    #[test]
     fn legacy_four_key_json_uses_tray_and_autostart_defaults() {
         let dir = temp_dir("legacy-four-keys");
         std::fs::create_dir_all(&dir).expect("dir");
@@ -1257,8 +1343,7 @@ mod tests {
             .keys()
             .map(String::as_str)
             .collect();
-        assert_eq!(keys.len(), 50);
-        for key in [
+        let expected_keys = [
             "theme",
             "notifications",
             "sounds",
@@ -1285,6 +1370,7 @@ mod tests {
             "voice_noise_suppression_backend",
             "voice_auto_gain_control",
             "voice_vad_auto_threshold",
+            "voice_participants",
             "voice_vad_threshold",
             "voice_ptt_release_delay_ms",
             "camera_resolution",
@@ -1309,7 +1395,9 @@ mod tests {
             "voice_call_height",
             "emoji_picker_width",
             "emoji_picker_height",
-        ] {
+        ];
+        assert_eq!(keys.len(), expected_keys.len());
+        for key in expected_keys {
             assert!(keys.contains(&key), "{key}");
         }
         for forbidden in ["token", "password", "secret"] {

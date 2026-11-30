@@ -1,6 +1,6 @@
 //! Invite members modal (`InviteModal.tsx`, `InviteUtils.ts`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use fluxer_client_core::rest::CreateInviteRequest;
 use fluxer_client_core::state::{ChannelKind, ClientState, Snowflake};
@@ -19,8 +19,10 @@ use crate::css_generated::modal as modal_css;
 use crate::icons::AppIcon;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
+use crate::ui::friends::{FriendsTab, build_friend_rows};
 use crate::ui::{l10n, overlay};
 use crate::view_model::channel_name;
+use crate::parity_probe::FlxExt as _;
 
 pub const CONTEXT: &str = "InviteMembersModal";
 
@@ -50,7 +52,7 @@ const USES_PRESETS: &[(u32, &str)] = &[
 pub struct InviteMembersModal {
     pub seq: u64,
     pub guild_id: Snowflake,
-    pub channel_id: Snowflake,
+    pub channel_id: Option<Snowflake>,
     pub guild_name: SharedString,
     pub channel_name: SharedString,
     pub query: Entity<InputState>,
@@ -58,7 +60,8 @@ pub struct InviteMembersModal {
     pub loading: bool,
     pub copied: bool,
     pub error: Option<String>,
-    pub sent_channels: HashSet<Snowflake>,
+    sending: HashSet<Snowflake>,
+    sent_recipients: HashSet<Snowflake>,
     pub editing_settings: bool,
     pub max_age: u32,
     pub max_uses: u32,
@@ -125,6 +128,31 @@ fn age_summary(max_age: u32) -> &'static str {
     }
 }
 
+fn recipients(state: &ClientState, guild_id: Snowflake) -> Vec<(Snowflake, Option<Snowflake>, String, String)> {
+    let mut direct_channels = HashMap::new();
+    let mut groups = Vec::new();
+    for channel in state.dm_channels() {
+        match channel.kind {
+            ChannelKind::Dm => {
+                if let Some(user) = channel.recipients.first() {
+                    direct_channels.entry(user.id).or_insert(channel.id);
+                }
+            }
+            ChannelKind::GroupDm => groups.push((channel.id, Some(channel.id), channel_name(channel), String::new())),
+            _ => {}
+        }
+    }
+    let members = state.members.get(&guild_id);
+    let friends = build_friend_rows(state, None, FriendsTab::All).into_iter()
+        .filter(|friend| !members.is_some_and(|members| members.contains_key(&friend.user_id)))
+        .map(|friend| (
+            friend.user_id, direct_channels.get(&friend.user_id).copied(),
+            friend.display_name.to_string(), friend.username_tag.to_string(),
+        ));
+    groups.extend(friends);
+    groups
+}
+
 impl ClientView {
     pub(crate) fn open_invite_members(&mut self, guild_id: Snowflake, window: &mut Window, cx: &mut Context<Self>) {
         self.open_invite_members_for(guild_id, self.selected_channel, window, cx);
@@ -141,18 +169,15 @@ impl ClientView {
     ) {
         let (channel_id, guild_name, ch_name) = {
             let state = self.backend.state();
-            let Some(cid) = invitable_channel_id(&state, guild_id, preferred) else {
-                return;
-            };
+            let cid = invitable_channel_id(&state, guild_id, preferred);
             let guild_name: SharedString = state
                 .guilds
                 .get(&guild_id)
                 .map(|g| g.name.clone())
                 .unwrap_or_else(|| "Community".to_owned())
                 .into();
-            let ch_name: SharedString = state
-                .channels
-                .get(&cid)
+            let ch_name: SharedString = cid
+                .and_then(|id| state.channels.get(&id))
                 .map(channel_name)
                 .unwrap_or_else(|| "general".to_owned())
                 .into();
@@ -177,10 +202,11 @@ impl ClientView {
             channel_name: ch_name,
             query,
             invite: None,
-            loading: true,
+            loading: channel_id.is_some(),
             copied: false,
             error: None,
-            sent_channels: HashSet::new(),
+            sending: HashSet::new(),
+            sent_recipients: HashSet::new(),
             editing_settings: false,
             max_age: DEFAULT_MAX_AGE,
             max_uses: DEFAULT_MAX_USES,
@@ -188,16 +214,18 @@ impl ClientView {
             _subscriptions: vec![sub_q],
         });
         window.focus(&focus, cx);
-        self.backend.create_channel_invite(
-            seq,
-            channel_id,
-            CreateInviteRequest {
-                max_age: Some(DEFAULT_MAX_AGE),
-                max_uses: Some(DEFAULT_MAX_USES),
-                temporary: Some(false),
-                unique: None,
-            },
-        );
+        if let Some(channel_id) = channel_id {
+            self.backend.create_channel_invite(
+                seq,
+                channel_id,
+                CreateInviteRequest {
+                    max_age: Some(DEFAULT_MAX_AGE),
+                    max_uses: Some(DEFAULT_MAX_USES),
+                    temporary: Some(false),
+                    unique: None,
+                },
+            );
+        }
         cx.notify();
     }
 
@@ -214,22 +242,33 @@ impl ClientView {
         cx.notify();
     }
 
-    pub(crate) fn send_invite_to_dm(&mut self, dm_channel_id: Snowflake, cx: &mut Context<Self>) {
-        let url = {
-            let Overlay::InviteMembers(modal) = &self.overlay else { return };
-            if modal.sent_channels.contains(&dm_channel_id) {
-                return;
-            }
-            let Some(inv) = modal.invite.as_ref() else { return };
-            self.backend.invite_url(&inv.code)
-        };
-        if self.backend.send_message(dm_channel_id, url)
-            && let Overlay::InviteMembers(modal) = &mut self.overlay
-        {
-            modal.sent_channels.insert(dm_channel_id);
-            modal.error = None;
-            cx.notify();
+    fn send_invite_to_recipient(
+        &mut self, recipient: Snowflake, channel_id: Option<Snowflake>, cx: &mut Context<Self>,
+    ) {
+        let Overlay::InviteMembers(modal) = &mut self.overlay else { return };
+        let Some(inv) = modal.invite.as_ref() else { return };
+        if modal.loading || modal.sent_recipients.contains(&recipient) || !modal.sending.insert(recipient) {
+            return;
         }
+        modal.error = None;
+        let query_id = modal.query.entity_id();
+        let send = self.backend.send_invite_in_background(recipient, channel_id, self.backend.invite_url(&inv.code));
+        cx.spawn(async move |this, cx| {
+            let result = send.await.unwrap_or_else(|err| Err(err.to_string()));
+            let _ = this.update(cx, |view, cx| {
+                if let Overlay::InviteMembers(modal) = &mut view.overlay
+                    && modal.query.entity_id() == query_id
+                {
+                    modal.sending.remove(&recipient);
+                    match result {
+                        Ok(()) => { modal.sent_recipients.insert(recipient); }
+                        Err(error) => modal.error = Some(error),
+                    }
+                    cx.notify();
+                }
+            });
+        }).detach();
+        cx.notify();
     }
 
     pub(crate) fn toggle_invite_settings(&mut self, editing: bool, cx: &mut Context<Self>) {
@@ -261,6 +300,7 @@ impl ClientView {
         let next_seq = self.next_invite_seq();
         let (channel_id, request) = {
             let Overlay::InviteMembers(modal) = &mut self.overlay else { return };
+            let Some(channel_id) = modal.channel_id else { return };
             if modal.loading {
                 return;
             }
@@ -270,7 +310,7 @@ impl ClientView {
             modal.error = None;
             modal.editing_settings = false;
             (
-                modal.channel_id,
+                channel_id,
                 CreateInviteRequest {
                     max_age: Some(modal.max_age),
                     max_uses: Some(modal.max_uses),
@@ -290,7 +330,11 @@ pub fn render(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let header_title = if modal.editing_settings {
+    let unavailable = modal.channel_id.is_none()
+        || invitable_channel_id(&view.backend.state(), modal.guild_id, modal.channel_id) != modal.channel_id;
+    let header_title = if unavailable {
+        l10n::tr("Invite friends")
+    } else if modal.editing_settings {
         l10n::tr("Invite link settings")
     } else {
         format!("{} {}", l10n::tr("Invite friends to"), modal.guild_name)
@@ -309,7 +353,7 @@ pub fn render(
                 .gap_0p5()
                 .min_w_0()
                 .child(div().text_lg().font_weight(FontWeight::BOLD).truncate().child(header_title))
-                .when(!modal.editing_settings, |d| {
+                .when(!unavailable && !modal.editing_settings, |d| {
                     d.child(
                         div()
                             .flex()
@@ -334,7 +378,13 @@ pub fn render(
             ),
         );
 
-    let body = if modal.editing_settings {
+    let body = if unavailable {
+        div().flex().flex_col().items_center().gap_3().py_4()
+            .debug_selector(|| "invite-unavailable".to_owned())
+            .child(Icon::new(AppIcon::WarningFill).with_size(px(48.)).text_color(theme.alert_warning))
+            .child(div().text_color(theme.muted_foreground)
+                .child(l10n::tr("There are no channels available to create an invite for.")))
+    } else if modal.editing_settings {
         let mut age_row = div().flex().flex_row().flex_wrap().gap_1();
         for &(secs, label) in AGE_PRESETS {
             let selected = modal.max_age == secs;
@@ -466,21 +516,10 @@ pub fn render(
             )
     } else {
         let q = modal.query.read(cx).value().trim().to_lowercase();
-        let dms: Vec<(Snowflake, String, bool)> = {
-            let state = view.backend.state();
-            state
-                .dm_channels()
-                .into_iter()
-                .filter(|c| c.kind != ChannelKind::DmPersonalNotes && c.kind.has_messages())
-                .filter_map(|c| {
-                    let name = channel_name(c);
-                    if !q.is_empty() && !name.to_lowercase().contains(&q) {
-                        return None;
-                    }
-                    Some((c.id, name, c.kind == ChannelKind::GroupDm))
-                })
-                .collect()
-        };
+        let recipients = recipients(&view.backend.state(), modal.guild_id);
+        let mut matches = recipients.into_iter()
+            .filter(|(_, _, name, tag)| q.is_empty() || name.to_lowercase().contains(&q) || tag.to_lowercase().contains(&q))
+            .peekable();
 
         let mut dm_list = div()
             .id("invite-dm-list")
@@ -490,19 +529,21 @@ pub fn render(
             .flex_col()
             .gap_1();
 
-        if dms.is_empty() {
+        if matches.peek().is_none() {
             dm_list = dm_list.child(
                 div()
                     .py_4()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(l10n::tr("No matching direct messages")),
+                    .flx("app.recipient-list.no-results")
+                    .child(l10n::tr("No results found")),
             );
         } else {
-            for (cid, name, is_group) in dms {
-                let sent = modal.sent_channels.contains(&cid);
+            for (cid, channel_id, name, _) in matches {
+                let is_group = channel_id == Some(cid);
+                let sent = modal.sent_recipients.contains(&cid);
                 let sel = format!("invite-send-dm-{}", cid.0);
-                let can_send = modal.invite.is_some() && !modal.loading && !sent;
+                let can_send = modal.invite.is_some() && !modal.loading && !sent && !modal.sending.contains(&cid);
                 dm_list = dm_list.child(
                     div()
                         .id(("invite-dm-row", cid.0))
@@ -527,7 +568,10 @@ pub fn render(
                                         .with_size(px(16.))
                                         .text_color(theme.muted_foreground),
                                 )
-                                .child(div().truncate().text_sm().font_weight(FontWeight::MEDIUM).child(name)),
+                                .child(
+                                    div().truncate().text_sm().font_weight(FontWeight::MEDIUM)
+                                        .flx_text("app.recipient-list.friend-name", name.clone()).child(name),
+                                ),
                         )
                         .child(
                             div().debug_selector(move || sel.clone()).child(
@@ -536,7 +580,7 @@ pub fn render(
                                     .small()
                                     .disabled(!can_send)
                                     .label(if sent { l10n::tr("Sent") } else { l10n::tr("Send") })
-                                    .on_click(cx.listener(move |this, _, _, cx| this.send_invite_to_dm(cid, cx))),
+                                    .on_click(cx.listener(move |this, _, _, cx| this.send_invite_to_recipient(cid, channel_id, cx))),
                             ),
                         ),
                 );

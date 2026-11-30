@@ -24,6 +24,7 @@ import threading
 import time
 import zlib
 from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -1279,6 +1280,158 @@ def channel_muted(cid: str) -> bool:
     return bool(p.state(channels=[cid])["channels"][0]["muted"])
 
 
+def notif_time_left(deadline: float, limit: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("알림 override 시나리오 제한 시간이 지났습니다.")
+    return min(limit, remaining)
+
+
+def notif_rest(guild: str, action: str, **args):
+    must(p.app("notification_rest", guild=guild, action=action, **args).get("ok"),
+         "tester1이 소유한 시험 길드의 알림 REST 요청을 시작하지 못했습니다.")
+    reply = p.wait(lambda: (reply := p.app("notification_rest_result")) and not reply.get("pending") and reply, 35)
+    must(reply and reply.get("ok"), (reply or {}).get("error", "tester1 알림 REST 응답 시간이 지났습니다."))
+    return reply["value"]
+
+
+def read_notif_settings(guild: str, scope: str) -> dict:
+    value = notif_rest(guild, scope)
+    must(
+        isinstance(value, dict) and "channel_overrides" in value
+        and (value["channel_overrides"] is None or isinstance(value["channel_overrides"], dict)),
+        "빈 알림 설정 PATCH에서 전체 override 맵을 받지 못했습니다.",
+    )
+    return {key: item for key, item in value.items() if key != "version"}
+
+
+def notif_write_finished(guild: str, scope: str) -> bool:
+    reply = p.app("notification_write_pending", guild=guild if scope == "guild" else None)
+    return reply.get("ok") and reply.get("pending") is False
+
+
+def notif_restore_map(scope: str, baseline: dict):
+    overrides = baseline["channel_overrides"]
+    if scope == "guild" and overrides is not None:
+        # Omitting flags keeps the current bits; zero restores an absent field.
+        return {cid: {"flags": 0, **entry} for cid, entry in overrides.items()}
+    return overrides
+
+
+@contextmanager
+def restore_notif_settings(ctx: Ctx, guild: str, scope: str, baseline: dict):
+    evidence = ctx.evidence.setdefault("rest", {})[scope] = {"start": baseline}
+    snapshot = ctx.out / f"notif-override-{scope}-start.json"
+    snapshot.write_text(json.dumps(baseline, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        yield evidence
+    finally:
+        must(p.wait(lambda: notif_write_finished(guild, scope), 45),
+             f"{scope} 알림 저장이 끝나지 않았습니다. 원복용 시작 값은 {snapshot.name}에 있습니다.")
+        must(p.wait(lambda: not p.app("notification_rest_result").get("pending"), 35),
+             f"{scope} 이전 REST 요청이 끝나지 않았습니다. 원복용 시작 값은 {snapshot.name}에 있습니다.")
+        try:
+            notif_rest(guild, scope, overrides=notif_restore_map(scope, baseline))
+        finally:
+            evidence["restored"] = read_notif_settings(guild, scope)
+        must(evidence["restored"] == baseline, f"{scope} 복원 뒤 REST 값이 시작 값과 다릅니다.")
+
+
+def sc_notif_override(ctx: Ctx, timeout: float) -> str:
+    deadline = time.monotonic() + timeout
+    guild = p.guild_id()
+    channels = notif_rest(guild, "guild_channels")
+    notif_time_left(deadline, timeout)
+    guild_start = read_notif_settings(guild, "guild")
+    overrides = guild_start["channel_overrides"] or {}
+    forum = next((c["id"] for c in channels if c["type"] == 15), None)
+    texts = [c["id"] for c in channels if c["type"] == 0]
+    target = next((cid for cid in texts if cid not in overrides), None)
+    sibling = next((cid for cid in texts if cid != target), None)
+    if not target or not sibling:
+        raise Skip("시험 길드에 형제 텍스트 채널과 기존 override가 없는 텍스트 채널이 필요합니다.")
+    if not forum:
+        notif_time_left(deadline, timeout)
+        fixture_channel = notif_rest(guild, "create_forum_fixture")
+        must(fixture_channel.get("type") == 15 and fixture_channel.get("id"), "시험 포럼을 만들지 못했습니다.")
+        forum = fixture_channel["id"]
+        ctx.notes.append("재사용할 scn-notif-forum 시험 채널을 만들었습니다.")
+
+    def verify_change(scope: str, cid: str, route: str, start: dict, evidence: dict) -> None:
+        p.link(f"fluxer://channels/{route}/{cid}")
+        must(p.wait(lambda: p.state()["channel_id"] == cid, notif_time_left(deadline, 8)),
+             f"시험 채널 {scope}를 열지 못했습니다.")
+        if scope == "guild":
+            open_notification_popout()
+            trigger = next(e for e in p.inspect() if e["flx"].startswith("ui.action-menu.context-menu.sub-menu.trigger"))
+            p.hover(trigger["flx"])
+            must(p.wait(lambda: p.elements("mute-duration-15m"), notif_time_left(deadline, 4)),
+                 "15분 음소거 메뉴가 열리지 않았습니다.")
+            ctx.shot("guild-mute-menu")
+        notif_time_left(deadline, timeout)
+        must(p.state()["channel_id"] == cid, f"{scope} 변경 직전에 다른 채널이 열렸습니다.")
+        reply = p.click("mute-duration-15m") if scope == "guild" else p.app("mute_dm_15m", channel_id=cid)
+        must(reply.get("ok"), f"{scope} 15분 음소거 실행에 실패했습니다.")
+        must(p.wait(lambda: channel_muted(cid), notif_time_left(deadline, 8)), f"{scope} 화면에서 음소거를 확인하지 못했습니다.")
+
+        must(p.wait(lambda: notif_write_finished(guild, scope), notif_time_left(deadline, 35)),
+             f"{scope} 알림 저장이 끝나지 않았습니다.")
+        updated = read_notif_settings(guild, scope)
+        evidence["changed"] = updated
+        entry = (updated["channel_overrides"] or {}).get(cid, {})
+        config = entry.get("mute_config") or {}
+        must(entry.get("muted") and config.get("selected_time_window") == 900_000 and config.get("end_time"),
+             f"{scope} 15분 음소거를 REST에서 확인하지 못했습니다.")
+        siblings = dict(updated["channel_overrides"])
+        siblings.pop(cid)
+        must(siblings == (start["channel_overrides"] or {}), f"{scope} 포럼 또는 형제 override 값이 바뀌었습니다.")
+        ready = p.state()["gateway_readies"]
+        must(p.reconnect().get("ok"), "게이트웨이 재접속을 시작하지 못했습니다.")
+        must(p.wait(lambda: p.state()["gateway_readies"] > ready, notif_time_left(deadline, 15)), "새 READY를 받지 못했습니다.")
+        notif_time_left(deadline, timeout)
+        must(channel_muted(cid) and read_notif_settings(guild, scope) == updated,
+             f"{scope} 재접속 뒤 음소거가 유지되지 않았습니다.")
+        notif_time_left(deadline, timeout)
+
+    notif_time_left(deadline, timeout)
+    with restore_notif_settings(ctx, guild, "guild", guild_start) as evidence:
+        evidence.update({"target": target, "forum": forum, "sibling": sibling})
+        fixture = dict(overrides)
+        for cid, badges, flags in ((forum, 1, 1 << 14), (sibling, 0, 1 << 13)):
+            entry = fixture.get(cid, {"collapsed": False, "muted": False, "message_notifications": 3})
+            fixture[cid] = {
+                **entry,
+                "unread_badges": badges if entry.get("unread_badges") is None else entry["unread_badges"],
+                "flags": entry.get("flags") or flags,
+            }
+        if fixture != overrides:
+            notif_rest(guild, "guild", overrides=fixture)
+        seeded = read_notif_settings(guild, "guild")
+        for cid in (forum, sibling):
+            entry = (seeded["channel_overrides"] or {}).get(cid, {})
+            must(entry.get("unread_badges") is not None and entry.get("flags"), "시험용 unread_badges·flags가 저장되지 않았습니다.")
+        evidence["before_change"] = seeded
+        # The normal client needs the fixture in its gateway view before replacing the visible map.
+        ready = p.state()["gateway_readies"]
+        must(p.reconnect().get("ok"), "시험값 로드를 시작하지 못했습니다.")
+        must(p.wait(lambda: p.state()["gateway_readies"] > ready, notif_time_left(deadline, 15)), "시험값 로드 READY를 받지 못했습니다.")
+        verify_change("guild", target, guild, seeded, evidence)
+
+    notif_time_left(deadline, timeout)
+    direct_channels = notif_rest(guild, "dm_channels")
+    dm = next((c["id"] for c in direct_channels if c["type"] == 1
+               and any(u.get("username") == "tester2" for u in c.get("recipients", []))), None)
+    if dm:
+        dm_start = read_notif_settings(guild, "dm")
+        if dm not in (dm_start["channel_overrides"] or {}):
+            with restore_notif_settings(ctx, guild, "dm", dm_start) as evidence:
+                evidence["target"] = dm
+                verify_change("dm", dm, "@me", dm_start, evidence)
+            return "길드·DM 음소거 저장 및 재접속 유지, 포럼·형제 override 보존, 두 범위 REST 원복 일치를 확인했습니다."
+    ctx.notes.append("기존 override가 없는 tester2 DM이 없어 DM 실기를 생략했습니다.")
+    return "길드 음소거 저장 및 재접속 유지, 포럼·형제 override 보존, REST 원복 일치를 확인했습니다."
+
+
 def sc_channel_mute(ctx: Ctx) -> str:
     """17. Mute #general through the header popout (15 minutes): mentions stop notifying, unmute restores them."""
     gen = p.channel_id(TEXT_CHANNEL)
@@ -2380,6 +2533,7 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "drag-upload": (sc_drag_upload, "파일 드롭(FileDrop 이벤트) 트레이 대기·업로드"),
     "friends-tabs": (sc_friends_tabs, "친구 탭 4개 전환·행 수가 관계 목록과 일치(요청 없음)"),
     "channel-mute": (sc_channel_mute, "채널 15분 음소거 → 멘션 알림·소리 억제 → 해제 복원"),
+    "notif-override": (sc_notif_override, "길드·DM 알림 override REST 저장 확인 및 원복"),
     "role-edit": (sc_role_edit, "시험 역할 scn-role 생성·권한 토글 저장·서버 일치·복원"),
     "default-role-edit": (sc_default_role_edit, "@everyone 권한 하나 저장·REST PATCH 원복 확인"),
     "danger-confirm": (sc_danger_confirm, "삭제·탈퇴·킥·밴·차단 확인창 취소와 REST 상태 유지"),
@@ -2393,7 +2547,7 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
 }
 
 # Scenarios that run for minutes: skipped by `run all`, named explicitly (`run reconnect-idle --timeout 800`).
-LONG = {"reconnect-idle"}
+LONG = {"reconnect-idle", "notif-override"}
 # Scenarios that need extra time for rate limits, independent steps, or rollback.
 MIN_TIMEOUT = {"scroll-bulk": 400.0, "default-role-edit": 240.0, "danger-confirm": 240.0}
 
@@ -2468,7 +2622,8 @@ def run_one(name: str, ctx: Ctx, timeout: float) -> dict:
 
     def target() -> None:
         try:
-            box["status"], box["detail"] = "PASS", fn(ctx)
+            detail = sc_notif_override(ctx, timeout) if name == "notif-override" else fn(ctx)
+            box["status"], box["detail"] = "PASS", detail
         except Skip as exc:
             box["status"], box["detail"] = "SKIP", str(exc)
         except AssertionError as exc:
@@ -2477,11 +2632,15 @@ def run_one(name: str, ctx: Ctx, timeout: float) -> dict:
             box["status"], box["detail"] = "FAIL", f"{type(exc).__name__}: {exc}"
 
     started = time.monotonic()
-    th = threading.Thread(target=target, daemon=True)
-    th.start()
-    th.join(timeout)
-    if th.is_alive():
-        box["status"], box["detail"] = "FAIL", f"timeout after {timeout:.0f}s"
+    if name == "notif-override":
+        # A cooperative deadline keeps the rollback on the same thread.
+        target()
+    else:
+        th = threading.Thread(target=target, daemon=True)
+        th.start()
+        th.join(timeout)
+        if th.is_alive():
+            box["status"], box["detail"] = "FAIL", f"timeout after {timeout:.0f}s"
     sec = round(time.monotonic() - started, 1)
     ev = dict(ctx.evidence)
     if ctx.notes:

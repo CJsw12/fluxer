@@ -120,6 +120,8 @@ pub(crate) enum Auth {
 /// Per-request overrides of the client defaults.
 #[derive(Default)]
 pub(crate) struct RequestOptions<'a> {
+    /// Match the gateway view used to build a replacement channel override map.
+    pub omit_channel_threads: bool,
     /// A caller-solved captcha token sent as `X-Captcha-Token`.
     pub captcha_token: Option<&'a Secret>,
     /// Send this session token instead of the stored one ([`Auth::Required`]).
@@ -450,6 +452,9 @@ impl RestClient {
                 }
             }
             let mut builder = self.http.request(method.clone(), url.clone());
+            if options.omit_channel_threads {
+                builder = builder.header("x-fluxer-features", "view_channel_members_permission");
+            }
             if let Some(timeout) = options.timeout {
                 builder = builder.timeout(timeout);
             }

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::check_snowflake;
 use crate::rest::client::{Auth, RestClient};
 use crate::rest::error::RestError;
-use crate::state::ChannelKind;
+use crate::state::{ChannelKind, Snowflake};
 
 /// `MAX_GROUP_DM_OTHER_RECIPIENTS` (`packages/constants/src/LimitConstants.ts:68`).
 pub const MAX_GROUP_DM_OTHER_RECIPIENTS: usize = 49;
@@ -239,6 +239,20 @@ impl RestClient {
         }
         self.request(Method::DELETE, &path, &params, None, Auth::Required).await?;
         Ok(())
+    }
+
+    /// `GET /guilds/{guild_id}/channels` with the full channel_threads view.
+    pub async fn get_guild_channels(&self, guild: Snowflake) -> Result<Value, RestError> {
+        let path = format!("/guilds/{guild}/channels");
+        self.request(Method::GET, &path, &[], None, Auth::Required).await
+    }
+
+    /// Test probe: create the named forum fixture used for override preservation.
+    #[doc(hidden)]
+    pub async fn probe_create_notification_forum(&self, guild: Snowflake) -> Result<Value, RestError> {
+        let path = format!("/guilds/{guild}/channels");
+        let body = serde_json::json!({"name": "scn-notif-forum", "type": ChannelKind::GuildForum});
+        self.request(Method::POST, &path, &[], Some(&body), Auth::Required).await
     }
 
     /// `POST /guilds/{guild_id}/channels` -> created `ChannelResponse`.

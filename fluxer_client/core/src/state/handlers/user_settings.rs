@@ -102,12 +102,23 @@ pub struct ChannelOverride {
     #[serde(default, deserialize_with = "null_default")]
     pub collapsed: bool,
     /// `MessageNotifications`; 3 = INHERIT.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "optional_override_integer")]
     pub message_notifications: Option<i8>,
+    #[serde(default, deserialize_with = "optional_override_integer")]
+    pub unread_badges: Option<i8>,
+    #[serde(default, deserialize_with = "optional_override_integer")]
+    pub flags: Option<u32>,
     #[serde(default, deserialize_with = "null_default")]
     pub muted: bool,
     #[serde(default)]
     pub mute_config: Option<MuteConfig>,
+}
+
+// An invalid optional value must not discard the entire channel override.
+fn optional_override_integer<'de, D: serde::Deserializer<'de>, T: TryFrom<i64>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    Ok(Value::deserialize(deserializer)?.as_i64().and_then(|n| T::try_from(n).ok()))
 }
 
 /// `MessageNotifications` (`NotificationConstants.ts`).
@@ -280,6 +291,42 @@ mod tests {
     use super::*;
     use crate::Dispatch;
     use serde_json::json;
+
+    #[test]
+    fn channel_override_fields_survive_ready_and_gateway_updates() {
+        let mut state = ClientState::new();
+        let guild = Some(Snowflake(1));
+        let channel = Snowflake(11);
+        state.apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "fixture",
+                "user": {"id": "100", "username": "me"},
+                "user_guild_settings": [{
+                    "guild_id": "1",
+                    "channel_overrides": [{"channel_id": "11", "message_notifications": 0, "unread_badges": 0, "flags": 8192}]
+                }]
+            }),
+        });
+        let ready = &state.guild_settings[&guild].channel_overrides[&channel];
+        assert_eq!(ready.message_notifications, Some(0));
+        assert_eq!(ready.unread_badges, Some(0));
+        assert_eq!(ready.flags, Some(8192));
+
+        state.apply(&Dispatch {
+            t: "USER_GUILD_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({
+                "guild_id": "1",
+                "channel_overrides": {"11": {"message_notifications": 256, "unread_badges": null, "flags": 16384}}
+            }),
+        });
+        let updated = &state.guild_settings[&guild].channel_overrides[&channel];
+        assert_eq!(updated.message_notifications, None);
+        assert_eq!(updated.unread_badges, None);
+        assert_eq!(updated.flags, Some(16384));
+    }
 
     #[test]
     fn compact_and_trusted_domains_read_from_user_settings_updates() {

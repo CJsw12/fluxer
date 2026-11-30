@@ -1,15 +1,16 @@
 //! User and per-guild settings. Route: `fluxer_api/src/api/user/controllers/UserAccountController.ts`
 //! (`PATCH /users/@me/settings`, `PATCH /users/@me/guilds/{g|@me}/settings`).
-//! Every field is optional: the server treats both bodies as partial updates.
+//! Both bodies allow partial updates at the top level.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use reqwest::Method;
 use serde::Serialize;
 use serde_json::Value;
 
 use super::check_snowflake;
-use crate::rest::client::{Auth, RestClient};
+use crate::rest::client::{Auth, RequestOptions, RestClient};
 use crate::rest::error::RestError;
 
 /// `UserSettingsUpdateRequest.custom_status` (`CustomStatusPayload`). The
@@ -96,8 +97,8 @@ pub struct MuteConfig {
     pub selected_time_window: i64,
 }
 
-/// `ChannelOverrideSchema`: `collapsed`, `message_notifications` and `muted` are required by the server
-/// (HTTP 400 `INVALID_FORM_BODY` otherwise); callers always set them.
+/// `ChannelOverrideSchema` requires `collapsed`, `message_notifications`, and `muted`.
+/// Flags are omitted so the server retains the existing bits for each channel.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ChannelOverride {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -109,6 +110,9 @@ pub struct ChannelOverride {
     pub muted: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mute_config: Option<Option<MuteConfig>>,
+    /// 0 all, 1 mentions only, 2 none, 3 inherit. `Some(None)` sends null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread_badges: Option<Option<u8>>,
 }
 
 /// Subset of `UserGuildSettingsUpdateRequest`.
@@ -127,7 +131,7 @@ pub struct GuildSettingsPatch {
     pub suppress_roles: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hide_muted_channels: Option<bool>,
-    /// Channel ID to override; `Some(None)` sends `null` (clears all).
+    /// Replacement map for visible overrides; `Some(None)` clears visible overrides.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_overrides: Option<Option<BTreeMap<String, ChannelOverride>>>,
 }
@@ -199,6 +203,27 @@ impl RestClient {
         self.patch_guild_settings("/users/@me/guilds/@me/settings", patch).await
     }
 
+    /// Test probe: use the full channel_threads view for snapshots and restoration.
+    #[doc(hidden)]
+    pub async fn probe_notification_overrides(
+        &self,
+        guild: Option<crate::state::Snowflake>,
+        overrides: Option<Value>,
+    ) -> Result<Value, RestError> {
+        let guild = guild.map_or_else(|| "@me".to_owned(), |id| id.to_string());
+        let path = format!("/users/@me/guilds/{guild}/settings");
+        let body = match overrides {
+            Some(value) => serde_json::json!({"channel_overrides": value}),
+            None => serde_json::json!({}),
+        };
+        let options = RequestOptions {
+            timeout: Some(Duration::from_secs(8)),
+            rate_limit_retries: Some(0),
+            ..RequestOptions::default()
+        };
+        self.request_with(Method::PATCH, &path, &[], Some(&body), Auth::Required, options).await
+    }
+
     async fn patch_guild_settings(&self, path: &str, patch: &GuildSettingsPatch) -> Result<Value, RestError> {
         if let Some(Some(overrides)) = &patch.channel_overrides {
             for id in overrides.keys() {
@@ -206,7 +231,12 @@ impl RestClient {
             }
         }
         let body = to_body(patch)?;
-        self.request(Method::PATCH, path, &[], Some(&body), Auth::Required).await
+        // The gateway omits hidden forum overrides. Let the server preserve them on replacement.
+        let options = RequestOptions {
+            omit_channel_threads: patch.channel_overrides.is_some(),
+            ..RequestOptions::default()
+        };
+        self.request_with(Method::PATCH, path, &[], Some(&body), Auth::Required, options).await
     }
 }
 
@@ -217,6 +247,24 @@ fn to_body(patch: &impl Serialize) -> Result<Value, RestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_override_serializes_unread_badges_without_flags() {
+        let mut channel = ChannelOverride {
+            collapsed: Some(false),
+            muted: Some(true),
+            message_notifications: Some(3),
+            ..Default::default()
+        };
+        let base = serde_json::json!({"collapsed": false, "muted": true, "message_notifications": 3});
+        assert_eq!(to_body(&channel).unwrap(), base);
+        for (badges, expected) in [(None, Value::Null), (Some(0), Value::from(0))] {
+            channel.unread_badges = Some(badges);
+            let mut body = base.clone();
+            body["unread_badges"] = expected;
+            assert_eq!(to_body(&channel).unwrap(), body);
+        }
+    }
 
     #[test]
     fn user_settings_patch_serializes_and_validates_trusted_domains() {

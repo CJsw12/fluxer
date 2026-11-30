@@ -224,6 +224,7 @@ async fn settings_routes() {
         })
     );
     assert_eq!(reqs[1].json(), json!({ "custom_status": null }));
+    assert_eq!(reqs[2].header("x-fluxer-features"), Some("view_channel_members_permission"));
     assert_eq!(
         reqs[2].json(),
         json!({
@@ -234,6 +235,7 @@ async fn settings_routes() {
         })
     );
     assert_eq!(reqs[3].json(), json!({ "muted": false }));
+    assert_eq!(reqs[3].header("x-fluxer-features"), Some("view_channel_members_permission,channel_threads"));
 
     let bad = UserSettingsPatch { guild_positions: Some(vec!["nope".into()]), ..UserSettingsPatch::default() };
     assert!(matches!(client.update_user_settings(&bad).await, Err(RestError::InvalidArgument(_))));
@@ -242,6 +244,32 @@ async fn settings_routes() {
         Err(RestError::InvalidArgument(_))
     ));
     assert_eq!(fixture.requests().len(), 4);
+}
+
+#[tokio::test]
+async fn override_patch_uses_the_visible_view_for_edits_and_full_view_for_snapshots() {
+    let fixture = Fixture::start(ok_fixture()).await;
+    let client = authed(&fixture).await;
+    let patch = GuildSettingsPatch { channel_overrides: Some(None), ..Default::default() };
+    client.update_guild_settings(GUILD, &patch).await.unwrap();
+    client.update_dm_settings(&patch).await.unwrap();
+    let guild = crate::state::Snowflake::parse(GUILD).unwrap();
+    client.probe_notification_overrides(Some(guild), None).await.unwrap();
+    let overrides = json!({CHANNEL: {"muted": true, "unread_badges": 0, "flags": 16384}});
+    client.probe_notification_overrides(Some(guild), Some(overrides.clone())).await.unwrap();
+
+    let requests = fixture.requests();
+    assert_eq!(requests.len(), 4);
+    for req in &requests[..2] {
+        assert_eq!(req.header("x-fluxer-features"), Some("view_channel_members_permission"));
+        assert_eq!(req.json(), json!({ "channel_overrides": null }));
+    }
+    for req in &requests[2..] {
+        assert_eq!(req.target, format!("/api/v1/users/@me/guilds/{GUILD}/settings"));
+        assert_eq!(req.header("x-fluxer-features"), Some("view_channel_members_permission,channel_threads"));
+    }
+    assert_eq!(requests[2].json(), json!({}));
+    assert_eq!(requests[3].json(), json!({"channel_overrides": overrides}));
 }
 
 #[tokio::test]

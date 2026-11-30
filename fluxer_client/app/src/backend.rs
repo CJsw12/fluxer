@@ -231,6 +231,7 @@ pub struct Backend {
     note_seq: Arc<AtomicU64>,
     settings_seq: Arc<AtomicU64>,
     guild_settings_seq: Arc<Mutex<BTreeMap<Option<Snowflake>, u64>>>,
+    channel_override_writes: Arc<Mutex<BTreeMap<Option<Snowflake>, settings::ChannelOverrideWrites>>>,
     /// Per-channel monotonic counter so stale `load_page` replies never overwrite a newer jump/reload.
     history_seq: Arc<Mutex<BTreeMap<Snowflake, u64>>>,
     /// Per-channel monotonic counter so stale group DM rename replies never overwrite a newer edit.
@@ -389,6 +390,7 @@ impl Backend {
             note_seq: Arc::new(AtomicU64::new(0)),
             settings_seq: Arc::new(AtomicU64::new(0)),
             guild_settings_seq: Arc::default(),
+            channel_override_writes: Arc::default(),
             history_seq: Arc::default(),
             rename_group_dm_seq: Arc::default(),
             reply_target_requests: Arc::default(),

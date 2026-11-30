@@ -126,19 +126,35 @@ describe('thread user settings', () => {
 			await patchSettings(
 				s.account,
 				s.guildId,
-				{channel_overrides: {[s.channelId]: override(), [forumId]: override({muted: true})}},
+				{
+					channel_overrides: {
+						[s.channelId]: override({unread_badges: 0, flags: ChannelOverrideFlags.NEW_FORUM_THREADS_ON}),
+						[forumId]: override({muted: true, unread_badges: 2, flags: ChannelOverrideFlags.NEW_FORUM_THREADS_OFF}),
+					},
+				},
 				true,
 			);
 			const control = await patchSettings(
 				s.account,
 				s.guildId,
-				{channel_overrides: {[s.channelId]: override({collapsed: true})}},
+				{channel_overrides: {[s.channelId]: override({collapsed: true, unread_badges: 0})}},
 				false,
 			);
 			expect(Object.keys(control.channel_overrides ?? {})).toEqual([s.channelId]);
 			const viewer = await patchSettings(s.account, s.guildId, {muted: true}, true);
-			expect(viewer.channel_overrides?.[forumId]?.muted).toBe(true);
-			expect(viewer.channel_overrides?.[s.channelId]?.collapsed).toBe(true);
+			expect(viewer.channel_overrides?.[forumId]).toMatchObject({
+				muted: true,
+				unread_badges: 2,
+				flags: ChannelOverrideFlags.NEW_FORUM_THREADS_OFF,
+			});
+			expect(viewer.channel_overrides?.[s.channelId]).toMatchObject({
+				collapsed: true,
+				unread_badges: 0,
+				flags: ChannelOverrideFlags.NEW_FORUM_THREADS_ON,
+			});
+			await patchSettings(s.account, s.guildId, {channel_overrides: null}, false);
+			const afterClear = await patchSettings(s.account, s.guildId, {muted: false}, true);
+			expect(afterClear.channel_overrides).toEqual({[forumId]: viewer.channel_overrides?.[forumId]});
 		});
 	});
 });

@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
+use fluxer_client_core::state::ChannelKind;
 use serde_json::{Value, json};
 
 use gpui_kit::component::WindowExt as _;
@@ -25,6 +26,7 @@ pub(crate) struct ProbeLog {
     pub(crate) gateway_readies: u32,
     pub(crate) notifications: VecDeque<Value>,
     danger_rest: Option<tokio::sync::oneshot::Receiver<Result<Value, fluxer_client_core::rest::RestError>>>,
+    notification_rest: Option<tokio::sync::oneshot::Receiver<Result<Value, fluxer_client_core::rest::RestError>>>,
 }
 
 impl ProbeLog {
@@ -70,18 +72,41 @@ impl ClientView {
                 self.probe.danger_rest = self.backend.start_danger_probe(guild, action, original);
                 json!({"ok": self.probe.danger_rest.is_some()})
             }
-            "danger_rest_result" => {
+            "notification_rest" => {
+                if self.probe.notification_rest.is_some() {
+                    return json!({"ok": false, "error": "notification REST result pending"});
+                }
+                let (Some(guild), Some(action)) = (
+                    args.get("guild").and_then(Value::as_str).and_then(Snowflake::parse),
+                    args.get("action").and_then(Value::as_str),
+                ) else {
+                    return json!({"ok": false, "error": "guild and action required"});
+                };
+                self.probe.notification_rest =
+                    self.backend.start_notification_probe(guild, action, args.get("overrides").cloned());
+                json!({"ok": self.probe.notification_rest.is_some()})
+            }
+            "notification_write_pending" => {
+                let guild = args.get("guild").and_then(Value::as_str).and_then(Snowflake::parse);
+                json!({"ok": true, "pending": self.backend.channel_override_write_pending(guild)})
+            }
+            "danger_rest_result" | "notification_rest_result" => {
                 use tokio::sync::oneshot::error::TryRecvError;
-                let Some(rx) = &mut self.probe.danger_rest else {
-                    return json!({"ok": false, "error": "no danger REST request"});
+                let slot = if cmd == "danger_rest_result" {
+                    &mut self.probe.danger_rest
+                } else {
+                    &mut self.probe.notification_rest
+                };
+                let Some(rx) = slot else {
+                    return json!({"ok": false, "error": "no REST request"});
                 };
                 let result = match rx.try_recv() {
                     Ok(Ok(value)) => json!({"ok": true, "value": value}),
                     Ok(Err(err)) => json!({"ok": false, "error": err.to_string()}),
                     Err(TryRecvError::Empty) => return json!({"ok": true, "pending": true}),
-                    Err(TryRecvError::Closed) => json!({"ok": false, "error": "danger REST request failed"}),
+                    Err(TryRecvError::Closed) => json!({"ok": false, "error": "REST request failed"}),
                 };
-                self.probe.danger_rest = None;
+                *slot = None;
                 result
             }
             "state" => {
@@ -89,6 +114,17 @@ impl ClientView {
                 // Alert dialogs (delete / pin confirm) live in the gpui-kit Root, outside `Overlay`.
                 state["dialog_open"] = json!(window.has_active_dialog(cx));
                 state
+            }
+            "mute_dm_15m" => {
+                let Some(channel) = args.get("channel_id").and_then(Value::as_str).and_then(Snowflake::parse) else {
+                    return json!({"ok": false, "error": "DM channel_id required"});
+                };
+                let is_dm = self.backend.state().channels.get(&channel).is_some_and(|c| c.kind == ChannelKind::Dm);
+                if self.selected_channel != Some(channel) || !is_dm {
+                    return json!({"ok": false, "error": "requested DM is not open"});
+                }
+                self.backend.set_channel_muted_until(None, channel, Some(900_000));
+                json!({"ok": true})
             }
             "set_text" => {
                 let Some(text) = args.get("text").and_then(Value::as_str) else {

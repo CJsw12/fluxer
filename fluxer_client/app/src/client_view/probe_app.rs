@@ -106,6 +106,27 @@ impl ClientView {
                 }
                 json!({"ok": true})
             }
+            "window_minimize" => {
+                // Same path as the close button with the tray active (`main.rs` close handler).
+                window.minimize_window();
+                json!({"ok": true})
+            }
+            "window_show" => {
+                // Same call as `TrayAction::ShowWindow` in `tray.rs`.
+                window.activate_window();
+                json!({"ok": true, "window_active": window.is_window_active()})
+            }
+            "autostart" => {
+                // The settings switch path (`AutostartChanged`) with OS integration forced on for this call only:
+                // the measured client runs with `--no-os-integration`, which turns the registry write into a no-op.
+                let Some(on) = args.get("on").and_then(Value::as_bool) else {
+                    return json!({"ok": false, "error": "on missing"});
+                };
+                crate::platform::set_os_integration_enabled(true);
+                self.apply_settings_effect(crate::settings_model::SettingsEffect::AutostartChanged(on), window, cx);
+                crate::platform::set_os_integration_enabled(false);
+                json!({"ok": true, "pref": self.prefs.data.autostart, "error": self.error.as_ref().map(ToString::to_string)})
+            }
             "reconnect" => {
                 let ok = self.backend.force_gateway_reconnect();
                 json!({"ok": ok, "error": (!ok).then_some("no gateway")})
@@ -230,10 +251,24 @@ impl ClientView {
                 "channel_id": self.voice.channel_id.map(|c| c.0.to_string()),
                 "self_mute": self.voice.self_mute,
                 "self_deaf": self.voice.self_deaf,
+                "active_speakers": self.voice.active_speakers.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
+                "audio_levels": self.voice.audio_levels.iter().map(|(u, l)| (u.0.to_string(), json!(l))).collect::<serde_json::Map<_, _>>(),
+                "published": self.voice.published_tracks.iter().map(track_json).collect::<Vec<_>>(),
+                "subscribed": self.voice.subscribed_tracks.iter().map(track_json).collect::<Vec<_>>(),
             },
             "voice_input_device": self.prefs.data.voice_input_device,
             "voice_output_device": self.prefs.data.voice_output_device,
-            "notifications": self.probe.notifications.iter().cloned().collect::<Vec<_>>(),
+            "notifications": self.probe.notifications.iter().cloned().map(with_os_result).collect::<Vec<_>>(),
+            "audio_devices": {
+                "input": self.audio_devices.input_devices,
+                "output": self.audio_devices.output_devices,
+            },
+            "tray": {
+                "active": crate::tray::is_active(),
+                "close_to_tray": crate::tray::close_to_tray(),
+                "quitting": crate::tray::is_quitting(),
+                "intercepts_close": crate::tray::should_intercept_close(),
+            },
             "guilds": guilds,
             "dms": dms,
             "friends": friends,
@@ -243,6 +278,30 @@ impl ClientView {
             "overlay_info": overlay_info(&self.overlay, cx),
         })
     }
+}
+
+/// A notification record plus the OS `show()` outcome (`os_ok`: `null` until the toast thread ran).
+fn with_os_result(mut record: Value) -> Value {
+    let title = record.get("title").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let body = record.get("body").and_then(Value::as_str).unwrap_or_default().to_owned();
+    #[cfg(not(test))]
+    let result = crate::notify::os::toast_result(&title, &body);
+    // The OS toaster is not compiled into tests.
+    #[cfg(test)]
+    let result: Option<(bool, Option<String>)> = None;
+    if let Some(map) = record.as_object_mut() {
+        #[cfg(not(test))]
+        let (ok, error) = (result.as_ref().map(|r| r.ok), result.and_then(|r| r.error));
+        #[cfg(test)]
+        let (ok, error) = (result.as_ref().map(|r| r.0), result.and_then(|r| r.1));
+        map.insert("os_ok".to_owned(), ok.map_or(Value::Null, |ok| json!(ok)));
+        map.insert("os_error".to_owned(), error.map_or(Value::Null, Value::from));
+    }
+    record
+}
+
+fn track_json(key: &crate::backend::voice::TrackSubscriptionKey) -> Value {
+    json!({"identity": key.participant_identity, "track_sid": key.track_sid, "source": format!("{:?}", key.source)})
 }
 
 /// Per-modal facts the scenarios judge (invite code, submit progress and errors).

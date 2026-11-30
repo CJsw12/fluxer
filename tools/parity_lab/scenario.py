@@ -650,6 +650,284 @@ def sc_group_dm(ctx: Ctx) -> str:
     raise Skip("생성 대화상자 열림 확인까지 PASS, 생성은 3인째 시험 계정이 없어 SKIP(수신자 제거·나가기는 T3)")
 
 
+# ------------------------------------------------------------------------- core3: OS toast, voice sound, devices, tray
+
+
+def fullscreen_shot(ctx: Ctx, name: str) -> str:
+    """Whole virtual desktop (the OS toast lives outside the client window); kept under target/parity-tmp only."""
+    from PIL import ImageGrab
+
+    path = ctx.out / f"{ctx.current}_{name}.png"
+    ImageGrab.grab(all_screens=True).save(path)
+    ctx.evidence.setdefault("shots", []).append(path.name)
+    return path.name
+
+
+def user_id(ctx: Ctx, username: str) -> str:
+    r = ctx.rest.get(f"/guilds/{p.guild_id()}/members?limit=100")
+    if r.ok and isinstance(r.json, list):
+        for m in r.json:
+            if m.get("user", {}).get("username") == username:
+                return m["user"]["id"]
+    raise Skip(f"{username} user id not found via REST")
+
+
+def official_tone(*args: str) -> dict:
+    r = subprocess.run(
+        ["node", str(HERE / "voice_tone.mjs"), "--attach", "9334", *args],
+        capture_output=True, text=True, encoding="utf-8", timeout=200,
+    )
+    line = (r.stdout.strip().splitlines() or ["{}"])[-1]
+    try:
+        return json.loads(line)
+    except json.JSONDecodeError:
+        return {"error": (r.stderr or r.stdout)[-300:]}
+
+
+def os_toast_added_time() -> int:
+    """Windows stamps `LastNotificationAddedTime` under the AUMID's notification settings when a toast reaches the OS."""
+    r = subprocess.run(
+        ["reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Fluxer.Client.Rust", "/v", "LastNotificationAddedTime"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    for ln in r.stdout.splitlines():
+        if "REG_QWORD" in ln:
+            return int(ln.split("REG_QWORD")[1].strip(), 16)
+    return 0
+
+
+def sc_toast_os(ctx: Ctx) -> str:
+    """16. Mention while the window counts as inactive: notify-rust `show()` succeeds (`os_ok`) and a whole-desktop capture is kept for the visual check."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    t1 = ctx.tester1_id
+    stamp0 = os_toast_added_time()
+    try:
+        p.focus(False)
+        mk = marker("toastos")
+        tester2_post(ctx, TEXT_CHANNEL, f"<@{t1}> {mk} OS 토스트")
+
+        def rec() -> dict | None:
+            n = next((n for n in p.state()["notifications"] if mk in n["body"]), None)
+            return n if n and n.get("os_ok") is not None else None
+
+        n = p.wait(rec, 12, 0.2)
+        must(n, "no notification record with an OS show() result")
+        shot = fullscreen_shot(ctx, "desktop")
+        time.sleep(1.2)
+        fullscreen_shot(ctx, "desktop2")
+        must(n["outcome"] == "Toast", f"outcome is {n['outcome']}, expected Toast")
+        must(n["os_ok"] is True, f"notify-rust show() failed: {n.get('os_error')}")
+        stamp1 = p.wait(lambda: (t := os_toast_added_time()) > stamp0 and t, 5, 0.3)
+        must(stamp1, "Windows did not record a new notification for Fluxer.Client.Rust (LastNotificationAddedTime unchanged)")
+    finally:
+        p.focus(None)
+    ctx.evidence["state"] = ["notifications[].os_ok", "notifications[].os_error"]
+    ctx.notes.append("os_ok=알림 API 호출 성공. OS 측 증거=AUMID 알림 설정 키 LastNotificationAddedTime 갱신. 배너 육안은 desktop*.png(포커스 지원·방해 금지면 배너 없이 알림 센터로 감)")
+    return f"토스트 outcome=Toast, notify-rust show() 성공(os_ok=true), Windows 알림 기록(LastNotificationAddedTime) 갱신, 전체 화면 캡처 {shot}"
+
+
+def window_handle():
+    import csv
+    import ctypes
+    import io
+    from ctypes import wintypes
+
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq fluxer_client.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    pids = {int(r[1]) for r in csv.reader(io.StringIO(out)) if len(r) > 1 and r[0].lower() == "fluxer_client.exe"}
+    user32 = ctypes.windll.user32
+    found: list[int] = []
+    cb_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def enum(hwnd: int, _: int) -> bool:
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids and user32.GetWindowTextLengthW(hwnd) > 0 and not user32.GetWindow(hwnd, 4):
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(cb_type(enum), 0)
+    if not found:
+        raise AssertionError("fluxer_client window not found")
+    return found[0], user32
+
+
+def run_value(name: str = "Fluxer.Client.Rust") -> str | None:
+    r = subprocess.run(
+        ["reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", name],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if r.returncode != 0:
+        return None
+    return next((ln.split("REG_SZ", 1)[1].strip() for ln in r.stdout.splitlines() if "REG_SZ" in ln), "")
+
+
+def sc_tray(ctx: Ctx) -> str:
+    """17. Tray is installed, the close button minimizes instead of quitting, the tray `ShowWindow` call restores, and the autostart switch writes/removes the HKCU Run value."""
+    s = p.state()
+    tray = s["tray"]
+    must(tray["active"], "tray icon is not installed (tray.active=false; see client.log 'could not install the system tray icon')")
+    must(tray["close_to_tray"] and tray["intercepts_close"], f"close does not go to the tray: {tray}")
+    hwnd, user32 = window_handle()
+    detail = [f"트레이 설치됨(active), 닫기 가로채기={tray['intercepts_close']}"]
+    # Close button path: WM_CLOSE == CloseMainWindow -> on_window_should_close -> minimize.
+    must(not user32.IsIconic(hwnd), "window is already minimized before the test")
+    user32.PostMessageW(hwnd, 0x0010, 0, 0)
+    gone = p.wait(lambda: user32.IsIconic(hwnd), 5, 0.2)
+    must(gone, "close (WM_CLOSE) did not minimize the window")
+    must(p.state().get("ok"), "client stopped answering after close")
+    detail.append("닫기(WM_CLOSE) → 최소화·프로세스 유지")
+    r = p.app("window_show")
+    must(r.get("ok"), f"window_show failed: {r}")
+    shown = p.wait(lambda: not user32.IsIconic(hwnd), 5, 0.2)
+    must(shown, "tray ShowWindow (activate_window) did not restore the minimized window")
+    detail.append("트레이 ShowWindow 호출 → 창 복원")
+    p.app("window_minimize")
+    must(p.wait(lambda: user32.IsIconic(hwnd), 5, 0.2), "window_minimize did not minimize")
+    p.app("window_show")
+    must(p.wait(lambda: not user32.IsIconic(hwnd), 5, 0.2), "restore after window_minimize failed")
+    ctx.shot("restored")
+    # Autostart: the original state is restored at the end either way.
+    original = run_value()
+    try:
+        r = p.app("autostart", on=True)
+        must(r.get("ok") and not r.get("error"), f"autostart on failed: {r}")
+        val = run_value()
+        must(val and "--autostart" in val, f"HKCU Run value not created: {val!r}")
+        detail.append("자동 시작 ON → HKCU Run 값 생성(--autostart)")
+        r = p.app("autostart", on=False)
+        must(r.get("ok") and not r.get("error"), f"autostart off failed: {r}")
+        must(run_value() is None, "HKCU Run value was not removed")
+        detail.append("OFF → Run 값 삭제")
+    finally:
+        p.app("autostart", on=original is not None)
+    ctx.evidence["state"] = ["tray", "autostart"]
+    ctx.notes.append("측정 클라이언트는 --no-os-integration이라 자동 시작 스위치는 probe `autostart`가 통합을 잠시 켜 같은 경로를 실행. 트레이 아이콘 표시는 tray.active(생성 성공)로 판정")
+    return "; ".join(detail)
+
+
+def sc_voice_audio(ctx: Ctx) -> str:
+    """18. Both accounts in the voice channel: tracks are published/subscribed and a quiet test tone from tester2 raises Rust's received audio level."""
+    vid, gid = p.channel_id(VOICE_CHANNEL), p.guild_id()
+    t1, t2 = ctx.tester1_id, user_id(ctx, "tester2")
+    muted_before = p.state()["voice"]["self_mute"]
+    mute_flx = "app.user-area.user-area-inner.control-button.mute"
+    toggled = False
+    detail: list[str] = []
+    try:
+        if muted_before:
+            p.click(mute_flx)
+            toggled = bool(p.wait(lambda: not p.state()["voice"]["self_mute"], 3))
+            must(toggled, "could not unmute the microphone")
+        p.link(f"fluxer://scene/voice/{gid}/{vid}")
+        must(p.wait(lambda: p.state()["voice"]["state"] == "Connected", 25, 0.5), "Rust did not connect to voice")
+        j = official_tone("join", "--guild", gid, "--channel", vid)
+        must(j.get("in_voice"), f"official app did not join voice: {j}")
+
+        def tracks() -> dict | None:
+            v = p.state()["voice"]
+            sub = [t for t in v["subscribed"] if t2 in t["identity"]]
+            pub = [t for t in v["published"] if t1 in t["identity"] or t["source"].startswith("Mic")]
+            return {"sub": sub, "pub": pub, "v": v} if sub else None
+
+        tr = p.wait(tracks, 25, 0.5)
+        must(tr, f"Rust has no subscribed track from tester2 ({p.state()['voice']['subscribed']})")
+        detail.append(f"Rust 구독 트랙 {len(tr['sub'])}개({tr['sub'][0]['source']}), 발행 트랙 {len(tr['pub'])}개")
+        must(tr["pub"], f"Rust published no microphone track ({tr['v']['published']})")
+        lv = official_tone("levels")
+        live = [x for x in lv.get("levels", []) if x.get("live")]
+        must(live, f"official app received no live audio track from Rust ({lv})")
+        detail.append(f"공식 앱 수신 live 오디오 {len(live)}개(rms={max(x['rms'] for x in live):.4f}, Rust 마이크 입력 레벨)")
+        official_tone("tone", "--gain", "0.03")
+        peak, speakers = 0, False
+        end = time.monotonic() + 7
+        while time.monotonic() < end:
+            v = p.state()["voice"]
+            peak = max(peak, v["audio_levels"].get(t2, 0))
+            speakers = speakers or t2 in v["active_speakers"]
+            if peak > 0 and speakers:
+                break
+            time.sleep(0.25)
+        official_tone("tone", "--gain", "0")
+        must(speakers and peak > 0, f"tester2 tone not seen on Rust (active={speakers}, peak={peak})")
+        detail.append(f"tester2 테스트 톤 → Rust active_speakers 포함, audio_level 최대 {peak}/1000")
+        ctx.shot("voice")
+    finally:
+        try:
+            official_tone("tone", "--gain", "0")
+            official_tone("leave")
+            subprocess.run(
+                ["node", str(HERE / "voice_official.mjs"), "--attach", "9334", "restore", "--guild", gid, "--channel", p.channel_id("markdown")],
+                capture_output=True, text=True, timeout=60,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        p.link("fluxer://scene/voice-leave")
+        p.wait(lambda: p.state()["voice"]["state"] == "Disconnected", 10)
+        if toggled:
+            p.click(mute_flx)
+    ctx.evidence["state"] = ["voice.subscribed", "voice.published", "voice.active_speakers", "voice.audio_levels"]
+    ctx.notes.append("tester2 마이크는 getUserMedia를 오실레이터(440Hz, gain 0.03)로 바꿔 대체. Rust 쪽은 실제 마이크라 레벨은 방 소음에 의존")
+    return "; ".join(detail)
+
+
+def pick_device(flx: str, steps: int, up: bool = False) -> None:
+    """Opens a settings device dropdown and moves `steps` entries from the highlighted one, then confirms."""
+    p.click(flx)
+    time.sleep(0.5)
+    for _ in range(steps):
+        p.key("up" if up else "down")
+        time.sleep(0.15)
+    p.key("enter")
+    time.sleep(0.6)
+
+
+def sc_audio_device(ctx: Ctx) -> str:
+    """19. Voice settings list the OS devices; picking an input and an output device updates the saved choice (also while connected to voice), then System default is restored."""
+    gid, vid = p.guild_id(), p.channel_id(VOICE_CHANNEL)
+    in_flx = "user.voice-tab.select.input-device-change"
+    out_flx = "user.voice-tab.select.update"
+    detail: list[str] = []
+    orig_in, orig_out = p.state()["voice_input_device"], p.state()["voice_output_device"]
+    must(orig_in is None and orig_out is None, f"expected System default at start, got {orig_in!r}/{orig_out!r}")
+    try:
+        time.sleep(4)  # a rejoin right after another scenario's leave can be refused by the voice server
+        p.link(f"fluxer://scene/voice/{gid}/{vid}")
+        must(p.wait(lambda: p.state()["voice"]["state"] == "Connected", 35, 0.5), "Rust did not connect to voice")
+        p.link("fluxer://scene/settings/voice")
+        time.sleep(1.2)
+        devs = p.state()["audio_devices"]
+        must(devs["input"] and devs["output"], f"no OS audio devices listed: {devs}")
+        detail.append(f"장치 목록 입력 {len(devs['input'])}·출력 {len(devs['output'])}개")
+        pick_device(in_flx, 1)
+        must(p.state()["voice_input_device"] == devs["input"][0], f"input device not saved: {p.state()['voice_input_device']!r}")
+        detail.append("입력 장치 선택 → 저장")
+        out_index = len(devs["output"])  # the last entry, away from the default entry
+        pick_device(out_flx, out_index)
+        must(p.state()["voice_output_device"] == devs["output"][-1], f"output device not saved: {p.state()['voice_output_device']!r}")
+        detail.append("출력 장치 선택 → 저장")
+        ctx.shot("selected")
+        time.sleep(1.5)
+        must(p.state()["voice"]["state"] == "Connected", "voice dropped after the device change")
+        detail.append("연결 중 변경 후 음성 유지(Connected)")
+    finally:
+        p.link("fluxer://scene/settings/voice")
+        time.sleep(1.0)
+        s = p.state()
+        if s["voice_input_device"] is not None:
+            pick_device(in_flx, 1, up=True)
+        if s["voice_output_device"] is not None:
+            pick_device(out_flx, len(s["audio_devices"]["output"]), up=True)
+        p.link("fluxer://scene/close-overlays")
+        p.link("fluxer://scene/voice-leave")
+        p.wait(lambda: p.state()["voice"]["state"] == "Disconnected", 10)
+    after = p.state()
+    must(after["voice_input_device"] is None and after["voice_output_device"] is None, f"System default not restored: {after['voice_input_device']!r}/{after['voice_output_device']!r}")
+    detail.append("System default 복원")
+    ctx.evidence["state"] = ["audio_devices", "voice_input_device", "voice_output_device"]
+    ctx.notes.append("마이크 테스트 미터는 실레벨이 아니라 입력 볼륨 값(voice_video.rs meter_fill): 실레벨 연결은 voice_worker 이벤트 신설이 필요해 parked")
+    return "; ".join(detail)
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "message": (sc_message, "메시지 전송(한글)·tester2 실시간 수신"),
     "reaction": (sc_reaction, "반응 pill 표시·토글"),
@@ -668,6 +946,10 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "channel-permissions-view": (sc_channel_permissions_view, "채널 권한 탭 열림·overwrite 일치(보기만)"),
     "friends-view": (sc_friends_view, "친구 화면 탭·관계 목록 일치(요청 없음)"),
     "group-dm": (sc_group_dm, "그룹 DM 생성 대화상자 열림(생성은 SKIP)"),
+    "toast-os": (sc_toast_os, "OS 토스트 show() 성공·전체 화면 캡처"),
+    "tray": (sc_tray, "트레이 설치·닫기→최소화·복원·자동 시작 Run 값"),
+    "voice-audio": (sc_voice_audio, "음성 송수신 트랙·tester2 테스트 톤 레벨"),
+    "audio-device": (sc_audio_device, "오디오 장치 목록·입출력 선택 저장·복원"),
 }
 
 

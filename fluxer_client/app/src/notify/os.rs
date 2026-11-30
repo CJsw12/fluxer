@@ -37,6 +37,34 @@ impl OsToaster {
     }
 }
 
+/// How many OS toast results the measurement mode keeps.
+const TOAST_RESULT_LOG: usize = 16;
+
+/// Outcome of one `notify_rust` `show()` call (measurement mode reads it through the probe).
+#[derive(Debug, Clone)]
+pub struct ToastResult {
+    pub title: String,
+    pub body: String,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+static TOAST_RESULTS: Mutex<Vec<ToastResult>> = Mutex::new(Vec::new());
+
+fn record_toast_result(result: ToastResult) {
+    let mut log = TOAST_RESULTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if log.len() == TOAST_RESULT_LOG {
+        log.remove(0);
+    }
+    log.push(result);
+}
+
+/// The recorded `show()` outcome for the toast with this title and body, if it ran already.
+pub fn toast_result(title: &str, body: &str) -> Option<ToastResult> {
+    let log = TOAST_RESULTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    log.iter().rev().find(|r| r.title == title && r.body == body).cloned()
+}
+
 /// Frees a toast slot when its thread ends.
 struct Slot(Arc<AtomicUsize>);
 
@@ -67,8 +95,17 @@ impl Toaster for OsToaster {
             notification.app_id(crate::platform::APP_USER_MODEL_ID);
             let shown = notification.summary(&toast.title).body(&toast.body).show();
             let handle = match shown {
-                Ok(handle) => handle,
+                Ok(handle) => {
+                    record_toast_result(ToastResult { title: toast.title.clone(), body: toast.body.clone(), ok: true, error: None });
+                    handle
+                }
                 Err(err) => {
+                    record_toast_result(ToastResult {
+                        title: toast.title.clone(),
+                        body: toast.body.clone(),
+                        ok: false,
+                        error: Some(err.to_string()),
+                    });
                     tracing::warn!(%err, "could not show the notification");
                     return;
                 }

@@ -296,8 +296,9 @@
         },
         {
           "name": "데스크톱 토스트",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "core3 toast-os: notify-rust show() 성공 + Windows AUMID 알림 기록(LastNotificationAddedTime) 갱신. 배너 육안 캡처는 이 PC의 알림 설정 때문에 확인하지 못했다."
         },
         {
           "name": "알림 소리",
@@ -552,13 +553,15 @@
         },
         {
           "name": "시작 메뉴·AUMID",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "core3: Get-StartApps에 Fluxer Client(Fluxer.Client.Rust)가 등록돼 있고 토스트 알림 기록이 이 AUMID로 남는다."
         },
         {
           "name": "트레이·자동 시작",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "core3 tray: 트레이 설치(active), 닫기→최소화, ShowWindow 복원, 자동 시작 스위치 경로로 HKCU Run 값 생성·삭제를 확인했다."
         },
         {
           "name": "파일 로그",
@@ -594,7 +597,8 @@
         {
           "name": "오디오 장치·볼륨",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "core3 audio-device: 장치 목록·입출력 선택 저장·연결 중 변경·복원 확인, voice-audio: 송수신 트랙·tester2 테스트 톤 수신 레벨 확인. 마이크 테스트 미터는 실레벨이 아니라 입력 볼륨 값이고 볼륨 슬라이더 실측은 남았다."
         },
         {
           "name": "음성 UI",

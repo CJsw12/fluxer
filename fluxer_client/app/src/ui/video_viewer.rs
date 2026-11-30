@@ -55,18 +55,25 @@ pub(crate) struct StreamPreviewTarget {
     connection: String,
     track: Option<TrackSubscriptionKey>,
     watching: bool,
+    /// The current user's own stream: the card shows a disabled "You're streaming!" button
+    /// (`StreamWatchHoverPopout.tsx` `isOwnLocalStream`).
+    own: bool,
     backend: crate::backend::Backend,
 }
 
+impl StreamPreviewTarget {
+    #[cfg(test)]
+    pub(crate) fn is_own(&self) -> bool {
+        self.own
+    }
+}
+
 /// The preview target of `member`, or `None` when the stream is not previewable
-/// (not streaming, own stream, or no CONNECT permission).
+/// (not streaming or no CONNECT permission). The own stream is included, as in the official card.
 pub(crate) fn stream_preview_target(view: &ClientView, member: &ChannelVoiceMember) -> Option<StreamPreviewTarget> {
     let connection = member.connection_id.clone()?;
+    let own = view.user.as_ref().is_some_and(|user| user.id == member.user_id);
     if !member.self_stream
-        || view
-            .user
-            .as_ref()
-            .is_some_and(|user| user.id == member.user_id)
         || member.guild_id.is_some_and(|_| {
             view.backend.state().channel_permissions(member.channel_id)
                 & fluxer_client_core::state::bits::CONNECT
@@ -93,6 +100,7 @@ pub(crate) fn stream_preview_target(view: &ClientView, member: &ChannelVoiceMemb
         connection,
         track,
         watching,
+        own,
         backend: view.backend.clone(),
     })
 }
@@ -107,7 +115,7 @@ pub(crate) fn new_stream_preview_card(
     close_on_watch: bool,
     app: &mut App,
 ) -> Entity<StreamPreviewCard> {
-    let StreamPreviewTarget { guild, channel, connection, track, watching, backend } = target;
+    let StreamPreviewTarget { guild, channel, connection, track, watching, own, backend } = target;
     // A preview younger than 60 s is reused instead of another REST fetch and JPEG decode.
     let cached = super::stream_preview_cache::cached_preview(&connection);
     let result = cached.is_none().then(|| backend.fetch_stream_preview(guild, channel, connection.clone()));
@@ -137,6 +145,7 @@ pub(crate) fn new_stream_preview_card(
             view,
             track,
             watching,
+            own,
             image: cached,
             loading,
             bounds,
@@ -152,7 +161,8 @@ pub(crate) fn stream_preview_tooltip(
     theme: &Theme,
     cx: &Context<ClientView>,
 ) -> Option<impl Fn(&mut Window, &mut App) -> AnyView + 'static> {
-    let target = stream_preview_target(view, member)?;
+    // The stage tile tooltip keeps hiding the own stream; only the sidebar hover card shows it.
+    let target = stream_preview_target(view, member).filter(|target| !target.own)?;
     let view = cx.entity().downgrade();
     let theme = *theme;
     Some(move |_: &mut Window, app: &mut App| {
@@ -160,11 +170,28 @@ pub(crate) fn stream_preview_tooltip(
     })
 }
 
+/// Button label: own stream, already watching, or the default (`StreamWatchHoverPopout.tsx` `watchLabel`).
+pub(crate) fn watch_label(own: bool, watching: bool) -> &'static str {
+    if own {
+        "You're streaming!"
+    } else if watching {
+        "Watching stream"
+    } else {
+        "Watch stream"
+    }
+}
+
+/// `watchDisabled`: own stream, already watching, or no subscribable track.
+pub(crate) fn watch_disabled(own: bool, watching: bool, has_track: bool) -> bool {
+    own || watching || !has_track
+}
+
 pub(crate) struct StreamPreviewCard {
     theme: Theme,
     view: gpui_kit::WeakEntity<ClientView>,
     track: Option<TrackSubscriptionKey>,
     watching: bool,
+    own: bool,
     image: Option<Arc<RenderImage>>,
     loading: bool,
     bounds: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
@@ -226,12 +253,8 @@ impl Render for StreamPreviewCard {
                     Button::new("watch-stream-preview")
                         .small()
                         .primary()
-                        .label(l10n::tr(if self.watching {
-                            "Watching stream"
-                        } else {
-                            "Watch stream"
-                        }))
-                        .disabled(track.is_none() || self.watching)
+                        .label(l10n::tr(watch_label(self.own, self.watching)))
+                        .disabled(watch_disabled(self.own, self.watching, track.is_some()))
                         .on_click(move |_, _, cx| {
                             if let Some(track) = track.clone() {
                                 let _ = view.update(cx, |view, cx| {
@@ -421,6 +444,18 @@ fn render_inner(
 mod tests {
     use super::*;
     use fluxer_client_core::voice::VideoCodec;
+
+    #[test]
+    fn own_stream_card_shows_a_disabled_youre_streaming_button() {
+        assert_eq!(watch_label(true, false), "You're streaming!");
+        assert_eq!(watch_label(true, true), "You're streaming!");
+        assert_eq!(watch_label(false, true), "Watching stream");
+        assert_eq!(watch_label(false, false), "Watch stream");
+        assert!(watch_disabled(true, false, true));
+        assert!(watch_disabled(false, true, true));
+        assert!(watch_disabled(false, false, false));
+        assert!(!watch_disabled(false, false, true));
+    }
 
     #[test]
     fn popout_menu_can_reverse_a_disable_from_the_stage() {

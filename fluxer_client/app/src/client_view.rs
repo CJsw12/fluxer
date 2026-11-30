@@ -1110,7 +1110,7 @@ impl Render for ClientView {
                                                 div()
                                                     .h_full()
                                                     .flx("app.guild-sidebar.guild-navbar")
-                                                    .child(ui::channel_list::render(self, &theme, cx)),
+                                                    .child(ui::channel_list::render(self, &theme, window, cx)),
                                             ),
                                     )
                                     .child(
@@ -1201,7 +1201,7 @@ impl Render for ClientView {
             .children(overlay)
             .children(self.render_toast(&theme))
             .child(ui::stream_hover::track_root())
-            .children(self.render_stream_hover_card(window))
+            .children(self.render_stream_hover_card(window, cx))
             .children(
                 ui::connection_notice::notice_for(
                     &self.gateway_status,

@@ -13,7 +13,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use fluxer_client_core::state::Snowflake;
-use gpui_kit::{AnyElement, Bounds, Context, Entity, Pixels, Point, Size, Task, Window, deferred, div, point, prelude::*, px, size};
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, Bounds, Context, Entity, FocusHandle, Pixels, Point, Size, Subscription, Task, Window, deferred, div,
+    point, prelude::*, px, size,
+};
 
 use super::video_viewer::{StreamPreviewCard, new_stream_preview_card, stream_preview_target};
 use crate::backend::voice::ChannelVoiceMember;
@@ -22,6 +25,8 @@ use crate::theme::Theme;
 
 pub(crate) const OPEN_DELAY: Duration = Duration::from_millis(200);
 pub(crate) const CLOSE_DELAY: Duration = Duration::from_millis(150);
+/// `FLOATING_TRANSITION.opacity.duration`.
+const FADE_DURATION: Duration = Duration::from_millis(100);
 /// `offset(16)`.
 pub(crate) const CARD_OFFSET: f32 = 16.;
 /// `shift({padding: 8})`.
@@ -135,6 +140,19 @@ pub(crate) struct StreamHover {
     card_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     open_task: Option<Task<()>>,
     close_task: Option<Task<()>>,
+    /// The row that has keyboard focus (`useFocus`): it keeps the card open.
+    focused_user: Option<Snowflake>,
+    /// Per-row focus handle, focus/blur subscriptions and the latest member snapshot, created on
+    /// first render (UI thread only).
+    row_focus: RefCell<HashMap<u64, RowFocus>>,
+    /// Bumped on every open so the fade-in restarts for a new card.
+    open_seq: u64,
+}
+
+struct RowFocus {
+    handle: FocusHandle,
+    member: ChannelVoiceMember,
+    _subscriptions: [Subscription; 2],
 }
 
 impl StreamHover {
@@ -150,6 +168,60 @@ impl StreamHover {
 }
 
 impl ClientView {
+    /// Focus handle of a LIVE participant row (official `useFocus` reference). The first call creates
+    /// the handle and its focus/blur subscriptions; every call refreshes the member snapshot.
+    pub(crate) fn stream_row_focus_handle(
+        &self,
+        member: &ChannelVoiceMember,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        let user_id = member.user_id;
+        let mut rows = self.stream_hover.row_focus.borrow_mut();
+        if let Some(row) = rows.get_mut(&user_id.0) {
+            row.member = member.clone();
+            return row.handle.clone();
+        }
+        let handle = cx.focus_handle().tab_stop(true);
+        let on_focus = cx.on_focus(&handle, window, move |this, _, cx| this.stream_row_focus_changed(user_id, true, cx));
+        let on_blur = cx.on_blur(&handle, window, move |this, _, cx| this.stream_row_focus_changed(user_id, false, cx));
+        rows.insert(
+            user_id.0,
+            RowFocus { handle: handle.clone(), member: member.clone(), _subscriptions: [on_focus, on_blur] },
+        );
+        handle
+    }
+
+    fn stream_row_focus_changed(&mut self, user_id: Snowflake, focused: bool, cx: &mut Context<Self>) {
+        let member = self.stream_hover.row_focus.borrow().get(&user_id.0).map(|row| row.member.clone());
+        if let Some(member) = member {
+            self.stream_row_focus(member, focused, cx);
+        }
+    }
+
+    /// The LIVE participant row of `member` gained or lost keyboard focus: focus opens the card
+    /// immediately (no delay), blur closes it unless the pointer keeps it open.
+    pub(crate) fn stream_row_focus(&mut self, member: ChannelVoiceMember, focused: bool, cx: &mut Context<Self>) {
+        let user_id = member.user_id;
+        if focused {
+            self.stream_hover.focused_user = Some(user_id);
+            self.stream_hover.close_task = None;
+            if self.stream_hover.open_member.as_ref().is_none_or(|open| open.user_id != user_id) {
+                self.stream_hover.open_task = None;
+                self.open_stream_hover(member, cx);
+            }
+            return;
+        }
+        if self.stream_hover.focused_user == Some(user_id) {
+            self.stream_hover.focused_user = None;
+        }
+        if self.stream_hover.open_member.as_ref().is_some_and(|open| open.user_id == user_id)
+            && self.stream_hover.row_user != Some(user_id)
+        {
+            self.close_stream_hover(cx);
+        }
+    }
+
     /// The pointer entered or left the LIVE participant row of `member`.
     pub(crate) fn stream_row_hover(
         &mut self,
@@ -209,6 +281,7 @@ impl ClientView {
             cx,
         ));
         hover.open_member = Some(member);
+        hover.open_seq = hover.open_seq.wrapping_add(1);
         cx.notify();
     }
 
@@ -243,6 +316,7 @@ impl ClientView {
         }
         let safe = inside_row
             || self.stream_hover.row_user == Some(user_id)
+            || self.stream_hover.focused_user == Some(user_id)
             || match (row, card) {
                 (Some(row), Some(card)) => pointer_is_safe(pos, row, card, self.stream_hover.leave_point),
                 // The card has not been laid out yet: keep it until it is measured.
@@ -259,7 +333,7 @@ impl ClientView {
     }
 
     /// The floating card, anchored to its row; `None` while closed or when the stream ended.
-    pub(crate) fn render_stream_hover_card(&self, window: &Window) -> Option<AnyElement> {
+    pub(crate) fn render_stream_hover_card(&self, window: &Window, cx: &gpui_kit::App) -> Option<AnyElement> {
         let member = self.stream_hover.open_member.as_ref()?;
         let card = self.stream_hover.card.clone()?;
         stream_preview_target(self, member)?;
@@ -269,19 +343,21 @@ impl ClientView {
         let origin = card_origin(row, card_size, window.viewport_size());
         let root = ROOT_ORIGIN.with(Cell::get);
         let origin = point(origin.x - root.x, origin.y - root.y);
-        Some(
-            deferred(
-                div()
-                    .absolute()
-                    .left(origin.x)
-                    .top(origin.y)
-                    .w(px(CARD_WIDTH))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(20)
-            .into_any_element(),
-        )
+        let panel = div().absolute().left(origin.x).top(origin.y).w(px(CARD_WIDTH)).occlude().child(card);
+        // Official motion: opacity 0 to 1 in 0.1 s (plus a 0.98 to 1 spring scale that GPUI cannot
+        // apply to a div); reduced motion shows the card at once.
+        let panel = if cx.reduce_motion() {
+            panel.into_any_element()
+        } else {
+            panel
+                .with_animation(
+                    ("stream-hover-card-fade", self.stream_hover.open_seq),
+                    Animation::new(FADE_DURATION),
+                    |panel, delta| panel.opacity(delta),
+                )
+                .into_any_element()
+        };
+        Some(deferred(panel).with_priority(20).into_any_element())
     }
 }
 
@@ -341,6 +417,44 @@ mod tests {
         assert!(!pointer_is_safe(point(px(700.), px(316.)), row, card, leave));
         // Without a recorded leave point only the row and card count.
         assert!(!pointer_is_safe(point(px(305.), px(318.)), row, card, None));
+    }
+
+    #[gpui_kit::test]
+    fn own_stream_row_opens_the_card_on_focus_and_closes_on_blur(cx: &mut gpui_kit::TestAppContext) {
+        let rt = crate::tests::runtime();
+        let (backend, events) = crate::tests::backend_with_fixture(&rt);
+        let (view, cx) = crate::tests::open_client(cx, backend, events);
+        let me = view.read_with(cx, |v, _| v.user.as_ref().expect("READY user").id);
+        let member = |user_id: Snowflake| ChannelVoiceMember {
+            user_id,
+            guild_id: None,
+            channel_id: Snowflake(77),
+            session_id: String::new(),
+            connection_id: Some("conn".to_owned()),
+            self_mute: false,
+            self_deaf: false,
+            self_video: false,
+            self_stream: true,
+            mute: false,
+            deaf: false,
+            suppress: false,
+        };
+        // The own stream is previewable and flagged as own; another user's is not own.
+        view.read_with(cx, |v, _| {
+            assert!(stream_preview_target(v, &member(me)).is_some_and(|target| target.is_own()));
+            assert!(stream_preview_target(v, &member(Snowflake(me.0 + 1))).is_some_and(|target| !target.is_own()));
+        });
+        // Keyboard focus opens the card at once; blur closes it.
+        view.update(cx, |v, cx| v.stream_row_focus(member(me), true, cx));
+        view.read_with(cx, |v, _| assert_eq!(v.stream_hover.open_user(), Some(me)));
+        view.update(cx, |v, cx| v.stream_row_focus(member(me), false, cx));
+        view.read_with(cx, |v, _| assert!(!v.stream_hover.is_open()));
+        // The pointer keeps a focused row's card open: leaving the row does not start the close timer.
+        view.update(cx, |v, cx| {
+            v.stream_row_focus(member(me), true, cx);
+            v.stream_hover_pointer_moved(point(px(900.), px(700.)), cx);
+        });
+        view.read_with(cx, |v, _| assert!(v.stream_hover.close_task.is_none()));
     }
 
     #[test]

@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use crate::ui::l10n;
 use crate::view_model::{ChannelIcon, ChannelItem, Place};
 
-pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, cx: &mut Context<ClientView>) -> AnyElement {
     if view.place == Place::Explore {
         return super::explore::render_sidebar(view, theme, cx);
     }
@@ -520,14 +520,14 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .bg(theme.background_secondary)
             .flx("channel.direct-message.dm-list.dm-channel-list");
         for c in &view.channels {
-            dm_list = dm_list.child(render_channel(view, c, theme, cx));
+            dm_list = dm_list.child(render_channel(view, c, theme, window, cx));
         }
         list = list
             .child(dm_list)
             .child(div().flex_none().h(px(73.)).flx("channel.direct-message.dm-list.bottom-spacer"));
     } else {
         for c in &view.channels {
-            list = list.child(render_channel(view, c, theme, cx));
+            list = list.child(render_channel(view, c, theme, window, cx));
         }
         // Keep the last channel clear of the floating user card.
         list = list.child(div().flex_none().h(px(73.)));
@@ -648,7 +648,7 @@ fn clickable_item(
         .into_any_element()
 }
 
-fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mut gpui_kit::Window, cx: &mut Context<ClientView>) -> AnyElement {
     let (muted_fg, fg) = (theme.text_tertiary_muted, theme.foreground);
     let row_group: SharedString = format!("channel-row-{}", c.id.0).into();
     let permissions = match view.place {
@@ -1053,6 +1053,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                         div()
                             .id(("edit-channel-wrap", ch_id.0))
                             .debug_selector(move || edit_sel.clone())
+                            .flx("app.channel-item.channel-settings-button")
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(
@@ -1147,12 +1148,14 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                 .hover(|s| s.bg(theme.hover_bg))
                 .when(has_stream_preview, |row| {
                     // Official `StreamWatchHoverPopout`: open 200ms, card 16px right of the row,
-                    // close 150ms with a safe polygon (see `ui::stream_hover`).
-                    row.child(super::stream_hover::track_row(uid)).on_hover(cx.listener(
-                        move |this, hovered: &bool, window, cx| {
+                    // close 150ms with a safe polygon (see `ui::stream_hover`); keyboard focus
+                    // opens it too (`useFocus`).
+                    let focus = view.stream_row_focus_handle(&hover_member, window, cx);
+                    row.child(super::stream_hover::track_row(uid))
+                        .track_focus(&focus)
+                        .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                             this.stream_row_hover(hover_member.clone(), *hovered, window, cx);
-                        },
-                    ))
+                        }))
                 })
                 .flx("app.voice-participant-item.participant-row.click")
                 .on_mouse_down(

@@ -537,6 +537,8 @@ pub fn on_actions(root: Div, cx: &mut Context<ClientView>) -> Div {
                 v.settings_cancel_record_keybind(cx);
             } else if matches!(&v.overlay, crate::ui::overlay::Overlay::EditChannel(_)) {
                 v.handle_edit_channel_escape(window, cx);
+            } else if v.settings_dismiss_inner_layer(cx) {
+                // An open combobox popup or Configure modal closes before the settings modal itself.
             } else if v.overlay.is_open() {
                 v.close_overlay(window, cx);
             } else if v.search.is_some() {

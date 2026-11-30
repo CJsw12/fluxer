@@ -280,6 +280,7 @@ pub(super) fn switch_group_item(
                 .child(
                     div()
                         .flex_none()
+                        .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
                         .flex()
                         .items_center()
                         .py(px(form_switch_css::CONTAINER_PADDING_TOP))

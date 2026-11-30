@@ -134,6 +134,18 @@ impl ClientView {
             self.close_search(window, cx);
         }
         match parts.as_slice() {
+            ["settings", "advanced", kind] => {
+                // `fluxer://scene/settings/advanced/<kind>` opens one Configure modal of the Advanced tab.
+                let Some(kind) = ui::settings::AdvancedModalKind::from_slug(kind) else {
+                    return false;
+                };
+                if !matches!(self.overlay, Overlay::Settings(_)) {
+                    self.open_settings(window, cx);
+                }
+                self.select_settings_tab(ui::settings::SettingsTab::Advanced, cx);
+                self.settings_open_advanced_modal(kind, cx);
+                true
+            }
             ["settings", tab] => {
                 if !matches!(self.overlay, Overlay::Settings(_)) {
                     self.open_settings(window, cx);

@@ -495,5 +495,112 @@
    "app.settings-",
    "app.modal."
   ]
+ },
+ {
+  "slug": "settings-advanced-expression-autocomplete",
+  "official": [
+   {
+    "click": "[data-flx=\"app.user-area.user-area-inner.control-button.settings-click\"]"
+   },
+   {
+    "click_text": "Advanced",
+    "within": "[data-flx=\"app.settings-modal-layout.settings-modal-sidebar-item.button\"],[data-flx=\"app.settings-modal-layout.settings-modal-sidebar-item.button--2\"]"
+   },
+   {
+    "click": "[data-flx=\"user.advanced-settings-tab.expression-autocomplete-control.configure-button\"]"
+   }
+  ],
+  "official_restore": [
+   {
+    "key": "Escape"
+   },
+   {
+    "key": "Escape"
+   }
+  ],
+  "rust": [
+   {
+    "link": "fluxer://scene/settings/advanced/expression-autocomplete"
+   }
+  ],
+  "expect_flx": "user.advanced-settings-tab.switch-group-settings-modal.modal-root",
+  "rust_expect_flx": "user.advanced-settings-tab.switch-group-settings-modal.modal-root",
+  "scope": [
+   "user.advanced-settings-tab.switch-group.expression-autocomplete",
+   "user.advanced-settings-tab.switch-group-settings-modal.",
+   "ui.switch-group.",
+   "app.modal."
+  ]
+ },
+ {
+  "slug": "settings-advanced-search-engines",
+  "official": [
+   {
+    "click": "[data-flx=\"app.user-area.user-area-inner.control-button.settings-click\"]"
+   },
+   {
+    "click_text": "Advanced",
+    "within": "[data-flx=\"app.settings-modal-layout.settings-modal-sidebar-item.button\"],[data-flx=\"app.settings-modal-layout.settings-modal-sidebar-item.button--2\"]"
+   },
+   {
+    "click": "[data-flx=\"user.advanced-settings-tab.search-engines-control.configure-button\"]"
+   }
+  ],
+  "official_restore": [
+   {
+    "key": "Escape"
+   },
+   {
+    "key": "Escape"
+   }
+  ],
+  "rust": [
+   {
+    "link": "fluxer://scene/settings/advanced/search-engines"
+   }
+  ],
+  "expect_flx": "user.advanced-settings-tab.provider-settings-modal.modal-root",
+  "rust_expect_flx": "user.advanced-settings-tab.provider-settings-modal.modal-root",
+  "scope": [
+   "user.advanced-settings-tab.provider-settings-modal.",
+   "app.settings-tab-layout.settings-tab-section.",
+   "user.chat-settings-tab.search-engines-tab.",
+   "app.modal."
+  ]
+ },
+ {
+  "slug": "settings-advanced-encoder-controls",
+  "official": [
+   {
+    "click": "[data-flx=\"app.user-area.user-area-inner.control-button.settings-click\"]"
+   },
+   {
+    "click_text": "Advanced",
+    "within": "[data-flx=\"app.settings-modal-layout.settings-modal-sidebar-item.button\"],[data-flx=\"app.settings-modal-layout.settings-modal-sidebar-item.button--2\"]"
+   },
+   {
+    "click": "[data-flx=\"user.advanced-settings-tab.screen-share-encoder-controls.configure-button\"]"
+   }
+  ],
+  "official_restore": [
+   {
+    "key": "Escape"
+   },
+   {
+    "key": "Escape"
+   }
+  ],
+  "rust": [
+   {
+    "link": "fluxer://scene/settings/advanced/encoder-controls"
+   }
+  ],
+  "expect_flx": "user.advanced-settings-tab.screen-share-encoder-controls-modal.modal-root",
+  "rust_expect_flx": "user.advanced-settings-tab.screen-share-encoder-controls-modal.modal-root",
+  "scope": [
+   "user.advanced-settings-tab.screen-share-encoder-controls-modal.",
+   "user.advanced-settings-tab.select.screen-share-",
+   "app.modal."
+  ]
  }
 ]

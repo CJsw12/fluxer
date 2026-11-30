@@ -34,6 +34,7 @@ use crate::updater::{CURRENT_VERSION, UpdateStatus};
 mod accessibility;
 mod account;
 mod advanced;
+mod advanced_modals;
 mod advanced_rows;
 mod appearance;
 mod applications;
@@ -53,6 +54,7 @@ mod windows_app;
 use self::accessibility::*;
 use self::account::*;
 use self::advanced::*;
+pub use self::advanced_modals::AdvancedModalKind;
 use self::appearance::*;
 use self::applications::*;
 use self::chat::*;
@@ -471,6 +473,8 @@ pub struct SettingsModal {
     pub lang_dropdown_open: bool,
     /// Element id of the compact combobox whose option list is expanded (`settings_combobox_row`).
     pub open_select: Option<&'static str>,
+    /// Advanced tab "Configure" modal drawn above the settings modal (`advanced_modals`).
+    pub advanced_modal: Option<AdvancedModalKind>,
     pub regional_dropdown_open: bool,
     pub regional_format: &'static str,
     pub time_format_mode: u8,
@@ -578,6 +582,7 @@ impl ClientView {
             notif_tts_mode: 2,
             lang_dropdown_open: false,
             open_select: None,
+            advanced_modal: None,
             regional_dropdown_open: false,
             regional_format: "language",
             time_format_mode: 0,
@@ -650,6 +655,9 @@ impl ClientView {
             };
             modal.sidebar_scroll.set_offset(point(px(0.), px(-sidebar_offset)));
             modal.content_scroll.set_offset(point(px(0.), px(0.)));
+            if tab != SettingsTab::Advanced {
+                modal.advanced_modal = None;
+            }
             if tab != SettingsTab::Applications {
                 modal.selected_application_id = None;
                 modal.selected_application_loading = false;

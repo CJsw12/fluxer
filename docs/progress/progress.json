@@ -1,7 +1,7 @@
 {
   "updated": "2026-11-30",
   "m9_1": {
-    "batch": "css2",
+    "batch": "F3-4",
     "status": "verified",
     "interactions": {
       "total": 724,
@@ -9,9 +9,9 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 474,
-    "ratchet_scenes_passed": 38,
-    "ratchet_scenes_total": 38,
+    "tests_passed": 475,
+    "ratchet_scenes_passed": 41,
+    "ratchet_scenes_total": 41,
     "verified": true,
     "gates_passed": 13,
     "gates_total": 13
@@ -386,7 +386,7 @@
           "name": "설정 화면",
           "status": "done",
           "verified": true,
-          "note": "Gen 20에서 Applications와 Connections의 빈 상태 및 상단 액션 배치를 조정했다. Gen 22에서 음성·비디오 기기 드롭다운과 입력·출력 볼륨 슬라이더를 맞췄다. F3-1에서 Advanced 탭을 공식 9섹션 43행 한 페이지(툴바 검색·사이드바 스크롤)로 바꾸고 Chat의 Media display를 2행으로 맞췄다. keybinds1에서 Keybinds 칩 폭 차이를 292건에서 74건으로 줄이고 Chat 4그룹을 공식 구조로 맞췄으며 선택한 사이드바 탭 재클릭 접힘을 추가했다. 저장·서버 동기화는 F3-2 이후다."
+          "note": "Gen 20에서 Applications와 Connections의 빈 상태 및 상단 액션 배치를 조정했다. Gen 22에서 음성·비디오 기기 드롭다운과 입력·출력 볼륨 슬라이더를 맞췄다. F3-1에서 Advanced 탭을 공식 9섹션 43행 한 페이지(툴바 검색·사이드바 스크롤)로 바꾸고 Chat의 Media display를 2행으로 맞췄다. keybinds1에서 Keybinds 칩 폭 차이를 292건에서 74건으로 줄이고 Chat 4그룹을 공식 구조로 맞췄으며 선택한 사이드바 탭 재클릭 접힘을 추가했다. F3-4에서 Advanced의 Configure 버튼 8개가 공식처럼 600px 중앙 모달(SwitchGroup 4종·검색 제공자 3종·인코더 컨트롤)을 열고 화면 공유 코덱 드롭다운이 공식 팝업·옵션을 보이게 했다(표시 전용, 저장 없음). 저장·서버 동기화는 F3-2 이후다."
         },
         {
           "name": "글꼴·밀도·확대",

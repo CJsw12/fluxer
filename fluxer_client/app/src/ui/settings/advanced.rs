@@ -1,6 +1,6 @@
-use super::advanced_rows::{AdvControl, AdvRow, AdvSection, Click, GroupItem, advanced_sections};
+use super::advanced_modals::{PopupOption, combobox_trigger, combobox_with_popup};
+use super::advanced_rows::{AdvControl, AdvRow, AdvSection, GroupItem, SelectOption, advanced_sections};
 use super::*;
-use crate::css_generated::form_combobox as form_combobox_css;
 
 /// `SettingsStatusBadge` ("Experimental") next to a row title.
 fn status_badge(label: String, theme: &Theme) -> AnyElement {
@@ -31,7 +31,7 @@ fn status_badge(label: String, theme: &Theme) -> AnyElement {
 fn configure_button(
     id: &'static str,
     flx: &'static str,
-    on_click: Click,
+    kind: AdvancedModalKind,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -39,6 +39,7 @@ fn configure_button(
     let text_color = if theme.background.l < 0.5 { theme.on_fill } else { theme.foreground };
     div()
         .id(id)
+        .debug_selector(move || id.to_owned())
         .h(px(32.))
         .flex_none()
         .px(px(10.))
@@ -58,7 +59,7 @@ fn configure_button(
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(text_color)
         .hover(move |s| s.bg(hover_bg))
-        .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
+        .on_click(cx.listener(move |this, _, _, cx| this.settings_open_advanced_modal(kind, cx)))
         .flx(flx)
         .child(
             div()
@@ -67,79 +68,21 @@ fn configure_button(
                 .flex()
                 .items_center()
                 .justify_center()
-                .flx("user.advanced-settings-tab.switch-group-settings-button.gear-icon")
+                .flx(kind.gear_flx())
                 .child(Icon::new(AppIcon::Gear).with_size(px(16.)).text_color(text_color)),
         )
         .child(l10n::tr("Configure"))
         .into_any_element()
 }
 
-/// Compact combobox trigger (`Combobox density="compact"`, 182×34) showing the current value.
-fn select_trigger(id: &'static str, value: String, theme: &Theme) -> AnyElement {
-    div()
-        .id(id)
-        .w(px(182.))
-        .min_h(px(form_combobox_css::INPUT_GROUP_COMPACT_MIN_HEIGHT))
-        .flex_none()
-        .pl(px(form_combobox_css::INPUT_GROUP_COMPACT_PADDING_INLINE_START))
-        .rounded(px(form_combobox_css::INPUT_GROUP_BORDER_RADIUS))
-        .border(px(form_combobox_css::INPUT_GROUP_BORDER_WIDTH))
-        .border_color(settings_border(theme))
-        .bg(theme.background_textarea)
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .flx("ui.form.combobox.input-group")
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .py(px(form_combobox_css::INPUT_COMPACT_PADDING_TOP))
-                .text_size(px(form_combobox_css::INPUT_COMPACT_FONT_SIZE))
-                .line_height(px(form_combobox_css::INPUT_COMPACT_LINE_HEIGHT))
-                .text_color(theme.foreground)
-                .flx("ui.form.combobox.input")
-                .child(value),
-        )
-        .child(
-            div()
-                .w(px(34.))
-                .h(px(28.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_end()
-                .flx("ui.form.combobox.action-buttons")
-                .child(
-                    div()
-                        .size(px(28.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flx("ui.form.combobox.trigger-button")
-                        .child(
-                            div()
-                                .size(px(16.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flx("ui.form.combobox.trigger-icon")
-                                .child(
-                                    Icon::new(AppIcon::CaretDown)
-                                        .size(px(16.))
-                                        .text_color(theme.muted_foreground),
-                                ),
-                        ),
-                ),
-        )
-        .into_any_element()
-}
-
 /// One `AdvancedSettingRow`: a `minmax(0, 1fr) auto` grid (title + description, then the control);
 /// full-width controls (`SwitchGroup`) drop below the text instead.
-fn setting_row(row: AdvRow, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn setting_row(
+    row: AdvRow,
+    open_select: Option<&'static str>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     let AdvRow {
         id,
         label,
@@ -245,21 +188,51 @@ fn setting_row(row: AdvRow, theme: &Theme, cx: &mut Context<ClientView>) -> AnyE
                 .flx("user.advanced-settings-tab.setting-action")
                 .child(switch_group(items))
         }
-        AdvControl::Configure { flx, on_click } => div()
+        AdvControl::Configure { flx, kind } => div()
             .min_w_0()
             .flex()
             .items_center()
             .justify_end()
             .flx("user.advanced-settings-tab.setting-action")
-            .child(configure_button(id, flx, on_click, theme, cx)),
-        AdvControl::Select { value } => div()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .justify_end()
-            .debug_selector(move || id.to_owned())
-            .flx("user.advanced-settings-tab.setting-action")
-            .child(select_trigger(id, value, theme)),
+            .child(configure_button(id, flx, kind, theme, cx)),
+        AdvControl::Select { flx, options } => {
+            // The closed trigger shows the label of the selected option (the popup list and the trigger agree).
+            let value = options
+                .iter()
+                .find(|option| option.selected)
+                .map(|option| option.label.clone())
+                .unwrap_or_default();
+            const WIDTH: f32 = 182.;
+            let open = open_select == Some(id);
+            let options = options
+                .into_iter()
+                .map(|SelectOption { label, selected, disabled }| PopupOption { label, selected, disabled })
+                .collect();
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .justify_end()
+                .flx("user.advanced-settings-tab.setting-action")
+                .child(
+                    div()
+                        .w(px(WIDTH))
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .flx(flx)
+                        .child(combobox_with_popup(
+                            id,
+                            combobox_trigger(id, value, Some(WIDTH), true, false, theme),
+                            WIDTH,
+                            options,
+                            open,
+                            theme,
+                            cx,
+                        )),
+                )
+        }
     };
     div()
         .w_full()
@@ -281,6 +254,7 @@ fn section_block(
     section: AdvSection,
     show_link: bool,
     anchor: Option<ScrollAnchor>,
+    open_select: Option<&'static str>,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -297,7 +271,7 @@ fn section_block(
         _ => "settings-advanced-link-developer",
     };
     let href = format!("fluxer://settings/user?tab=advanced_settings#{id}");
-    let rows: Vec<AnyElement> = rows.into_iter().map(|row| setting_row(row, theme, cx)).collect();
+    let rows: Vec<AnyElement> = rows.into_iter().map(|row| setting_row(row, open_select, theme, cx)).collect();
     div()
         .id(("advanced-section", ix))
         .anchor_scroll(anchor)
@@ -434,7 +408,7 @@ pub(super) fn render_advanced_tab(
         .into_iter()
         .map(|(ix, section)| {
             let anchor = modal.advanced_anchors.get(ix).cloned();
-            section_block(ix, section, show_links, anchor, theme, cx)
+            section_block(ix, section, show_links, anchor, modal.open_select, theme, cx)
         })
         .collect();
     div()

@@ -813,7 +813,7 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
             cx.stop_propagation();
             if this.is_recording_keybind() {
                 this.settings_cancel_record_keybind(cx);
-            } else {
+            } else if !this.settings_dismiss_inner_layer(cx) {
                 this.close_overlay(window, cx);
             }
         }))
@@ -829,5 +829,8 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
                 let _ = view_weak.update(cx, |v, cx| v.close_overlay(window, cx));
             },
         ))
+        .when_some(modal.advanced_modal, |d, kind| {
+            d.child(advanced_modals::render(kind, modal.open_select, theme, cx))
+        })
         .into_any_element()
 }

@@ -7,12 +7,11 @@
 //!
 //! No row persists anything yet: values that already live in `prefs` are only displayed. Rows stay
 //! display-only with a unique no-op handler and a `TODO(backlog)` until their stores exist (F3-2 for the
-//! `synced_preferences` / user-settings PATCH rows, F3-3 for the desktop shell rows, F3-4 for the modals).
+//! `synced_preferences` / user-settings PATCH rows, F3-3 for the desktop shell rows, F3-4 for the Configure modals, which show defaults only).
 
 use super::*;
 
 pub(super) type Toggle = fn(&mut ClientView, bool, &mut Window, &mut Context<ClientView>);
-pub(super) type Click = fn(&mut ClientView, &mut Window, &mut Context<ClientView>);
 
 pub(super) struct GroupItem {
     pub id: &'static str,
@@ -21,15 +20,24 @@ pub(super) struct GroupItem {
     pub on_toggle: Toggle,
 }
 
+pub(super) struct SelectOption {
+    pub label: String,
+    pub selected: bool,
+    pub disabled: bool,
+}
+
 pub(super) enum AdvControl {
     /// Compact 44×24 switch; the title area toggles it too (`COMPACT_SWITCH_CONTROL_ITEM_IDS`).
     Switch { checked: bool, on_toggle: Toggle },
     /// Full-width `SwitchGroup` below the title (`FULL_WIDTH_CONTROL_ITEM_IDS`).
     SwitchGroup(Vec<GroupItem>),
-    /// Compact secondary "Configure" button that opens a modal in the official app.
-    Configure { flx: &'static str, on_click: Click },
-    /// Compact combobox trigger showing the current value.
-    Select { value: String },
+    /// Compact secondary "Configure" button; opens its own `AdvancedModalKind` modal.
+    Configure { flx: &'static str, kind: AdvancedModalKind },
+    /// Compact combobox (`Combobox density="compact"`) showing the current value; the popup lists `options`.
+    Select {
+        flx: &'static str,
+        options: Vec<SelectOption>,
+    },
 }
 
 pub(super) struct AdvRow {
@@ -68,9 +76,9 @@ impl AdvRow {
         label: &'static str,
         description: &'static str,
         flx: &'static str,
-        on_click: Click,
+        kind: AdvancedModalKind,
     ) -> Self {
-        Self::new(id, label, description, AdvControl::Configure { flx, on_click })
+        Self::new(id, label, description, AdvControl::Configure { flx, kind })
     }
 
     fn experimental(mut self) -> Self {
@@ -91,15 +99,29 @@ pub(super) struct AdvSection {
     pub rows: Vec<AdvRow>,
 }
 
-fn codec_label(codec: &str) -> &'static str {
-    match codec {
-        "av1" => "AV1",
-        "h265" => "H.265 (HEVC)",
-        "h264" => "H.264",
-        "vp9" => "VP9",
-        "vp8" => "VP8",
-        _ => "Automatic",
-    }
+/// The codec `Automatic` resolves to without a hardware encoder or opt-in (`rankAutomaticScreenShareCodecs`).
+const AUTOMATIC_CODEC: &str = "H.264";
+
+/// Options of the Screen share codec combobox: `auto`, then `av1`, `h265`, `h264`, `vp9`, `vp8`; AV1 and
+/// H.265 stay disabled while their opt-in switches are off.
+fn codec_options() -> Vec<SelectOption> {
+    // The official default (`preferredScreenShareCodec = 'auto'`).
+    let current = "auto";
+    [
+        ("auto", format!("Automatic ({AUTOMATIC_CODEC})"), false),
+        ("av1", "AV1 (requires opt-in)".to_owned(), true),
+        ("h265", "H.265 (requires opt-in)".to_owned(), true),
+        ("h264", "H.264".to_owned(), false),
+        ("vp9", "VP9".to_owned(), false),
+        ("vp8", "VP8".to_owned(), false),
+    ]
+    .into_iter()
+    .map(|(value, label, disabled)| SelectOption {
+        label: l10n::tr(&label),
+        selected: value == current,
+        disabled,
+    })
+    .collect()
 }
 
 /// The nine official sections in render order. `view` supplies the few values that already exist in `prefs`.
@@ -353,13 +375,13 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     |_, _, _, _| {},
                 )
                 .experimental(),
-                // TODO(backlog): Expression autocomplete modal with four switches (F3-4).
+                // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
                 AdvRow::configure(
                     "chat-settings-expression-autocomplete",
                     "Expression autocomplete",
                     "Pick what appears when you type a colon in the message input",
                     "user.advanced-settings-tab.expression-autocomplete-control.configure-button",
-                    |_, _, _| {},
+                    AdvancedModalKind::ExpressionAutocomplete,
                 ),
                 // TODO(backlog): Persist `AdvancedSettings.hideBlockedMessages` (local) and filter the message list.
                 AdvRow::switch(
@@ -386,37 +408,37 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Media buttons modal with six switches (F3-4).
+                // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
                 AdvRow::configure(
                     "chat-settings-media-buttons",
                     "Media buttons",
                     "Customize which buttons and indicators appear on media attachments and embeds",
                     "user.advanced-settings-tab.media-buttons-control.configure-button",
-                    |_, _, _| {},
+                    AdvancedModalKind::MediaButtons,
                 ),
-                // TODO(backlog): Message action bar modal with four switches (F3-4).
+                // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
                 AdvRow::configure(
                     "chat-settings-message-action-bar",
                     "Message action bar",
                     "Customize the action bar that appears when hovering over messages",
                     "user.advanced-settings-tab.message-action-bar-control.configure-button",
-                    |_, _, _| {},
+                    AdvancedModalKind::MessageActionBar,
                 ),
-                // TODO(backlog): Message input buttons modal with five switches (F3-4).
+                // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
                 AdvRow::configure(
                     "chat-settings-input-buttons",
                     "Message input buttons",
                     "Pick which buttons show in the message input",
                     "user.advanced-settings-tab.input-buttons-control.configure-button",
-                    |_, _, _| {},
+                    AdvancedModalKind::InputButtons,
                 ),
-                // TODO(backlog): Reverse image search provider modal and `ReverseImageSearch.engines` (F3-4).
+                // TODO(backlog): The provider modal is display-only until `ReverseImageSearch.engines` exists.
                 AdvRow::configure(
                     "chat-settings-reverse-image-search",
                     "Reverse image search",
                     "Reverse image search providers",
                     "user.advanced-settings-tab.reverse-image-search-control.configure-button",
-                    |_, _, _| {},
+                    AdvancedModalKind::ReverseSearch,
                 ),
                 // TODO(backlog): Persist `favoriteGifs.saveAsSavedMedia` (synced_preferences, F3-2).
                 AdvRow::switch(
@@ -434,13 +456,13 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     true,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Search engine modal and `SearchEngine.engines` (F3-4).
+                // TODO(backlog): The provider modal is display-only until `SearchEngine.engines` exists.
                 AdvRow::configure(
                     "chat-settings-search-engines",
                     "Search engines",
                     "Configure search engines used from selected text",
                     "user.advanced-settings-tab.search-engines-control.configure-button",
-                    |_, _, _| {},
+                    AdvancedModalKind::SearchEngines,
                 ),
                 // TODO(backlog): Persist `accessibility.sequentialFileSend` (synced_preferences, F3-2).
                 AdvRow::switch(
@@ -458,13 +480,13 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Translator provider modal and `Translation` engine settings (F3-4).
+                // TODO(backlog): The provider modal is display-only until the `Translation` engine settings exist.
                 AdvRow::configure(
                     "chat-settings-translators",
                     "Translators",
                     "Configure translator providers used from selected text",
                     "user.advanced-settings-tab.translators-control.configure-button",
-                    |_, _, _| {},
+                    AdvancedModalKind::Translators,
                 ),
             ],
         },
@@ -488,23 +510,25 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Dropdown menu; `prefs.video_codec` is shared with the camera codec, so it is only
-                // displayed until a screen-share-specific preference exists.
+                // TODO(backlog): `prefs.video_codec` is the camera codec, so this control shows the official default
+                // (Automatic) and picking an option only closes the popup until a screen-share-specific preference
+                // (`VoiceSettings.preferredScreenShareCodec`) exists. Opt-ins are off by default, as in the official app.
                 AdvRow::new(
                     "voice-video-screen-share-codec",
                     "Screen share codec",
                     "Video codec for screen sharing",
                     AdvControl::Select {
-                        value: l10n::tr(codec_label(&prefs.video_codec)),
+                        flx: "user.advanced-settings-tab.select.preferred-screen-share-codec",
+                        options: codec_options(),
                     },
                 ),
-                // TODO(backlog): Encoder path / SVC mode / content hint modal (F3-4).
+                // TODO(backlog): The encoder modal is display-only until the `VoiceSettings.screenShare*` keys exist.
                 AdvRow::configure(
                     "voice-video-screen-share-encoder-controls",
                     "Screen share encoder controls",
                     "Encoder path, SVC mode, and content hint",
                     "user.advanced-settings-tab.screen-share-encoder-controls.configure-button",
-                    |_, _, _| {},
+                    AdvancedModalKind::EncoderControls,
                 ),
             ],
         },

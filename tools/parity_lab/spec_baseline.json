@@ -79,6 +79,18 @@
           "deltas": 14,
           "missing": 0
         },
+        "settings-advanced-encoder-controls": {
+          "deltas": 1,
+          "missing": 0
+        },
+        "settings-advanced-expression-autocomplete": {
+          "deltas": 2,
+          "missing": 0
+        },
+        "settings-advanced-search-engines": {
+          "deltas": 0,
+          "missing": 0
+        },
         "settings-appearance": {
           "deltas": 9,
           "missing": 0

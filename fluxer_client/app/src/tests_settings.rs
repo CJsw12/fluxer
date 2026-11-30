@@ -1317,3 +1317,103 @@ fn advanced_tab_renders_official_rows_and_filters_by_toolbar_search(cx: &mut Tes
     assert!(cx.debug_bounds("advanced-hardware-acceleration").is_none());
     assert!(cx.debug_bounds("settings-check-updates").is_none());
 }
+
+/// Scrolls the Advanced page so `selector` is on screen (the headless frame never runs
+/// `ScrollAnchor::scroll_to`), then returns its on-screen bounds.
+fn scroll_advanced_row_into_view(
+    view: &gpui_kit::Entity<crate::client_view::ClientView>,
+    cx: &mut gpui_kit::VisualTestContext,
+    selector: &'static str,
+) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn"));
+    view.update_in(cx, |v, _window, _cx| {
+        if let Overlay::Settings(modal) = &v.overlay {
+            let current = modal.content_scroll.offset();
+            let shift = gpui_kit::px(260.) - bounds.origin.y;
+            modal.content_scroll.set_offset(gpui_kit::point(gpui_kit::px(0.), current.y + shift));
+        }
+    });
+    cx.run_until_parked();
+    draw(cx);
+    cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn after scroll"))
+}
+
+#[gpui_kit::test]
+fn advanced_configure_modal_opens_and_closes(cx: &mut TestAppContext) {
+    use crate::ui::settings::AdvancedModalKind;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+
+    focus_composer(&view, cx);
+    cx.simulate_keystrokes("ctrl-,");
+    cx.run_until_parked();
+    draw(cx);
+    let adv_tab = cx.debug_bounds("settings-tab-advanced").expect("advanced tab drawn");
+    cx.simulate_click(adv_tab.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+
+    let open_kind = |view: &gpui_kit::Entity<crate::client_view::ClientView>, cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |v, _| match &v.overlay {
+            Overlay::Settings(modal) => modal.advanced_modal,
+            _ => panic!("expected settings overlay"),
+        })
+    };
+    assert_eq!(open_kind(&view, cx), None);
+
+    // Each Configure button opens its own modal: the expression autocomplete SwitchGroup first.
+    let configure = scroll_advanced_row_into_view(&view, cx, "chat-settings-expression-autocomplete");
+    cx.simulate_click(configure.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(open_kind(&view, cx), Some(AdvancedModalKind::ExpressionAutocomplete));
+    assert!(cx.debug_bounds("advanced-modal-close").is_some(), "modal header close button drawn");
+    assert!(
+        cx.debug_bounds("advanced-modal-expression-default-emojis").is_some(),
+        "the four expression autocomplete switches are drawn"
+    );
+
+    // Escape closes only the modal; the settings overlay stays open.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(open_kind(&view, cx), None);
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::Settings(_))));
+    assert!(cx.debug_bounds("advanced-modal-close").is_none());
+
+    // The encoder controls button opens a different modal, closed by its header button.
+    let configure = scroll_advanced_row_into_view(&view, cx, "voice-video-screen-share-encoder-controls");
+    cx.simulate_click(configure.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(open_kind(&view, cx), Some(AdvancedModalKind::EncoderControls));
+    assert!(cx.debug_bounds("advanced-encoder-path").is_some(), "encoder path combobox drawn");
+    let close = cx.debug_bounds("advanced-modal-close").expect("modal header close button drawn");
+    cx.simulate_click(close.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(open_kind(&view, cx), None);
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::Settings(_))));
+
+    // The Screen share codec popup opens from its trigger and Escape closes just the popup.
+    let codec = scroll_advanced_row_into_view(&view, cx, "voice-video-screen-share-codec");
+    cx.simulate_click(codec.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    let popup_open = |view: &gpui_kit::Entity<crate::client_view::ClientView>, cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |v, _| match &v.overlay {
+            Overlay::Settings(modal) => modal.open_select,
+            _ => None,
+        })
+    };
+    assert_eq!(popup_open(&view, cx), Some("voice-video-screen-share-codec"));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(popup_open(&view, cx), None);
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::Settings(_))));
+
+    drop(rt);
+}

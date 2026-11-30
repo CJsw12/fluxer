@@ -942,7 +942,7 @@ impl Render for ClientView {
             .size_full()
             .flex()
             .flex_row()
-            // Official outline frame leaves 2px of app background at the right edge.
+            // Official outline frame leaves 2px at the right edge (painted below as frame colour).
             .pr(px(2.))
             .bg(theme.background)
             .text_color(theme.foreground)
@@ -962,6 +962,18 @@ impl Render for ClientView {
             .on_mouse_move(cx.listener(Self::handle_resize_move))
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _, _, cx| v.finish_resize(cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|v, _, _, cx| v.finish_resize(cx)))
+            // The inner right gutter px and the frame's right/bottom border read as the outline frame
+            // (official: frame colour + translucent border), not as near-black app background.
+            .child(
+                div()
+                    .absolute()
+                    .top(px(0.))
+                    .bottom(px(0.))
+                    .right(px(1.))
+                    .w(px(1.))
+                    .bg(theme.background_secondary_lighter)
+                    .child(div().size_full().bg(theme.user_area_divider)),
+            )
             .child(
                 // Rail and sidebar run to the bottom; the user area floats
                 // over them (official `user-area-inner`: left 6, bottom 7,
@@ -1069,6 +1081,8 @@ impl Render for ClientView {
                     .rounded_tl(px(14.))
                     .border_t_1()
                     .border_l_1()
+                    .border_r_1()
+                    .border_b_1()
                     .border_color(theme.background_secondary_lighter),
             )
             .child(
@@ -1081,6 +1095,8 @@ impl Render for ClientView {
                     .rounded_tl(px(14.))
                     .border_t_1()
                     .border_l_1()
+                    .border_r_1()
+                    .border_b_1()
                     .border_color(theme.user_area_divider)
                     .flx("app.outline-frame.frame"),
             )

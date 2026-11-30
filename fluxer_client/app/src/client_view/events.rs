@@ -303,8 +303,18 @@ impl ClientView {
                         match error {
                             None => {
                                 self.profile_cache.remove(&(user_id, Some(guild_id)));
-                                self.overlay = Overlay::None;
-                                self.focus_composer_later(cx);
+                                // Opened from the member menu over the Members modal: return to it.
+                                match self.overlay_parent.take() {
+                                    Some(parent) => {
+                                        self.overlay = parent;
+                                        // Refresh the member list: the target may be gone or renamed.
+                                        self.run_member_search(cx);
+                                    }
+                                    None => {
+                                        self.overlay = Overlay::None;
+                                        self.focus_composer_later(cx);
+                                    }
+                                }
                             }
                             Some(err) => {
                                 if let Overlay::MemberModeration(modal) = &mut self.overlay {
@@ -884,8 +894,15 @@ impl ClientView {
                 _ => false,
             };
             if dismiss_modal {
-                self.overlay = Overlay::None;
-                self.focus_composer_later(cx);
+                // A moderation modal stacked over the Members modal (the target left or the
+                // permission was lost) only drops itself; the modal underneath stays.
+                match self.overlay_parent.take().filter(|_| matches!(self.overlay, Overlay::MemberModeration(_))) {
+                    Some(parent) => self.overlay = parent,
+                    None => {
+                        self.overlay = Overlay::None;
+                        self.focus_composer_later(cx);
+                    }
+                }
             }
             if let Some(next_opt) = fallback_guild_channel {
                 drop(state);

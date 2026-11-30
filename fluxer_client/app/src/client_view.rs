@@ -767,6 +767,8 @@ impl ClientView {
             return;
         }
         self.prepare_overlay_replace(cx);
+        // A moderation modal opened from the member menu over the Members modal returns to it.
+        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_)) { self.overlay_parent.take() } else { None };
         self.overlay_parent = None;
         let restore_composer = matches!(
             self.overlay,
@@ -798,7 +800,12 @@ impl ClientView {
                 | Overlay::ScreenSharePicker(_)
         );
         self.overlay = Overlay::None;
-        if restore_composer {
+        if let Some(parent) = parent_modal {
+            if let Overlay::GuildMembers(modal) = &parent {
+                modal.focus_search(window, cx);
+            }
+            self.overlay = parent;
+        } else if restore_composer {
             self.focus_composer(window, cx);
         }
         cx.notify();

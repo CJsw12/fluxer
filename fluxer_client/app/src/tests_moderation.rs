@@ -902,3 +902,136 @@ fn guild_members_search_requires_a_member_management_permission(cx: &mut TestApp
     assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
     assert!(lock_sent(&backend.sent_moderation).is_empty());
 }
+
+fn open_member_menu(view: &gpui_kit::Entity<ClientView>, cx: &mut gpui_kit::VisualTestContext, user: Snowflake) {
+    view.update(cx, |v, cx| v.open_member_context_menu(user, point(px(300.), px(200.)), cx));
+    cx.run_until_parked();
+    draw(cx);
+}
+
+const MENU_ADMIN_ITEMS: [&str; 4] = ["member-menu-change-nickname", "member-menu-timeout", "member-menu-kick", "member-menu-ban"];
+
+#[gpui_kit::test]
+fn member_menu_management_items_follow_permissions_and_hierarchy(cx: &mut TestAppContext) {
+    let shown = |cx: &mut gpui_kit::VisualTestContext| MENU_ADMIN_ITEMS.map(|id| cx.debug_bounds(id).is_some());
+    // A moderator with kick/ban/timeout/nickname permissions sees all four on a lower-ranked member.
+    {
+        let mut sub_cx = cx.clone();
+        let (_rt, _backend, view, vcx) = open_guild(&mut sub_cx, OWNER, vec![ROLE_MOD_HIGH]);
+        open_member_menu(&view, vcx, LOW_USER);
+        assert_eq!(shown(vcx), [true, true, true, true]);
+        // Equal/higher rank, administrators and the owner are off limits; only the own nickname is editable.
+        for target in [PEER_MOD, ADMIN_USER, OWNER] {
+            open_member_menu(&view, vcx, target);
+            assert_eq!(shown(vcx), [false; 4], "{target:?}");
+        }
+        open_member_menu(&view, vcx, ME);
+        assert_eq!(shown(vcx), [true, false, false, false]);
+    }
+    // Without any moderation permission the menu has no management entries.
+    {
+        let mut sub_cx = cx.clone();
+        let (_rt, _backend, view, vcx) = open_guild(&mut sub_cx, OWNER, vec![ROLE_LOW]);
+        open_member_menu(&view, vcx, LOW_USER);
+        assert_eq!(shown(vcx), [false; 4]);
+    }
+    // Only kick and ban permissions: no nickname/timeout entries.
+    {
+        let mut sub_cx = cx.clone();
+        let (_rt, _backend, view, vcx) = open_guild(&mut sub_cx, OWNER, vec![ROLE_MOD_TIE]);
+        open_member_menu(&view, vcx, LOW_USER);
+        assert_eq!(shown(vcx), [false, false, true, true]);
+    }
+}
+
+#[gpui_kit::test]
+fn member_menu_items_open_their_own_modals_and_timeout_toggles_to_remove(cx: &mut TestAppContext) {
+    let (_rt, backend, view, cx) = open_guild(cx, OWNER, vec![ROLE_MOD_HIGH]);
+    let click_item = |cx: &mut gpui_kit::VisualTestContext, id: &'static str| {
+        let center = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} drawn")).center();
+        cx.simulate_click(center, Modifiers::default());
+        cx.run_until_parked();
+        draw(cx);
+    };
+    let kind_of = |view: &gpui_kit::Entity<ClientView>, cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |v, _| match &v.overlay {
+            Overlay::MemberModeration(m) if m.user_id == LOW_USER => Some(m.kind.clone()),
+            _ => None,
+        })
+    };
+    let expected = [
+        ("member-menu-kick", ModerationKind::Kick),
+        ("member-menu-ban", ModerationKind::Ban),
+        ("member-menu-timeout", ModerationKind::Timeout { currently_timed_out: false }),
+        ("member-menu-change-nickname", ModerationKind::Nickname { is_self: false, original_nick: "Ally".to_owned() }),
+    ];
+    for (id, kind) in expected {
+        open_member_menu(&view, cx, LOW_USER);
+        click_item(cx, id);
+        assert_eq!(kind_of(&view, cx), Some(kind), "{id}");
+        // Opening the modal never sends anything: it waits for the confirm button.
+        assert!(lock_sent(&backend.sent_moderation).is_empty(), "{id}");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+
+    backend.state().apply(&Dispatch {
+        t: "GUILD_MEMBER_UPDATE".to_owned(),
+        s: 2,
+        d: json!({
+            "guild_id": GUILD.to_string(),
+            "user": { "id": LOW_USER.to_string(), "username": "alice", "global_name": "Alice" },
+            "roles": [ROLE_LOW.to_string()],
+            "communication_disabled_until": "2999-01-01T00:00:00Z"
+        }),
+    });
+    open_member_menu(&view, cx, LOW_USER);
+    click_item(cx, "member-menu-timeout");
+    assert_eq!(kind_of(&view, cx), Some(ModerationKind::Timeout { currently_timed_out: true }));
+    assert!(cx.debug_bounds("mod-timeout-clear").is_some());
+    assert!(lock_sent(&backend.sent_moderation).is_empty());
+}
+
+#[gpui_kit::test]
+fn member_menu_over_members_modal_returns_to_the_modal_after_the_moderation_modal(cx: &mut TestAppContext) {
+    use fluxer_client_core::rest::GuildMemberSearchResponse;
+    let (_rt, _backend, view, cx) = open_guild(cx, OWNER, vec![ROLE_MOD_HIGH]);
+    cx.update(|window, app| view.update(app, |v, cx| v.open_guild_members(window, cx)));
+    cx.run_until_parked();
+    let seq = view.read_with(cx, |v, _| match &v.overlay {
+        Overlay::GuildMembers(m) => m.seq,
+        _ => panic!("expected GuildMembers"),
+    });
+    view.update(cx, |v, cx| {
+        v.finish_member_search(
+            seq,
+            GUILD,
+            Ok(GuildMemberSearchResponse { members: vec![search_hit(LOW_USER.0, "alice", None)], total_result_count: 1, indexing: false }),
+            cx,
+        );
+    });
+    draw(cx);
+    let in_members_modal = |view: &gpui_kit::Entity<ClientView>, cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::GuildMembers(_)) && v.overlay_parent.is_none())
+    };
+    let row = cx.debug_bounds("guild-member-row-202").unwrap();
+    for (item, cancel_with_button) in [("member-menu-kick", true), ("member-menu-ban", false)] {
+        cx.simulate_mouse_down(row.center(), gpui_kit::MouseButton::Right, Modifiers::default());
+        draw(cx);
+        let center = cx.debug_bounds(item).unwrap().center();
+        cx.simulate_click(center, Modifiers::default());
+        cx.run_until_parked();
+        draw(cx);
+        assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::MemberModeration(_))
+            && matches!(&v.overlay_parent, Some(Overlay::GuildMembers(_)))));
+        if cancel_with_button {
+            let cancel = cx.debug_bounds("moderation-cancel").unwrap().center();
+            cx.simulate_click(cancel, Modifiers::default());
+        } else {
+            cx.simulate_keystrokes("escape");
+        }
+        cx.run_until_parked();
+        draw(cx);
+        assert!(in_members_modal(&view, cx), "{item}");
+    }
+}

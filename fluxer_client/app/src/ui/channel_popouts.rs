@@ -22,6 +22,7 @@ use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::media_context_menu::{self, MediaContextMenu, MediaContextMenuTarget};
 use crate::ui::message_actions::{self, ActionTarget, MessageAction};
+use crate::ui::moderation_modal::ModerationKind;
 use crate::ui::overlay::Overlay;
 use crate::ui::search_panel::SearchScopeChoice;
 use crate::ui::{attachments, composer_text, l10n, member_roles};
@@ -210,6 +211,7 @@ impl ClientView {
             && matches!(
                 &self.overlay,
                 Overlay::Profile(_)
+                    | Overlay::MemberModeration(_)
                     | Overlay::ChannelPopout(ChannelPopout { kind: ChannelPopoutKind::MemberContextMenu { .. }, .. })
             )
     }
@@ -716,13 +718,30 @@ pub fn render(
                         .unwrap_or_else(|| user.display_name())
                         .to_owned())
                 });
+            let moderation = menu_guild
+                .map(|guild| MemberMenuModeration::resolve(&state, guild, *user_id, i64::try_from(crate::accounts::now_ms()).unwrap_or(i64::MAX)))
+                .unwrap_or_default();
             (
                 208.,
                 44. + 32.
-                    * (usize::from(can_message) + usize::from(mention.is_some()) + usize::from(is_other) + usize::from(roles))
-                        as f32,
+                    * (usize::from(can_message)
+                        + usize::from(mention.is_some())
+                        + usize::from(is_other)
+                        + usize::from(roles)
+                        + moderation.count()) as f32,
                 "ui.action-menu.context-menu.popup",
-                render_member_menu(*user_id, pop.anchor, mention, can_message, is_other, roles, hover_bg, theme, cx),
+                render_member_menu(
+                    *user_id,
+                    pop.anchor,
+                    mention,
+                    can_message,
+                    is_other,
+                    roles,
+                    menu_guild.zip(Some(moderation)),
+                    hover_bg,
+                    theme,
+                    cx,
+                ),
             )
         }
     };
@@ -955,6 +974,38 @@ pub fn render(
         .into_any_element()
 }
 
+/// Which management entries the member menu shows for a target
+/// (`GuildMemberContextMenu.tsx` + `GuildModerationCapabilityUtils.ts`); the permission and
+/// hierarchy checks stay in `capabilities.rs`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MemberMenuModeration {
+    /// "Change nickname": `Some(is_self)`.
+    pub nickname: Option<bool>,
+    /// "Timeout" / "Remove timeout": `Some(currently_timed_out)`.
+    pub timeout: Option<bool>,
+    pub kick: bool,
+    pub ban: bool,
+}
+
+impl MemberMenuModeration {
+    pub(crate) fn resolve(state: &fluxer_client_core::state::ClientState, guild: Snowflake, user: Snowflake, now_ms: i64) -> Self {
+        let Some(member) = state.members.get(&guild).and_then(|members| members.get(&user)) else {
+            return Self::default();
+        };
+        let is_self = state.current_user_id() == Some(user);
+        Self {
+            nickname: state.can_edit_member_nickname(guild, user, now_ms).then_some(is_self),
+            timeout: (!is_self && state.can_timeout_member(guild, user)).then(|| member.is_timed_out(now_ms)),
+            kick: !is_self && state.can_kick_member(guild, user),
+            ban: !is_self && state.can_ban_member(guild, user),
+        }
+    }
+
+    pub(crate) fn count(self) -> usize {
+        usize::from(self.nickname.is_some()) + usize::from(self.timeout.is_some()) + usize::from(self.kick) + usize::from(self.ban)
+    }
+}
+
 fn render_member_menu(
     user_id: Snowflake,
     anchor: Point<Pixels>,
@@ -962,6 +1013,7 @@ fn render_member_menu(
     can_message: bool,
     can_note: bool,
     roles: bool,
+    moderation: Option<(Snowflake, MemberMenuModeration)>,
     hover_bg: gpui_kit::Hsla,
     theme: &Theme,
     cx: &mut Context<ClientView>,
@@ -1014,6 +1066,55 @@ fn render_member_menu(
                         view.open_profile_from_member_menu(user_id, anchor, true, window, cx);
                     })),
             )
+        })
+        .when_some(moderation, |menu, (guild, admin)| {
+            // Official order: Change nickname, then Timeout/Remove timeout, Kick member, Ban member.
+            // Each entry opens its own moderation modal (the menu closes first, as in the official app).
+            menu.when_some(admin.nickname, |menu, is_self| {
+                menu.child(
+                    close_roles(context_menu_item("member-menu-change-nickname".to_owned(), hover_bg), cx)
+                        .flx("ui.action-menu.guild-member-context-menu.change-nickname-menu-item")
+                        .child(l10n::tr("Change nickname"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            let kind = ModerationKind::Nickname { is_self, original_nick: String::new() };
+                            view.open_member_moderation(guild, user_id, kind, window, cx);
+                        })),
+                )
+            })
+            .when_some(admin.timeout, |menu, timed_out| {
+                menu.child(
+                    close_roles(context_menu_item("member-menu-timeout".to_owned(), hover_bg), cx)
+                        .flx("ui.action-menu.guild-member-context-menu.menu-item.remove-timeout")
+                        .when(!timed_out, |item| item.text_color(theme.danger))
+                        .child(if timed_out { l10n::tr("Remove timeout") } else { l10n::tr("Timeout") })
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            let kind = ModerationKind::Timeout { currently_timed_out: timed_out };
+                            view.open_member_moderation(guild, user_id, kind, window, cx);
+                        })),
+                )
+            })
+            .when(admin.kick, |menu| {
+                menu.child(
+                    close_roles(context_menu_item("member-menu-kick".to_owned(), hover_bg), cx)
+                        .flx("ui.action-menu.guild-member-context-menu.menu-item.kick-member")
+                        .text_color(theme.danger)
+                        .child(l10n::tr("Kick member"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            view.open_member_moderation(guild, user_id, ModerationKind::Kick, window, cx);
+                        })),
+                )
+            })
+            .when(admin.ban, |menu| {
+                menu.child(
+                    close_roles(context_menu_item("member-menu-ban".to_owned(), hover_bg), cx)
+                        .flx("ui.action-menu.guild-member-context-menu.menu-item.ban-member")
+                        .text_color(theme.danger)
+                        .child(l10n::tr("Ban member"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            view.open_member_moderation(guild, user_id, ModerationKind::Ban, window, cx);
+                        })),
+                )
+            })
         })
         .when(roles, |menu| {
             menu.child(

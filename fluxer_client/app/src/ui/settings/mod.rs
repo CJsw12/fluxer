@@ -67,6 +67,7 @@ use self::themes::*;
 use self::voice_video::*;
 use self::windows_app::*;
 pub use self::sidebar::render;
+pub(crate) use self::common::privacy_review_pending;
 
 pub const CONTEXT: &str = "SettingsModal";
 

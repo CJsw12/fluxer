@@ -6,12 +6,12 @@
     "markdown": {
       "spec": "target/parity-tmp/md.1280.spec.json",
       "max_deltas": 11,
-      "max_missing": 111,
+      "max_missing": 99,
       "ignore": [
         "app.native-titlebar.wordmark|width",
         "channel.channel-header-components.channel-header-icon.button-icon|x"
       ],
-      "updated": "2026-11-28"
+      "updated": "2026-11-30"
     }
   },
   "scene_sets": {
@@ -61,11 +61,11 @@
       "max": {
         "dm-conversation": {
           "deltas": 26,
-          "missing": 13
+          "missing": 7
         },
         "dm-home": {
-          "deltas": 6,
-          "missing": 12
+          "deltas": 3,
+          "missing": 0
         },
         "explore": {
           "deltas": 9,
@@ -129,7 +129,7 @@
         }
       },
       "ignore": [],
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     },
     "extra": {
       "scenes": "tools/parity_lab/spec_scenes_extra.json",
@@ -173,7 +173,7 @@
         },
         "light-theme": {
           "deltas": 12,
-          "missing": 122
+          "missing": 110
         },
         "threads-panel": {
           "deltas": 3,
@@ -181,11 +181,11 @@
         },
         "voice-channel": {
           "deltas": 3,
-          "missing": 37
+          "missing": 31
         }
       },
       "ignore": [],
-      "updated": "2026-11-29"
+      "updated": "2026-11-30"
     }
   }
 }

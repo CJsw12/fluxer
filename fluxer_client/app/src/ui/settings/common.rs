@@ -971,7 +971,7 @@ pub(super) fn settings_warning_alert(
 
 /// Official `UserSettings.isPrivacySetupPending()`: the stored privacy setup version is older than
 /// the current one (drives the Privacy review alert and the sidebar attention dot).
-pub(super) fn privacy_review_pending(view: &ClientView) -> bool {
+pub(crate) fn privacy_review_pending(view: &ClientView) -> bool {
     const PRIVACY_SETUP_VERSION: u64 = 1;
     let state = view.backend.state();
     state

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-29",
+  "updated": "2026-11-30",
   "m9_1": {
     "batch": "css2",
     "status": "verified",
@@ -379,7 +379,8 @@
         {
           "name": "사용자 패널",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "dm2에서 상태 줄 hover-roll·default-state·hovered 2행 구조, 음소거·스피커 툴팁 래퍼, 개인정보 검토 빨간 점을 공식 구조로 맞췄다."
         },
         {
           "name": "설정 화면",
@@ -402,7 +403,8 @@
         {
           "name": "DM 목록·대화",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "dm2에서 DM 홈 장면이 공식처럼 선택된 DM 대화를 그리도록 장면 단계를 맞추고 길드 레일의 44px·72x48 래퍼 6건을 채워 dm-home 차이 6→3, 누락 12→0이 되었다."
         },
         {
           "name": "DM 열기·생성",

@@ -111,7 +111,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         cx.listener(|this, hovered: &bool, _, cx| {
             this.set_rail_hover(RailHoverTarget::Home, *hovered, cx);
         }),
-        rail_button_content(
+        div().relative().flex_none().size(px(theme.sizes.rail_button)).flx("app.sidebar-nav.fluxer-button.relative").child(rail_button_content(
             "home",
             div()
                 .debug_selector(|| "rail-home-icon".to_owned())
@@ -134,7 +134,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             theme,
             theme.guilds_layout_item_bg,
         )
-        .flx("app.sidebar-nav.fluxer-button.fluxer-button-icon"),
+        .flx("app.sidebar-nav.fluxer-button.fluxer-button-icon")),
         home_hovered.then(|| {
             rail_tooltip::text(l10n::tr("Direct messages"), theme, rail_tooltip::TOOLTIP_LEFT, "app.sidebar-nav.fluxer-button.tooltip")
         }),
@@ -169,7 +169,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             cx.listener(|this, hovered: &bool, _, cx| {
                 this.set_rail_hover(RailHoverTarget::Favorites, *hovered, cx);
             }),
-            rail_button_content(
+            div().relative().flex_none().size(px(theme.sizes.rail_button)).flx("app.sidebar-nav.favorites-button.relative").child(rail_button_content(
                 "rail-favorites-btn",
                 div()
                     .flex()
@@ -192,7 +192,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 theme.guilds_layout_item_bg,
             )
             .debug_selector(|| "rail-favorites-btn".to_owned())
-            .flx("app.sidebar-nav.favorites-button.fluxer-button-icon"),
+            .flx("app.sidebar-nav.favorites-button.fluxer-button-icon")),
             fav_hovered.then(|| {
                 rail_tooltip::text(l10n::tr("Favorites"), theme, rail_tooltip::TOOLTIP_LEFT, "app.sidebar-nav.favorites-button.tooltip")
             }),
@@ -236,12 +236,20 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 let len = g.initials.chars().count().clamp(1, SIZES.len());
                 let font = (SIZES[len - 1] * theme.sizes.rail_button / 48.).floor().max(8.);
                 div()
-                    .text_size(px(font))
-                    .line_height(px(font))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(initials_fg)
-                    .flx("guild.guild-acronym.text")
-                    .child(g.initials.clone())
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flx("app.sidebar-nav.guild-list-item-presentation.guild-icon-acronym")
+                    .child(
+                        div()
+                            .text_size(px(font))
+                            .line_height(px(font))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(initials_fg)
+                            .flx("guild.guild-acronym.text")
+                            .child(g.initials.clone()),
+                    )
                     .into_any_element()
             }
         };
@@ -260,7 +268,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             cx.listener(move |this, hovered: &bool, _, cx| {
                 this.set_rail_hover(RailHoverTarget::Guild(id), *hovered, cx);
             }),
-            rail_button_content(
+            div().relative().flex_none().size(px(theme.sizes.rail_button)).flx("app.sidebar-nav.guild-list-item-presentation.relative").child(rail_button_content(
                 ("guild", id.0),
                 content,
                 g.name.clone(),
@@ -272,7 +280,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 theme.guild_list_foreground,
             )
             .flx("app.sidebar-nav.guild-list-item-presentation.guild-icon")
-            .when(in_voice, |d| d.child(rail_tooltip::voice_badge(theme))),
+            .when(in_voice, |d| d.child(rail_tooltip::voice_badge(theme)))),
             hovered.then(|| {
                 rail_tooltip::guild(g.name.clone(), g.counts, theme, "app.sidebar-nav.guild-list-item-content.tooltip")
             }),
@@ -286,7 +294,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     let join_hovered = view.hovered_rail_item == Some(RailHoverTarget::Join);
     let join_border = if join_hovered { theme.foreground } else { theme.background_modifier_accent };
 
-    rail.child(slot(2., 68., 44., "app.sidebar-nav.discovery-button.button.click",
+    rail.child(slot(2., 68., 44., "app.sidebar-nav.discovery-button.button.click", "app.sidebar-nav.discovery-button.div",
         div()
             .id("rail-discover-btn")
             .role(Role::Button)
@@ -337,7 +345,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             rail_tooltip::text(l10n::tr("Explore communities"), theme, 76., "app.sidebar-nav.discovery-button.div")
         }),
     ))
-    .child(slot(4., 68., 44., "app.sidebar-nav.add-guild-button.button.add-guild",
+    .child(slot(4., 68., 44., "app.sidebar-nav.add-guild-button.button.add-guild", "app.sidebar-nav.add-guild-button.div",
         div()
             .id("join-guild-wrapper")
             .role(Role::Button)
@@ -385,19 +393,28 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
 }
 
 /// Full-width slot that carries the official click-area tag; hover and click live here.
-fn slot(mt: f32, w: f32, h: f32, flx: &'static str, child: impl IntoElement, tooltip: Option<AnyElement>) -> impl IntoElement {
+fn slot(mt: f32, w: f32, h: f32, flx: &'static str, outer_flx: &'static str, child: impl IntoElement, tooltip: Option<AnyElement>) -> impl IntoElement {
+    // Official `guildListItem` box: 72x48 wrapper with a 2px inset around the 68x44 click area.
     div()
         .relative()
-        .w(px(w))
-        .h(px(h))
+        .w(px(w + 4.))
+        .h(px(h + 4.))
         .flex_none()
-        .mt(px(mt))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(child)
-        .children(tooltip)
-        .flx(flx)
+        .mt(px(mt - 2.))
+        .mb(px(-2.))
+        .p(px(2.))
+        .child(
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(child)
+                .children(tooltip)
+                .flx(flx),
+        )
+        .flx(outer_flx)
 }
 
 /// Rail entry: the button with the left-edge white indicator bar

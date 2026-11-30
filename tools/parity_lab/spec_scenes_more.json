@@ -14,6 +14,9 @@
   "rust": [
    {
     "link": "fluxer://channels/@me"
+   },
+   {
+    "click": "app.sidebar-nav.fluxer-button.fluxer-button.select"
    }
   ],
   "expect_flx": "channel.direct-message.dm-layout.dm-layout-container",

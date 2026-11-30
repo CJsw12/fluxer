@@ -32,6 +32,7 @@ fn render_control_icon_button(
     active_danger: bool,
     locked: bool,
     hovered: bool,
+    review_dot: bool,
     theme: &Theme,
     on_hover: impl Fn(&bool, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
@@ -67,8 +68,14 @@ fn render_control_icon_button(
         "user-panel-settings" => Some("app.user-area.user-area-inner.tooltip-with-keybind--3"),
         _ => None,
     };
+    // Official Tooltip wrapper div around the 32x32 mute/deafen buttons.
+    let wrapper_flx = match id {
+        "user-panel-mute" => Some("app.user-area.user-area-inner.div--2"),
+        "user-panel-deafen" => Some("app.user-area.user-area-inner.div--3"),
+        _ => None,
+    };
     let tip_text = label.clone();
-    div()
+    let button = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label)
@@ -102,14 +109,30 @@ fn render_control_icon_button(
                 .when_some(icon_flx, |d, f| d.flx(f))
                 .child(Icon::new(icon).with_size(px(20.)).text_color(icon_color)),
         )
+        .when(review_dot, |d| {
+            // Official `.controlDot` (`--status-danger`), shown while `isPrivacySetupPending()`.
+            d.child(
+                div()
+                    .absolute()
+                    .top(px(5.))
+                    .right(px(5.))
+                    .size(px(8.))
+                    .rounded_full()
+                    .bg(theme.danger)
+                    .flx("app.user-area.user-area-inner.privacy-review-dot"),
+            )
+        })
         .when(hovered, |d| {
             let tt = rail_tooltip::above(tip_text, tooltip_keys, theme);
             match tooltip_flx {
                 Some(tf) => d.child(div().flx(tf).child(tt)),
                 None => d.child(tt),
             }
-        })
-        .into_any_element()
+        });
+    match wrapper_flx {
+        Some(f) => div().relative().flex_none().size(px(32.)).flx(f).child(button).into_any_element(),
+        None => button.into_any_element(),
+    }
 }
 
 pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> impl IntoElement {
@@ -294,32 +317,53 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                         .flx_text("app.user-area.user-area-inner.user-status", label.to_string())
                                         .child(
                                             div()
-                                                .truncate()
-                                                .text_size(px(11.))
-                                                .line_height(px(14.))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(status_color_text)
-                                                .when(has_custom_status, |d| {
-                                                    d.group_hover("user-panel-profile-group", |s| s.opacity(0.))
-                                                })
-                                                .flx("app.user-area.user-area-inner.user-status-label")
-                                                .child(label),
-                                        )
-                                        .when(has_custom_status, |d| {
-                                            d.child(
-                                                div()
-                                                    .absolute()
-                                                    .inset_0()
-                                                    .truncate()
-                                                    .text_size(px(11.))
-                                                    .line_height(px(14.))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(status_color_text)
-                                                    .opacity(0.)
-                                                    .group_hover("user-panel-profile-group", |s| s.opacity(1.))
-                                                    .child(hover_username),
-                                            )
-                                        }),
+                                                .relative()
+                                                .w_full()
+                                                .h(px(14.))
+                                                .overflow_hidden()
+                                                .flx("app.user-area.user-area-inner.hover-roll")
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_row()
+                                                        .w_full()
+                                                        .h(px(14.))
+                                                        .when(has_custom_status, |d| {
+                                                            d.group_hover("user-panel-profile-group", |s| s.opacity(0.))
+                                                        })
+                                                        .flx("app.user-area.user-area-inner.default-state")
+                                                        .child(
+                                                            div()
+                                                                .truncate()
+                                                                .text_size(px(11.))
+                                                                .line_height(px(14.))
+                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .text_color(status_color_text)
+                                                                .flx("app.user-area.user-area-inner.user-status-label")
+                                                                .child(label),
+                                                        ),
+                                                )
+                                                // Official `.hovered`: parked one row below the clipped roll, slides up on hover.
+                                                .child(
+                                                    div()
+                                                        .absolute()
+                                                        .left_0()
+                                                        .top(px(15.))
+                                                        .w_full()
+                                                        .h(px(14.))
+                                                        .truncate()
+                                                        .text_size(px(11.))
+                                                        .line_height(px(14.))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(status_color_text)
+                                                        .opacity(0.)
+                                                        .when(has_custom_status, |d| {
+                                                            d.group_hover("user-panel-profile-group", |s| s.top(px(0.)).opacity(1.))
+                                                                .child(hover_username)
+                                                        })
+                                                        .flx("app.user-area.user-area-inner.hovered"),
+                                                ),
+                                        ),
                                 ),
                         ),
                 )
@@ -345,6 +389,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             effective_muted,
                             mute_toggle_locked,
                             view.hovered_user_control == Some(UserControlHoverTarget::Mute),
+                            false,
                             theme,
                             cx.listener(|this, hovered: &bool, _, cx| {
                                 this.set_user_control_hover(UserControlHoverTarget::Mute, *hovered, cx);
@@ -368,6 +413,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             effective_deafened,
                             deaf_toggle_locked,
                             view.hovered_user_control == Some(UserControlHoverTarget::Deafen),
+                            false,
                             theme,
                             cx.listener(|this, hovered: &bool, _, cx| {
                                 this.set_user_control_hover(UserControlHoverTarget::Deafen, *hovered, cx);
@@ -387,6 +433,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             false,
                             false,
                             view.hovered_user_control == Some(UserControlHoverTarget::Settings),
+                            super::settings::privacy_review_pending(view),
                             theme,
                             cx.listener(|this, hovered: &bool, _, cx| {
                                 this.set_user_control_hover(UserControlHoverTarget::Settings, *hovered, cx);

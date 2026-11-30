@@ -269,7 +269,11 @@ def sc_paste(ctx: Ctx) -> str:
     p.submit()
     srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 15)
     must(srv and srv.get("attachments"), "pasted upload not on the server")
-    return f"클립보드 이미지 Ctrl+V → 트레이 → 서버 첨부 {[a['filename'] for a in srv['attachments']]}"
+    atts = srv["attachments"]
+    # The Windows clipboard holds a bitmap; the official client uploads it as PNG.
+    bad = [a for a in atts if not a["filename"].lower().endswith(".png") or (a.get("content_type") or "image/png") != "image/png"]
+    must(not bad, f"pasted image was not uploaded as PNG: {[(a['filename'], a.get('content_type')) for a in bad]}")
+    return f"클립보드 이미지 Ctrl+V → 트레이 → 서버 첨부 {[a['filename'] for a in atts]} (PNG 판정 통과)"
 
 
 def sc_reconnect(ctx: Ctx) -> str:

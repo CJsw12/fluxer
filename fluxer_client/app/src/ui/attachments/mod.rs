@@ -306,26 +306,42 @@ impl AttachmentTray {
     }
 
     /// A pasted image as `clipboard-image-N.ext` (empty images are skipped).
-    /// One over the size limit is rejected before its bytes are copied.
+    /// A Windows bitmap (`CF_DIB`) is re-encoded as PNG like the browser's
+    /// clipboard read (`ClipboardFilePasteUtils.ts`); one over the size limit
+    /// is rejected before its bytes are copied.
     pub fn pasted_image(&mut self, image: &Image) -> Result<Option<NewFile>, AttachError> {
         if image.bytes.is_empty() {
             return Ok(None);
         }
-        let size = u64::try_from(image.bytes.len()).unwrap_or(u64::MAX);
+        let (format, bytes) = png_for_upload(image);
+        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         if size > self.max_file_size {
-            let name = format!("clipboard-image.{}", image.format.extension());
+            let name = format!("clipboard-image.{}", format.extension());
             return Err(AttachError::TooLarge { name, size, limit: self.max_file_size });
         }
         self.pasted_images += 1;
-        let format = image.format;
         Ok(Some(NewFile {
-            source: UploadSource::Bytes(Bytes::copy_from_slice(&image.bytes)),
             name: format!("clipboard-image-{}.{}", self.pasted_images, format.extension()),
             mime: Some(format.mime_type().to_owned()),
             size,
-            preview: Preview::Image(Arc::new(Image::from_bytes(format, image.bytes.clone()))),
+            preview: Preview::Image(Arc::new(Image::from_bytes(format, bytes.clone()))),
+            source: UploadSource::Bytes(Bytes::from(bytes)),
         }))
     }
+}
+
+/// BMP clipboard bitmaps become PNG; other formats (and a BMP that fails to
+/// decode) keep their bytes.
+fn png_for_upload(image: &Image) -> (gpui_kit::ImageFormat, Vec<u8>) {
+    if image.format == gpui_kit::ImageFormat::Bmp {
+        if let Ok(decoded) = image::load_from_memory_with_format(&image.bytes, image::ImageFormat::Bmp) {
+            let mut png = Vec::new();
+            if decoded.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).is_ok() {
+                return (gpui_kit::ImageFormat::Png, png);
+            }
+        }
+    }
+    (image.format, image.bytes.clone())
 }
 
 /// A file on disk (picker, drop, pasted file entry).
@@ -469,6 +485,23 @@ mod tests {
         assert_eq!(format_size(512), "512 B");
         assert_eq!(format_size(1536), "1.5 KB");
         assert_eq!(format_size(25 * 1024 * 1024), "25.0 MB");
+    }
+
+    #[test]
+    fn pasted_bmp_is_reencoded_as_png() {
+        let mut bmp = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 3, image::Rgb([200, 40, 10])))
+            .write_to(&mut std::io::Cursor::new(&mut bmp), image::ImageFormat::Bmp)
+            .expect("encode bmp");
+        let mut tray = AttachmentTray::default();
+        let f = tray.pasted_image(&Image::from_bytes(gpui_kit::ImageFormat::Bmp, bmp)).expect("ok").expect("image");
+        assert_eq!((f.name.as_str(), f.mime.as_deref()), ("clipboard-image-1.png", Some("image/png")));
+        let UploadSource::Bytes(body) = &f.source else { panic!("bytes source") };
+        assert_eq!(&body[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+        assert_eq!(f.size, u64::try_from(body.len()).unwrap_or(0));
+        // an undecodable BMP keeps its bytes and format
+        let bad = tray.pasted_image(&Image::from_bytes(gpui_kit::ImageFormat::Bmp, vec![1, 2, 3])).expect("ok").expect("image");
+        assert_eq!(bad.name, "clipboard-image-2.bmp");
     }
 
     #[test]

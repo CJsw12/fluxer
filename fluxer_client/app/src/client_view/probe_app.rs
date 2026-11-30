@@ -66,6 +66,36 @@ impl ClientView {
                 self.submit(window, cx);
                 json!({"ok": true})
             }
+            "search_set" => {
+                // Fills the open search panel's input (the key IPC sends no text input, like `set_text` for the composer).
+                let Some(text) = args.get("text").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "text missing"});
+                };
+                let Some(input) = self.search.as_ref().map(|p| p.input.clone()) else {
+                    return json!({"ok": false, "error": "search panel not open"});
+                };
+                input.update(cx, |s, cx| s.set_value(text, window, cx));
+                cx.notify();
+                json!({"ok": true})
+            }
+            "jump_to_present" => {
+                // Same call as the "Jump to present" bar (`render_jump_to_present`).
+                self.jump_to_present(cx);
+                json!({"ok": true})
+            }
+            "search_jump" => {
+                // Same call as clicking a search result card (`search_panel.rs`): jump to hit `index`.
+                let index = args.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let hit = self.search.as_ref().and_then(|p| p.hits.get(index)).map(|h| (h.guild_id, h.channel_id, h.message_id, h.jumpable));
+                match hit {
+                    Some((guild, channel, message, true)) => {
+                        self.jump_to_channel_message(guild, channel, message, cx);
+                        json!({"ok": true, "message_id": message.0.to_string()})
+                    }
+                    Some(_) => json!({"ok": false, "error": "hit is not jumpable"}),
+                    None => json!({"ok": false, "error": "no such search hit"}),
+                }
+            }
             "attach" => {
                 let paths: Vec<PathBuf> = args
                     .get("paths")
@@ -171,7 +201,7 @@ impl ClientView {
             })
             .collect();
         // The newest `last` messages of the open channel as the client holds (and renders) them.
-        let last = args.get("last").and_then(Value::as_u64).map_or(8, |n| n.min(50) as usize);
+        let last = args.get("last").and_then(Value::as_u64).map_or(8, |n| n.min(400) as usize);
         let messages: Vec<Value> = self
             .selected_channel
             .and_then(|c| state.messages.window(c))
@@ -232,6 +262,18 @@ impl ClientView {
                 })
             })
             .collect();
+        // Presence readout (presence scenario): the own status and every other user with a known presence.
+        let presence: Value = json!({
+            "own": state.user_settings.status.clone().unwrap_or_else(|| "online".to_owned()),
+            "others": state
+                .presences
+                .iter()
+                .filter_map(|(id, p)| {
+                    let name = state.users.get(id).map(|u| u.username.clone())?;
+                    Some((name, json!(format!("{:?}", p.status).to_lowercase())))
+                })
+                .collect::<serde_json::Map<_, _>>(),
+        });
         let friends: Vec<Value> = state
             .relationships
             .values()
@@ -247,9 +289,11 @@ impl ClientView {
         drop(state);
         let channel = self.selected_channel;
         // Message ids of the group at the top of the list viewport (jump checks) and whether the list follows the tail.
-        let (top_ids, at_tail) = {
+        let (top_ids, at_tail, scroll_pos) = {
             let scroller = self.scroller.read(cx);
-            let top = scroller.logical_scroll_top().item_ix;
+            let top_offset = scroller.logical_scroll_top();
+            let top = top_offset.item_ix;
+            let scroll_pos = (top, f32::from(top_offset.offset_in_item), self.row_groups.borrow().len());
             let rows = self.rows.borrow();
             let groups = self.row_groups.borrow();
             let ids: Vec<String> = groups
@@ -257,11 +301,48 @@ impl ClientView {
                 .and_then(|range| rows.get(range.clone()))
                 .map(|rs| rs.iter().map(|r| r.id.0.to_string()).collect())
                 .unwrap_or_default();
-            (ids, scroller.is_following_tail())
+            (ids, scroller.is_following_tail(), scroll_pos)
         };
         let composer = self.composer.read(cx).content().text().to_owned();
+        // Loaded message window of the open channel (scroll-bulk scenario: page loads, trimming, history flags).
+        let window_info = {
+            let state = self.backend.state();
+            self.selected_channel.and_then(|c| state.messages.window(c)).map(|w| {
+                json!({
+                    "len": w.messages.len(),
+                    "oldest": w.messages.first().map(|m| m.id.0.to_string()),
+                    "newest": w.messages.last().map(|m| m.id.0.to_string()),
+                    "has_more_before": w.has_more_before,
+                    "has_more_after": w.has_more_after,
+                    "pinned_to_end": w.pinned_to_end,
+                })
+            })
+        };
+        // Search panel readout (search / jump-to-message scenarios).
+        let search_info = self.search.as_ref().map(|p| {
+            json!({
+                "query": p.input.read(cx).value().to_string(),
+                "loading": p.loading,
+                "indexing": p.indexing,
+                "has_searched": p.has_searched,
+                "error": p.error.as_ref().map(ToString::to_string),
+                "total": p.total,
+                "hits": p.hits.iter().take(20).map(|h| json!({
+                    "message_id": h.message_id.0.to_string(),
+                    "channel_id": h.channel_id.0.to_string(),
+                    "author": h.author.to_string(),
+                    "excerpt": h.excerpt.to_string(),
+                    "channel_label": h.channel_label.to_string(),
+                    "jumpable": h.jumpable,
+                })).collect::<Vec<_>>(),
+            })
+        });
         json!({
             "ok": true,
+            "search": search_info,
+            "window": window_info,
+            "presence": presence,
+            "loading_history": self.loading_history,
             "channel_id": channel.map(|c| c.0.to_string()),
             "connection": format!("{:?}", self.connection),
             "gateway_reconnects": self.probe.gateway_reconnects,
@@ -276,6 +357,7 @@ impl ClientView {
             "unread_bar": self.unread_anchor.is_some() && self.selected_channel.is_some() && !self.guild_unavailable,
             "scroll_top_ids": top_ids,
             "following_tail": at_tail,
+            "scroll_top": {"item": scroll_pos.0, "offset": scroll_pos.1, "groups": scroll_pos.2},
             "highlighted_message": self.highlighted_message.map(|(c, m)| json!({"channel_id": c.0.to_string(), "message_id": m.0.to_string()})),
             "channels": mentions,
             "messages": messages,

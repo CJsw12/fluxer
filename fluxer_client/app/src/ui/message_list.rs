@@ -37,13 +37,36 @@ pub(crate) fn compute_row_groups(rows: &[MessageRow]) -> Vec<Range<usize>> {
             || row.new_divider
             || row.system.is_some()
             || rows[i - 1].system.is_some();
-        if starts_group {
+        let split_long_run = !starts_group && groups.last().is_some_and(|g| splits_long_run(g.len(), row));
+        if starts_group || split_long_run {
             groups.push(i..i + 1);
         } else if let Some(last) = groups.last_mut() {
             last.end = i + 1;
         }
     }
     groups
+}
+
+/// Rows a group keeps before a long same-author run may be cut into several scroller items.
+const RUN_CHUNK_MIN_ROWS: usize = 24;
+/// A run is always cut once its item holds this many rows.
+const RUN_CHUNK_MAX_ROWS: usize = 64;
+
+/// A same-author run of hundreds of messages would be one scroller item: every frame lays out all of its
+/// rows and a page splice replaces the whole item (the reading position is lost). Cut such runs into
+/// items of 24..=64 rows at message-id based boundaries, so a loaded page does not move the cuts of the
+/// rows already shown. Ordinary groups (under 24 rows) are never split.
+fn splits_long_run(group_len: usize, row: &MessageRow) -> bool {
+    group_len >= RUN_CHUNK_MAX_ROWS
+        || (group_len >= RUN_CHUNK_MIN_ROWS && (row.id.0 >> 22).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 60 == 0)
+}
+
+/// True when the item after `groups[ix]` only continues the same run (a cut from [`splits_long_run`]):
+/// no spacer between the two items then.
+fn continues_run(rows: &[MessageRow], groups: &[Range<usize>], ix: usize) -> bool {
+    groups.get(ix + 1).and_then(|g| rows.get(g.start)).is_some_and(|r| {
+        !r.group_start && r.channel_start.is_none() && r.day_divider.is_none() && !r.new_divider && r.system.is_none()
+    })
 }
 
 /// `handle` is `view`'s own entity: row clicks (reactions, reply jumps,
@@ -104,7 +127,7 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
         let rows = rows.borrow();
         let groups = row_groups.borrow();
         let is_first_group = ix == 0;
-        let has_next_group = ix + 1 < groups.len();
+        let has_next_group = ix + 1 < groups.len() && !continues_run(&rows, &groups, ix);
         let Some(range) = groups.get(ix).cloned() else {
             return div().into_any_element();
         };
@@ -654,5 +677,80 @@ mod tests {
         let rows = message_pane_at(&state, Snowflake(11), None, None, &now).rows;
         assert_eq!(rows.len(), 3);
         assert_eq!(compute_row_groups(&rows), vec![0..2, 2..3]);
+    }
+
+    fn single_author_rows(count: usize) -> Vec<crate::view_model::MessageRow> {
+        let mut state = ClientState::new();
+        state.apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "s",
+                "user": { "id": "100", "username": "me" },
+                "guilds": [{
+                    "id": "1",
+                    "properties": { "name": "G", "owner_id": "100" },
+                    "roles": [{ "id": "1", "name": "@everyone", "permissions": "0" }],
+                    "channels": [{ "id": "11", "type": 0, "name": "general", "position": 0 }],
+                    "members": []
+                }],
+                "private_channels": [],
+                "read_states": []
+            }),
+        });
+        // Newest first, one second apart, real snowflake layout (timestamp in the high bits).
+        let msgs: Vec<Message> = (0..count)
+            .rev()
+            .map(|i| {
+                let id = (1_700_000_000_000u64 + i as u64 * 1000) << 22;
+                serde_json::from_value(json!({
+                    "id": id.to_string(), "channel_id": "11", "content": format!("m{i}"),
+                    "timestamp": format!("2026-11-18T10:{:02}:{:02}+00:00", i / 60, i % 60),
+                    "author": { "id": "200", "username": "alice" }
+                }))
+                .expect("msg")
+            })
+            .collect();
+        state.messages.load(Snowflake(11), msgs, LoadMode::Replace);
+        let utc = FixedOffset::east_opt(0).expect("offset");
+        let now = DateTime::parse_from_rfc3339("2026-11-18T12:00:00+00:00").expect("now").with_timezone(&utc);
+        message_pane_at(&state, Snowflake(11), None, None, &now).rows
+    }
+
+    #[test]
+    fn compute_row_groups_cuts_a_long_single_author_run_into_bounded_items() {
+        let rows = single_author_rows(150);
+        assert_eq!(rows.len(), 150);
+        let groups = compute_row_groups(&rows);
+        assert!(groups.len() >= 3, "150 rows must become several items: {groups:?}");
+        assert_eq!(groups.first().map(|g| g.start), Some(0));
+        assert_eq!(groups.last().map(|g| g.end), Some(150));
+        for pair in groups.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start, "items must be contiguous");
+        }
+        for g in &groups[..groups.len() - 1] {
+            assert!((24..=64).contains(&g.len()), "item size out of bounds: {g:?}");
+        }
+        // Only the first item starts a visible group (header); the cuts are continuations.
+        assert!(rows.iter().enumerate().all(|(i, r)| r.group_start == (i == 0)));
+    }
+
+    #[test]
+    fn compute_row_groups_keeps_ordinary_runs_whole() {
+        let rows = single_author_rows(23);
+        assert_eq!(compute_row_groups(&rows), vec![0..23]);
+    }
+
+    #[test]
+    fn long_run_cuts_do_not_move_when_older_rows_are_prepended() {
+        let rows = single_author_rows(200);
+        let full = compute_row_groups(&rows);
+        let tail = &rows[60..];
+        let shifted: Vec<_> = compute_row_groups(tail).into_iter().map(|g| (g.start + 60)..(g.end + 60)).collect();
+        // After the first cut the content-defined boundaries of the shorter list match the full list.
+        let common: Vec<_> = full.iter().filter(|g| g.start > 60 + 64 && shifted.contains(g)).collect();
+        let later: Vec<_> = full.iter().filter(|g| g.start > 60 + 64).collect();
+        assert!(!later.is_empty());
+        assert_eq!(common.len(), later.len(), "later cuts moved: full={full:?} shifted={shifted:?}");
     }
 }

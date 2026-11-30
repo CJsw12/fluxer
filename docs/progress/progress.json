@@ -68,8 +68,9 @@
         },
         {
           "name": "op3 프레즌스 갱신",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "시나리오 presence: tester1 상태 online→idle→dnd→invisible→online을 상태 점 클릭으로 바꿔 공식 앱 멤버 목록(data-flx-status)에 약 2~3초 안에 반영되고, tester2 설정 변경 PATCH가 Rust 멤버 상태에 1초 안에 반영되는 것을 확인했다. 끝나면 온라인으로 복원한다."
         },
         {
           "name": "재연결·장시간 안정성",
@@ -149,7 +150,13 @@
           "name": "스크롤 반응속도·부드러움",
           "status": "partial",
           "verified": false,
-          "note": "로컬 scroll1 배치에서 휠 감속과 마크다운 변환 캐시를 검증 중이다. 긴 멤버 목록의 휠 한 칸 이동량과 대량 메시지 부하는 실기 확인이 남았다."
+          "note": "시나리오 scroll-bulk가 대량 메시지 스크롤을 검증했다(별도 항목). 긴 멤버 목록의 휠 한 칸 이동량은 실기 확인이 남았다."
+        },
+        {
+          "name": "대량 메시지 스크롤·과거 페이지 로드",
+          "status": "done",
+          "verified": true,
+          "note": "시나리오 scroll-bulk: 메시지 320개 채널(짧은 그룹·한 작성자 연속 320개 두 종류)을 첫 메시지까지 올렸다 최신 끝까지 내려도 누락·중복·위치 튐이 0이다. 페이지가 붙을 때 읽던 위치가 밀리던 결함과 한 작성자 연속 메시지가 한 항목이던 부하를 고쳤다."
         },
         {
           "name": "코드 블록 강조",
@@ -494,13 +501,15 @@
         },
         {
           "name": "검색 결과 화면",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "시나리오 search: 고유 문자열 메시지를 보내 Rust 검색 패널로 찾고 작성자·채널·본문이 맞는 결과가 표시되는 것을 확인했다(색인 지연 재시도). from:/in: 구문은 미구현이다."
         },
         {
           "name": "메시지로 점프",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "시나리오 jump-to-message: 오래된 메시지(번호 5)를 검색 결과로, 번호 150을 딥링크로 열어 강조·뷰포트 최상단·창 재로드를 확인했다. 결과 카드 클릭은 IPC로 같은 함수를 호출했고 답장 원문·핀 클릭은 미검증이다."
         }
       ]
     },

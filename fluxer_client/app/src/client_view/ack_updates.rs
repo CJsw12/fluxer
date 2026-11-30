@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Average height of one continuation row, used to keep the reading position when rows join the group
+/// at the viewport top (the merged rows are not measured yet).
+const ESTIMATED_ROW_HEIGHT: f32 = 28.0;
+
 impl ClientView {
     /// Whether the member panel is shown (guild channel and toggled on).
     pub(crate) fn shows_member_list(&self) -> bool {
@@ -202,7 +206,7 @@ impl ClientView {
 
     /// Splices only the changed middle of the grouped row list so the scroll anchor
     /// survives prepends (older pages) and appends (new messages).
-    pub(super) fn sync_rows(&mut self, new_rows: Vec<MessageRow>, cx: &mut Context<Self>) {
+    pub(super) fn sync_rows(&mut self, new_rows: Vec<MessageRow>, was_historical: bool, cx: &mut Context<Self>) {
         let new_groups = ui::message_list::compute_row_groups(&new_rows);
         let (start, old_end, new_count) = {
             let old = self.rows.borrow();
@@ -221,6 +225,35 @@ impl ClientView {
                 .count();
             (prefix, old_groups.len() - suffix, new_groups.len() - prefix - suffix)
         };
+        // gpui moves an anchor that sits inside the replaced range to the start of the range, so a page
+        // that merges into the group at the viewport top (same author as the page boundary, or one
+        // group holding the whole window) would throw the reading position to the new content. Remember
+        // the anchor group's first row and restore the position after the splice.
+        // In a historical window (newer pages still unloaded) the list also re-engages tail following
+        // when the viewport reached the bottom, which would carry it to the end of the page appended
+        // below: pin the reading position there too.
+        let top = self.scroller.read(cx).logical_scroll_top();
+        let restore = if top.item_ix >= start && top.item_ix < old_end {
+            let anchor = {
+                let groups = self.row_groups.borrow();
+                let rows = self.rows.borrow();
+                groups.get(top.item_ix).and_then(|g| rows.get(g.start)).map(|r| r.id)
+            };
+            anchor.and_then(|id| {
+                let ix = new_rows.iter().position(|r| r.id == id)?;
+                let group = new_groups.iter().position(|g| g.contains(&ix))?;
+                let rows_before = ix - new_groups[group].start;
+                Some(gpui_kit::ListOffset {
+                    item_ix: group,
+                    offset_in_item: top.offset_in_item + gpui_kit::px(rows_before as f32 * ESTIMATED_ROW_HEIGHT),
+                })
+            })
+        } else if was_historical {
+            let item_ix = if top.item_ix >= old_end { top.item_ix + new_count - (old_end - start) } else { top.item_ix };
+            Some(gpui_kit::ListOffset { item_ix, offset_in_item: top.offset_in_item })
+        } else {
+            None
+        };
         *self.rows.borrow_mut() = new_rows;
         *self.row_groups.borrow_mut() = new_groups;
         if start == old_end && new_count == 0 {
@@ -228,6 +261,9 @@ impl ClientView {
         }
         self.scroller.update(cx, |s, cx| {
             s.splice(start..old_end, new_count, cx);
+            if let Some(offset) = restore {
+                s.scroll_to_offset(offset, cx);
+            }
         });
     }
 

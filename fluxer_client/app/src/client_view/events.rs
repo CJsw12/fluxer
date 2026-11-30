@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// A viewport whose top item is within this many items of the list end counts as at the newest messages.
+const NEAR_END_ITEMS: usize = 8;
+
 impl ClientView {
     pub(crate) fn handle_events(&mut self, batch: Vec<UiEvent>, cx: &mut Context<Self>) {
         let mut connected = false;
@@ -712,12 +715,20 @@ impl ClientView {
                 return;
             }
         }
+        // Right after a splice the list can report "not scrolled up" for a frame while the new rows are
+        // unmeasured; trust it only when the viewport is also within the last few items. Otherwise a page
+        // load would chain into the next one and the trim of the far side would drop the rows being read.
+        let near_end = {
+            let scroller = self.scroller.read(cx);
+            scroller.logical_scroll_top().item_ix + NEAR_END_ITEMS >= scroller.item_count()
+        };
+        let at_end = !scrolled_up && near_end;
         if let Some(channel_id) = self.selected_channel {
-            self.backend.state().messages.set_pinned_to_end(channel_id, !scrolled_up);
+            self.backend.state().messages.set_pinned_to_end(channel_id, at_end);
         }
         if at_top {
             self.load_older(cx);
-        } else if !scrolled_up {
+        } else if at_end {
             self.load_newer(cx);
         }
         self.maybe_ack(cx);
@@ -1013,7 +1024,7 @@ impl ClientView {
         self.typing_text = typing_text;
         self._typing_timer = ui::typing::schedule_expiry(&self.backend, cx, Self::refresh);
         self.has_more_before = pane.has_more_before;
-        self.has_more_after = pane.has_more_after;
+        let was_historical = std::mem::replace(&mut self.has_more_after, pane.has_more_after);
         self.channel_title = title.into();
         self.channel_topic = topic;
         self.channel_glyph = glyph;
@@ -1031,7 +1042,7 @@ impl ClientView {
                 row.upload_percent = self.uploads.get(&row.id).copied();
             }
         }
-        self.sync_rows(rows, cx);
+        self.sync_rows(rows, was_historical, cx);
         self.set_can_send(can_send, cx);
         self.own_status = self.backend.own_status();
         self.refresh_create_group_dm_candidates();

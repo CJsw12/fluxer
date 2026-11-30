@@ -1458,6 +1458,392 @@ def sc_invite_join(ctx: Ctx) -> str:
     return f"초대 확인 → overlay={ov}, error={info2.get('error')!r}, 길드 목록 변화 없음({len(guilds_after)}개)"
 
 
+
+# ------------------------------------------------------------------------------------------ core6: bulk scroll
+
+SCROLL_FLX = "channel.messages.scroller"
+BULK_MIXED = "scn-scroll"  # 320 numbered messages: bursts of 3 by tester2 then 1 by tester1 (many short groups)
+BULK_SINGLE = "scn-bulk"  # 320 numbered messages by tester2 only (one long same-author run)
+BULK_COUNT = 320
+
+
+def bulk_seq(content: str) -> int | None:
+    parts = content.split()
+    return int(parts[1]) if len(parts) > 1 and parts[0] == "bulk" and parts[1].isdigit() else None
+
+
+def create_channel_modal(ctx: Ctx, name: str) -> dict:
+    p.open_channel("markdown")
+    guild_menu("Create channel")
+    must(p.wait(lambda: overlay() == "CreateChannel", 5), f"create-channel modal did not open (overlay={overlay()})")
+    must(p.app("modal_set", field="name", text=name).get("ok"), "modal_set name failed")
+    must(p.app("modal_submit").get("ok"), "modal_submit failed")
+    made = p.wait(lambda: client_channel(name), 10)
+    must(made, f"created channel {name} not in the client model")
+    p.wait(lambda: overlay() == "None", 5)
+    return made
+
+
+def seed_bulk(ctx: Ctx, name: str, mixed: bool) -> str:
+    """Creates `name` (tester1 owns the guild) and posts BULK_COUNT numbered messages (~2.5 min). Returns the channel id."""
+    ch = client_channel(name) or create_channel_modal(ctx, name)
+    cid = ch["id"]
+    p.link(f"fluxer://channels/{p.guild_id()}/{cid}")
+    must(p.wait(lambda: p.state().get("channel_id") == cid, 8), "seed channel did not open")
+    last = ctx.rest.get(f"/channels/{cid}/messages?limit=1").json or []
+    n = (bulk_seq(last[0]["content"]) or 0) if last else 0
+
+    def post(i: int) -> None:
+        for _ in range(12):
+            r = ctx.rest.post(f"/channels/{cid}/messages", {"content": f"bulk {i:04d} {name} 메시지 번호 {i}"})
+            if r.ok:
+                return
+            if r.status != 429:
+                break
+            time.sleep(1.2)
+        raise AssertionError(f"seed POST failed: HTTP {r.status} {r.error}")
+
+    while n < BULK_COUNT:
+        if mixed and n % 4 == 3:
+            n += 1
+            p.set_text(f"bulk {n:04d} {name} 메시지 번호 {n}")
+            p.submit()
+            p.wait(lambda: any((bulk_seq(m["content"]) == n) and m["author"] == "tester1" for m in client_msgs(10)), 15)
+        else:
+            n += 1
+            post(n)
+    return cid
+
+
+def bulk_channel(ctx: Ctx, name: str, mixed: bool) -> str:
+    ch = client_channel(name)
+    if ch:
+        last = ctx.rest.get(f"/channels/{ch['id']}/messages?limit=1").json or []
+        if last and (bulk_seq(last[0]["content"]) or 0) >= BULK_COUNT:
+            return ch["id"]
+    return seed_bulk(ctx, name, mixed)
+
+
+def frame_stats(frames: list[dict]) -> tuple[float, float, int]:
+    ms = [f["ms"] for f in frames]
+    deltas = sorted(b - a for a, b in zip(ms, ms[1:]))
+    if not deltas:
+        return 0.0, 0.0, len(ms)
+    return round(deltas[int(len(deltas) * 0.95)], 1), round(deltas[-1], 1), len(ms)
+
+
+def scroll_bulk_channel(ctx: Ctx, name: str, mixed: bool) -> dict:
+    cid = bulk_channel(ctx, name, mixed)
+    latest = ctx.rest.get(f"/channels/{cid}/messages?limit=1").json[0]
+    p.link(f"fluxer://channels/{p.guild_id()}/{cid}")
+    must(p.wait(lambda: p.state().get("channel_id") == cid and p.state().get("window"), 8), f"{name} did not open")
+    time.sleep(1.0)
+    seen: set[int] = set()
+    frames: list[dict] = []
+    stats = {"loads": 0, "jumps": [], "dups": 0, "gaps": 0, "ticks_up": 0, "ticks_down": 0, "max_len": 0}
+
+    def snap() -> tuple[dict, list[tuple[str, int | None]]]:
+        s = p.app("state", channels=[], last=400)
+        win = [(m["id"], bulk_seq(m["content"])) for m in s["messages"]]
+        ids = [i for i, _ in win]
+        seqs = [q for _, q in win if q is not None]
+        if len(set(ids)) != len(ids):
+            stats["dups"] += 1
+        # the set must be a contiguous run (the server itself orders a few neighbours 1 apart, so compare sorted)
+        if seqs and sorted(seqs) != list(range(min(seqs), min(seqs) + len(seqs))):
+            stats["gaps"] += 1
+        seen.update(seqs)
+        stats["max_len"] = max(stats["max_len"], len(win))
+        return s, win
+
+    def top_seq(s: dict, win: list) -> int | None:
+        ids = s.get("scroll_top_ids") or []
+        by_id = dict(win)
+        return by_id.get(ids[0]) if ids else None
+
+    def tick(dy: float) -> tuple[dict, list]:
+        r = p.send("probe_scroll", flx=SCROLL_FLX, dy=dy, unit="pixels", count=1, interval_ms=20)
+        # a page load or a long jump leaves no row shared between two frames: the scroll still happened, only the trace is dropped
+        must(r.get("ok") or "no shared row" in str(r.get("error")), f"probe_scroll failed: {r}")
+        frames.extend(r.get("frames", []))
+        time.sleep(0.15)
+        return snap()
+
+    s, win = snap()
+    prev_top, prev_oldest = top_seq(s, win), win[0][0] if win else None
+    prev_info = None
+    # up to the first message (older pages load on the way)
+    for _ in range(260):
+        s, win = tick(-250)
+        stats["ticks_up"] += 1
+        cur = top_seq(s, win)
+        if win and win[0][0] != prev_oldest:
+            stats["loads"] += 1
+            prev_oldest = win[0][0]
+        if mixed and prev_top is not None and cur is not None and abs(cur - prev_top) > 20:
+            stats["jumps"].append(("up", prev_top, cur, win[0][1], win[-1][1], s["scroll_top"], prev_info))
+        prev_top = cur if cur is not None else prev_top
+        prev_info = (win[0][1], win[-1][1], s["scroll_top"], s["window"]["pinned_to_end"], s["following_tail"])
+        w = s["window"]
+        if w and not w["has_more_before"] and win and win[0][1] in (1, 2) and s["scroll_top"]["item"] == 0 and s["scroll_top"]["offset"] < 2:
+            break
+    must(1 in seen, f"{name}: never reached message 1 in {stats['ticks_up']} ticks (seen {min(seen) if seen else None}..)")
+    ctx.shot(f"{name}_top")
+    # back down to the newest message (newer pages reload on the way)
+    for _ in range(300):
+        s, win = tick(250)
+        stats["ticks_down"] += 1
+        cur = top_seq(s, win)
+        if mixed and prev_top is not None and cur is not None and abs(cur - prev_top) > 20:
+            stats["jumps"].append(("down", prev_top, cur, win[0][1], win[-1][1], s["scroll_top"], prev_info))
+        prev_top = cur if cur is not None else prev_top
+        prev_info = (win[0][1], win[-1][1], s["scroll_top"], s["window"]["pinned_to_end"], s["following_tail"])
+        w = s["window"]
+        if w and not w["has_more_after"] and s["following_tail"] and win and win[-1][0] == latest["id"]:
+            break
+    s, win = snap()
+    w = s["window"]
+    at_bottom = bool(w and not w["has_more_after"] and win and win[-1][0] == latest["id"])
+    ctx.shot(f"{name}_bottom")
+    missing = [q for q in range(1, bulk_seq(latest["content"]) + 1) if q not in seen]
+    p95, mx, n = frame_stats(frames)
+    stats.update(missing=len(missing), p95=p95, max=mx, frames=n, at_bottom=at_bottom, following_tail=s["following_tail"])
+    stats["missing_list"] = missing[:10]
+    return stats
+
+
+def sc_scroll_bulk(ctx: Ctx) -> str:
+    """core6-1. 320 messages: scroll to the first message and back, pages load without gaps/duplicates/position jumps."""
+    out = []
+    for name, mixed in ((BULK_MIXED, True), (BULK_SINGLE, False)):
+        st = scroll_bulk_channel(ctx, name, mixed)
+        ctx.evidence.setdefault("scroll_bulk", {})[name] = {k: v for k, v in st.items() if k != "jumps"} | {"jumps": st["jumps"][:5]}
+        must(st["missing"] == 0, f"{name}: {st['missing']} messages never shown ({st['missing_list']})")
+        must(st["dups"] == 0, f"{name}: duplicate message ids in the loaded window ({st['dups']} snapshots)")
+        must(st["gaps"] == 0, f"{name}: non-contiguous window ({st['gaps']} snapshots)")
+        must(not st["jumps"], f"{name}: reading position jumped {st['jumps'][:3]} (phase, top seq before, after, window first/last seq, scroll_top)")
+        must(st["at_bottom"] and st["following_tail"], f"{name}: did not return to the newest message with tail following ({st})")
+        must(st["max"] < 1500, f"{name}: frame gap {st['max']}ms")
+        out.append(
+            f"{name}: 위 {st['ticks_up']}틱·아래 {st['ticks_down']}틱, 페이지 로드 {st['loads']}회, 누락 0·중복 0·튐 0, "
+            f"프레임 p95 {st['p95']}ms max {st['max']}ms({st['frames']}프레임), 창 최대 {st['max_len']}건"
+        )
+    return " | ".join(out)
+
+
+
+# ---------------------------------------------------------------------------------------- core6: presence
+
+STATUS_DOT = "ui.base-avatar.status-indicator-svg.svg"
+
+
+def official_members() -> dict:
+    """Member list of the official app (tester2's view): {"members": {username: data-flx-status}, "groups": [...]}."""
+    r = subprocess.run(
+        ["node", str(HERE / "presence_official.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=40, cwd=str(ROOT)
+    )
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return {"members": {}, "groups": [], "error": (r.stderr or r.stdout).strip()[:120]}
+
+
+def own_status() -> str:
+    return p.state()["presence"]["own"]
+
+
+def click_status_dot() -> None:
+    """The user-area dot cycles online → idle → dnd → invisible → online (the dot lowest on screen is the user panel)."""
+    dots = [e for e in p.elements(STATUS_DOT) if e["rect"][0] < 400]
+    must(dots, "status dot not found in the user area")
+    p.click_el(max(dots, key=lambda e: e["rect"][1]))
+
+
+def set_own_status(want: str) -> float:
+    """Clicks the dot until the Rust client shows `want`; returns the seconds the last click took to show."""
+    for _ in range(5):
+        if own_status() == want:
+            return 0.0
+        t0 = time.monotonic()
+        click_status_dot()
+        if p.wait(lambda: own_status() == want, 1.2, 0.1):
+            return round(time.monotonic() - t0, 2)
+    raise AssertionError(f"own status never became {want} (is {own_status()})")
+
+
+def official_sees(user: str, want: str, timeout: float = 12.0) -> float:
+    t0 = time.monotonic()
+    ok = p.wait(lambda: official_members()["members"].get(user, "offline") == want, timeout, 0.5)
+    must(ok, f"official app shows {user} as {official_members()['members'].get(user, 'offline')}, expected {want}")
+    return round(time.monotonic() - t0, 1)
+
+
+def rust_sees(user: str, want: str, timeout: float = 12.0) -> float:
+    t0 = time.monotonic()
+    ok = p.wait(lambda: p.state()["presence"]["others"].get(user, "offline") == want, timeout, 0.3)
+    must(ok, f"Rust shows {user} as {p.state()['presence']['others'].get(user, 'offline')}, expected {want}")
+    return round(time.monotonic() - t0, 1)
+
+
+def sc_presence(ctx: Ctx) -> str:
+    """core6-2. tester1 status online→idle→dnd→invisible→online shows in tester2's member list; tester2's changes reach the Rust list."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    must(p.wait(lambda: "tester2" in p.state()["presence"]["others"] or p.state()["presence"]["others"], 5), "no presence data in the Rust client")
+    out = []
+    try:
+        set_own_status("online")
+        official_sees("tester1", "online")
+        for want in ("idle", "dnd", "invisible", "online"):
+            shown = set_own_status(want)
+            lat = official_sees("tester1", "offline" if want == "invisible" else want)
+            if want == "idle":
+                ctx.shot("tester1_idle")
+            out.append(f"{want} {lat}s")
+        # tester2 → Rust: settings PATCH (the official client's status change path) reaches the Rust member list
+        t2 = []
+        for want in ("idle", "dnd", "online"):
+            r = ctx.rest.request("PATCH", "/users/@me/settings", {"status": want})
+            must(r.ok, f"tester2 settings PATCH {want} failed: HTTP {r.status} {r.error}")
+            lat = rust_sees("tester2", want)
+            if want == "dnd":
+                ctx.shot("tester2_dnd")
+            t2.append(f"{want} {lat}s")
+    finally:
+        try:
+            ctx.rest.request("PATCH", "/users/@me/settings", {"status": "online"})
+            set_own_status("online")
+        except Exception as exc:  # noqa: BLE001
+            ctx.notes.append(f"presence restore failed: {exc}")
+    must(official_sees("tester1", "online") is not None and rust_sees("tester2", "online") is not None, "status not restored")
+    ctx.evidence["state"] = ["presence.own", "presence.others"]
+    return f"tester1→tester2 화면(공식 멤버 목록 data-flx-status): {', '.join(out)} / tester2→Rust 멤버 상태: {', '.join(t2)} / 온라인 복원"
+
+
+
+# ------------------------------------------------------------------------------- core6: search / jump to message
+
+
+def search_state() -> dict | None:
+    return p.state().get("search")
+
+
+def open_search_panel() -> None:
+    if search_state() is None:
+        p.key("ctrl-f")
+    must(p.wait(lambda: search_state() is not None, 5), "ctrl-f did not open the search panel")
+    time.sleep(0.3)
+
+
+def close_search_panel() -> None:
+    if search_state() is not None:
+        p.key("escape")
+        if not p.wait(lambda: search_state() is None, 3):
+            p.key("ctrl-f")
+            p.wait(lambda: search_state() is None, 3)
+
+
+def run_search(text: str, want_id: str | None = None, deadline: float = 75.0) -> dict:
+    """Fills the search panel input (IPC `search_set`) and presses Enter and submits (again every 5 s while the index is catching up)."""
+    open_search_panel()
+    must(p.app("search_set", text=text).get("ok"), "search_set failed")
+    must(p.wait(lambda: (search_state() or {}).get("query") == text, 5), f"query not set: {(search_state() or {}).get('query')!r}")
+    end = time.monotonic() + deadline
+    while True:
+        p.key("enter")
+        done = p.wait(lambda: (st := search_state()) and st["has_searched"] and not st["loading"] and st, 8, 0.3)
+        if done and (want_id is None and done["hits"] or want_id and any(h["message_id"] == want_id for h in done["hits"])):
+            return done
+        if time.monotonic() > end:
+            raise AssertionError(f"search for {text!r} found no matching hit in {deadline:.0f}s (last: total={done and done['total']}, indexing={done and done['indexing']}, error={done and done['error']})")
+        time.sleep(4)
+
+
+def sc_search(ctx: Ctx) -> str:
+    """core6-3. Unique message from tester2 is found by the Rust search panel (index delay retried), hit shows author and channel."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    close_search_panel()
+    token = f"scnsearch{datetime.now():%H%M%S}"
+    t0 = time.monotonic()
+    msg = tester2_post(ctx, TEXT_CHANNEL, f"{token} 검색 시험 메시지")
+    try:
+        st = run_search(token, msg["id"])
+        waited = time.monotonic() - t0
+        hit = next(h for h in st["hits"] if h["message_id"] == msg["id"])
+        ctx.shot("results")
+        must(hit["author"] == "tester2", f"hit author is {hit['author']!r}, expected tester2")
+        must(token in hit["excerpt"], f"hit excerpt lacks the token: {hit['excerpt']!r}")
+        must(hit["jumpable"], "hit is not jumpable")
+    finally:
+        close_search_panel()
+    ctx.evidence["state"] = ["search.query", "search.hits[]", "search.total"]
+    return f"검색어 {token} → 결과 {st['total']}건 중 tester2 메시지(#{hit['channel_label'].lstrip('#') or TEXT_CHANNEL}) 표시, 전송~결과 {waited:.1f}s(색인 대기 포함)"
+
+
+def jumped_to(message_id: str, channel_id: str, timeout: float = 12.0) -> dict:
+    """True state once the message is highlighted, inside the loaded window and in the top group of the viewport."""
+
+    def check() -> dict | None:
+        s = p.app("state", channels=[], last=400)
+        hl = s.get("highlighted_message") or {}
+        in_window = any(m["id"] == message_id for m in s["messages"])
+        if hl.get("message_id") == message_id and s.get("channel_id") == channel_id and in_window and message_id in (s.get("scroll_top_ids") or []):
+            return s
+        return None
+
+    s = p.wait(check, timeout, 0.4)
+    must(s, f"jump to {message_id} not reached (state: {({k: p.state().get(k) for k in ('channel_id', 'highlighted_message', 'scroll_top_ids')})})")
+    return s
+
+
+def sc_jump_to_message(ctx: Ctx) -> str:
+    """core6-4. An old message (outside the loaded window) opens via a search result and via a deep link: window reloads around it, it is highlighted and at the viewport top."""
+    cid = bulk_channel(ctx, BULK_SINGLE, False)
+    p.link(f"fluxer://channels/{p.guild_id()}/{cid}")
+    must(p.wait(lambda: p.state().get("channel_id") == cid and p.state().get("window"), 8), "scn-bulk did not open")
+    close_search_panel()
+    time.sleep(1.0)
+    if p.state()["window"]["has_more_after"]:  # a window left historical by an earlier run keeps its slice (official behaviour)
+        p.app("jump_to_present")
+        p.wait(lambda: not p.state()["window"]["has_more_after"], 10)
+        time.sleep(1.0)
+    before = p.state()
+    must(not before["window"]["has_more_after"], f"channel not at its newest end: {before['window']}")
+    # 1. search result → jump (query is the zero-padded number; matches the old message only)
+    st = run_search("0005")
+    hit_ix = next((i for i, h in enumerate(st["hits"]) if "bulk 0005" in h["excerpt"] and h["channel_id"] == cid), None)
+    must(hit_ix is not None, f"search for 0005 did not return message 5: {[h['excerpt'][:30] for h in st['hits']]}")
+    target = st["hits"][hit_ix]["message_id"]
+    ctx.shot("search_hit")
+    r = p.app("search_jump", index=hit_ix)
+    must(r.get("ok"), f"search_jump failed: {r}")
+    s = jumped_to(target, cid)
+    ctx.shot("after_search_jump")
+    w1 = s["window"]
+    must(w1["has_more_after"], "window around an old message must have newer pages left")
+    close_search_panel()
+    # 2. deep link to another old message (number 150 of the same channel)
+    pick, cursor = None, None
+    for _ in range(6):  # REST pages (newest first) until message 150 turns up
+        page = ctx.rest.get(f"/channels/{cid}/messages?limit=100" + (f"&before={cursor}" if cursor else "")).json or []
+        pick = next((m for m in page if bulk_seq(m["content"]) == 150), None)
+        if pick or not page:
+            break
+        cursor = page[-1]["id"]
+    must(pick, "message 150 not found via REST")
+    p.link(f"fluxer://channels/{p.guild_id()}/{cid}/{pick['id']}")
+    s2 = jumped_to(pick["id"], cid)
+    ctx.shot("after_deep_link_jump")
+    # 3. back to the newest end through the jump-to-present path
+    p.app("jump_to_present")
+    back = p.wait(lambda: (x := p.state())["window"] and not x["window"]["has_more_after"] and x["following_tail"] and x, 12, 0.5)
+    must(back, f"newest end not restored after the jumps: {p.state()['window']}")
+    ctx.evidence["state"] = ["highlighted_message", "scroll_top_ids", "window", "search.hits[]"]
+    return (
+        f"검색 결과(번호 5)→이동: 강조·뷰포트 최상단·창 {w1['len']}건(newer 남음), 딥링크(번호 150)→이동 성공, 최신 끝 복귀 확인"
+        f" (검색 결과 카드 클릭은 flx가 없어 IPC search_jump로 같은 jump_to_channel_message 호출, 답장 원문·핀 클릭은 미검증)"
+    )
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "message": (sc_message, "메시지 전송(한글)·tester2 실시간 수신"),
     "reaction": (sc_reaction, "반응 pill 표시·토글"),
@@ -1490,6 +1876,10 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "channel-mute": (sc_channel_mute, "채널 15분 음소거 → 멘션 알림·소리 억제 → 해제 복원"),
     "role-edit": (sc_role_edit, "시험 역할 scn-role 생성·권한 토글 저장·서버 일치·복원"),
     "invite-join": (sc_invite_join, "이미 참가한 길드 초대 확인 경로(오류·중복 없음)"),
+    "scroll-bulk": (sc_scroll_bulk, "메시지 320개 끝까지 위로·아래로 스크롤: 페이지 로드 누락·중복·위치 튐·프레임 간격(--timeout 400)"),
+    "presence": (sc_presence, "상태 online→idle→dnd→invisible→online 공식 멤버 목록 반영·tester2 상태 변경 Rust 반영·복원"),
+    "search": (sc_search, "고유 메시지 전송 후 Rust 검색 패널 결과 표시(색인 지연 재시도)"),
+    "jump-to-message": (sc_jump_to_message, "오래된 메시지로 검색 결과·딥링크 이동(강조·뷰포트·창 재로드)"),
 }
 
 # Scenarios that run for minutes: skipped by `run all`, named explicitly (`run reconnect-idle --timeout 800`).

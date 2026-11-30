@@ -77,6 +77,11 @@ impl AccessModal {
     pub fn allowed(&self, place: Place, state: &ClientState) -> bool {
         self.scope.allows(place, state)
     }
+
+    /// Name field of the open draft (probe `modal_set`).
+    pub(crate) fn name_input(&self) -> Entity<InputState> {
+        self.input.clone()
+    }
 }
 
 impl ClientView {

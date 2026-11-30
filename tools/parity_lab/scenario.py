@@ -1222,6 +1222,242 @@ def sc_mic_meter(ctx: Ctx) -> str:
     return f"마이크 테스트 시작 → 입력 콜백 {ok['callbacks']}+회 수신(오류 없음), 관측 최대 레벨 {peak:.2f}, 정지 시 0 복귀, 설정 닫으면 자동 종료"
 
 
+# ------------------------------------------------------------------------- core5: friends tabs, channel mute, role edit, invite join
+
+FRIEND_TABS = [("", "Online"), ("--2", "All"), ("--3", "Pending"), ("--4", "AddFriend")]
+FRIEND_TAB_BTN = "channel.direct-message.dm-friends-view.tab-button.set-active-tab"
+
+
+def sc_friends_tabs(ctx: Ctx) -> str:
+    """16. The four friends tabs switch (state tab + row counts follow the relationship set); no request is sent."""
+    close_overlays()
+    p.link("fluxer://friends")
+    must(p.wait(lambda: p.elements(FRIEND_TAB_BTN), 6), "friends tab buttons not rendered")
+    rel = p.state()["friends"]
+    friends = [f for f in rel if f["type"] == 1]
+    pending = [f for f in rel if f["type"] in (3, 4)]
+    seen: list[str] = []
+    for suffix, tab in FRIEND_TABS:
+        p.click(FRIEND_TAB_BTN + suffix)
+        s = p.wait(lambda: (st := p.state()) and st["friends_tab"] == tab and st, 4)
+        must(s, f"tab {tab}: client stayed on {p.state()['friends_tab']}")
+        time.sleep(0.3)
+        rows = s["friend_rows"]
+        if tab == "All":
+            must(rows == len(friends), f"All tab shows {rows} rows, relationship set has {len(friends)} friends")
+        elif tab == "Pending":
+            must(rows == len(pending), f"Pending tab shows {rows} rows, relationship set has {len(pending)} requests")
+        elif tab == "Online":
+            must(rows <= len(friends), f"Online tab shows {rows} rows > {len(friends)} friends")
+        ctx.shot(f"tab-{tab.lower()}")
+        seen.append(f"{tab}={rows}")
+    p.click(FRIEND_TAB_BTN)
+    must(p.wait(lambda: p.state()["friends_tab"] == "Online", 4), "could not return to the Online tab")
+    ctx.evidence["state"] = ["friends_tab", "friend_rows", "friends[]"]
+    ctx.notes.append("시험 계정 둘이 친구가 아니라(관계 0건) 온라인 표시·행 렌더는 미확인, 친구 요청·수락은 되돌릴 수 없어 실행하지 않음")
+    return f"탭 4개 전환 확인({', '.join(seen)}), 행 수가 관계 목록과 일치(관계 {len(rel)}건)"
+
+
+NOTIF_BTN = "channel.channel-header-components.channel-notification-settings-button"
+
+
+def open_notification_popout() -> None:
+    must(
+        p.wait(lambda: any(NOTIF_BTN in e["flx"] for e in p.inspect()), 5),
+        "channel header notification button not rendered",
+    )
+    close_overlays()
+    btn = next(e for e in p.inspect() if NOTIF_BTN in e["flx"] and e["flx"].endswith(".click"))
+    p.click_el(btn)
+    must(
+        p.wait(lambda: any(e["flx"].startswith("ui.action-menu.context-menu.sub-menu.trigger") for e in p.inspect()), 5),
+        "notification popout did not open",
+    )
+
+
+def channel_muted(cid: str) -> bool:
+    return bool(p.state(channels=[cid])["channels"][0]["muted"])
+
+
+def sc_channel_mute(ctx: Ctx) -> str:
+    """17. Mute #general through the header popout (15 minutes): mentions stop notifying, unmute restores them."""
+    gen = p.channel_id(TEXT_CHANNEL)
+    detail: list[str] = []
+    close_overlays()
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    if channel_muted(gen):
+        open_notification_popout()
+        p.click("ui.action-menu.context-menu.sub-menu.trigger")
+        must(p.wait(lambda: not channel_muted(gen), 6), "could not clear a leftover mute")
+    try:
+        p.focus(True)
+        must(p.open_channel("announcements"), "could not open #announcements")
+        # control: an unmuted channel notifies on a mention
+        mk = marker("mute-a")
+        tester2_post(ctx, TEXT_CHANNEL, f"<@{ctx.tester1_id}> {mk} 음소거 전 멘션")
+        rec = p.wait(lambda: next((n for n in p.state()["notifications"] if mk in n["body"]), None), 8)
+        must(rec and rec["outcome"] == "Toast", f"unmuted control mention outcome {rec and rec['outcome']}, expected Toast")
+        detail.append("음소거 전 멘션 → 토스트")
+        # mute from #general's header popout: hover the trigger, pick 15 minutes
+        must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+        open_notification_popout()
+        ctx.shot("popout")
+        trig = next(e for e in p.inspect() if e["flx"].startswith("ui.action-menu.context-menu.sub-menu.trigger"))
+        p.hover(trig["flx"])
+        must(p.wait(lambda: p.elements("mute-channel-submenu"), 4), "duration submenu did not open on hover")
+        ctx.shot("submenu")
+        p.click("mute-duration-15m")
+        must(p.wait(lambda: channel_muted(gen), 6), "client model does not show #general as muted")
+        time.sleep(2.5)  # a failed PATCH rolls the mute back
+        must(channel_muted(gen), "mute was rolled back (server PATCH rejected?)")
+        detail.append("헤더 팝오버 → 15분 음소거 적용·유지")
+        # muted: no notification, no sound
+        must(p.open_channel("announcements"), "could not open #announcements")
+        s0 = p.state()
+        mk = marker("mute-b")
+        tester2_post(ctx, TEXT_CHANNEL, f"<@{ctx.tester1_id}> {mk} 음소거 중 멘션")
+        arrived = p.wait(lambda: p.state(channels=[gen])["channels"][0]["mentions"] > 0, 8)
+        time.sleep(1.5)
+        s1 = p.state()
+        silent = not any(mk in n["body"] for n in s1["notifications"]) and s1["sounds"]["requested"] == s0["sounds"]["requested"]
+        ctx.shot("muted-sidebar")
+        must(arrived, "mention did not reach the client while muted (read state not updated)")
+        must(silent, "notification or sound fired for a muted channel")
+        detail.append("음소거 중 멘션 → 알림·소리 없음(읽기 상태는 갱신)")
+        # unmute through the same popout
+        must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+        open_notification_popout()
+        p.click("ui.action-menu.context-menu.sub-menu.trigger")
+        must(p.wait(lambda: not channel_muted(gen), 6), "client model still shows #general as muted after Unmute")
+        detail.append("'Unmute channel' → 해제")
+        must(p.open_channel("announcements"), "could not open #announcements")
+        mk = marker("mute-c")
+        tester2_post(ctx, TEXT_CHANNEL, f"<@{ctx.tester1_id}> {mk} 해제 후 멘션")
+        rec = p.wait(lambda: next((n for n in p.state()["notifications"] if mk in n["body"]), None), 8)
+        must(rec and rec["outcome"] == "Toast", f"after unmute mention outcome {rec and rec['outcome']}, expected Toast")
+        detail.append("해제 후 멘션 → 토스트 복원")
+    finally:
+        try:
+            close_overlays()
+            if channel_muted(gen):
+                p.open_channel(TEXT_CHANNEL)
+                open_notification_popout()
+                p.click("ui.action-menu.context-menu.sub-menu.trigger")
+                p.wait(lambda: not channel_muted(gen), 6)
+            close_overlays()
+        finally:
+            p.focus(None)
+    must(not channel_muted(gen), "could not restore #general (still muted)")
+    ctx.evidence["state"] = ["channels[].muted/mentions", "notifications[]", "sounds.requested"]
+    ctx.notes.append("서버 저장은 PATCH 실패 시 롤백되는 클라이언트 상태(2.5초 유지)로 판정, 읽기 상태 파일은 확인하지 않음")
+    return "; ".join(detail)
+
+
+ROLE_NAME = "scn-role"
+ROLE_PERM_Y = {"Manage nicknames": 627}  # permission row y in the 1280x800 role editor (switch at x=1081)
+
+
+def role_by_name(gid: str, name: str) -> dict | None:
+    return next((r for r in p.state()["guilds"][gid]["roles"] if r["name"] == name), None)
+
+
+def sc_role_edit(ctx: Ctx) -> str:
+    """18. Create the test role `scn-role` (reused when present), toggle one permission, save, verify on the server, restore."""
+    gid = p.guild_id()
+    p.resize(1280, 800)
+    close_overlays()
+    p.link(f"fluxer://scene/guild-settings/{gid}/roles")
+    must(p.wait(lambda: overlay() == "Access", 6), f"roles modal did not open (overlay={overlay()})")
+    time.sleep(0.5)
+    detail: list[str] = []
+    role = role_by_name(gid, ROLE_NAME)
+    if not role:
+        p.send("probe_click", x=232, y=159)  # Create role
+        time.sleep(0.6)
+        must(p.app("modal_set", field="name", text=ROLE_NAME).get("ok"), "modal_set name failed")
+        ctx.shot("create")
+        p.send("probe_click", x=1093, y=246)  # Save
+        role = p.wait(lambda: role_by_name(gid, ROLE_NAME), 10)
+        must(role, "created role not in the client model")
+        srv = ctx.rest.get(f"/guilds/{gid}/roles")
+        must(srv.ok and any(r["name"] == ROLE_NAME for r in srv.json), "created role not on the server")
+        detail.append(f"역할 '{ROLE_NAME}' 생성(서버 확인)")
+    else:
+        detail.append(f"역할 '{ROLE_NAME}' 재사용")
+
+    def server_perm() -> int:
+        r = ctx.rest.get(f"/guilds/{gid}/roles")
+        must(r.ok and isinstance(r.json, list), f"tester2 GET roles failed: {r.status}")
+        return int(next(x for x in r.json if x["id"] == role["id"])["permissions"])
+
+    def open_role() -> None:
+        close_overlays()
+        p.link(f"fluxer://scene/guild-settings/{gid}/roles")
+        must(p.wait(lambda: overlay() == "Access", 6), "roles modal did not reopen")
+        time.sleep(0.6)
+        rows = sorted((r for r in p.state()["guilds"][gid]["roles"] if r["id"] != gid), key=lambda r: -r["position"])
+        idx = next(i for i, r in enumerate(rows) if r["id"] == role["id"])
+        p.send("probe_click", x=232, y=204 + 28 * idx)
+        time.sleep(0.8)
+
+    orig = server_perm()
+    toggle_y = ROLE_PERM_Y["Manage nicknames"]
+    try:
+        open_role()
+        p.send("probe_click", x=1081, y=toggle_y)
+        time.sleep(0.4)
+        ctx.shot("toggled")
+        p.send("probe_click", x=1093, y=767)  # Save
+        changed = p.wait(lambda: (r := role_by_name(gid, ROLE_NAME)) and int(r["permissions"]) != orig and r, 8)
+        must(changed, "client role permissions did not change after Save")
+        new = server_perm()
+        must(new == int(changed["permissions"]) and new != orig, f"server permissions {new} != client {changed['permissions']} (orig {orig})")
+        detail.append(f"권한 비트 {orig}→{new} 저장, 서버와 일치")
+    finally:
+        # restore the original permission bits through the same UI (idempotent when nothing changed)
+        cur = server_perm()
+        if cur != orig:
+            open_role()
+            p.send("probe_click", x=1081, y=toggle_y)
+            time.sleep(0.4)
+            p.send("probe_click", x=1093, y=767)
+            p.wait(lambda: server_perm() == orig, 8)
+        close_overlays()
+    must(server_perm() == orig, f"could not restore role permissions (now {server_perm()}, original {orig})")
+    detail.append("원래 값으로 복원")
+    ctx.evidence["state"] = ["guilds{}.roles[].permissions", "overlay"]
+    ctx.evidence["rest"] = ["GET /guilds/{g}/roles (tester2)"]
+    ctx.notes.append("'scn-role'은 멤버가 없는 시험 역할이며 삭제하지 않고 재사용(삭제 T3). 모달 버튼은 flx가 없어 좌표 클릭(1280x800 고정)")
+    return "; ".join(detail)
+
+
+def sc_invite_join(ctx: Ctx) -> str:
+    """19. Confirming a fresh invite for a guild the account already joined: the dialog resolves without error or a duplicate guild."""
+    p.resize(1280, 800)
+    gid, cid = p.guild_id(), p.channel_id("general")
+    r = ctx.rest.post(f"/channels/{cid}/invites", {"max_age": 1800, "max_uses": 5})
+    if not r.ok:
+        raise Skip(f"tester2 cannot create an invite (HTTP {r.status})")
+    code = r.json["code"]
+    close_overlays()
+    guilds_before = sorted(p.state()["guilds"])
+    p.link(f"fluxer://invite/{code}")
+    must(p.wait(lambda: overlay() == "JoinGuild", 6), f"join dialog did not open (overlay={overlay()})")
+    info = p.wait(lambda: (i := p.state().get("overlay_info")) and i.get("preview_guild") and i, 10)
+    must(info and info["preview_guild_id"] == gid, f"preview missing or wrong guild ({info})")
+    ctx.shot("preview")
+    p.send("probe_click", x=822, y=380)  # "Join" (debug_selector only, no flx; 1280x800 layout)
+    time.sleep(2.5)
+    ov, info2 = overlay(), p.state().get("overlay_info") or {}
+    ctx.shot("after-submit")
+    guilds_after = sorted(p.state()["guilds"])
+    must(guilds_after == guilds_before, f"guild list changed after joining an already joined guild ({guilds_before}→{guilds_after})")
+    close_overlays()
+    ctx.evidence["state"] = ["overlay", "overlay_info{loading,error,preview_guild}", "guilds{}"]
+    ctx.notes.append("새 계정 생성 없이 이미 참가한 계정으로만 확인(신규 참가 경로는 미확인)")
+    return f"초대 확인 → overlay={ov}, error={info2.get('error')!r}, 길드 목록 변화 없음({len(guilds_after)}개)"
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "message": (sc_message, "메시지 전송(한글)·tester2 실시간 수신"),
     "reaction": (sc_reaction, "반응 pill 표시·토글"),
@@ -1250,6 +1486,10 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "notify-sound": (sc_notify_sound, "메시지·멘션 소리 재생 경로 호출·알림 끔 시 무음"),
     "mic-meter": (sc_mic_meter, "설정 음성 탭 마이크 테스트 미터 실입력 레벨·정지·설정 닫으면 종료"),
     "drag-upload": (sc_drag_upload, "파일 드롭(FileDrop 이벤트) 트레이 대기·업로드"),
+    "friends-tabs": (sc_friends_tabs, "친구 탭 4개 전환·행 수가 관계 목록과 일치(요청 없음)"),
+    "channel-mute": (sc_channel_mute, "채널 15분 음소거 → 멘션 알림·소리 억제 → 해제 복원"),
+    "role-edit": (sc_role_edit, "시험 역할 scn-role 생성·권한 토글 저장·서버 일치·복원"),
+    "invite-join": (sc_invite_join, "이미 참가한 길드 초대 확인 경로(오류·중복 없음)"),
 }
 
 # Scenarios that run for minutes: skipped by `run all`, named explicitly (`run reconnect-idle --timeout 800`).

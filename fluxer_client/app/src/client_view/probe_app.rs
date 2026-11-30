@@ -80,7 +80,7 @@ impl ClientView {
                 json!({"ok": true, "queued": queued, "error": self.error.as_ref().map(ToString::to_string)})
             }
             "modal_set" => {
-                // Fills a text field of the open channel modal (`field`: `name` | `topic`).
+                // Fills a text field of the open channel modal (`field`: `name` | `topic`; the roles/permissions modal has `name`).
                 let field = args.get("field").and_then(Value::as_str).unwrap_or("name");
                 let Some(text) = args.get("text").and_then(Value::as_str) else {
                     return json!({"ok": false, "error": "text missing"});
@@ -89,6 +89,7 @@ impl ClientView {
                     (Overlay::CreateChannel(m), "name") => Some(m.name_input.clone()),
                     (Overlay::EditChannel(m), "name") => Some(m.name_input.clone()),
                     (Overlay::EditChannel(m), "topic") => m.topic_input.clone(),
+                    (Overlay::Access(m), "name") => Some(m.name_input()),
                     _ => None,
                 };
                 let Some(input) = input else {
@@ -163,7 +164,10 @@ impl ClientView {
             .filter_map(Snowflake::parse)
             .map(|id| {
                 let unread = state.channel_unread(id);
-                json!({"channel_id": id.0.to_string(), "unread": unread.unread, "mentions": unread.mention_count})
+                let guild_id = state.channels.get(&id).and_then(|c| c.guild_id);
+                let now_ms = i64::try_from(crate::accounts::now_ms()).unwrap_or(i64::MAX);
+                let muted = state.is_channel_muted(guild_id, id, now_ms);
+                json!({"channel_id": id.0.to_string(), "unread": unread.unread, "mentions": unread.mention_count, "muted": muted})
             })
             .collect();
         // The newest `last` messages of the open channel as the client holds (and renders) them.
@@ -267,6 +271,8 @@ impl ClientView {
             "composer_text": composer,
             "attachments": channel.map_or(0, |c| self.attachments.files(c).len()),
             "mention_total": self.mention_total,
+            "friends_tab": format!("{:?}", self.friends_tab),
+            "friend_rows": self.friend_rows.len(),
             "unread_bar": self.unread_anchor.is_some() && self.selected_channel.is_some() && !self.guild_unavailable,
             "scroll_top_ids": top_ids,
             "following_tail": at_tail,

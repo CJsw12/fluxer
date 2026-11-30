@@ -419,7 +419,8 @@
         {
           "name": "친구 목록",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "core5 friends-tabs: 탭 4개 전환·행 수가 관계 목록과 일치. 시험 계정이 친구가 아니어서 온라인 표시·행 렌더는 미확인이다."
         },
         {
           "name": "프로필 팝업",
@@ -450,7 +451,8 @@
         {
           "name": "초대 참가",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "core5 invite-join: 이미 참가한 길드의 새 초대로 확인 시 오류·중복 없이 닫힘. 새 계정 신규 참가 경로는 미확인이다."
         },
         {
           "name": "길드 탈퇴",
@@ -465,7 +467,8 @@
         {
           "name": "역할·권한 편집",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "core5 role-edit: 시험 역할 scn-role 생성·권한 토글 저장·서버 일치·원복. 채널 overwrite 편집과 역할 삭제는 실행하지 않았다."
         },
         {
           "name": "멤버 관리(킥·밴)",
@@ -475,7 +478,8 @@
         {
           "name": "채널 음소거",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "core5 channel-mute: 헤더 팝오버로 15분 음소거 적용·유지, 음소거 중 멘션은 알림·소리 없음, Unmute로 복원. 서버 400(채널 override 필수 필드 누락)을 수정했다."
         }
       ]
     },

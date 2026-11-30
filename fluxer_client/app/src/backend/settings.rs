@@ -68,6 +68,10 @@ pub(crate) fn mute_config_for(now: chrono::DateTime<chrono::Utc>, duration_ms: O
     })
 }
 
+/// `MessageNotifications.INHERIT`: the server schema requires `collapsed`, `message_notifications` and `muted`
+/// on every channel override (a missing field is HTTP 400 `INVALID_FORM_BODY`).
+const INHERIT_LEVEL: u8 = 3;
+
 /// Like [`build_channel_override_patch`], additionally carrying a timed `mute_config`
 /// when `muted == Some(true)` and `mute_config` is `Some`.
 pub(crate) fn build_channel_override_patch_with(
@@ -84,7 +88,7 @@ pub(crate) fn build_channel_override_patch_with(
                 cid.to_string(),
                 ChannelOverride {
                     collapsed: Some(ov.collapsed),
-                    message_notifications: ov.message_notifications.and_then(|n| u8::try_from(n).ok()),
+                    message_notifications: Some(ov.message_notifications.and_then(|n| u8::try_from(n).ok()).unwrap_or(INHERIT_LEVEL)),
                     muted: Some(ov.muted),
                     mute_config: ov.mute_config.as_ref().map(|m| {
                         Some(MuteConfig {
@@ -100,6 +104,7 @@ pub(crate) fn build_channel_override_patch_with(
     let mut target = patch_overrides.get(&key).cloned().unwrap_or_default();
     target.collapsed.get_or_insert(false);
     target.muted.get_or_insert(false);
+    target.message_notifications.get_or_insert(INHERIT_LEVEL);
     if let Some(m) = muted {
         target.muted = Some(m);
         target.mute_config = Some(if m { mute_config } else { None });
@@ -439,7 +444,7 @@ impl Backend {
                         cid.to_string(),
                         ChannelOverride {
                             collapsed: Some(ov.collapsed),
-                            message_notifications: ov.message_notifications.and_then(|n| u8::try_from(n).ok()),
+                            message_notifications: Some(ov.message_notifications.and_then(|n| u8::try_from(n).ok()).unwrap_or(INHERIT_LEVEL)),
                             muted: Some(ov.muted),
                             mute_config: ov.mute_config.as_ref().map(|m| {
                                 Some(MuteConfig {
@@ -517,6 +522,20 @@ impl Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_channel_override_carries_every_field_the_server_requires() {
+        // The server's `ChannelOverrideSchema` rejects an override without collapsed/message_notifications/muted.
+        let channel = Snowflake(7);
+        let patch = build_channel_override_patch(None, channel, Some(true), None);
+        let overrides = patch.channel_overrides.flatten().expect("overrides map");
+        let ov = overrides.get(&channel.to_string()).expect("target override");
+        assert_eq!(ov.message_notifications, Some(3));
+        assert_eq!(ov.muted, Some(true));
+        assert_eq!(ov.collapsed, Some(false));
+        let json = serde_json::to_value(&ov).expect("serialize");
+        assert!(json.get("message_notifications").is_some());
+    }
 
     #[test]
     fn channel_notification_level_patch_preserves_muted_collapsed_and_siblings() {

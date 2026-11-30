@@ -96,7 +96,8 @@ pub struct MuteConfig {
     pub selected_time_window: i64,
 }
 
-/// `ChannelOverrideSchema` (all fields optional).
+/// `ChannelOverrideSchema`: `collapsed`, `message_notifications` and `muted` are required by the server
+/// (HTTP 400 `INVALID_FORM_BODY` otherwise); callers always set them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ChannelOverride {
     #[serde(skip_serializing_if = "Option::is_none")]

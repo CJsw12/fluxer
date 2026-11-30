@@ -81,6 +81,10 @@ pub(crate) fn default_voice_transport() -> Arc<dyn VoiceTransport> {
     }
 }
 
+fn default_vad_threshold() -> u8 {
+    50
+}
+
 fn default_true() -> bool {
     true
 }
@@ -128,6 +132,16 @@ pub(crate) enum WorkerCommand {
         output_device: Option<String>,
         input_volume: u16,
         output_volume: u16,
+        #[serde(default)]
+        vad_enabled: bool,
+        #[serde(default = "default_true")]
+        vad_auto: bool,
+        #[serde(default = "default_vad_threshold")]
+        vad_threshold: u8,
+    },
+    SetParticipantVolume {
+        user_id: String,
+        volume: u16,
     },
     SetParticipantPlaybackMuted {
         user_id: String,
@@ -189,12 +203,23 @@ impl fmt::Debug for WorkerCommand {
                 output_device,
                 input_volume,
                 output_volume,
+                vad_enabled,
+                vad_auto,
+                vad_threshold,
             } => f
                 .debug_struct("SetAudioSettings")
                 .field("input_device", input_device)
                 .field("output_device", output_device)
                 .field("input_volume", input_volume)
                 .field("output_volume", output_volume)
+                .field("vad_enabled", vad_enabled)
+                .field("vad_auto", vad_auto)
+                .field("vad_threshold", vad_threshold)
+                .finish(),
+            Self::SetParticipantVolume { user_id, volume } => f
+                .debug_struct("SetParticipantVolume")
+                .field("user_id", user_id)
+                .field("volume", volume)
                 .finish(),
             Self::SetParticipantPlaybackMuted { user_id, muted } => f
                 .debug_struct("SetParticipantPlaybackMuted")
@@ -605,7 +630,14 @@ impl VoiceRoom for ProcessVoiceRoom {
             output_device: settings.output_device.clone(),
             input_volume: settings.input_volume,
             output_volume: settings.output_volume,
+            vad_enabled: settings.vad_enabled,
+            vad_auto: settings.vad_auto,
+            vad_threshold: settings.vad_threshold,
         });
+    }
+
+    fn set_user_volume(&self, user_id: &str, volume: u16) {
+        self.send_command(WorkerCommand::SetParticipantVolume { user_id: user_id.to_owned(), volume });
     }
 
     fn set_user_playback_muted(&self, user_id: &str, muted: bool) {
@@ -1085,7 +1117,9 @@ mod tests {
                 output_device: None,
                 input_volume: 135,
                 output_volume: 80,
+                ..Default::default()
             });
+            room.set_user_volume("42", 150);
             room.set_watched_video_track(Some("TR_screen_1".to_owned()));
             room.set_watched_video_track(None);
             room.close();
@@ -1114,7 +1148,11 @@ mod tests {
                         output_device: None,
                         input_volume: 135,
                         output_volume: 80,
+                        vad_enabled: false,
+                        vad_auto: true,
+                        vad_threshold: 50,
                     },
+                    WorkerCommand::SetParticipantVolume { user_id: "42".to_owned(), volume: 150 },
                     WorkerCommand::SetWatchedVideoTrack {
                         track_sid: Some("TR_screen_1".to_owned()),
                     },

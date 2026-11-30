@@ -86,6 +86,8 @@ impl ClientView {
             ch.guild_id
         };
         self.error = None;
+        // Saved device/volume/VAD prefs reach the backend only on change, so push them before every join.
+        self.sync_voice_audio_settings();
         self.backend.join_voice(target, channel_id);
         self.voice = self.backend.voice_snapshot();
         self.voice_stage_open = self.voice.channel_id.is_some();

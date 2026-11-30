@@ -139,6 +139,22 @@ impl Backend {
         let _ = self.events.send(UiEvent::VoiceChanged);
     }
 
+    /// Sets one remote user's playback volume (`0..=200`, 100 = unchanged; not persisted).
+    pub fn set_voice_user_volume(&self, user_id: Snowflake, volume: u16) {
+        let volume = volume.min(200);
+        let mut mgr = lock(&self.voice);
+        if volume == 100 {
+            mgr.user_volumes.remove(&user_id);
+        } else {
+            mgr.user_volumes.insert(user_id, volume);
+        }
+        if let Some(media) = &mgr.media {
+            media.room.set_user_volume(&user_id.to_string(), volume);
+        }
+        drop(mgr);
+        let _ = self.events.send(UiEvent::VoiceChanged);
+    }
+
     /// Sets the push-to-talk gate (`None` = voice activity mode, `Some(true)` = key held).
     pub fn set_voice_ptt_gate(&self, gate: Option<bool>) {
         let mut mgr = lock(&self.voice);

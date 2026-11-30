@@ -22,6 +22,7 @@ use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::settings_model::SettingsEffect;
 use crate::theme::Theme;
+use super::settings::voice_video::SettingsSlider;
 
 #[derive(Clone, Copy)]
 pub(crate) enum VoiceMenuKind {
@@ -36,7 +37,7 @@ pub(crate) enum VoiceMenuKind {
 }
 
 pub(crate) struct VoiceContextMenu {
-    kind: VoiceMenuKind,
+    pub(crate) kind: VoiceMenuKind,
     anchor: Point<Pixels>,
 }
 
@@ -185,12 +186,26 @@ pub(crate) fn render_context_menu(
                 })
                 .when(!is_self, |content| {
                     content
-                        .child(row("voice-participant-volume", "voice.participant-context-menu.user-volume", "User volume", None)
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                // TODO(backlog): per-user gain needs a worker PCM mixer; the LiveKit SDK has no
-                                // remote-track volume API, so only the playback mute below is wired.
-                                close_context_menu(view, cx);
-                            })))
+                        // Per-user gain is applied by the opt-in native audio engine's mixer; the default
+                        // PlatformAudio path has no remote-track volume API, so only the mute below works there.
+                        .child(
+                            div()
+                                .w_full()
+                                .px_2()
+                                .flx("voice.participant-context-menu.user-volume")
+                                .child(div().pt_1().text_sm().child(l10n::tr("User volume")))
+                                .child(SettingsSlider {
+                                    id: "voice-participant-volume",
+                                    label: l10n::tr("User volume"),
+                                    value: view.voice.user_volumes.get(&user_id).copied().unwrap_or(100),
+                                    range: 0..=200,
+                                    marks: &[0, 100, 200],
+                                    step: 10,
+                                    theme: theme.clone(),
+                                    view: cx.entity().downgrade(),
+                                    effect: SettingsEffect::VoiceUserVolumeChanged,
+                                }),
+                        )
                         .child(row("voice-participant-playback", "voice.participant-context-menu.mute-playback", "Mute playback", Some(view.voice.playback_muted_users.contains(&user_id)))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 close_context_menu(view, cx);

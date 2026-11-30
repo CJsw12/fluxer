@@ -39,3 +39,4 @@
 {"date": "2026-11-30", "set": "more", "slug": "dm-conversation", "field": "missing", "old": 7, "new": 21, "reason": "목표 전환 뒤 기능 배치(core4~core6 메시지·채널 시나리오)로 시험 길드에 scn- 채널·메시지가 늘어 채널 목록·메시지 행 측정 인스턴스가 늘었다(의도된 변화, 기능 회귀 아님)", "head": "177378795"}
 {"date": "2026-11-30", "set": "extra", "slug": "light-theme", "field": "deltas", "old": 12, "new": 30, "reason": "목표 전환 뒤 기능 배치(core4~core6 메시지·채널 시나리오)로 시험 길드에 scn- 채널·메시지가 늘어 채널 목록·메시지 행 측정 인스턴스가 늘었다(의도된 변화, 기능 회귀 아님)", "head": "177378795"}
 {"date": "2026-11-30", "set": "more", "slug": "dm-conversation", "field": "missing", "old": 21, "new": 37, "reason": "dm-conversation 장면은 시험 DM 메시지·첨부 시드에 따라 측정 인스턴스 수가 달라진다(공식 앱 재기동 뒤 재측정, 기능 회귀 아님)", "head": "177378795"}
+{"date": "2026-12-01", "set": "more", "slug": "dm-conversation", "field": "missing", "old": 37, "new": 46, "reason": "core15 gate: dm-conversation missing 37->46 was already present at HEAD (core14 DM open change); core15 touched no DM UI", "head": "f95527f13"}

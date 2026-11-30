@@ -48,7 +48,7 @@ mod privacy;
 mod profile;
 mod sidebar;
 mod themes;
-mod voice_video;
+pub(crate) mod voice_video;
 mod windows_app;
 
 use self::accessibility::*;
@@ -1058,6 +1058,7 @@ impl ClientView {
             SettingsEffect::VoiceOutputVolumeChanged(volume) => self.settings_set_voice_output_volume(volume, cx),
             SettingsEffect::VoicePushToTalkChanged(ptt) => {
                 self.prefs.set_voice_push_to_talk(ptt);
+                self.sync_voice_audio_settings();
                 self.sync_ptt_gate();
                 cx.notify();
             }
@@ -1083,10 +1084,21 @@ impl ClientView {
             }
             SettingsEffect::VoiceVadAutoThresholdChanged(enabled) => {
                 self.prefs.set_voice_vad_auto_threshold(enabled);
+                self.sync_voice_audio_settings();
                 cx.notify();
             }
             SettingsEffect::VoiceVadThresholdChanged(threshold) => {
                 self.prefs.set_voice_vad_threshold(threshold);
+                self.sync_voice_audio_settings();
+                cx.notify();
+            }
+            SettingsEffect::VoiceUserVolumeChanged(volume) => {
+                if let Some(menu) = &self.voice_context_menu
+                    && let crate::ui::voice_panel::VoiceMenuKind::ParticipantTile(user_id)
+                    | crate::ui::voice_panel::VoiceMenuKind::ParticipantAvatar(user_id) = menu.kind
+                {
+                    self.backend.set_voice_user_volume(user_id, volume);
+                }
                 cx.notify();
             }
             SettingsEffect::VoicePttReleaseDelayChanged(delay_ms) => {
@@ -1246,12 +1258,16 @@ impl ClientView {
         cx.notify();
     }
 
-    fn sync_voice_audio_settings(&self) {
+    pub(crate) fn sync_voice_audio_settings(&self) {
         self.backend.set_voice_audio_settings(VoiceAudioSettings {
             input_device: self.prefs.data.voice_input_device.clone(),
             output_device: self.prefs.data.voice_output_device.clone(),
             input_volume: self.prefs.data.voice_input_volume,
             output_volume: self.prefs.data.voice_output_volume,
+            // The gate only applies to voice-activity transmit mode, like the official `isVoiceActivityGateEnabled`.
+            vad_enabled: !self.prefs.data.voice_push_to_talk,
+            vad_auto: self.prefs.data.voice_vad_auto_threshold,
+            vad_threshold: self.prefs.data.voice_vad_threshold,
         });
     }
 

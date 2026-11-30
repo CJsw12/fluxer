@@ -174,6 +174,8 @@ pub struct VoiceSnapshot {
     pub channel_members: BTreeMap<(Option<Snowflake>, Snowflake), ChannelVoiceMember>,
     /// Users whose playback the local user muted (session memory only, like the official client's per-user mute).
     pub playback_muted_users: BTreeSet<Snowflake>,
+    /// Per-user playback volumes other than 100% (session memory only).
+    pub user_volumes: BTreeMap<Snowflake, u16>,
     /// Rejoin attempts started in the current automatic-reconnect outage (0 when healthy).
     pub reconnect_attempt: u32,
 }
@@ -204,6 +206,7 @@ impl Default for VoiceSnapshot {
             audio_levels: BTreeMap::new(),
             channel_members: BTreeMap::new(),
             playback_muted_users: BTreeSet::new(),
+            user_volumes: BTreeMap::new(),
             reconnect_attempt: 0,
         }
     }
@@ -307,12 +310,20 @@ pub(crate) enum VoiceRoomEvent {
 }
 
 /// User-configured voice input/output devices and volumes (`0..=200`).
+///
+/// The VAD fields only take effect in the opt-in native audio engine (`FLUXER_NATIVE_AUDIO=1`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoiceAudioSettings {
     pub input_device: Option<String>,
     pub output_device: Option<String>,
     pub input_volume: u16,
     pub output_volume: u16,
+    /// Voice-activity gate on (transmit mode is voice activity, not push-to-talk).
+    pub vad_enabled: bool,
+    /// Auto-set activity threshold from the tracked noise floor.
+    pub vad_auto: bool,
+    /// Official threshold slider (`0..=100`).
+    pub vad_threshold: u8,
 }
 
 impl Default for VoiceAudioSettings {
@@ -322,6 +333,9 @@ impl Default for VoiceAudioSettings {
             output_device: None,
             input_volume: 100,
             output_volume: 100,
+            vad_enabled: false,
+            vad_auto: true,
+            vad_threshold: 50,
         }
     }
 }
@@ -343,6 +357,9 @@ impl VoiceAudioSettings {
             output_device: Self::normalize_device(self.output_device),
             input_volume: self.input_volume.min(200),
             output_volume: self.output_volume.min(200),
+            vad_enabled: self.vad_enabled,
+            vad_auto: self.vad_auto,
+            vad_threshold: self.vad_threshold.min(100),
         }
     }
 }
@@ -362,6 +379,8 @@ pub(crate) trait VoiceRoom: Send + Sync {
     fn set_audio_settings(&self, _settings: &VoiceAudioSettings) {}
     /// Mutes or unmutes one remote participant's playback (the worker matches `user_id` to identities).
     fn set_user_playback_muted(&self, _user_id: &str, _muted: bool) {}
+    /// Sets one remote participant's playback volume (`0..=200`; native audio engine only).
+    fn set_user_volume(&self, _user_id: &str, _volume: u16) {}
     fn set_watched_video_track(&self, _track_sid: Option<String>) {}
     fn subscribed_tracks(&self) -> Vec<TrackSubscriptionKey> {
         Vec::new()

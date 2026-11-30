@@ -261,7 +261,7 @@ pub(super) fn voice_device_row(
 }
 
 #[derive(IntoElement)]
-pub(super) struct SettingsSlider {
+pub(crate) struct SettingsSlider {
     pub id: &'static str,
     pub label: String,
     pub value: u16,

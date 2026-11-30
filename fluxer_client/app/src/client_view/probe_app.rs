@@ -297,6 +297,27 @@ impl ClientView {
                 }
                 json!({"ok": true, "input": self.prefs.data.voice_input_volume, "output": self.prefs.data.voice_output_volume})
             }
+            "voice_user_volume" => {
+                // Participant menu "User volume" for `user_id` (0..=200); needs the native audio engine to be audible.
+                let Some(user_id) = args.get("user_id").and_then(Value::as_str).and_then(Snowflake::parse) else {
+                    return json!({"ok": false, "error": "user_id required"});
+                };
+                let volume = args.get("volume").and_then(Value::as_u64).map_or(100, |v| u16::try_from(v).unwrap_or(200));
+                self.backend.set_voice_user_volume(user_id, volume);
+                self.voice = self.backend.voice_snapshot();
+                json!({"ok": true, "volume": self.voice.user_volumes.get(&user_id).copied().unwrap_or(100)})
+            }
+            "voice_vad" => {
+                // Settings "Auto-set activity threshold" (`auto`) and sensitivity slider (`threshold`, 0..=100).
+                if let Some(auto) = args.get("auto").and_then(Value::as_bool) {
+                    self.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceVadAutoThresholdChanged(auto), window, cx);
+                }
+                if let Some(threshold) = args.get("threshold").and_then(Value::as_u64) {
+                    let threshold = u8::try_from(threshold.min(100)).unwrap_or(100);
+                    self.apply_settings_effect(crate::settings_model::SettingsEffect::VoiceVadThresholdChanged(threshold), window, cx);
+                }
+                json!({"ok": true, "auto": self.prefs.data.voice_vad_auto_threshold, "threshold": self.prefs.data.voice_vad_threshold})
+            }
             "voice_user_mute" => {
                 // Participant menu "Mute playback" for `user_id`; `on` sets the wanted state.
                 let Some(user_id) = args.get("user_id").and_then(Value::as_str).and_then(Snowflake::parse) else {
@@ -542,6 +563,7 @@ impl ClientView {
                 "self_mute": self.voice.self_mute,
                 "self_deaf": self.voice.self_deaf,
                 "playback_muted_users": self.voice.playback_muted_users.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
+                "user_volumes": self.voice.user_volumes.iter().map(|(u, v)| (u.0.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
                 "ptt": json!({"mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held}),
                 "active_speakers": self.voice.active_speakers.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
                 "audio_levels": self.voice.audio_levels.iter().map(|(u, l)| (u.0.to_string(), json!(l))).collect::<serde_json::Map<_, _>>(),

@@ -169,6 +169,7 @@ impl ClientView {
     pub(crate) fn toggle_voice_vad(&mut self, cx: &mut Context<Self>) {
         let next = !self.prefs.data.voice_push_to_talk;
         self.prefs.set_voice_push_to_talk(next);
+        self.sync_voice_audio_settings();
         self.sync_ptt_gate();
         cx.notify();
     }

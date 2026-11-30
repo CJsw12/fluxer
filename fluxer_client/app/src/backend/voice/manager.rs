@@ -217,6 +217,7 @@ pub(crate) struct VoiceManager {
     pub(super) last_screen_share_options: ScreenShareOptions,
     pub(super) channel_members: BTreeMap<(Option<Snowflake>, Snowflake), ChannelVoiceMember>,
     pub(super) playback_muted_users: BTreeSet<Snowflake>,
+    pub(super) user_volumes: BTreeMap<Snowflake, u16>,
     /// Push-to-talk gate: `None` = voice activity mode, `Some(open)` = PTT mode with the key state.
     pub(super) ptt_gate: Option<bool>,
     pub(super) reconnect: VoiceReconnectPolicy,
@@ -258,6 +259,7 @@ impl VoiceManager {
             last_screen_share_options: ScreenShareOptions::default(),
             channel_members: BTreeMap::new(),
             playback_muted_users: BTreeSet::new(),
+            user_volumes: BTreeMap::new(),
             ptt_gate: None,
             reconnect: VoiceReconnectPolicy::default(),
             preview_cleaner: None,
@@ -289,6 +291,7 @@ impl VoiceManager {
             audio_levels: self.audio_levels.clone(),
             channel_members: self.channel_members.clone(),
             playback_muted_users: self.playback_muted_users.clone(),
+            user_volumes: self.user_volumes.clone(),
             reconnect_attempt: self.reconnect.attempts(),
         }
     }
@@ -923,6 +926,9 @@ impl VoiceManager {
                 room.set_audio_settings(&self.audio_settings);
                 for user_id in &self.playback_muted_users {
                     room.set_user_playback_muted(&user_id.to_string(), true);
+                }
+                for (user_id, volume) in &self.user_volumes {
+                    room.set_user_volume(&user_id.to_string(), *volume);
                 }
                 self.media = Some(OwnedVoiceMedia::new(room));
                 self.reconnect.reset();

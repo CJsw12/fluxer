@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use url::Url;
 
 #[cfg(windows)]
+mod audio_engine;
 mod screen_audio;
 #[cfg(windows)]
 mod win_volume;
@@ -33,6 +34,10 @@ const MAX_VIDEO_HEIGHT: u32 = 540;
 const VIDEO_FRAME_MIN_INTERVAL: Duration = Duration::from_millis(66);
 const LOCAL_PREVIEW_INTERVAL: Duration = Duration::from_millis(80);
 const MAX_WORKER_COMMAND_LINE_BYTES: usize = 128 * 1024;
+
+fn default_vad_threshold() -> u8 {
+    50
+}
 
 fn default_true() -> bool {
     true
@@ -97,6 +102,20 @@ enum WorkerCommand {
         output_device: Option<String>,
         input_volume: u16,
         output_volume: u16,
+        /// Voice-activity gate on (transmit mode is voice activity). Native engine only.
+        #[serde(default)]
+        vad_enabled: bool,
+        /// Auto threshold from the tracked noise floor instead of `vad_threshold`.
+        #[serde(default = "default_true")]
+        vad_auto: bool,
+        /// Official threshold slider, 0..=100.
+        #[serde(default = "default_vad_threshold")]
+        vad_threshold: u8,
+    },
+    /// Per-user playback volume (0..=200). Native engine only.
+    SetParticipantVolume {
+        user_id: String,
+        volume: u16,
     },
     SetParticipantPlaybackMuted {
         user_id: String,
@@ -159,12 +178,23 @@ impl fmt::Debug for WorkerCommand {
                 output_device,
                 input_volume,
                 output_volume,
+                vad_enabled,
+                vad_auto,
+                vad_threshold,
             } => f
                 .debug_struct("SetAudioSettings")
                 .field("input_device", input_device)
                 .field("output_device", output_device)
                 .field("input_volume", input_volume)
                 .field("output_volume", output_volume)
+                .field("vad_enabled", vad_enabled)
+                .field("vad_auto", vad_auto)
+                .field("vad_threshold", vad_threshold)
+                .finish(),
+            Self::SetParticipantVolume { user_id, volume } => f
+                .debug_struct("SetParticipantVolume")
+                .field("user_id", user_id)
+                .field("volume", volume)
                 .finish(),
             Self::SetParticipantPlaybackMuted { user_id, muted } => f
                 .debug_struct("SetParticipantPlaybackMuted")
@@ -1082,11 +1112,17 @@ async fn run_worker() -> i32 {
 
     // Best-effort microphone setup: if no capture device is available, keep
     // running so remote audio subscription/playback continues to work.
-    let platform_audio = PlatformAudio::new().ok();
+    // Opt-in native engine (`FLUXER_NATIVE_AUDIO=1`): cpal + APM + gain/VAD + per-user mixer instead of ADM.
+    let mut native_engine = audio_engine::enabled().then(|| audio_engine::Engine::start(Default::default()));
+    let platform_audio = if native_engine.is_some() { None } else { PlatformAudio::new().ok() };
     let mut mic_track: Option<LocalAudioTrack> = None;
     let mut mic_pub_sid: Option<TrackSid> = None;
-    if let Some(audio) = &platform_audio {
-        let track = LocalAudioTrack::create_audio_track("microphone", audio.rtc_source());
+    let mic_source = native_engine
+        .as_ref()
+        .map(|engine| engine.rtc_source())
+        .or_else(|| platform_audio.as_ref().map(|audio| audio.rtc_source()));
+    if let Some(source) = mic_source {
+        let track = LocalAudioTrack::create_audio_track("microphone", source);
         // Fail closed: always publish muted and only unmute on explicit parent command.
         track.mute();
         let publish_opts = TrackPublishOptions {
@@ -1142,7 +1178,7 @@ async fn run_worker() -> i32 {
 
     loop {
         tokio::select! {
-            _ = output_volume_tick.tick(), if audio_state.output_volume != 100 || output_volume_applied => {
+            _ = output_volume_tick.tick(), if native_engine.is_none() && (audio_state.output_volume != 100 || output_volume_applied) => {
                 output_volume_applied = audio_state.output_volume != 100;
                 apply_output_volume(audio_state.output_volume);
             }
@@ -1439,13 +1475,33 @@ async fn run_worker() -> i32 {
                                 output_device,
                                 input_volume,
                                 output_volume,
+                                vad_enabled,
+                                vad_auto,
+                                vad_threshold,
                             } => {
                                 audio_state.input_device = input_device.filter(|d| !d.trim().is_empty());
                                 audio_state.output_device = output_device.filter(|d| !d.trim().is_empty());
                                 audio_state.input_volume = input_volume.min(200);
                                 audio_state.output_volume = output_volume.min(200);
-                                apply_audio_settings(platform_audio.as_ref(), &audio_state);
-                                apply_output_volume(audio_state.output_volume);
+                                if let Some(engine) = &native_engine {
+                                    engine.apply_settings(audio_engine::EngineSettings {
+                                        input_device: audio_state.input_device.clone(),
+                                        output_device: audio_state.output_device.clone(),
+                                        input_volume: audio_state.input_volume,
+                                        output_volume: audio_state.output_volume,
+                                        vad_enabled,
+                                        vad_auto,
+                                        vad_threshold: vad_threshold.min(100),
+                                    });
+                                } else {
+                                    apply_audio_settings(platform_audio.as_ref(), &audio_state);
+                                    apply_output_volume(audio_state.output_volume);
+                                }
+                            }
+                            WorkerCommand::SetParticipantVolume { user_id, volume } => {
+                                if let Some(engine) = &native_engine {
+                                    engine.set_user_volume(user_id.trim(), volume.min(200));
+                                }
                             }
                             WorkerCommand::SetWatchedVideoTrack { track_sid } => {
                                 let next_sid = track_sid
@@ -1543,6 +1599,13 @@ async fn run_worker() -> i32 {
                             },
                         )
                         .await;
+                        if let (RemoteTrack::Audio(audio_track), Some(engine)) = (&track, native_engine.as_mut()) {
+                            engine.add_remote_track(
+                                &track_sid,
+                                participant_user_id(participant.identity().as_str()),
+                                audio_track.rtc_track(),
+                            );
+                        }
                         if let RemoteTrack::Video(video_track) = track
                             && watched_video_track_sid.as_deref() == Some(track_sid.as_str())
                         {
@@ -1561,6 +1624,9 @@ async fn run_worker() -> i32 {
                         ..
                     }) => {
                         let track_sid = publication.sid().to_string();
+                        if let Some(engine) = native_engine.as_mut() {
+                            engine.remove_remote_track(&track_sid);
+                        }
                         if active_video_task
                             .as_ref()
                             .is_some_and(|(active_sid, _)| active_sid == &track_sid)
@@ -1657,6 +1723,9 @@ async fn run_worker() -> i32 {
         let _ = room.local_participant().unpublish_track(&sid).await;
     }
     drop(mic_track);
+    if let Some(engine) = native_engine.take() {
+        engine.shutdown();
+    }
     drop(platform_audio);
     let _ = room.close().await;
     0
@@ -1753,11 +1822,35 @@ mod tests {
             output_device: None,
             input_volume: 120,
             output_volume: 85,
+            vad_enabled: true,
+            vad_auto: false,
+            vad_threshold: 35,
         };
         let json_audio_cmd = serde_json::to_string(&audio_cmd).unwrap();
         assert!(json_audio_cmd.contains("\"type\":\"set_audio_settings\""));
         let decoded_audio_cmd: WorkerCommand = serde_json::from_str(&json_audio_cmd).unwrap();
         assert_eq!(decoded_audio_cmd, audio_cmd);
+
+        // Older parents omit the VAD fields: they default to "gate off, auto, slider 50".
+        let legacy: WorkerCommand = serde_json::from_str(
+            "{\"type\":\"set_audio_settings\",\"input_device\":null,\"output_device\":null,\"input_volume\":100,\"output_volume\":100}",
+        )
+        .unwrap();
+        assert_eq!(
+            legacy,
+            WorkerCommand::SetAudioSettings {
+                input_device: None,
+                output_device: None,
+                input_volume: 100,
+                output_volume: 100,
+                vad_enabled: false,
+                vad_auto: true,
+                vad_threshold: 50,
+            }
+        );
+        let volume: WorkerCommand =
+            serde_json::from_str("{\"type\":\"set_participant_volume\",\"user_id\":\"42\",\"volume\":150}").unwrap();
+        assert_eq!(volume, WorkerCommand::SetParticipantVolume { user_id: "42".to_owned(), volume: 150 });
 
         let watch_some: WorkerCommand =
             serde_json::from_str("{\"type\":\"set_watched_video_track\",\"track_sid\":\"TR_cam_1\"}")

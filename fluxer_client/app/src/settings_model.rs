@@ -102,6 +102,8 @@ pub enum SettingsEffect {
     VoiceAutoGainControlChanged(bool),
     VoiceVadAutoThresholdChanged(bool),
     VoiceVadThresholdChanged(u8),
+    /// Participant context-menu "User volume" slider (0..=200) for the menu's user.
+    VoiceUserVolumeChanged(u16),
     VoicePttReleaseDelayChanged(u16),
     ToggleMicTest,
     CameraResolutionChanged(String),

@@ -1460,6 +1460,7 @@ fn set_voice_audio_settings_applies_on_connect_and_updates_active_room() {
         output_device: Some("Headset".to_owned()),
         input_volume: 250,
         output_volume: 300,
+        ..Default::default()
     });
 
     let room = seed_guild_voice_channel_and_connect(
@@ -1473,6 +1474,7 @@ fn set_voice_audio_settings_applies_on_connect_and_updates_active_room() {
         output_device: Some("Headset".to_owned()),
         input_volume: 200,
         output_volume: 200,
+        ..Default::default()
     };
     assert_eq!(*room.audio_settings.lock().unwrap(), vec![expected_initial.clone()]);
 
@@ -1482,12 +1484,14 @@ fn set_voice_audio_settings_applies_on_connect_and_updates_active_room() {
         output_device: Some(String::new()),
         input_volume: 75,
         output_volume: 150,
+        ..Default::default()
     });
     let expected_updated = VoiceAudioSettings {
         input_device: Some("USB Mic".to_owned()),
         output_device: None,
         input_volume: 75,
         output_volume: 150,
+        ..Default::default()
     };
     assert_eq!(
         *room.audio_settings.lock().unwrap(),

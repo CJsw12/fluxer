@@ -618,6 +618,9 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
     let is_connected = view.voice.state == VoiceConnectionState::Connected;
     let (status_text, status_color): (SharedString, Hsla) = match &view.voice.state {
         VoiceConnectionState::Disconnected => (l10n::tr("Disconnected").into(), theme.status_offline),
+        VoiceConnectionState::Connecting if view.voice.is_reconnecting() => {
+            (l10n::tr("Reconnecting...").into(), theme.status_connecting)
+        }
         VoiceConnectionState::Connecting => (l10n::tr("Connecting...").into(), theme.status_connecting),
         VoiceConnectionState::Connected => (l10n::tr("In Voice").into(), theme.status_online),
         VoiceConnectionState::Reconnecting => (l10n::tr("Reconnecting...").into(), theme.status_connecting),

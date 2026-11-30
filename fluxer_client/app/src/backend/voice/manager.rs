@@ -219,6 +219,8 @@ pub(crate) struct VoiceManager {
     pub(super) playback_muted_users: BTreeSet<Snowflake>,
     /// Push-to-talk gate: `None` = voice activity mode, `Some(open)` = PTT mode with the key state.
     pub(super) ptt_gate: Option<bool>,
+    pub(super) reconnect: VoiceReconnectPolicy,
+    pub(super) preview_cleaner: Option<PreviewCleaner>,
 }
 
 impl VoiceManager {
@@ -257,6 +259,8 @@ impl VoiceManager {
             channel_members: BTreeMap::new(),
             playback_muted_users: BTreeSet::new(),
             ptt_gate: None,
+            reconnect: VoiceReconnectPolicy::default(),
+            preview_cleaner: None,
         }
     }
 
@@ -285,6 +289,7 @@ impl VoiceManager {
             audio_levels: self.audio_levels.clone(),
             channel_members: self.channel_members.clone(),
             playback_muted_users: self.playback_muted_users.clone(),
+            reconnect_attempt: self.reconnect.attempts(),
         }
     }
 
@@ -325,7 +330,30 @@ impl VoiceManager {
         cleared
     }
 
+    /// Removes the server-side preview JPEG of this connection's screen share
+    /// (leave, channel switch, crash, reconnect) so other users' sidebars stop
+    /// showing a dead stream. A DELETE for a missing preview is harmless.
+    pub(super) fn delete_remote_stream_preview(&mut self) {
+        let streaming = (self.self_stream && self.last_screen_share_options.with_preview)
+            || self.last_screen_preview_upload.is_some();
+        if !streaming {
+            return;
+        }
+        let (Some(channel), Some(connection), Some(cleaner)) =
+            (self.channel_id, self.connection_id.clone(), self.preview_cleaner.clone())
+        else {
+            return;
+        };
+        let previous = self.screen_preview_request_task.take();
+        self.screen_preview_request_task = Some(cleaner(self.guild_id, channel, connection, previous));
+    }
+
+    pub(crate) fn set_preview_cleaner(&mut self, cleaner: PreviewCleaner) {
+        self.preview_cleaner = Some(cleaner);
+    }
+
     pub(super) fn abort_active_media(&mut self) -> Vec<JoinHandle<()>> {
+        self.delete_remote_stream_preview();
         self.stop_watching_video();
         self.local_screen_preview = None;
         self.last_screen_preview_upload = None;
@@ -396,6 +424,7 @@ impl VoiceManager {
             return None;
         }
         let handles = self.abort_active_media();
+        self.reconnect.reset();
         self.attempt_id = self.attempt_id.saturating_add(1);
         self.guild_id = guild_id;
         self.channel_id = Some(channel_id);
@@ -426,6 +455,7 @@ impl VoiceManager {
         let connection_id = self.connection_id.clone();
 
         let handles = self.abort_active_media();
+        self.reconnect.reset();
         self.attempt_id = self.attempt_id.saturating_add(1);
         self.guild_id = None;
         self.channel_id = None;
@@ -659,6 +689,7 @@ impl VoiceManager {
 
     pub(super) fn handle_gateway_reset(&mut self) -> (bool, Vec<JoinHandle<()>>) {
         self.gateway_session_id = None;
+        self.reconnect.reset();
         let changed = self.channel_id.is_some()
             || self.media.is_some()
             || self.state != VoiceConnectionState::Disconnected
@@ -894,6 +925,7 @@ impl VoiceManager {
                     room.set_user_playback_muted(&user_id.to_string(), true);
                 }
                 self.media = Some(OwnedVoiceMedia::new(room));
+                self.reconnect.reset();
                 self.state = VoiceConnectionState::Connected;
                 self.apply_audio_mute_flags();
                 true
@@ -925,6 +957,7 @@ impl VoiceManager {
         if !still_current {
             return false;
         }
+        self.delete_remote_stream_preview();
         if let Some(mut media) = self.media.take() {
             let _ = media.event_task.take();
             let _ = media.shutdown();
@@ -932,9 +965,64 @@ impl VoiceManager {
         self.stop_watching_video();
         self.self_stream = false;
         self.local_screen_preview = None;
+        self.last_screen_preview_upload = None;
         self.screen_share_audio = false;
         self.screen_share_codec.reset();
         self.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed(reason));
+        true
+    }
+
+    /// Decides whether a failed transport (`Failed(TransportFailed)` with a
+    /// remembered channel) is rejoined automatically. `first_drop` is true for
+    /// a drop of an established session and false for a failed rejoin attempt,
+    /// which only continues an outage already in progress. Returns the
+    /// attempt id and delay to rejoin after; the state becomes `Reconnecting`.
+    pub(super) fn plan_auto_reconnect(
+        &mut self,
+        now: std::time::Instant,
+        first_drop: bool,
+    ) -> Option<(u64, std::time::Duration)> {
+        if !matches!(self.state, VoiceConnectionState::Failed(VoiceFailure::TransportFailed(_)))
+            || self.channel_id.is_none()
+            || (!first_drop && !self.reconnect.in_progress())
+        {
+            return None;
+        }
+        let delay = self.reconnect.next_delay(now)?;
+        self.state = VoiceConnectionState::Reconnecting;
+        Some((self.attempt_id, delay))
+    }
+
+    /// Starts the planned rejoin: a fresh join payload (new connection id)
+    /// under a new attempt id, or `None` if the plan went stale (left the
+    /// channel, gateway recovery already restarted the join, ...).
+    pub(super) fn begin_reconnect_attempt(&mut self, planned_attempt_id: u64) -> Option<(u64, VoiceStateUpdate)> {
+        if self.attempt_id != planned_attempt_id || self.state != VoiceConnectionState::Reconnecting {
+            return None;
+        }
+        let channel_id = self.channel_id?;
+        self.attempt_id = self.attempt_id.saturating_add(1);
+        self.connection_id = None;
+        self.endpoint = None;
+        let mut payload = VoiceStateUpdate::join(self.guild_id.map(|id| id.to_string()), channel_id.to_string(), None);
+        let (self_mute, self_deaf) = self.current_self_flags();
+        payload.self_mute = self_mute;
+        payload.self_deaf = self_deaf;
+        Some((self.attempt_id, payload))
+    }
+
+    /// Fails a rejoin attempt that never produced a connected room within
+    /// `reconnect::RECONNECT_ATTEMPT_TIMEOUT`. Returns true if it was stuck.
+    pub(super) fn fail_stuck_reconnect_attempt(&mut self, attempt_id: u64) -> bool {
+        if self.attempt_id != attempt_id
+            || !self.reconnect.in_progress()
+            || !matches!(self.state, VoiceConnectionState::Reconnecting | VoiceConnectionState::Connecting)
+        {
+            return false;
+        }
+        let _handles = self.abort_active_media();
+        self.state =
+            VoiceConnectionState::Failed(VoiceFailure::TransportFailed("reconnect attempt timed out".to_owned()));
         true
     }
 

@@ -497,6 +497,69 @@ async fn rate_limited_request_waits_reset_after_then_retries() {
     assert_eq!(fixture.requests().len(), 2);
 }
 
+async fn fast_retry_client(fixture: &Fixture) -> RestClient {
+    let mut config = test_config(&fixture.api_base());
+    config.transient_retry_base = Duration::from_millis(10);
+    let client = RestClient::new(config).unwrap();
+    client.set_token(Some(SecretToken::new(FAKE_TOKEN))).await;
+    client
+}
+
+#[tokio::test]
+async fn idempotent_get_retries_transient_5xx_then_succeeds() {
+    let fixture = Fixture::start(|_, index| {
+        if index < 2 { Resp::empty(502) } else { Resp::json(200, json!({ "id": "1" })) }
+    })
+    .await;
+    let client = fast_retry_client(&fixture).await;
+    client.get_me().await.unwrap();
+    assert_eq!(fixture.requests().len(), 3);
+}
+
+#[tokio::test]
+async fn transient_retry_gives_up_after_the_configured_limit() {
+    let fixture = Fixture::start(|_, _| Resp::empty(503)).await;
+    let client = fast_retry_client(&fixture).await;
+    let result = client.get_me().await;
+    assert!(matches!(result, Err(RestError::Api(_))), "{result:?}");
+    assert_eq!(fixture.requests().len(), 1 + super::client::DEFAULT_TRANSIENT_RETRIES as usize);
+}
+
+#[tokio::test]
+async fn get_does_not_retry_client_errors() {
+    let fixture = Fixture::start(|_, _| Resp::empty(404)).await;
+    let client = fast_retry_client(&fixture).await;
+    assert!(client.get_me().await.is_err());
+    assert_eq!(fixture.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn post_is_never_retried_after_a_transient_5xx() {
+    let fixture = Fixture::start(|_, _| Resp::empty(502)).await;
+    let client = fast_retry_client(&fixture).await;
+    let result = client.send_message(CHANNEL, "hello", "123").await;
+    assert!(result.is_err());
+    assert_eq!(fixture.requests().len(), 1, "a retried POST could duplicate the message");
+}
+
+#[test]
+fn transient_retry_policy_is_idempotent_only_with_capped_jittered_backoff() {
+    use super::client::{is_idempotent_method, is_transient_status, transient_backoff};
+    use reqwest::{Method, StatusCode};
+    assert!(is_idempotent_method(&Method::GET) && is_idempotent_method(&Method::HEAD));
+    for method in [Method::POST, Method::PATCH, Method::PUT, Method::DELETE] {
+        assert!(!is_idempotent_method(&method), "{method}");
+    }
+    assert!(is_transient_status(StatusCode::BAD_GATEWAY) && is_transient_status(StatusCode::SERVICE_UNAVAILABLE));
+    assert!(!is_transient_status(StatusCode::NOT_FOUND) && !is_transient_status(StatusCode::TOO_MANY_REQUESTS));
+    let base = Duration::from_secs(1);
+    assert_eq!(transient_backoff(base, 0, 0.0), Duration::from_secs(1));
+    assert_eq!(transient_backoff(base, 2, 0.0), Duration::from_secs(4));
+    assert_eq!(transient_backoff(base, 10, 0.0), Duration::from_secs(30));
+    assert_eq!(transient_backoff(base, 0, 1.0), Duration::from_millis(1250));
+    assert_eq!(transient_backoff(base, 0, -1.0), Duration::from_millis(750));
+}
+
 #[tokio::test]
 async fn retry_aborts_when_the_token_was_cleared_during_the_wait() {
     let fixture = Fixture::start(|_, _| {

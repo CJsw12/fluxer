@@ -439,6 +439,20 @@ impl Backend {
             #[cfg(test)]
             sent_discovery_joins: Arc::default(),
         };
+        {
+            let rest = backend.rest.clone();
+            let runtime = backend.runtime.clone();
+            let cleaner: voice::PreviewCleaner = Arc::new(move |guild, channel, connection: String, previous| {
+                let rest = rest.clone();
+                runtime.spawn(async move {
+                    if let Some(previous) = previous {
+                        let _ = previous.await;
+                    }
+                    let _ = rest.delete_stream_preview(guild, channel, &connection).await;
+                })
+            });
+            lock(&backend.voice).set_preview_cleaner(cleaner);
+        }
         (backend, rx)
     }
 

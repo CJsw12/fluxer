@@ -212,6 +212,7 @@ impl ClientView {
     }
 
     pub(crate) fn handle_resize_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.stream_hover_pointer_moved(ev.position, cx);
         let Some(active) = self.active_resize else {
             return;
         };

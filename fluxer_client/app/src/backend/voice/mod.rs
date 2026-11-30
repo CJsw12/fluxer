@@ -24,6 +24,12 @@ use tokio::task::JoinHandle;
 use url::Url;
 
 use super::{Backend, UiEvent, lock};
+use reconnect::VoiceReconnectPolicy;
+
+/// Deletes the server-side stream preview JPEG of a connection. Arguments are
+/// `(guild, channel, connection_id, previous upload task to wait for)`.
+pub(crate) type PreviewCleaner =
+    Arc<dyn Fn(Option<Snowflake>, Snowflake, String, Option<JoinHandle<()>>) -> JoinHandle<()> + Send + Sync>;
 
 /// Public, UI-safe voice connection phase (contains no credentials).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +174,8 @@ pub struct VoiceSnapshot {
     pub channel_members: BTreeMap<(Option<Snowflake>, Snowflake), ChannelVoiceMember>,
     /// Users whose playback the local user muted (session memory only, like the official client's per-user mute).
     pub playback_muted_users: BTreeSet<Snowflake>,
+    /// Rejoin attempts started in the current automatic-reconnect outage (0 when healthy).
+    pub reconnect_attempt: u32,
 }
 
 impl Default for VoiceSnapshot {
@@ -196,11 +204,19 @@ impl Default for VoiceSnapshot {
             audio_levels: BTreeMap::new(),
             channel_members: BTreeMap::new(),
             playback_muted_users: BTreeSet::new(),
+            reconnect_attempt: 0,
         }
     }
 }
 
 impl VoiceSnapshot {
+    /// True while the session is rejoining after an unexpected drop
+    /// (shown as "Reconnecting…" instead of "Connecting…").
+    pub fn is_reconnecting(&self) -> bool {
+        self.state == VoiceConnectionState::Reconnecting
+            || (self.state == VoiceConnectionState::Connecting && self.reconnect_attempt > 0)
+    }
+
     /// True when `user_id` is currently reported in LiveKit `ActiveSpeakersChanged`.
     pub fn is_speaking(&self, user_id: Snowflake) -> bool {
         self.active_speakers.contains(&user_id)
@@ -387,6 +403,7 @@ impl VoiceTransport for UnconfiguredVoiceTransport {
 mod backend_api;
 mod gateway;
 mod manager;
+mod reconnect;
 mod screen_share;
 #[cfg(test)]
 mod tests;

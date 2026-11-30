@@ -181,6 +181,54 @@ pub(super) fn recheck_active_voice_permissions(
     }
 }
 
+/// Plans an automatic rejoin after a failed transport and, when the policy
+/// allows it, schedules the attempt. Returns true if the state became
+/// `Reconnecting`. `first_drop` is true for a drop of an established session.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn start_auto_reconnect(
+    voice: &Arc<Mutex<VoiceManager>>,
+    gateway: Option<GatewayHandle>,
+    runtime: &Handle,
+    events: &mpsc::UnboundedSender<UiEvent>,
+    first_drop: bool,
+    #[cfg(test)] sent_voice_states: Option<Arc<Mutex<Vec<VoiceStateUpdate>>>>,
+) -> bool {
+    let plan = lock(voice).plan_auto_reconnect(std::time::Instant::now(), first_drop);
+    let Some((planned_attempt, delay)) = plan else {
+        return false;
+    };
+    tracing::info!(delay_ms = delay.as_millis() as u64, "voice transport dropped; rejoining");
+    let voice = voice.clone();
+    let events = events.clone();
+    let runtime_for_task = runtime.clone();
+    runtime.spawn(async move {
+        tokio::time::sleep(delay).await;
+        let Some((attempt_id, payload)) = lock(&voice).begin_reconnect_attempt(planned_attempt) else {
+            return;
+        };
+        #[cfg(test)]
+        if let Some(log) = &sent_voice_states {
+            lock(log).push(payload.clone());
+        }
+        let _ = send_voice_gateway_update(gateway.as_ref(), &payload);
+        let _ = events.send(UiEvent::VoiceChanged);
+        tokio::time::sleep(super::reconnect::RECONNECT_ATTEMPT_TIMEOUT).await;
+        if lock(&voice).fail_stuck_reconnect_attempt(attempt_id) {
+            start_auto_reconnect(
+                &voice,
+                gateway,
+                &runtime_for_task,
+                &events,
+                false,
+                #[cfg(test)]
+                sent_voice_states,
+            );
+            let _ = events.send(UiEvent::VoiceChanged);
+        }
+    });
+    true
+}
+
 pub(crate) fn on_gateway_dispatch(
     dispatch: &fluxer_client_core::Dispatch,
     state: &Mutex<ClientState>,
@@ -315,6 +363,10 @@ pub(super) fn on_gateway_dispatch_inner(
                 let voice_clone = voice.clone();
                 let events_clone = events.clone();
                 let conn_id_check = creds.connection_id.clone();
+                let gateway_for_task = gateway.cloned();
+                let runtime_for_task = runtime.clone();
+                #[cfg(test)]
+                let sent_for_task = sent_voice_states.cloned();
                 let task = runtime.spawn(async move {
                     let result = transport.connect(creds).await;
                     let watcher = {
@@ -338,6 +390,10 @@ pub(super) fn on_gateway_dispatch_inner(
                             let voice_for_events = voice_clone.clone();
                             let events_for_watcher = events_clone.clone();
                             let conn_id_for_watcher = connection_id.clone();
+                            let gateway_for_watcher = gateway_for_task.clone();
+                            let runtime_for_watcher = runtime_for_task.clone();
+                            #[cfg(test)]
+                            let sent_for_watcher = sent_for_task.clone();
                             let handle = tokio::spawn(async move {
                                 while let Some(ev) = rx.recv().await {
                                     match ev {
@@ -406,6 +462,15 @@ pub(super) fn on_gateway_dispatch_inner(
                                                     reason,
                                                 );
                                             if changed {
+                                                start_auto_reconnect(
+                                                    &voice_for_events,
+                                                    gateway_for_watcher.clone(),
+                                                    &runtime_for_watcher,
+                                                    &events_for_watcher,
+                                                    true,
+                                                    #[cfg(test)]
+                                                    sent_for_watcher.clone(),
+                                                );
                                                 let _ = events_for_watcher.send(UiEvent::VoiceChanged);
                                             }
                                             break;
@@ -424,6 +489,15 @@ pub(super) fn on_gateway_dispatch_inner(
                         }
                     };
                     if watcher.is_some() {
+                        start_auto_reconnect(
+                            &voice_clone,
+                            gateway_for_task,
+                            &runtime_for_task,
+                            &events_clone,
+                            false,
+                            #[cfg(test)]
+                            sent_for_task,
+                        );
                         let _ = events_clone.send(UiEvent::VoiceChanged);
                     }
                 });

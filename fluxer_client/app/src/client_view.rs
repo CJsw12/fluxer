@@ -161,6 +161,13 @@ pub struct ClientView {
     /// Success toast (official `ToastCommands.createToast`), cleared by `_toast_timer`.
     pub(crate) toast: Option<SharedString>,
     _toast_timer: Option<Task<()>>,
+    /// Sidebar LIVE participant hover card (`ui::stream_hover`).
+    pub(crate) stream_hover: ui::stream_hover::StreamHover,
+    /// First gateway connection attempt (drives the 3 s boot-stall connection banner).
+    pub(crate) boot_started: std::time::Instant,
+    /// A gateway READY was seen, so later drops read as "Connection lost".
+    pub(crate) gateway_ever_ready: bool,
+    _boot_notice_timer: Option<Task<()>>,
     /// Rows shown by the scroller; shared with its row renderer.
     pub(crate) rows: Rc<RefCell<Vec<MessageRow>>>,
     /// Contiguous ranges in [`Self::rows`] rendered as `channel.message-group.group`
@@ -528,6 +535,13 @@ impl ClientView {
             _ack_timer: None,
             toast: None,
             _toast_timer: None,
+            stream_hover: Default::default(),
+            boot_started: std::time::Instant::now(),
+            gateway_ever_ready: false,
+            _boot_notice_timer: Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(ui::connection_notice::BOOT_NOTICE_DELAY).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })),
             rows: Rc::new(RefCell::new(Vec::new())),
             row_groups: Rc::new(RefCell::new(Vec::new())),
             has_more_before: false,
@@ -1154,6 +1168,16 @@ impl Render for ClientView {
             .child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx))
             .children(overlay)
             .children(self.render_toast(&theme))
+            .child(ui::stream_hover::track_root())
+            .children(self.render_stream_hover_card(window))
+            .children(
+                ui::connection_notice::notice_for(
+                    &self.gateway_status,
+                    self.gateway_ever_ready,
+                    self.boot_started.elapsed(),
+                )
+                .map(|notice| ui::connection_notice::render(&theme, notice)),
+            )
             .children(ui::voice_panel::render_context_menu(self, window.viewport_size(), &theme, cx))
             .children(ui::sidebar_menus::render_context_menu(self, window.viewport_size(), &theme, cx))
     }

@@ -1147,7 +1147,7 @@ fn leave_voice_and_wait_awaits_mic_screen_share_and_playback_tasks() {
 }
 
 #[test]
-fn room_disconnected_event_fails_connected_session_unless_already_left() {
+fn room_disconnected_event_rejoins_connected_session_unless_already_left() {
     struct EventRoom {
         event_rx: Mutex<Option<mpsc::UnboundedReceiver<VoiceRoomEvent>>>,
         closed: AtomicBool,
@@ -1189,11 +1189,16 @@ fn room_disconnected_event_fails_connected_session_unless_already_left() {
         event_rx: Mutex::new(Some(ev_rx2)),
         closed: AtomicBool::new(false),
     });
+    let (ev_tx3, ev_rx3) = mpsc::unbounded_channel();
+    let room3 = Arc::new(EventRoom {
+        event_rx: Mutex::new(Some(ev_rx3)),
+        closed: AtomicBool::new(false),
+    });
     backend.set_voice_transport_for_test(Arc::new(EventTransport {
-        rooms: Mutex::new(vec![room1.clone(), room2.clone()]),
+        rooms: Mutex::new(vec![room1.clone(), room2.clone(), room3.clone()]),
     }));
 
-    // 1. Disconnected event while Connected transitions to Failed(TransportFailed) and emits VoiceChanged.
+    // 1. Disconnected event while Connected closes the room, goes to Reconnecting and emits VoiceChanged.
     assert!(backend.join_voice(Some(Snowflake(42)), Snowflake(100)));
     backend.feed_voice_dispatch_for_test(&Dispatch {
         t: "VOICE_SERVER_UPDATE".into(),
@@ -1223,22 +1228,56 @@ fn room_disconnected_event_fails_connected_session_unless_already_left() {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
         loop {
             tokio::time::timeout_at(deadline, rx.recv()).await.unwrap().unwrap();
-            if matches!(
-                backend.voice_snapshot().state,
-                VoiceConnectionState::Failed(VoiceFailure::TransportFailed(_))
-            ) {
+            if backend.voice_snapshot().state == VoiceConnectionState::Reconnecting {
                 break;
             }
         }
     });
     let snap = backend.voice_snapshot();
-    assert_eq!(
-        snap.state,
-        VoiceConnectionState::Failed(VoiceFailure::TransportFailed("worker crashed".to_owned()))
-    );
+    assert_eq!(snap.state, VoiceConnectionState::Reconnecting);
+    assert!(snap.is_reconnecting());
+    assert_eq!(snap.reconnect_attempt, 1);
+    assert_eq!(snap.channel_id, Some(Snowflake(100)), "the channel is remembered for the rejoin");
     assert!(!snap.self_stream);
     assert!(!snap.screen_share_audio);
     assert!(room1.closed.load(Ordering::SeqCst));
+
+    // 1b. After the 1 s backoff a fresh join payload goes out under a new attempt id.
+    let sent_before = lock(&backend.sent_voice_states).len();
+    rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(4);
+        while lock(&backend.sent_voice_states).len() == sent_before {
+            tokio::time::timeout_at(deadline, rx.recv()).await.unwrap().unwrap();
+        }
+    });
+    let rejoin = lock(&backend.sent_voice_states).last().unwrap().clone();
+    assert_eq!(rejoin.channel_id.as_deref(), Some("100"));
+    assert_eq!(rejoin.connection_id, None, "rejoin asks for a new connection");
+    assert_ne!(backend.voice_snapshot().attempt_id, snap.attempt_id);
+    assert_eq!(backend.voice_snapshot().state, VoiceConnectionState::Reconnecting);
+
+    // 1c. The server answers with a new VOICE_SERVER_UPDATE: the room connects again.
+    backend.feed_voice_dispatch_for_test(&Dispatch {
+        t: "VOICE_SERVER_UPDATE".into(),
+        s: 11,
+        d: json!({
+            "guild_id": "42",
+            "channel_id": "100",
+            "connection_id": "conn-ev-1b",
+            "endpoint": "wss://rtc.example.test",
+            "token": "jwt-ev-1b"
+        }),
+    });
+    rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        while backend.voice_snapshot().state != VoiceConnectionState::Connected {
+            tokio::time::timeout_at(deadline, rx.recv()).await.unwrap().unwrap();
+        }
+    });
+    let snap = backend.voice_snapshot();
+    assert!(!snap.is_reconnecting());
+    assert_eq!(snap.reconnect_attempt, 0, "a successful rejoin resets the policy");
+    assert_eq!(snap.connection_id.as_deref(), Some("conn-ev-1b"));
 
     // 2. Late Disconnected event after leave_voice() is ignored.
     assert!(backend.join_voice(Some(Snowflake(42)), Snowflake(101)));
@@ -1261,8 +1300,104 @@ fn room_disconnected_event_fails_connected_session_unless_already_left() {
     });
     backend.leave_voice();
     let _ = ev_tx2.send(VoiceRoomEvent::Disconnected("late disconnect".to_owned()));
+    let _ = ev_tx3.send(VoiceRoomEvent::Disconnected("late disconnect".to_owned()));
     rt.block_on(tokio::task::yield_now());
     assert_eq!(backend.voice_snapshot().state, VoiceConnectionState::Disconnected);
+}
+
+#[test]
+fn auto_reconnect_gives_up_after_the_attempt_budget_and_never_runs_for_user_leave() {
+    let now = std::time::Instant::now();
+    let mut mgr = VoiceManager::new(Arc::new(UnconfiguredVoiceTransport));
+    let _ = mgr.begin_join(Some(Snowflake(42)), Snowflake(100));
+    // Failed initial join (never connected) does not rejoin on its own.
+    mgr.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed("connect failed".to_owned()));
+    assert!(mgr.plan_auto_reconnect(now, false).is_none());
+    assert_eq!(mgr.reconnect.attempts(), 0);
+
+    // A drop of an established session starts the outage; failed rejoins continue it.
+    let mut delays = Vec::new();
+    let mut first = true;
+    loop {
+        mgr.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed("drop".to_owned()));
+        let Some((planned, delay)) = mgr.plan_auto_reconnect(now, first) else { break };
+        first = false;
+        delays.push(delay.as_secs());
+        assert_eq!(mgr.state, VoiceConnectionState::Reconnecting);
+        let (attempt, payload) = mgr.begin_reconnect_attempt(planned).expect("plan is current");
+        assert_eq!(attempt, mgr.attempt_id);
+        assert_eq!(payload.channel_id.as_deref(), Some("100"));
+        assert!(mgr.begin_reconnect_attempt(planned).is_none(), "a plan runs once");
+    }
+    assert_eq!(delays, vec![1, 2, 4, 8, 16]);
+    assert!(matches!(mgr.state, VoiceConnectionState::Failed(VoiceFailure::TransportFailed(_))));
+    assert_eq!(mgr.snapshot().reconnect_attempt, 0, "exhaustion resets the counter");
+
+    // A user leave while a rejoin is pending makes the pending plan stale.
+    mgr.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed("drop".to_owned()));
+    let (planned, _) = mgr.plan_auto_reconnect(now, true).unwrap();
+    let (payload, _handles) = mgr.begin_leave();
+    assert!(payload.is_some());
+    assert!(mgr.begin_reconnect_attempt(planned).is_none());
+    assert_eq!(mgr.state, VoiceConnectionState::Disconnected);
+    assert!(!mgr.reconnect.in_progress());
+}
+
+#[test]
+fn stuck_rejoin_attempt_is_failed_by_the_watchdog_only_while_it_is_current() {
+    let mut mgr = VoiceManager::new(Arc::new(UnconfiguredVoiceTransport));
+    let _ = mgr.begin_join(Some(Snowflake(42)), Snowflake(100));
+    mgr.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed("drop".to_owned()));
+    let (planned, _) = mgr.plan_auto_reconnect(std::time::Instant::now(), true).unwrap();
+    let (attempt, _) = mgr.begin_reconnect_attempt(planned).unwrap();
+    assert!(!mgr.fail_stuck_reconnect_attempt(attempt + 1), "stale attempt id is ignored");
+    assert!(mgr.fail_stuck_reconnect_attempt(attempt));
+    assert!(matches!(mgr.state, VoiceConnectionState::Failed(VoiceFailure::TransportFailed(_))));
+    // The next failure continues the same outage.
+    assert!(mgr.plan_auto_reconnect(std::time::Instant::now(), false).is_some());
+}
+
+#[test]
+fn leaving_or_crashing_while_sharing_deletes_the_server_stream_preview() {
+    let calls: Arc<Mutex<Vec<(Option<Snowflake>, Snowflake, String)>>> = Arc::default();
+    let recorded = calls.clone();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let handle = rt.handle().clone();
+    let cleaner: PreviewCleaner = Arc::new(move |guild, channel, connection, _previous| {
+        recorded.lock().unwrap().push((guild, channel, connection));
+        handle.spawn(async {})
+    });
+    let mut mgr = VoiceManager::new(Arc::new(UnconfiguredVoiceTransport));
+    mgr.set_preview_cleaner(cleaner);
+    let _ = mgr.begin_join(Some(Snowflake(42)), Snowflake(100));
+    mgr.connection_id = Some("conn-1".to_owned());
+
+    // Not sharing: nothing to delete.
+    let _ = mgr.begin_leave();
+    assert!(calls.lock().unwrap().is_empty());
+
+    // Sharing with a preview uploaded: leave deletes it.
+    let _ = mgr.begin_join(Some(Snowflake(42)), Snowflake(100));
+    mgr.connection_id = Some("conn-2".to_owned());
+    mgr.last_screen_preview_upload = Some(std::time::Instant::now());
+    let _ = mgr.begin_leave();
+    assert_eq!(
+        calls.lock().unwrap().as_slice(),
+        [(Some(Snowflake(42)), Snowflake(100), "conn-2".to_owned())]
+    );
+    assert!(mgr.last_screen_preview_upload.is_none());
+
+    // Worker crash (room Disconnected) while sharing: the preview is removed too.
+    calls.lock().unwrap().clear();
+    let _ = mgr.begin_join(Some(Snowflake(42)), Snowflake(100));
+    mgr.connection_id = Some("conn-3".to_owned());
+    mgr.state = VoiceConnectionState::Connected;
+    mgr.self_stream = true;
+    mgr.last_screen_share_options.with_preview = true;
+    let attempt = mgr.attempt_id;
+    assert!(mgr.handle_room_disconnected(attempt, "conn-3", "worker crashed".to_owned()));
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert_eq!(calls.lock().unwrap()[0].2, "conn-3");
 }
 
 #[test]

@@ -3,13 +3,15 @@
 //! renders either the active frame or a waiting placeholder with a Stop Watching
 //! control.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use fluxer_client_core::voice::DecodedVideoFrame;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
-    AnyView, App, Context, FontWeight, ImageSource, MouseButton, ObjectFit, Render, RenderImage,
+    AnyView, App, Bounds, Context, Entity, FontWeight, Pixels, ImageSource, MouseButton, ObjectFit, Render, RenderImage,
     Role, SharedString, StyledImage as _, Task, Window, div, img, prelude::*, px,
 };
 
@@ -45,12 +47,20 @@ pub(crate) fn decoded_frame_to_render_image(frame: &DecodedVideoFrame) -> Option
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
-pub(crate) fn stream_preview_tooltip(
-    view: &ClientView,
-    member: &ChannelVoiceMember,
-    theme: &Theme,
-    cx: &Context<ClientView>,
-) -> Option<impl Fn(&mut Window, &mut App) -> AnyView + 'static> {
+/// Everything needed to fetch and show a member's stream preview.
+#[derive(Clone)]
+pub(crate) struct StreamPreviewTarget {
+    guild: Option<fluxer_client_core::state::Snowflake>,
+    channel: fluxer_client_core::state::Snowflake,
+    connection: String,
+    track: Option<TrackSubscriptionKey>,
+    watching: bool,
+    backend: crate::backend::Backend,
+}
+
+/// The preview target of `member`, or `None` when the stream is not previewable
+/// (not streaming, own stream, or no CONNECT permission).
+pub(crate) fn stream_preview_target(view: &ClientView, member: &ChannelVoiceMember) -> Option<StreamPreviewTarget> {
     let connection = member.connection_id.clone()?;
     if !member.self_stream
         || view
@@ -65,7 +75,6 @@ pub(crate) fn stream_preview_tooltip(
     {
         return None;
     }
-    let (guild, channel) = (member.guild_id, member.channel_id);
     let track = view
         .voice
         .published_tracks
@@ -78,49 +87,81 @@ pub(crate) fn stream_preview_tooltip(
     let watching = track
         .as_ref()
         .is_some_and(|track| view.voice.watched_video_track.as_ref() == Some(track));
-    let backend = view.backend.clone();
-    let view = cx.entity().downgrade();
-    let theme = *theme;
-    Some(move |_: &mut Window, app: &mut App| {
-        let result = backend.fetch_stream_preview(guild, channel, connection.clone());
-        let view = view.clone();
-        let track = track.clone();
-        let card = app.new(|cx: &mut Context<StreamPreviewCard>| {
-            cx.on_release(|this, cx| {
-                if let Some(image) = this.image.take() {
-                    cx.drop_image(image, None);
-                }
-            })
-            .detach();
-            let task = cx.spawn(async move |this, cx| {
-                let image = result.await.ok().flatten();
-                let _ = this.update(cx, |card, cx| {
-                    card.image = image;
-                    card.loading = false;
-                    cx.notify();
-                });
-            });
-            StreamPreviewCard {
-                theme,
-                view,
-                track,
-                watching,
-                image: None,
-                loading: true,
-                _task: task,
-            }
-        });
-        card.into()
+    Some(StreamPreviewTarget {
+        guild: member.guild_id,
+        channel: member.channel_id,
+        connection,
+        track,
+        watching,
+        backend: view.backend.clone(),
     })
 }
 
-struct StreamPreviewCard {
+/// Creates the preview card entity and starts fetching its JPEG. `bounds` receives the card's
+/// laid-out rect each frame; `close_on_watch` closes the sidebar hover card when Watch is pressed.
+pub(crate) fn new_stream_preview_card(
+    target: StreamPreviewTarget,
+    theme: &Theme,
+    view: gpui_kit::WeakEntity<ClientView>,
+    bounds: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
+    close_on_watch: bool,
+    app: &mut App,
+) -> Entity<StreamPreviewCard> {
+    let StreamPreviewTarget { guild, channel, connection, track, watching, backend } = target;
+    let result = backend.fetch_stream_preview(guild, channel, connection);
+    let theme = *theme;
+    app.new(|cx: &mut Context<StreamPreviewCard>| {
+        cx.on_release(|this, cx| {
+            if let Some(image) = this.image.take() {
+                cx.drop_image(image, None);
+            }
+        })
+        .detach();
+        let task = cx.spawn(async move |this, cx| {
+            let image = result.await.ok().flatten();
+            let _ = this.update(cx, |card, cx| {
+                card.image = image;
+                card.loading = false;
+                cx.notify();
+            });
+        });
+        StreamPreviewCard {
+            theme,
+            view,
+            track,
+            watching,
+            image: None,
+            loading: true,
+            bounds,
+            close_on_watch,
+            _task: task,
+        }
+    })
+}
+
+pub(crate) fn stream_preview_tooltip(
+    view: &ClientView,
+    member: &ChannelVoiceMember,
+    theme: &Theme,
+    cx: &Context<ClientView>,
+) -> Option<impl Fn(&mut Window, &mut App) -> AnyView + 'static> {
+    let target = stream_preview_target(view, member)?;
+    let view = cx.entity().downgrade();
+    let theme = *theme;
+    Some(move |_: &mut Window, app: &mut App| {
+        new_stream_preview_card(target.clone(), &theme, view.clone(), None, false, app).into()
+    })
+}
+
+pub(crate) struct StreamPreviewCard {
     theme: Theme,
     view: gpui_kit::WeakEntity<ClientView>,
     track: Option<TrackSubscriptionKey>,
     watching: bool,
     image: Option<Arc<RenderImage>>,
     loading: bool,
+    bounds: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
+    close_on_watch: bool,
     _task: Task<()>,
 }
 
@@ -128,6 +169,8 @@ impl Render for StreamPreviewCard {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let view = self.view.clone();
         let track = self.track.clone();
+        let close_on_watch = self.close_on_watch;
+        let bounds = self.bounds.clone();
         div()
             .w(px(240.))
             .rounded(px(8.))
@@ -137,6 +180,13 @@ impl Render for StreamPreviewCard {
             .bg(self.theme.background_secondary)
             .shadow_lg()
             .flx("voice.stream-watch-hover-card.card")
+            .when_some(bounds, |card, bounds| {
+                card.child(
+                    gpui_kit::canvas(move |rect, _, _| bounds.set(Some(rect)), |_, (), _, _| {})
+                        .absolute()
+                        .size_full(),
+                )
+            })
             .child(
                 div()
                     .h(px(120.))
@@ -178,6 +228,9 @@ impl Render for StreamPreviewCard {
                         .on_click(move |_, _, cx| {
                             if let Some(track) = track.clone() {
                                 let _ = view.update(cx, |view, cx| {
+                                    if close_on_watch {
+                                        view.close_stream_hover(cx);
+                                    }
                                     view.toggle_watch_video_track(track, cx)
                                 });
                             }

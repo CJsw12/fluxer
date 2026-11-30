@@ -132,6 +132,8 @@ async fn reply_fixture() -> (Backend, mpsc::UnboundedReceiver<UiEvent>, TcpListe
     };
     let mut config = RestConfig::new(&endpoints, ClientIdentity::default());
     config.policy = TransportPolicy { allow_insecure_loopback: true };
+    // The test drives the app-level retry itself; no transport-level retry of the 503.
+    config.max_transient_retries = 0;
     let rest = RestClient::new(config).unwrap();
     rest.set_token(Some(SecretToken::new("fixture-token"))).await;
     let (backend, events) = Backend::new(Handle::current(), Arc::new(rest), None);

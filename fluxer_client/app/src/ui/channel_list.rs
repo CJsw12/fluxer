@@ -1125,8 +1125,9 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
         let is_muted = member.self_mute || member.mute;
         let is_deaf = member.self_deaf || member.deaf;
         let is_streaming = member.self_stream;
-        let stream_preview = super::video_viewer::stream_preview_tooltip(view, &member, theme, cx);
+        let stream_preview = super::video_viewer::stream_preview_target(view, &member);
         let has_stream_preview = stream_preview.is_some();
+        let hover_member = member.clone();
         list = list.child(
             div()
                 .id(("voice-member", uid.0))
@@ -1139,11 +1140,14 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
                 .gap(px(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.hover_bg))
-                .when_some(stream_preview, |row, preview| {
-                    // Official `StreamWatchHoverPopout`: open delay 200ms.
-                    // TODO(backlog): anchor the card right of the row (+16px), close delay 150ms and
-                    // safePolygon; gpui's hoverable tooltip follows the pointer with a fixed 500ms hide delay.
-                    row.tooltip_show_delay(std::time::Duration::from_millis(200)).hoverable_tooltip(preview)
+                .when(has_stream_preview, |row| {
+                    // Official `StreamWatchHoverPopout`: open 200ms, card 16px right of the row,
+                    // close 150ms with a safe polygon (see `ui::stream_hover`).
+                    row.child(super::stream_hover::track_row(uid)).on_hover(cx.listener(
+                        move |this, hovered: &bool, window, cx| {
+                            this.stream_row_hover(hover_member.clone(), *hovered, window, cx);
+                        },
+                    ))
                 })
                 .flx("app.voice-participant-item.participant-row.click")
                 .on_mouse_down(

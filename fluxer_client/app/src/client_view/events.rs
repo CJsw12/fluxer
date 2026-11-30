@@ -30,6 +30,7 @@ impl ClientView {
                     // READY/RESUMED: subscriptions are sent again (with
                     // `sync`) by the refresh below.
                     if status == GatewayStatus::Ready {
+                        self.gateway_ever_ready = true;
                         self.member_subscriptions.reset_session();
                         connected = true;
                         if !self.backend.state().saved_messages_loaded {

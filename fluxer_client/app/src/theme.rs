@@ -299,6 +299,8 @@ pub struct Theme {
     pub on_fill: Hsla,
     /// Off-state `FormSwitch` track and icon (`rgb(107 114 128)` literal in `FormSwitch.module.css`, both themes).
     pub switch_off: Hsla,
+    /// Neutral nagbar background (`NAGBAR_TONES.neutral` `#4e5058` in `NagbarTones.ts`, both themes).
+    pub nagbar_neutral: Hsla,
     /// `--alert-warning-color` (WarningAlert accent bar and icon).
     pub alert_warning: Hsla,
     /// System message icons (`GuildJoinMessage.module.css`: rgb(34 197 94)).
@@ -760,6 +762,7 @@ impl Theme {
             danger: STATUS_DANGER.color(),
             on_fill: gpui_kit::white(),
             switch_off: rgb(0x6b7280).into(),
+            nagbar_neutral: rgb(0x4e5058).into(),
             alert_warning: rgb(0xF7C222).into(),
             join_icon: rgb(0x22c55e).into(),
             leave_icon: rgb(0xef4444).into(),

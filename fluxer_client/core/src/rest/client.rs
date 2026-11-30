@@ -93,6 +93,13 @@ pub struct RestConfig {
     pub max_requests_per_second: u32,
     /// Whole-request timeout.
     pub request_timeout: Duration,
+    /// How many times an idempotent request (GET/HEAD/OPTIONS) is retried
+    /// after a transport error or a transient 5xx. Non-idempotent requests
+    /// are never retried here because a duplicate send could repeat a side
+    /// effect (e.g. a posted message).
+    pub max_transient_retries: u32,
+    /// First transient-retry delay; doubles per attempt (cap 30 s, +/-25 %).
+    pub transient_retry_base: Duration,
 }
 
 impl RestConfig {
@@ -106,8 +113,35 @@ impl RestConfig {
             max_rate_limit_wait: Duration::from_secs(10),
             max_requests_per_second: DEFAULT_REQUESTS_PER_SECOND,
             request_timeout: Duration::from_secs(30),
+            max_transient_retries: DEFAULT_TRANSIENT_RETRIES,
+            transient_retry_base: Duration::from_millis(1000),
         }
     }
+}
+
+/// Default [`RestConfig::max_transient_retries`].
+pub const DEFAULT_TRANSIENT_RETRIES: u32 = 3;
+const TRANSIENT_RETRY_CAP: Duration = Duration::from_secs(30);
+
+/// Only side-effect-free methods are retried after an ambiguous failure.
+pub(crate) fn is_idempotent_method(method: &Method) -> bool {
+    matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+}
+
+/// 5xx statuses that signal a restarting server or a proxy in front of it
+/// (`RETRYABLE_STATUSES` in `RestTransport.ts`, plus 500/503).
+pub(crate) fn is_transient_status(status: StatusCode) -> bool {
+    matches!(status.as_u16(), 500 | 502 | 503 | 504 | 507 | 522 | 523 | 524 | 598 | 599)
+}
+
+/// Exponential backoff for retry `attempt` (0-based): `base * 2^attempt`,
+/// capped at 30 s, spread by `jitter` in `[-0.25, 0.25]`
+/// (`computeBackoffMs` in `RestTransport.ts`).
+pub(crate) fn transient_backoff(base: Duration, attempt: u32, jitter: f64) -> Duration {
+    let exponent = attempt.min(16);
+    let target = base.saturating_mul(1u32 << exponent).min(TRANSIENT_RETRY_CAP);
+    let spread = jitter.clamp(-1.0, 1.0) * 0.25;
+    target.mul_f64(1.0 + spread)
 }
 
 /// Whether a request carries the session token.
@@ -434,7 +468,11 @@ impl RestClient {
         let max_retries = options.rate_limit_retries.unwrap_or(self.config.max_rate_limit_retries);
         let bucket = format!("{method} {path}");
         let mut attempt = 0u32;
+        let mut transient_attempt = 0u32;
         let mut solves = 0u32;
+        let can_retry_transient = is_idempotent_method(&method)
+            && matches!(body, RequestBody::Empty | RequestBody::Json(_))
+            && self.config.max_transient_retries > 0;
         loop {
             self.wait_for_bucket(&bucket).await?;
             // Held until the body is read: bounds how many requests a stalled
@@ -476,9 +514,30 @@ impl RestClient {
                 }
                 RequestBody::Multipart(upload) => builder = builder.multipart(upload.build_form().await?),
             }
-            let response = builder.send().await.map_err(RestError::Transport)?;
+            let response = match builder.send().await {
+                Ok(response) => response,
+                Err(error) => {
+                    drop(permit);
+                    if can_retry_transient && transient_attempt < self.config.max_transient_retries {
+                        let wait = self.next_transient_wait(transient_attempt);
+                        transient_attempt += 1;
+                        tracing::debug!(%method, path, %error, wait_ms = wait.as_millis() as u64, "transport error; retrying");
+                        tokio::time::sleep(wait).await;
+                        continue;
+                    }
+                    return Err(RestError::Transport(error));
+                }
+            };
             let status = response.status();
             tracing::debug!(%method, path, status = status.as_u16(), attempt, "rest response");
+            if can_retry_transient && is_transient_status(status) && transient_attempt < self.config.max_transient_retries {
+                drop(permit);
+                let wait = self.next_transient_wait(transient_attempt);
+                transient_attempt += 1;
+                tracing::debug!(%method, path, status = status.as_u16(), wait_ms = wait.as_millis() as u64, "transient server error; retrying");
+                tokio::time::sleep(wait).await;
+                continue;
+            }
             if status == StatusCode::TOO_MANY_REQUESTS {
                 let limited = self.record_rate_limit(&bucket, response).await;
                 drop(permit);
@@ -514,6 +573,11 @@ impl RestClient {
             }
             return Err(RestError::Api(api_error(status.as_u16(), &raw)));
         }
+    }
+
+    fn next_transient_wait(&self, attempt: u32) -> Duration {
+        let jitter = rand::random::<f64>() * 2.0 - 1.0;
+        transient_backoff(self.config.transient_retry_base, attempt, jitter)
     }
 
     fn build_url(&self, path: &str, query: &[(&str, String)]) -> Result<Url, RestError> {

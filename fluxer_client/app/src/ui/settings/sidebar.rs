@@ -7,6 +7,7 @@ pub(super) fn render_tab_body(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    set_section_anchors(tab, &modal.section_anchors);
     match tab {
         SettingsTab::Profile => render_profile_tab(view, theme, cx),
         SettingsTab::Account => render_account_tab(view, modal, theme, cx),

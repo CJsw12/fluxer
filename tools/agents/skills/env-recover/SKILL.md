@@ -18,6 +18,9 @@ description: 실기 측정·시나리오 전에 시험 환경(터널·공식 앱
 4. 공식 앱 게이트웨이가 끊겨 tester2가 오프라인이면 CDP `Page.reload`가 필요하며 `env.py heal`이 수행한다.
 5. 터널은 브로커가 30초마다 감시하고 끊기면 약 1분 안에 복구한다. 복구 직후 Rust 화면의 오류 상태(탐색 등)를 다시 시도한 뒤 측정한다.
 
+6. `restart-client`는 기본이 dist exe라 probe 신규 필드가 없다. 현재 소스 빌드를 쓰려면 `env.py restart-client --dev`(또는 `cycle.py`)를 쓴다.
+7. 공식 앱 페이지가 `visibilityState: hidden`이면(다른 창에 가림) 부팅 완료 표시가 멈춰 `__FLUXER_DEBUG__`가 없고 멤버 목록이 반쪽이 된다. `env.py`는 이제 가림 감지를 끄는 플래그(`CalculateNativeWinOcclusion` 비활성)로 공식 앱을 띄우므로, 이전 방식으로 뜬 공식 앱은 프로세스를 종료하고 `env.py up`으로 다시 띄운다.
+
 ## 판정 기준
 - `env: 3 PASS`(tunnel·official·rust)와 `verify: 1 PASS`이면 측정 가능하다.
 - 측정이 이유 없이 깨지면 사용자 조작·공식 앱 창의 최소화·가림부터 의심한다.

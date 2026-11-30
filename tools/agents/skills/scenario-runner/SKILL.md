@@ -15,6 +15,9 @@ description: 핵심 기능(메시지·DM·초대·채널·음성 등)을 실기�
 3. 실행: `scenario.py run <이름>` · 전부 `scenario.py run all --timeout 90`
 4. 결과는 `name STATUS sec detail` 한 줄씩과 `target/parity-tmp/scenario/<시각>/summary.json`(스크린샷 포함). 끝나면 다크·`#markdown`·음성 퇴장으로 자동 복원된다.
 
+- `scenario.py run all`은 시나리오 사이마다 공식 앱 상태(`official_health.mjs`: `__FLUXER_DEBUG__`·fetch 가드·REST GET)를 점검하고, 비정상이면 가드 제거 또는 `env.py heal` 1회 뒤 이어 간다(`heal` 줄이 출력된다).
+- 신규 probe 필드를 쓰는 시나리오·측정은 `env.py restart-client`가 기본으로 dist exe를 띄우므로 반드시 `restart-client --dev`(또는 `cycle.py`)로 현재 소스 빌드를 띄운다.
+
 ## 코드 모드 (`probe_api.py`)
 여러 단계를 명령 왕복 없이 스크립트 하나로 묶고 요약만 출력한다. 스크립트는 파일 작성 도구로 만든다(bash heredoc은 역슬래시를 깨뜨린다).
 ```python

@@ -83,6 +83,18 @@ impl ClientView {
                 self.jump_to_present(cx);
                 json!({"ok": true})
             }
+            "toggle_pin" => {
+                // Same call as the message menu's Pin/Unpin (`MessageAction::PinNow`): the owner account is the Rust client.
+                let (Some(channel), Some(message), Some(pin)) = (
+                    self.selected_channel,
+                    args.get("message_id").and_then(Value::as_str).and_then(Snowflake::parse),
+                    args.get("pin").and_then(Value::as_bool),
+                ) else {
+                    return json!({"ok": false, "error": "need an open channel, message_id and pin"});
+                };
+                let changed = self.backend.toggle_pin(channel, message, pin);
+                json!({"ok": true, "changed": changed})
+            }
             "search_jump" => {
                 // Same call as clicking a search result card (`search_panel.rs`): jump to hit `index`.
                 let index = args.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;

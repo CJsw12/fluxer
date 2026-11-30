@@ -415,6 +415,9 @@ impl SettingsTab {
     }
 }
 
+/// Largest `SettingsTab::sections()` list (Appearance and Advanced have nine).
+const MAX_TAB_SECTIONS: usize = 12;
+
 pub struct SettingsModal {
     pub active_tab: SettingsTab,
     pub active_section: Option<&'static str>,
@@ -451,6 +454,8 @@ pub struct SettingsModal {
     pub content_scroll: ScrollHandle,
     /// One anchor per Advanced sub-section (`SettingsTab::sections`), used by the sidebar tree.
     pub advanced_anchors: Vec<ScrollAnchor>,
+    /// Anchors for the other tabs' sections (headings register through `common::set_section_anchors`).
+    pub section_anchors: Vec<ScrollAnchor>,
     pub advanced_search: Entity<InputState>,
     pub _advanced_search_sub: Subscription,
     pub _subscription: Subscription,
@@ -525,6 +530,7 @@ impl ClientView {
             .iter()
             .map(|_| ScrollAnchor::for_handle(content_scroll.clone()))
             .collect();
+        let section_anchors = (0..MAX_TAB_SECTIONS).map(|_| ScrollAnchor::for_handle(content_scroll.clone())).collect();
         let spellcheck_personal_word = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Add a word…")));
         let default_tab = SettingsTab::default();
         let default_section = default_tab.sections().first().map(|(id, _)| *id);
@@ -561,6 +567,7 @@ impl ClientView {
             locale_scroll: ScrollHandle::new(),
             content_scroll,
             advanced_anchors,
+            section_anchors,
             advanced_search,
             _advanced_search_sub: advanced_search_sub,
             _subscription: subscription,
@@ -681,16 +688,29 @@ impl ClientView {
         cx: &mut Context<Self>,
     ) {
         if let Overlay::Settings(modal) = &mut self.overlay {
+            let tab_changed = modal.active_tab != tab;
             modal.active_tab = tab;
             modal.tree_collapsed = false;
             modal.active_section = Some(section_id);
             // The Advanced tab is one long page (`#<sectionId>` anchors in the official app):
             // the sidebar tree scrolls the clicked category to the top of the pane.
-            if tab == SettingsTab::Advanced
-                && let Some(ix) = tab.sections().iter().position(|(id, _)| *id == section_id)
-                && let Some(anchor) = modal.advanced_anchors.get(ix)
-            {
-                anchor.scroll_to(window, cx);
+            let ix = tab.sections().iter().position(|(id, _)| *id == section_id);
+            let anchor = ix
+                .and_then(|ix| {
+                    if tab == SettingsTab::Advanced {
+                        modal.advanced_anchors.get(ix)
+                    } else {
+                        modal.section_anchors.get(ix)
+                    }
+                })
+                .cloned();
+            if let Some(anchor) = anchor {
+                if tab_changed {
+                    // The new tab has not been painted yet: wait one frame so its headings have recorded their origin.
+                    window.on_next_frame(move |window, cx| anchor.scroll_to(window, cx));
+                } else {
+                    anchor.scroll_to(window, cx);
+                }
             }
             if tab != SettingsTab::Keybinds {
                 modal.keybinds_recording_id = None;

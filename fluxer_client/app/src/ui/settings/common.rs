@@ -37,8 +37,31 @@ pub(super) fn section_heading(title: String, theme: &Theme) -> impl IntoElement 
     section_heading_with_link(title, theme, true)
 }
 
+thread_local! {
+    /// (translated section label, anchor) of the tab being rendered, so a heading can register itself as the scroll
+    /// target of its sidebar tree entry (the official `#<sectionId>` anchors).
+    static SECTION_ANCHORS: std::cell::RefCell<Vec<(String, ScrollAnchor)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(super) fn set_section_anchors(tab: SettingsTab, anchors: &[ScrollAnchor]) {
+    SECTION_ANCHORS.with(|cell| {
+        *cell.borrow_mut() = tab
+            .sections()
+            .iter()
+            .zip(anchors)
+            .map(|((_, label), anchor)| (l10n::tr(label), anchor.clone()))
+            .collect();
+    });
+}
+
+fn section_anchor(title: &str) -> Option<ScrollAnchor> {
+    SECTION_ANCHORS.with(|cell| cell.borrow().iter().find(|(label, _)| label == title).map(|(_, a)| a.clone()))
+}
+
 fn section_heading_with_link(title: String, theme: &Theme, show_link: bool) -> impl IntoElement {
     div()
+        .id(SharedString::from(format!("settings-section-heading-{title}")))
+        .anchor_scroll(section_anchor(&title))
         .flex()
         .flex_row()
         .items_center()

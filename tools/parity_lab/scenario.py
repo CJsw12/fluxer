@@ -1518,8 +1518,9 @@ def seed_bulk(ctx: Ctx, name: str, mixed: bool) -> str:
 def bulk_channel(ctx: Ctx, name: str, mixed: bool) -> str:
     ch = client_channel(name)
     if ch:
-        last = ctx.rest.get(f"/channels/{ch['id']}/messages?limit=1").json or []
-        if last and (bulk_seq(last[0]["content"]) or 0) >= BULK_COUNT:
+        # a leftover non-bulk message (a scenario's reply) at the end must not trigger a duplicate seeding
+        tail = ctx.rest.get(f"/channels/{ch['id']}/messages?limit=10").json or []
+        if max((bulk_seq(m["content"]) or 0 for m in tail), default=0) >= BULK_COUNT:
             return ch["id"]
     return seed_bulk(ctx, name, mixed)
 
@@ -1605,7 +1606,7 @@ def scroll_bulk_channel(ctx: Ctx, name: str, mixed: bool) -> dict:
     w = s["window"]
     at_bottom = bool(w and not w["has_more_after"] and win and win[-1][0] == latest["id"])
     ctx.shot(f"{name}_bottom")
-    missing = [q for q in range(1, bulk_seq(latest["content"]) + 1) if q not in seen]
+    missing = [q for q in range(1, BULK_COUNT + 1) if q not in seen]
     p95, mx, n = frame_stats(frames)
     stats.update(missing=len(missing), p95=p95, max=mx, frames=n, at_bottom=at_bottom, following_tail=s["following_tail"])
     stats["missing_list"] = missing[:10]
@@ -1844,6 +1845,127 @@ def sc_jump_to_message(ctx: Ctx) -> str:
     )
 
 
+def bulk_message(ctx: Ctx, cid: str, number: int) -> dict:
+    """REST pages (newest first) of the seeded scn-bulk channel until message `number` turns up."""
+    cursor = None
+    for _ in range(6):
+        page = ctx.rest.get(f"/channels/{cid}/messages?limit=100" + (f"&before={cursor}" if cursor else "")).json or []
+        hit = next((m for m in page if bulk_seq(m["content"]) == number), None)
+        if hit or not page:
+            break
+        cursor = page[-1]["id"]
+    must(hit, f"bulk message {number} not found via REST")
+    return hit
+
+
+def sc_jump_reply_pin(ctx: Ctx) -> str:
+    """core8-1. A reply row's original-message preview and a pin list entry's Jump button both open the old message (window reload, highlight, viewport top)."""
+    cid = bulk_channel(ctx, BULK_SINGLE, False)
+    p.link(f"fluxer://channels/{p.guild_id()}/{cid}")
+    must(p.wait(lambda: p.state().get("channel_id") == cid and p.state().get("window"), 8), "scn-bulk did not open")
+    close_search_panel()
+    p.app("jump_to_present")
+    p.wait(lambda: not p.state()["window"]["has_more_after"], 10)
+    time.sleep(1.0)
+    old = bulk_message(ctx, cid, 7)
+    pinned = bulk_message(ctx, cid, 150)
+    detail: list[str] = []
+    reply_id = None
+    try:
+        # 1. a fresh reply (newest message) to an old one: click the original-message preview
+        r = ctx.rest.post(
+            f"/channels/{cid}/messages",
+            {"content": f"scn-reply-{int(time.time())}", "message_reference": {"message_id": old["id"], "channel_id": cid, "type": 0}},
+        )
+        must(r.ok, f"reply POST failed: {r.status} {r.error}")
+        reply_id = r.json["id"]
+        jump_flx = "channel.reply-preview.replied-text-preview.jump-to-replied-message.button"
+        found = p.wait(lambda: p.elements(jump_flx) or None, 6, 0.4)
+        if not found:  # the view was not following the tail: scroll to the newest end like the "Jump to present" bar
+            p.app("jump_to_present")
+            found = p.wait(lambda: p.elements(jump_flx) or None, 8, 0.4)
+        must(found, f"reply preview button not shown on the newest message (state: {({k: p.state().get(k) for k in ('channel_id', 'following_tail')})})")
+        ctx.shot("reply_row")
+        p.click(jump_flx, len(found) - 1)
+        s = jumped_to(old["id"], cid)
+        ctx.shot("after_reply_jump")
+        detail.append(f"답장 원문(번호 7) 클릭 → 강조·뷰포트 최상단·창 {s['window']['len']}건")
+        # 2. a pinned old message: header Pins popout → Jump
+        p.app("jump_to_present")
+        p.wait(lambda: not p.state()["window"]["has_more_after"], 12)
+        time.sleep(1.0)
+        # pin through the Rust client (the guild owner; tester2 lacks Manage Messages): the message must be loaded first
+        p.link(f"fluxer://channels/{p.guild_id()}/{cid}/{pinned['id']}")
+        jumped_to(pinned["id"], cid)
+        pr = p.app("toggle_pin", message_id=pinned["id"], pin=True)
+        must(pr.get("ok") and pr.get("changed"), f"toggle_pin failed: {pr}")
+        must(p.wait(lambda: any(i["message"]["id"] == pinned["id"] for i in (ctx.rest.get(f"/channels/{cid}/messages/pins").json or {}).get("items", [])), 10, 0.5), "pin not on the server")
+        p.app("jump_to_present")
+        p.wait(lambda: not p.state()["window"]["has_more_after"], 12)
+        time.sleep(1.0)
+        p.click("channel.channel-header-components.channel-pins-button.channel-header-icon")
+        pin_flx = "channel.pins-popout.pin-jump"
+        pins = p.wait(lambda: p.elements(pin_flx) or None, 12, 0.4)
+        must(pins, "pins popout shows no Jump button")
+        ctx.shot("pins_popout")
+        p.click(pin_flx, 0)
+        s2 = jumped_to(pinned["id"], cid)
+        ctx.shot("after_pin_jump")
+        must(overlay() in (None, "None"), f"pins popout still open after the jump: {overlay()}")
+        detail.append(f"핀 목록 Jump(번호 150) → 강조·뷰포트 최상단, 팝아웃 닫힘")
+    finally:
+        try:
+            p.key("escape")
+            p.link(f"fluxer://channels/{p.guild_id()}/{cid}/{pinned['id']}")
+            jumped_to(pinned["id"], cid)
+            p.app("toggle_pin", message_id=pinned["id"], pin=False)
+            time.sleep(1.0)
+            if reply_id:
+                ctx.rest.delete(f"/channels/{cid}/messages/{reply_id}")
+        except Exception:  # noqa: BLE001
+            pass
+        p.key("escape")
+        p.app("jump_to_present")
+        p.wait(lambda: (x := p.state())["window"] and not x["window"]["has_more_after"], 12)
+    ctx.evidence["state"] = ["highlighted_message", "scroll_top_ids", "window"]
+    return "; ".join(detail)
+
+
+def sc_search_filters(ctx: Ctx) -> str:
+    """core8-2. `from:tester2` and `in:<channel>` filters resolve to author/channel ids and narrow the search; an unknown name is ignored like the official parser."""
+    cid = bulk_channel(ctx, BULK_SINGLE, False)
+    gid = p.guild_id()
+    p.link(f"fluxer://channels/{gid}/{cid}")
+    must(p.wait(lambda: p.state().get("channel_id") == cid, 8), "scn-bulk did not open")
+    close_search_panel()
+    detail: list[str] = []
+    # tester2 wrote every bulk message: from:tester2 keeps them, from:tester1 (a different author) must not.
+    st = run_search("from:tester2 0005")
+    must(any("bulk 0005" in h["excerpt"] for h in st["hits"]), f"from:tester2 0005 lost the bulk message: {[h['excerpt'][:30] for h in st['hits']]}")
+    a2 = next(h["author"] for h in st["hits"] if "bulk 0005" in h["excerpt"])
+    must(all(h["author"] == a2 for h in st["hits"]), f"from:tester2 returned another author: {[h['author'] for h in st['hits']]}")
+    detail.append(f"from:tester2 0005 → {st['total']}건, 모두 '{a2}'")
+    close_search_panel()
+    open_search_panel()
+    must(p.app("search_set", text="from:tester1 0005").get("ok"), "search_set failed")
+    p.key("enter")
+    done = p.wait(lambda: (x := search_state()) and x["has_searched"] and not x["loading"] and x, 12, 0.3)
+    must(done, "from:tester1 search did not finish")
+    must(not any("bulk 0005" in h["excerpt"] for h in done["hits"]), "from:tester1 still returned the tester2 bulk message")
+    must(all(h["author"] != a2 for h in done["hits"]), "from:tester1 returned the tester2 author")
+    detail.append(f"from:tester1 0005 → {done['total']}건(tester2 메시지 제외)")
+    close_search_panel()
+    # in: restricts to a channel by name regardless of the scope; the bulk message lives only in scn-bulk
+    st = run_search(f"in:{BULK_SINGLE} 0005")
+    must(any("bulk 0005" in h["excerpt"] and h["channel_id"] == cid for h in st["hits"]), "in:scn-bulk lost the bulk message")
+    must(all(h["channel_id"] == cid for h in st["hits"]), "in:scn-bulk returned another channel")
+    detail.append(f"in:{BULK_SINGLE} 0005 → {st['total']}건, 모두 해당 채널")
+    close_search_panel()
+    p.app("search_set", text="")
+    ctx.evidence["state"] = ["search.query", "search.hits[]", "search.total"]
+    return "; ".join(detail)
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "message": (sc_message, "메시지 전송(한글)·tester2 실시간 수신"),
     "reaction": (sc_reaction, "반응 pill 표시·토글"),
@@ -1879,11 +2001,15 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "scroll-bulk": (sc_scroll_bulk, "메시지 320개 끝까지 위로·아래로 스크롤: 페이지 로드 누락·중복·위치 튐·프레임 간격(--timeout 400)"),
     "presence": (sc_presence, "상태 online→idle→dnd→invisible→online 공식 멤버 목록 반영·tester2 상태 변경 Rust 반영·복원"),
     "search": (sc_search, "고유 메시지 전송 후 Rust 검색 패널 결과 표시(색인 지연 재시도)"),
+    "jump-reply-pin": (sc_jump_reply_pin, "답장 원문 클릭·핀 목록 Jump로 오래된 메시지 이동(강조·뷰포트·팝아웃 닫힘)"),
+    "search-filters": (sc_search_filters, "검색 from:·in: 필터가 작성자·채널로 해석돼 결과를 좁힘"),
     "jump-to-message": (sc_jump_to_message, "오래된 메시지로 검색 결과·딥링크 이동(강조·뷰포트·창 재로드)"),
 }
 
 # Scenarios that run for minutes: skipped by `run all`, named explicitly (`run reconnect-idle --timeout 800`).
 LONG = {"reconnect-idle"}
+# Scenarios that legitimately need more than the default `--timeout` (seeding 320 messages hits the rate limit).
+MIN_TIMEOUT = {"scroll-bulk": 400.0}
 
 
 # ------------------------------------------------------------------------------------------------ runner
@@ -1908,6 +2034,45 @@ def restore() -> list[str]:
     except Exception as exc:  # noqa: BLE001
         notes.append(f"restore failed: {exc}")
     return notes
+
+
+def official_guard() -> str:
+    """Between scenarios: check the official app (CDP globals, fetch guard, REST GET) and repair it once.
+
+    A scenario (voice-audio, core7) once left the official page without `__FLUXER_DEBUG__` and with a capture guard that
+    answers POST with 405, so the next eleven scenarios failed one after another. A leftover guard is removed in place;
+    anything else gets a single `env.py heal` (CDP reload). Returns a note when something was repaired, else "".
+    """
+
+    def probe(fix: bool) -> dict:
+        args = ["node", str(HERE / "official_health.mjs"), "--attach", "9334"] + (["--fix"] if fix else [])
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=30, cwd=ROOT)
+            return json.loads(r.stdout.strip().splitlines()[-1])
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    def rest_ok() -> bool:
+        try:
+            return bool(p.rest().get("/users/@me").ok)
+        except Exception:  # noqa: BLE001
+            return False
+
+    h = probe(True)
+    note = "removed leftover fetch guard; " if h.get("fixed") else ""
+    if h.get("ok") and rest_ok():
+        return note.rstrip("; ")
+    why = h.get("error") or f"debug={h.get('debug')} fetch_native={h.get('fetch_native')} guard={h.get('guard')}"
+    r = subprocess.run(
+        [sys.executable, "-I", str(HERE / "env.py"), "heal"], capture_output=True, text=True, timeout=300, cwd=ROOT
+    )
+    if p._REST is not None:
+        p._REST.close()
+        p._REST = None
+    time.sleep(3)
+    h2 = probe(True)
+    ok = bool(h2.get("ok")) and rest_ok()
+    return f"{note}official unhealthy ({why}) -> env.py heal rc={r.returncode}, now {'healthy' if ok else 'STILL UNHEALTHY'}"
 
 
 def run_one(name: str, ctx: Ctx, timeout: float) -> dict:
@@ -1976,8 +2141,13 @@ def main(argv: list[str]) -> int:
     t0 = time.monotonic()
     steps = []
     try:
-        for n in names:
-            step = run_one(n, ctx, args.timeout)
+        for i, n in enumerate(names):
+            step = run_one(n, ctx, max(args.timeout, MIN_TIMEOUT.get(n, 0.0)))
+            if i + 1 < len(names):
+                heal_note = official_guard()
+                if heal_note:
+                    step["heal"] = heal_note
+                    print(f"{'':24} heal  {heal_note}", flush=True)
             steps.append(step)
             print(f"{n:24} {step['status']:5} {step['sec']:6.1f}s  {step['detail']}", flush=True)
     finally:

@@ -58,6 +58,10 @@ pub struct ParsedQuery {
     pub content: Option<String>,
     pub has: Vec<MessageContentType>,
     pub pinned: Option<bool>,
+    /// `from:name[,name]` raw user names (resolved against the guild member cache).
+    pub from: Vec<String>,
+    /// `in:name[,name]` raw channel names (`#` optional, resolved against the guild channels).
+    pub in_channels: Vec<String>,
 }
 
 fn parse_has_kind(token: &str) -> Option<MessageContentType> {
@@ -81,8 +85,27 @@ pub fn parse_search_query(raw: &str) -> ParsedQuery {
     let mut terms = Vec::new();
     let mut has = Vec::new();
     let mut pinned = None;
+    let mut from = Vec::new();
+    let mut in_channels = Vec::new();
     for token in raw.split_whitespace() {
         let lower = token.to_ascii_lowercase();
+        let value_of = |prefix: &str| {
+            let value = lower.strip_prefix(prefix)?;
+            let names: Vec<String> = value
+                .split(',')
+                .map(|n| n.trim_start_matches(['@', '#']).to_owned())
+                .filter(|n| !n.is_empty())
+                .collect();
+            (!names.is_empty()).then_some(names)
+        };
+        if let Some(names) = value_of("from:") {
+            from.extend(names);
+            continue;
+        }
+        if let Some(names) = value_of("in:") {
+            in_channels.extend(names);
+            continue;
+        }
         if let Some(kind_str) = lower.strip_prefix("has:")
             && let Some(kind) = parse_has_kind(kind_str)
         {
@@ -102,7 +125,54 @@ pub fn parse_search_query(raw: &str) -> ParsedQuery {
         }
     }
     let content = (!terms.is_empty()).then(|| terms.join(" "));
-    ParsedQuery { content, has, pinned }
+    ParsedQuery { content, has, pinned, from, in_channels }
+}
+
+/// `tryResolveUser` / `tryResolveChannel`: names that match nothing are dropped like the official parser does.
+fn resolve_search_names(
+    state: &ClientState,
+    guild_id: Option<Snowflake>,
+    from: &[String],
+    in_channels: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let mut authors: Vec<String> = Vec::new();
+    for name in from {
+        let name = name.split('#').next().unwrap_or(name);
+        let hit = match guild_id.and_then(|g| state.members.get(&g)) {
+            Some(members) => members
+                .values()
+                .find(|m| {
+                    m.user.username.eq_ignore_ascii_case(name)
+                        || m.nick.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+                .map(|m| m.user.id),
+            None => state
+                .channels
+                .values()
+                .flat_map(|c| c.recipients.iter())
+                .find(|u| u.username.eq_ignore_ascii_case(name))
+                .map(|u| u.id),
+        };
+        if let Some(id) = hit.map(|id| id.to_string())
+            && !authors.contains(&id)
+        {
+            authors.push(id);
+        }
+    }
+    let mut channels: Vec<String> = Vec::new();
+    for name in in_channels {
+        let hit = state
+            .channels
+            .values()
+            .find(|c| c.guild_id == guild_id && c.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            .map(|c| c.id.to_string());
+        if let Some(id) = hit
+            && !channels.contains(&id)
+        {
+            channels.push(id);
+        }
+    }
+    (authors, channels)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -427,7 +497,12 @@ impl ClientView {
             panel.input.read(cx).value().to_string()
         };
         let parsed = parse_search_query(&raw);
-        if parsed.content.is_none() && parsed.has.is_empty() && parsed.pinned.is_none() {
+        if parsed.content.is_none()
+            && parsed.has.is_empty()
+            && parsed.pinned.is_none()
+            && parsed.from.is_empty()
+            && parsed.in_channels.is_empty()
+        {
             let seq = self.next_search_seq();
             if let Some(panel) = &mut self.search {
                 panel.request_seq = seq;
@@ -467,6 +542,11 @@ impl ClientView {
             }
             SearchScopeChoice::All => (MessageSearchScope::All, None),
         };
+        let (author_ids, filter_channels) = {
+            let state = self.backend.state();
+            resolve_search_names(&state, context_guild_id, &parsed.from, &parsed.in_channels)
+        };
+        let channel_id = if filter_channels.is_empty() { channel_id } else { Some(filter_channels) };
         let request = MessageSearchRequest {
             hits_per_page: Some(25),
             page: Some(1),
@@ -474,7 +554,7 @@ impl ClientView {
             content: parsed.content,
             channel_id,
             channel_ids: None,
-            author_id: None,
+            author_id: (!author_ids.is_empty()).then_some(author_ids),
             pinned: parsed.pinned,
             has: (!parsed.has.is_empty()).then_some(parsed.has),
             sort_by: Some(sort_by),

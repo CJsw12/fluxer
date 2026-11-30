@@ -1747,14 +1747,17 @@ fn render_pins(
                                 .justify_between()
                                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(theme.foreground).child(author))
                                 .child(
-                                    Button::new(SharedString::from(format!("pin-jump-{}", msg_id.0)))
-                                        .ghost()
-                                        .small()
-                                        .label(l10n::tr("Jump"))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.jump_to_message(ch_id, msg_id, cx);
-                                            this.close_overlay(window, cx);
-                                        })),
+                                    // Wrapper tag so the probe can click the button (Button itself takes no flx).
+                                    div().flx("channel.pins-popout.pin-jump").child(
+                                        Button::new(SharedString::from(format!("pin-jump-{}", msg_id.0)))
+                                            .ghost()
+                                            .small()
+                                            .label(l10n::tr("Jump"))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.jump_to_message(ch_id, msg_id, cx);
+                                                this.close_overlay(window, cx);
+                                            })),
+                                    ),
                                 ),
                         )
                         .child(div().text_sm().text_color(theme.muted_foreground).child(content))

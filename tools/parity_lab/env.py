@@ -295,7 +295,15 @@ def tunnel_command(cfg: Config) -> list[str]:
 
 
 def official_command(cfg: Config) -> list[str]:
-    return [str(cfg.official_exe), f"--remote-debugging-port={cfg.official_cdp_port}"]
+    # The occlusion flags keep the page `visible` when another window (the Rust client) covers it: a hidden page never
+    # finishes its boot reveal (no __FLUXER_DEBUG__, half-loaded member list), which looked like a broken official app.
+    return [
+        str(cfg.official_exe),
+        f"--remote-debugging-port={cfg.official_cdp_port}",
+        "--disable-features=CalculateNativeWinOcclusion",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+    ]
 
 
 def official_env(cfg: Config, base: dict | None = None) -> dict:

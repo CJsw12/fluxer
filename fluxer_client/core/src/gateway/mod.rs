@@ -5,6 +5,7 @@
 
 mod codec;
 mod connection;
+mod deferred;
 mod subscriptions;
 #[cfg(test)]
 mod tests;
@@ -136,6 +137,8 @@ pub(crate) enum Command {
     /// Drops the socket and runs the normal reconnect/RESUME path (parity probe); `hold` keeps the
     /// gateway offline for at least that long first (simulated outage).
     Reconnect { hold: Duration },
+    /// The app failed to process a dispatch: discard the session and reconnect with a fresh IDENTIFY.
+    DispatchFailed,
 }
 
 /// Cloneable control handle. Commands are queued (bounded) and sent once the
@@ -144,6 +147,7 @@ pub(crate) enum Command {
 pub struct GatewayHandle {
     commands: mpsc::Sender<Command>,
     shutdown: Arc<watch::Sender<bool>>,
+    hints: Arc<connection::ReconnectHints>,
 }
 
 impl GatewayHandle {
@@ -174,6 +178,24 @@ impl GatewayHandle {
     /// Like `force_reconnect`, but stays offline for `hold` before reconnecting (outage simulation).
     pub fn force_reconnect_hold(&self, hold: Duration) -> Result<(), GatewayError> {
         self.push(Command::Reconnect { hold })
+    }
+
+    /// The app could not process a dispatch (`failDispatchProcessing`): the session is discarded and
+    /// the gateway reconnects with IDENTIFY, backing off up to 60 s while failures repeat.
+    pub fn report_dispatch_failure(&self) {
+        self.hints.dispatch_failed();
+        let _ = self.push(Command::DispatchFailed);
+    }
+
+    /// The app processed a dispatch (`completeDispatchProcessing`); ends a failure streak.
+    pub fn report_dispatch_success(&self) {
+        self.hints.dispatch_succeeded();
+    }
+
+    /// Tells the gateway a restored (cached) view is on screen so reconnects retry within 3 s.
+    // TODO(backlog): no caller yet; the Rust app has no cached boot view like the official restored view.
+    pub fn set_restored_view(&self, shown: bool) {
+        self.hints.set_restored_view(shown);
     }
 
     /// Closes the connection with code 1000 (server drops the session) and
@@ -227,11 +249,13 @@ where
     let (command_tx, command_rx) = mpsc::channel(COMMAND_QUEUE_CAPACITY);
     let (event_tx, event_rx) = mpsc::channel(EVENT_QUEUE_CAPACITY);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let runner = connection::Runner::new(config, connect, event_tx, command_rx, shutdown_rx);
+    let hints = Arc::new(connection::ReconnectHints::default());
+    let runner = connection::Runner::new(config, connect, event_tx, command_rx, shutdown_rx, hints.clone());
     runtime.spawn(runner.run());
     let handle = GatewayHandle {
         commands: command_tx,
         shutdown: Arc::new(shutdown_tx),
+        hints,
     };
     Ok((handle, event_rx))
 }

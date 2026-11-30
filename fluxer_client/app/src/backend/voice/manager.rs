@@ -222,6 +222,10 @@ pub(crate) struct VoiceManager {
     pub(super) ptt_gate: Option<bool>,
     pub(super) reconnect: VoiceReconnectPolicy,
     pub(super) preview_cleaner: Option<PreviewCleaner>,
+    /// Screen share (source and quality) that was live when the transport dropped;
+    /// restarted once the automatic rejoin is connected again (official
+    /// `prepareScreenShareReconnect` / `restoreScreenShareAfterReconnect`).
+    pub(super) pending_screen_share_restore: Option<ScreenShareOptions>,
 }
 
 impl VoiceManager {
@@ -263,6 +267,7 @@ impl VoiceManager {
             ptt_gate: None,
             reconnect: VoiceReconnectPolicy::default(),
             preview_cleaner: None,
+            pending_screen_share_restore: None,
         }
     }
 
@@ -428,6 +433,7 @@ impl VoiceManager {
         }
         let handles = self.abort_active_media();
         self.reconnect.reset();
+        self.pending_screen_share_restore = None;
         self.attempt_id = self.attempt_id.saturating_add(1);
         self.guild_id = guild_id;
         self.channel_id = Some(channel_id);
@@ -459,6 +465,7 @@ impl VoiceManager {
 
         let handles = self.abort_active_media();
         self.reconnect.reset();
+        self.pending_screen_share_restore = None;
         self.attempt_id = self.attempt_id.saturating_add(1);
         self.guild_id = None;
         self.channel_id = None;
@@ -651,6 +658,7 @@ impl VoiceManager {
             )
         {
             let guild_id = self.guild_id;
+            self.remember_screen_share_for_restore();
             let handles = self.abort_active_media();
             self.attempt_id = self.attempt_id.saturating_add(1);
             self.connection_id = None;
@@ -693,6 +701,7 @@ impl VoiceManager {
     pub(super) fn handle_gateway_reset(&mut self) -> (bool, Vec<JoinHandle<()>>) {
         self.gateway_session_id = None;
         self.reconnect.reset();
+        self.pending_screen_share_restore = None;
         let changed = self.channel_id.is_some()
             || self.media.is_some()
             || self.state != VoiceConnectionState::Disconnected
@@ -964,6 +973,7 @@ impl VoiceManager {
             return false;
         }
         self.delete_remote_stream_preview();
+        self.remember_screen_share_for_restore();
         if let Some(mut media) = self.media.take() {
             let _ = media.event_task.take();
             let _ = media.shutdown();
@@ -976,6 +986,30 @@ impl VoiceManager {
         self.screen_share_codec.reset();
         self.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed(reason));
         true
+    }
+
+    /// Remembers the live screen share so the automatic rejoin can restart it.
+    pub(super) fn remember_screen_share_for_restore(&mut self) {
+        if self.self_stream {
+            self.pending_screen_share_restore = Some(self.last_screen_share_options.clone());
+        }
+    }
+
+    /// Restarts the screen share remembered by a transport drop once the rejoin
+    /// is connected. Returns the voice state update announcing the stream.
+    pub(super) fn restore_screen_share_after_reconnect(&mut self) -> Option<VoiceStateUpdate> {
+        if self.state != VoiceConnectionState::Connected || self.media.is_none() {
+            return None;
+        }
+        let opts = self.pending_screen_share_restore.take()?;
+        self.last_screen_preview_upload = None;
+        self.self_stream = true;
+        self.screen_share_audio = opts.with_audio;
+        self.last_screen_share_options = opts.clone();
+        if let Some(media) = &self.media {
+            media.room.set_screen_share_with_options(true, &opts);
+        }
+        self.current_state_update_payload()
     }
 
     /// Decides whether a failed transport (`Failed(TransportFailed)` with a
@@ -994,7 +1028,10 @@ impl VoiceManager {
         {
             return None;
         }
-        let delay = self.reconnect.next_delay(now)?;
+        let Some(delay) = self.reconnect.next_delay(now) else {
+            self.pending_screen_share_restore = None;
+            return None;
+        };
         self.state = VoiceConnectionState::Reconnecting;
         Some((self.attempt_id, delay))
     }

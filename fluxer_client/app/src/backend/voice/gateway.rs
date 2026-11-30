@@ -369,6 +369,7 @@ pub(super) fn on_gateway_dispatch_inner(
                 let sent_for_task = sent_voice_states.cloned();
                 let task = runtime.spawn(async move {
                     let result = transport.connect(creds).await;
+                    let mut restore_payload = None;
                     let watcher = {
                         let mut mgr = lock(&voice_clone);
                         let changed = mgr.finish_connect(
@@ -378,6 +379,9 @@ pub(super) fn on_gateway_dispatch_inner(
                             &connection_id,
                             result,
                         );
+                        if changed && mgr.state == VoiceConnectionState::Connected {
+                            restore_payload = mgr.restore_screen_share_after_reconnect();
+                        }
                         if !changed {
                             None
                         } else if mgr.state == VoiceConnectionState::Connected
@@ -488,6 +492,13 @@ pub(super) fn on_gateway_dispatch_inner(
                             Some(())
                         }
                     };
+                    if let Some(payload) = restore_payload {
+                        #[cfg(test)]
+                        if let Some(log) = &sent_for_task {
+                            lock(log).push(payload.clone());
+                        }
+                        let _ = send_voice_gateway_update(gateway_for_task.as_ref(), &payload);
+                    }
                     if watcher.is_some() {
                         start_auto_reconnect(
                             &voice_clone,

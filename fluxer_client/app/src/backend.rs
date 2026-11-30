@@ -1064,7 +1064,21 @@ async fn pump_gateway(
     while let Some(event) = gateway_events.recv().await {
         let ui = match event {
             GatewayEvent::Dispatch(dispatch) => {
-                let (changed, notification) = apply_dispatch(&state, &dispatch, &focus, now_ms());
+                // A panic while applying a dispatch is the official `failDispatchProcessing`: drop the
+                // session and re-identify (backoff up to 60 s while it keeps failing).
+                let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    apply_dispatch(&state, &dispatch, &focus, now_ms())
+                }));
+                let Ok((changed, notification)) = applied else {
+                    tracing::error!(event = %dispatch.t, seq = dispatch.s, "dispatch processing panicked");
+                    if let Some(gateway) = &gateway {
+                        gateway.report_dispatch_failure();
+                    }
+                    continue;
+                };
+                if let Some(gateway) = &gateway {
+                    gateway.report_dispatch_success();
+                }
                 channels::recheck_parent_sync(&dispatch, &state, &rest, &events, &parent_syncs);
                 voice::on_gateway_dispatch(&dispatch, &state, &voice, gateway.as_ref(), &runtime, &events);
                 if let Some(notification) = notification

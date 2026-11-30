@@ -2,6 +2,26 @@
 
 use super::*;
 
+/// Longest the leave update waits for the stream-preview DELETE.
+const PREVIEW_CLEANUP_BEFORE_LEAVE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Runs `send` once the in-flight preview DELETE finished (or timed out); at once without one.
+pub(super) fn send_after_preview_cleanup(
+    runtime: &Handle,
+    cleanup: Option<JoinHandle<()>>,
+    send: impl FnOnce() + Send + 'static,
+) {
+    match cleanup {
+        Some(cleanup) => {
+            runtime.spawn(async move {
+                let _ = tokio::time::timeout(PREVIEW_CLEANUP_BEFORE_LEAVE, cleanup).await;
+                send();
+            });
+        }
+        None => send(),
+    }
+}
+
 impl Backend {
     /// Returns a UI-safe snapshot of the current voice session (never includes tokens).
     pub fn voice_snapshot(&self) -> VoiceSnapshot {
@@ -40,11 +60,21 @@ impl Backend {
 
     /// Leaves the active voice channel (`channel_id: null`) and shuts down owned media tasks.
     pub fn leave_voice(&self) {
-        let (payload, _handles) = lock(&self.voice).begin_leave();
+        let (payload, _handles, preview_cleanup) = {
+            let mut mgr = lock(&self.voice);
+            let (payload, handles) = mgr.begin_leave();
+            // The server only accepts the stream-preview DELETE while this connection is
+            // still in the channel, so the leave update has to wait for it.
+            let cleanup = mgr.screen_preview_request_task.take().filter(|task| !task.is_finished());
+            (payload, handles, cleanup)
+        };
         if let Some(payload) = payload {
             #[cfg(test)]
             lock(&self.sent_voice_states).push(payload.clone());
-            let _ = send_voice_gateway_update(self.gateway.as_ref(), &payload);
+            let gateway = self.gateway.clone();
+            send_after_preview_cleanup(&self.runtime, preview_cleanup, move || {
+                let _ = send_voice_gateway_update(gateway.as_ref(), &payload);
+            });
         }
         let _ = self.events.send(UiEvent::VoiceChanged);
     }

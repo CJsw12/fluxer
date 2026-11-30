@@ -1278,6 +1278,13 @@ fn room_disconnected_event_rejoins_connected_session_unless_already_left() {
     assert!(!snap.is_reconnecting());
     assert_eq!(snap.reconnect_attempt, 0, "a successful rejoin resets the policy");
     assert_eq!(snap.connection_id.as_deref(), Some("conn-ev-1b"));
+    assert!(snap.self_stream, "the screen share that was live before the drop is restored");
+    assert!(snap.screen_share_audio, "the restored share keeps its audio option");
+    assert!(
+        lock(&backend.sent_voice_states).last().unwrap().self_stream,
+        "the restored share is announced to the gateway"
+    );
+    assert!(lock(&backend.voice).pending_screen_share_restore.is_none(), "the restore runs once");
 
     // 2. Late Disconnected event after leave_voice() is ignored.
     assert!(backend.join_voice(Some(Snowflake(42)), Snowflake(101)));
@@ -1344,6 +1351,42 @@ fn auto_reconnect_gives_up_after_the_attempt_budget_and_never_runs_for_user_leav
 }
 
 #[test]
+fn screen_share_restore_is_remembered_only_for_drops_and_cleared_by_leave_and_exhaustion() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (backend, _rx) = test_backend(&rt);
+    let mut mgr = lock(&backend.voice);
+    mgr.channel_id = Some(Snowflake(100));
+    mgr.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed("x".into()));
+    let now = std::time::Instant::now();
+
+    // Not streaming at the drop: nothing to restore.
+    mgr.remember_screen_share_for_restore();
+    assert!(mgr.pending_screen_share_restore.is_none());
+
+    // Streaming at the drop: options are remembered, and a restore needs a connected room.
+    mgr.self_stream = true;
+    mgr.last_screen_share_options.source_id = Some(7);
+    mgr.remember_screen_share_for_restore();
+    assert_eq!(mgr.pending_screen_share_restore.as_ref().and_then(|o| o.source_id), Some(7));
+    assert!(mgr.restore_screen_share_after_reconnect().is_none(), "no restore while not connected");
+    assert!(mgr.pending_screen_share_restore.is_some());
+
+    // Exhausting the reconnect budget forgets the share.
+    for _ in 0..8 {
+        mgr.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed("x".into()));
+        if mgr.plan_auto_reconnect(now, true).is_none() {
+            break;
+        }
+    }
+    assert!(mgr.pending_screen_share_restore.is_none());
+
+    // A user leave clears it too.
+    mgr.pending_screen_share_restore = Some(ScreenShareOptions::default());
+    let _ = mgr.begin_leave();
+    assert!(mgr.pending_screen_share_restore.is_none());
+}
+
+#[test]
 fn stuck_rejoin_attempt_is_failed_by_the_watchdog_only_while_it_is_current() {
     let mut mgr = VoiceManager::new(Arc::new(UnconfiguredVoiceTransport));
     let _ = mgr.begin_join(Some(Snowflake(42)), Snowflake(100));
@@ -1398,6 +1441,34 @@ fn leaving_or_crashing_while_sharing_deletes_the_server_stream_preview() {
     assert!(mgr.handle_room_disconnected(attempt, "conn-3", "worker crashed".to_owned()));
     assert_eq!(calls.lock().unwrap().len(), 1);
     assert_eq!(calls.lock().unwrap()[0].2, "conn-3");
+}
+
+#[test]
+fn leave_update_waits_for_the_preview_delete_because_the_server_needs_the_connection() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let sent = Arc::new(AtomicBool::new(false));
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let cleanup = rt.spawn(async move {
+        let _ = release_rx.await;
+    });
+    let flag = sent.clone();
+    backend_api::send_after_preview_cleanup(rt.handle(), Some(cleanup), move || flag.store(true, Ordering::SeqCst));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(!sent.load(Ordering::SeqCst), "leave must not go out while the DELETE is in flight");
+    release_tx.send(()).unwrap();
+    for _ in 0..50 {
+        if sent.load(Ordering::SeqCst) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(sent.load(Ordering::SeqCst), "leave goes out right after the DELETE finished");
+
+    // No preview cleanup pending: sent synchronously.
+    let immediate = Arc::new(AtomicBool::new(false));
+    let flag = immediate.clone();
+    backend_api::send_after_preview_cleanup(rt.handle(), None, move || flag.store(true, Ordering::SeqCst));
+    assert!(immediate.load(Ordering::SeqCst));
 }
 
 #[test]

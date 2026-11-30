@@ -4,6 +4,8 @@
 //! Timings follow `fluxer_app/src/features/gateway/transport/GatewaySocket.ts`
 //! (see `docs/rust_client_core/GATEWAY_PROTOCOL.md` 3.2, 3.5-3.7).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -22,6 +24,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use url::Url;
 
 use super::codec::{ZstdDeflater, ZstdInflater};
+use super::deferred::DeferredDispatches;
 use super::{Command, Compression, GatewayConfig, GatewayEvent, encode_frame, op};
 
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -36,6 +39,12 @@ const DEFAULT_HEARTBEAT_INTERVAL_MS: u64 = 41_250;
 const MAX_HEARTBEAT_INTERVAL_MS: u64 = 600_000;
 const RECONNECT_MIN_MS: u64 = 1_000;
 const RECONNECT_MAX_MS: u64 = 10_000;
+/// Backoff ceiling while dispatch processing keeps failing
+/// (`GATEWAY_TIMEOUTS.MaxReconnectWhileDispatchesFail`).
+pub(crate) const RECONNECT_MAX_WHILE_DISPATCHES_FAIL_MS: u64 = 60_000;
+/// Backoff ceiling while a restored view is on screen
+/// (`GATEWAY_TIMEOUTS.MaxReconnectWhileShowingRestoredView`).
+pub(crate) const RECONNECT_MAX_WHILE_RESTORED_VIEW_MS: u64 = 3_000;
 const RECONNECT_FLOOR_MS: u64 = 500;
 const RECONNECT_SPREAD_MS: u64 = 2_000;
 const INVALID_SESSION_IDENTIFY_SPREAD_MS: u64 = 1_000;
@@ -48,6 +57,43 @@ const CLOSE_DECODE_ERROR: u16 = 4002;
 const CLOSE_AUTHENTICATION_FAILED: u16 = 4004;
 const CLOSE_INVALID_SEQ: u16 = 4007;
 const CLOSE_SESSION_TIMEOUT: u16 = 4009;
+
+/// App-side state that moves the reconnect backoff ceiling (`reconnectCeiling`).
+#[derive(Debug, Default)]
+pub(crate) struct ReconnectHints {
+    dispatch_failures: AtomicU32,
+    restored_view: AtomicBool,
+}
+
+impl ReconnectHints {
+    pub(crate) fn dispatch_failed(&self) {
+        self.dispatch_failures.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn dispatch_succeeded(&self) {
+        self.dispatch_failures.store(0, Ordering::Relaxed);
+    }
+
+    pub(crate) fn set_restored_view(&self, shown: bool) {
+        self.restored_view.store(shown, Ordering::Relaxed);
+    }
+
+    pub(crate) fn dispatch_failures(&self) -> u32 {
+        self.dispatch_failures.load(Ordering::Relaxed)
+    }
+
+    /// Longest reconnect wait: 60 s while dispatches keep failing, 3 s while a
+    /// restored view is shown, otherwise 10 s.
+    pub(crate) fn ceiling_ms(&self) -> u64 {
+        if self.dispatch_failures() > 0 {
+            RECONNECT_MAX_WHILE_DISPATCHES_FAIL_MS
+        } else if self.restored_view.load(Ordering::Relaxed) {
+            RECONNECT_MAX_WHILE_RESTORED_VIEW_MS
+        } else {
+            RECONNECT_MAX_MS
+        }
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct Payload {
@@ -117,6 +163,8 @@ struct ConnState {
     reconnect_at: Option<Instant>,
     /// READY or RESUMED received; queued commands may be sent.
     ready: bool,
+    /// Events replayed between RESUME and RESUMED, delivered once RESUMED arrives.
+    deferred: DeferredDispatches,
 }
 
 struct Conn<S> {
@@ -188,6 +236,7 @@ pub(crate) struct Runner<C> {
     last_activity: Option<Instant>,
     presence: Option<Value>,
     backoff: Backoff,
+    hints: Arc<ReconnectHints>,
     attempt: u32,
 }
 
@@ -205,7 +254,7 @@ pub(crate) struct Backoff {
 
 impl Backoff {
     /// Inclusive bounds in ms of the next (not immediate) reconnect delay.
-    pub(crate) fn next_bounds(&mut self, now: Instant) -> (u64, u64) {
+    pub(crate) fn next_bounds(&mut self, now: Instant, cap_ms: u64) -> (u64, u64) {
         let recent = self
             .last_at
             .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(RECONNECT_MIN_MS));
@@ -217,7 +266,7 @@ impl Backoff {
         let exponent = (self.attempts - 1).min(20);
         let ceiling = RECONNECT_MIN_MS
             .saturating_mul(1u64 << exponent)
-            .min(RECONNECT_MAX_MS);
+            .min(cap_ms);
         (RECONNECT_FLOOR_MS, ceiling)
     }
 
@@ -239,6 +288,7 @@ where
         events: mpsc::Sender<GatewayEvent>,
         commands: mpsc::Receiver<Command>,
         shutdown: watch::Receiver<bool>,
+        hints: Arc<ReconnectHints>,
     ) -> Self {
         Self {
             compress: config.compress,
@@ -252,6 +302,7 @@ where
             seq: None,
             last_activity: None,
             backoff: Backoff::default(),
+            hints,
             attempt: 0,
         }
     }
@@ -355,6 +406,10 @@ where
                     Exit::reconnect(None, false)
                 }
             };
+            if !st.deferred.is_empty() && self.session_id.is_some() {
+                // Replayed events were never delivered: resume from before them again.
+                self.seq = st.deferred.base_seq();
+            }
             let close_code = match exit {
                 Exit::Shutdown => CLOSE_NORMAL,
                 _ => CLOSE_RECONNECT,
@@ -425,6 +480,11 @@ where
                 conn.send_text(&payload).await?;
                 Ok(None)
             }
+            Step::Command(Some(Command::DispatchFailed)) => {
+                tracing::warn!("gateway dispatch processing failed; starting a new session");
+                self.clear_session();
+                Ok(Some(Exit::reconnect(None, false)))
+            }
             Step::Command(Some(Command::Reconnect { hold })) => Ok(Some(Exit::Reconnect {
                 code: None,
                 immediate: true,
@@ -462,6 +522,7 @@ where
                 // Resumability is judged on activity from the previous connection.
                 if self.can_resume() {
                     self.send_resume(conn).await?;
+                    st.deferred.begin(self.seq);
                     st.resume_deadline = Some(now + RESUME_TIMEOUT);
                 } else {
                     self.send_identify(conn).await?;
@@ -495,6 +556,7 @@ where
                 st.ready = false;
                 if st.resume_deadline.take().is_some() && !resumable {
                     // RESUME rejected: identify on the same connection.
+                    st.deferred.clear();
                     self.clear_session();
                     let spread = rand::rng().random_range(0..=INVALID_SESSION_IDENTIFY_SPREAD_MS);
                     st.identify_at = Some(now + Duration::from_millis(spread));
@@ -544,6 +606,26 @@ where
         });
         let resumed = t == "RESUMED";
         let dispatch = crate::Dispatch { t, s, d: payload.d };
+        if ready_session.is_some() {
+            // A fresh session supersedes whatever a pending RESUME replayed.
+            st.deferred.clear();
+        } else if !resumed && st.resume_deadline.is_some() {
+            if st.deferred.push(dispatch).is_err() {
+                tracing::warn!(
+                    limit = super::deferred::MAX_DEFERRED_DISPATCHES,
+                    "gateway replay exceeded the deferred buffer; starting a new session"
+                );
+                self.clear_session();
+                return Ok(Some(Exit::reconnect(None, true)));
+            }
+            return Ok(None);
+        } else if resumed {
+            for replayed in st.deferred.take() {
+                if !self.emit(GatewayEvent::Dispatch(replayed)).await {
+                    return Ok(Some(Exit::Shutdown));
+                }
+            }
+        }
         if !self.emit(GatewayEvent::Dispatch(dispatch)).await {
             return Ok(Some(Exit::Shutdown));
         }
@@ -597,7 +679,10 @@ where
     fn mark_connected(&mut self, st: &mut ConnState) {
         st.ready = true;
         self.attempt = 0;
-        self.backoff.reset();
+        // Like the official client, hold the backoff while dispatches keep failing.
+        if self.hints.dispatch_failures() == 0 {
+            self.backoff.reset();
+        }
     }
 
     fn clear_session(&mut self) {
@@ -660,7 +745,7 @@ where
         if immediate {
             return Duration::from_millis(rng.random_range(0..=RECONNECT_SPREAD_MS));
         }
-        let (low, high) = self.backoff.next_bounds(Instant::now());
+        let (low, high) = self.backoff.next_bounds(Instant::now(), self.hints.ceiling_ms());
         Duration::from_millis(rng.random_range(low..=high))
     }
 }

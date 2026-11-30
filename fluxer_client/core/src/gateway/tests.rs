@@ -650,6 +650,84 @@ async fn invalid_session_while_connected_reconnects_and_identifies() {
     server.recv_op(2).await;
 }
 
+/// READY(seq 1) connection that then drops, returning the server half of the RESUME attempt.
+async fn resume_attempt(fx: &mut Fixture) -> ServerConn<DuplexStream> {
+    let mut server = fx.connect_ready().await;
+    server.close(4000).await;
+    fx.event().await;
+    let (_, mut server_resume) = fx.accept().await;
+    server_resume.hello(41_250).await;
+    let resume = server_resume.recv_op(6).await;
+    assert_eq!(resume["d"]["seq"], json!(1));
+    drop(server);
+    server_resume
+}
+
+#[tokio::test(start_paused = true)]
+async fn replayed_dispatches_wait_for_resumed_and_keep_their_order() {
+    let mut fx = Fixture::start(config(Compression::None));
+    let mut server = resume_attempt(&mut fx).await;
+    for s in 2..=4 {
+        server.dispatch("MESSAGE_CREATE", s, json!({ "n": s })).await;
+    }
+    assert!(
+        timeout(Duration::from_millis(300), fx.events.recv()).await.is_err(),
+        "replayed events are held back until RESUMED"
+    );
+    server.dispatch("RESUMED", 5, json!(null)).await;
+    for s in 2..=4 {
+        assert!(matches!(fx.event().await, GatewayEvent::Dispatch(d) if d.s == s && d.t == "MESSAGE_CREATE"));
+    }
+    assert!(matches!(fx.event().await, GatewayEvent::Dispatch(d) if d.t == "RESUMED"));
+    assert_eq!(fx.event().await, GatewayEvent::Resumed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn replay_beyond_the_buffer_bound_starts_a_new_session() {
+    let mut fx = Fixture::start(config(Compression::None));
+    let mut server = resume_attempt(&mut fx).await;
+    for s in 2..=(1_025 + 1) {
+        server.dispatch("MESSAGE_CREATE", s, json!(null)).await;
+    }
+    // Nothing from the oversized replay reaches the app; the client reconnects with IDENTIFY.
+    assert!(matches!(
+        fx.event().await,
+        GatewayEvent::Reconnecting { code: None, .. }
+    ));
+    let (_, mut server) = fx.accept().await;
+    server.hello(41_250).await;
+    server.recv_op(2).await;
+    server
+        .dispatch("READY", 1, json!({ "session_id": "sess-2", "user": {}, "guilds": [] }))
+        .await;
+    assert!(matches!(fx.event().await, GatewayEvent::Dispatch(d) if d.t == "READY"));
+    assert_eq!(
+        fx.event().await,
+        GatewayEvent::Ready { session_id: "sess-2".into() }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn connection_lost_mid_replay_resumes_from_the_undelivered_sequence() {
+    let mut fx = Fixture::start(config(Compression::None));
+    let mut server = resume_attempt(&mut fx).await;
+    server.dispatch("MESSAGE_CREATE", 2, json!({ "n": 2 })).await;
+    server.dispatch("MESSAGE_CREATE", 3, json!({ "n": 3 })).await;
+    server.close(4000).await;
+    assert!(matches!(
+        fx.event().await,
+        GatewayEvent::Reconnecting { code: Some(4000), .. }
+    ));
+    let (_, mut server) = fx.accept().await;
+    server.hello(41_250).await;
+    let resume = server.recv_op(6).await;
+    assert_eq!(
+        resume["d"]["seq"],
+        json!(1),
+        "events 2 and 3 were buffered but never delivered, so they must be replayed again"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn server_reconnect_op_resumes() {
     let mut fx = Fixture::start(config(Compression::None));
@@ -836,7 +914,7 @@ fn backoff_grows_when_connects_fail_immediately() {
     let mut now = Instant::now();
     let mut ceilings = Vec::new();
     for _ in 0..6 {
-        let (low, high) = backoff.next_bounds(now);
+        let (low, high) = backoff.next_bounds(now, 10_000);
         assert_eq!(low, 500);
         ceilings.push(high);
         // The refused connect fails right after the (max) wait.
@@ -844,10 +922,54 @@ fn backoff_grows_when_connects_fail_immediately() {
     }
     assert_eq!(ceilings, [1_000, 2_000, 4_000, 8_000, 10_000, 10_000]);
     // A failure within 1 s of the last backoff waits 1-3 s, uncounted.
-    assert_eq!(backoff.next_bounds(now + Duration::from_millis(10)), (500, 10_000));
-    assert_eq!(backoff.next_bounds(now + Duration::from_millis(20)), (1_000, 3_000));
+    assert_eq!(backoff.next_bounds(now + Duration::from_millis(10), 10_000), (500, 10_000));
+    assert_eq!(backoff.next_bounds(now + Duration::from_millis(20), 10_000), (1_000, 3_000));
     backoff.reset();
-    assert_eq!(backoff.next_bounds(now + Duration::from_secs(5)), (500, 1_000), "READY resets");
+    assert_eq!(backoff.next_bounds(now + Duration::from_secs(5), 10_000), (500, 1_000), "READY resets");
+}
+
+/// Dispatch failures raise the backoff ceiling to 60 s and a restored view lowers it to 3 s.
+#[test]
+fn reconnect_ceiling_follows_dispatch_failures_and_restored_view() {
+    use super::connection::{Backoff, ReconnectHints};
+    let hints = ReconnectHints::default();
+    assert_eq!(hints.ceiling_ms(), 10_000);
+    hints.set_restored_view(true);
+    assert_eq!(hints.ceiling_ms(), 3_000);
+    hints.dispatch_failed();
+    assert_eq!(hints.ceiling_ms(), 60_000, "failing dispatches win over the restored view");
+    hints.dispatch_failed();
+    hints.dispatch_succeeded();
+    assert_eq!(hints.ceiling_ms(), 3_000, "one processed dispatch ends the failure streak");
+    hints.set_restored_view(false);
+    assert_eq!(hints.ceiling_ms(), 10_000);
+
+    // The ceiling caps the exponential growth: 1, 2, 4 s ... up to the active cap.
+    for (cap, last) in [(3_000, 3_000), (10_000, 10_000), (60_000, 32_000)] {
+        let mut backoff = Backoff::default();
+        let mut now = Instant::now();
+        let mut high = 0;
+        for _ in 0..6 {
+            (_, high) = backoff.next_bounds(now, cap);
+            now += Duration::from_millis(high + 5);
+        }
+        assert_eq!(high, last, "cap {cap}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn dispatch_failure_report_discards_the_session_and_identifies_again() {
+    let mut fx = Fixture::start(config(Compression::None));
+    let mut server = fx.connect_ready().await;
+    fx.handle.report_dispatch_failure();
+    assert_eq!(server.recv().await, Got::Close(Some(4000)));
+    assert!(matches!(
+        fx.event().await,
+        GatewayEvent::Reconnecting { code: None, .. }
+    ));
+    let (_, mut server) = fx.accept().await;
+    server.hello(41_250).await;
+    server.recv_op(2).await;
 }
 
 #[tokio::test(start_paused = true)]

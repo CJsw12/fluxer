@@ -531,6 +531,14 @@ impl ClientView {
                 })).collect::<Vec<_>>(),
             })
         });
+        // Built apart so the big `json!` below stays under the macro recursion limit.
+        let voice_stream_info = json!({
+            "guild_id": self.voice.guild_id.map(|g| g.0.to_string()),
+            "connection_id": self.voice.connection_id,
+            "self_stream": self.voice.self_stream,
+            "screen_share_audio": self.voice.screen_share_audio,
+            "reconnect_attempt": self.voice.reconnect_attempt,
+        });
         json!({
             "ok": true,
             "renders": crate::parity_probe::render_count(),
@@ -560,6 +568,7 @@ impl ClientView {
             "voice": {
                 "state": format!("{:?}", self.voice.state),
                 "channel_id": self.voice.channel_id.map(|c| c.0.to_string()),
+                "stream": voice_stream_info,
                 "self_mute": self.voice.self_mute,
                 "self_deaf": self.voice.self_deaf,
                 "playback_muted_users": self.voice.playback_muted_users.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),

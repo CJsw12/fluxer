@@ -151,7 +151,7 @@
           "name": "스크롤 반응속도·부드러움",
           "status": "partial",
           "verified": false,
-          "note": "시나리오 scroll-bulk가 대량 메시지 스크롤을 검증했다(별도 항목). 긴 멤버 목록의 휠 한 칸 이동량은 실기 확인이 남았다."
+          "note": "시나리오 scroll-bulk가 대량 메시지 스크롤을 검증했다(별도 항목). 긴 멤버 목록의 휠 한 칸 이동량은 실기 확인이 남았다. core9: 릴리스 빌드 프레임 간격 p95 3.7ms·최대 11.3ms·33ms 초과 0(scn-bulk, probe_scroll), 유휴 renders 2.2/s. 멤버 목록 휠 이동량은 멤버 2명이라 미측정(parked)."
         },
         {
           "name": "대량 메시지 스크롤·과거 페이지 로드",

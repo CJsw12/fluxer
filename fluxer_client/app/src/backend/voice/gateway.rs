@@ -213,7 +213,13 @@ pub(super) fn start_auto_reconnect(
         let _ = send_voice_gateway_update(gateway.as_ref(), &payload);
         let _ = events.send(UiEvent::VoiceChanged);
         tokio::time::sleep(super::reconnect::RECONNECT_ATTEMPT_TIMEOUT).await;
-        if lock(&voice).fail_stuck_reconnect_attempt(attempt_id) {
+        // A running worker handshake (state Connecting) has its own 15 s connect
+        // timeout; give it that long instead of aborting it at 12 s.
+        let still_connecting = lock(&voice).reconnect_attempt_is_connecting(attempt_id);
+        if still_connecting {
+            tokio::time::sleep(super::reconnect::RECONNECT_CONNECT_GRACE).await;
+        }
+        if lock(&voice).fail_stuck_reconnect_attempt(attempt_id, still_connecting) {
             start_auto_reconnect(
                 &voice,
                 gateway,

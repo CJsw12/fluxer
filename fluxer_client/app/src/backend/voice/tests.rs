@@ -1399,11 +1399,26 @@ fn stuck_rejoin_attempt_is_failed_by_the_watchdog_only_while_it_is_current() {
     mgr.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed("drop".to_owned()));
     let (planned, _) = mgr.plan_auto_reconnect(std::time::Instant::now(), true).unwrap();
     let (attempt, _) = mgr.begin_reconnect_attempt(planned).unwrap();
-    assert!(!mgr.fail_stuck_reconnect_attempt(attempt + 1), "stale attempt id is ignored");
-    assert!(mgr.fail_stuck_reconnect_attempt(attempt));
+    assert!(!mgr.fail_stuck_reconnect_attempt(attempt + 1, false), "stale attempt id is ignored");
+    assert!(mgr.fail_stuck_reconnect_attempt(attempt, false));
     assert!(matches!(mgr.state, VoiceConnectionState::Failed(VoiceFailure::TransportFailed(_))));
     // The next failure continues the same outage.
     assert!(mgr.plan_auto_reconnect(std::time::Instant::now(), false).is_some());
+}
+
+#[test]
+fn watchdog_keeps_a_running_worker_handshake_until_the_connect_grace_ends() {
+    let mut mgr = VoiceManager::new(Arc::new(UnconfiguredVoiceTransport));
+    let _ = mgr.begin_join(Some(Snowflake(42)), Snowflake(100));
+    mgr.state = VoiceConnectionState::Failed(VoiceFailure::TransportFailed("drop".to_owned()));
+    let (planned, _) = mgr.plan_auto_reconnect(std::time::Instant::now(), true).unwrap();
+    let (attempt, _) = mgr.begin_reconnect_attempt(planned).unwrap();
+    // VOICE_SERVER_UPDATE arrived: the worker connect is running.
+    mgr.state = VoiceConnectionState::Connecting;
+    assert!(mgr.reconnect_attempt_is_connecting(attempt));
+    assert!(!mgr.fail_stuck_reconnect_attempt(attempt, false), "first watchdog must not abort a running handshake");
+    assert_eq!(mgr.state, VoiceConnectionState::Connecting);
+    assert!(mgr.fail_stuck_reconnect_attempt(attempt, true), "grace expired");
 }
 
 #[test]

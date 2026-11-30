@@ -12,6 +12,9 @@ pub(super) const RECONNECT_BASE_DELAY: Duration = Duration::from_secs(1);
 /// How long a rejoin may wait for `VOICE_SERVER_UPDATE` and the room connect
 /// before it counts as a failed attempt.
 pub(super) const RECONNECT_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(12);
+/// Extra time a rejoin whose room connect already started may run past
+/// `RECONNECT_ATTEMPT_TIMEOUT`, so the worker handshake limit (15 s) can finish.
+pub(super) const RECONNECT_CONNECT_GRACE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct VoiceReconnectPolicy {

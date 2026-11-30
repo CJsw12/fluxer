@@ -1061,13 +1061,26 @@ impl VoiceManager {
         Some((self.attempt_id, payload))
     }
 
-    /// Fails a rejoin attempt that never produced a connected room within
-    /// `reconnect::RECONNECT_ATTEMPT_TIMEOUT`. Returns true if it was stuck.
-    pub(super) fn fail_stuck_reconnect_attempt(&mut self, attempt_id: u64) -> bool {
-        if self.attempt_id != attempt_id
-            || !self.reconnect.in_progress()
-            || !matches!(self.state, VoiceConnectionState::Reconnecting | VoiceConnectionState::Connecting)
-        {
+    /// True while a rejoin attempt's room connect is running (the worker is
+    /// starting and owns its own handshake timeout).
+    pub(super) fn reconnect_attempt_is_connecting(&self, attempt_id: u64) -> bool {
+        self.attempt_id == attempt_id && self.state == VoiceConnectionState::Connecting
+    }
+
+    /// Fails a rejoin attempt that never produced a connected room. The first
+    /// watchdog (`RECONNECT_ATTEMPT_TIMEOUT`) only covers the wait for
+    /// `VOICE_SERVER_UPDATE` (`include_connecting == false`); once the room
+    /// connect is running it gets `RECONNECT_CONNECT_GRACE` before it is
+    /// abandoned, so a slow worker start is not thrown away mid-handshake.
+    /// Returns true if it was stuck.
+    // fluxer patch: core25 split the watchdog so it no longer aborts a running worker handshake.
+    pub(super) fn fail_stuck_reconnect_attempt(&mut self, attempt_id: u64, include_connecting: bool) -> bool {
+        let stuck_state = match self.state {
+            VoiceConnectionState::Reconnecting => true,
+            VoiceConnectionState::Connecting => include_connecting,
+            _ => false,
+        };
+        if self.attempt_id != attempt_id || !self.reconnect.in_progress() || !stuck_state {
             return false;
         }
         let _handles = self.abort_active_media();

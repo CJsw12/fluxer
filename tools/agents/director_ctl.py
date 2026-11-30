@@ -504,7 +504,12 @@ def cmd_finish(args: argparse.Namespace) -> int:
         alerts.append("TIME >25m: evaluate bottleneck automation promotion")
     if res_data.get("failed_gate"):
         alerts.append(f"GATE FAILED ({res_data.get('failed_gate')}): check 2x stop rule")
-    if state.get("batches_since_progress_sync", 0) + 1 >= state.get("progress_sync_every_n_batches", 2):
+    # Reset the sync counter when the batch itself committed docs/progress/progress.json.
+    rc_pg, pg_ct = run_cmd(["git", "-C", str(REPO), "log", "-1", "--format=%ct", "--", "docs/progress/progress.json"])
+    progress_synced = rc_pg == 0 and pg_ct.strip().isdigit() and int(pg_ct.strip()) >= started_dt.timestamp()
+    if progress_synced:
+        state["batches_since_progress_sync"] = -1  # incremented to 0 below
+    elif state.get("batches_since_progress_sync", 0) + 1 >= state.get("progress_sync_every_n_batches", 2):
         alerts.append("PROGRESS SYNC DUE: update docs/progress/progress.json + scripts/progress_svg.py")
     if state.get("batches_in_current_session", 0) >= state.get("rotate_session_after_batches", 4):
         alerts.append("SESSION ROTATION DUE: run `python -I tools/agents/director_ctl.py rotate` to hand off to a new Claude Director!")

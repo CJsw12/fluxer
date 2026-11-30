@@ -379,6 +379,7 @@ pub struct ClientView {
     /// Latest update check state for Settings -> About & Updates.
     pub(crate) update_status: crate::updater::UpdateStatus,
     pub(crate) _update_task: Option<Task<()>>,
+    pub(crate) _auto_update_task: Option<Task<()>>,
     /// Persisted interactive layout sizes and active resize drag state.
     pub(crate) sidebar_width: f32,
     pub(crate) voice_call_height: f32,
@@ -637,6 +638,7 @@ impl ClientView {
             pending_deep_link: None,
             update_status: crate::updater::UpdateStatus::Idle,
             _update_task: None,
+            _auto_update_task: None,
             sidebar_width: SIDEBAR_WIDTH_DEFAULT as f32,
             voice_call_height: VOICE_CALL_HEIGHT_DEFAULT as f32,
             emoji_picker_width: EMOJI_PICKER_WIDTH_DEFAULT as f32,
@@ -682,6 +684,8 @@ impl ClientView {
             self.refresh_status_text();
         }
         self.prefs = prefs;
+        #[cfg(not(test))]
+        self.start_auto_update_checks(cx);
         self.sidebar_width = self.prefs.data.sidebar_width as f32;
         self.voice_call_height = self.prefs.data.voice_call_height as f32;
         self.emoji_picker_width = self.prefs.data.emoji_picker_width as f32;
@@ -829,6 +833,8 @@ impl ClientView {
                 asset_url: Some(_),
                 ..
             } => self.download_available_update(cx),
+            #[cfg(windows)]
+            crate::updater::UpdateStatus::Downloaded { manifest: Some(_), .. } => self.apply_downloaded_update(cx),
             crate::updater::UpdateStatus::Available { .. } | crate::updater::UpdateStatus::Downloaded { .. } => {
                 if !matches!(self.overlay, Overlay::Settings(_)) {
                     self.open_settings(window, cx);

@@ -8,15 +8,16 @@
 #   dist\fluxer_client\fluxer_client.exe
 #   dist\fluxer_client\README.txt
 #
-# No signing or installer is performed here; the SHA256 of the staged exe is
-# printed for release notes.
+# The SHA256 of the staged exe is printed for release notes.
 #
 # Distribution (friends): add -Zip to also write
 #   dist\release\fluxer_client-<version>.zip   (exe, voice worker if present, README)
-#   dist\release\latest.json                   (version, url, sha256, size, notes)
+#   dist\release\latest.json                   (signed manifest, URL, size, notes)
 # Host both files on a static HTTPS server and point -FeedBaseUrl at their
 # folder; clients read <FeedBaseUrl>/latest.json (preference `update_feed_url`
-# or FLUXER_UPDATE_FEED_URL) and install the zip after verifying its SHA256.
+# or FLUXER_UPDATE_FEED_URL) and verify the publisher signature and ZIP hash.
+# Release ZIP feeds require FLUXER_UPDATE_SIGNING_KEY, an absolute path to an
+# Ed25519 PKCS#8 PEM outside the repository. -Fast stages a ZIP for manual tests.
 # Example:
 #   scripts\package_fluxer_client.ps1 -IncludeVoiceWorker -Zip `
 #       -FeedBaseUrl https://updates.example.org/fluxer -Notes "Fixes voice join"
@@ -25,7 +26,7 @@
 param(
     [switch]$IncludeVoiceWorker,
     [switch]$Fast,
-    # Also build the distribution zip and latest.json under dist\release.
+    # Also stage the distribution ZIP. Release builds publish a signed latest.json.
     [switch]$Zip,
     # HTTPS folder that will serve the zip and latest.json (stored in latest.json `url`).
     [string]$FeedBaseUrl = '',
@@ -35,6 +36,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Zip -and -not $Fast -and [string]::IsNullOrWhiteSpace($env:FLUXER_UPDATE_SIGNING_KEY)) {
+    throw 'Release ZIP feeds require FLUXER_UPDATE_SIGNING_KEY.'
+}
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $clientDir = Join-Path $repoRoot 'fluxer_client'
@@ -183,26 +187,71 @@ if ($Zip) {
     $releaseDir = Join-Path $distBase 'release'
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
     $zipName = "fluxer_client-$releaseVersion.zip"
-    $zipPath = Join-Path $releaseDir $zipName
-    if (Test-Path -LiteralPath $zipPath) {
-        Remove-Item -LiteralPath $zipPath
+    if ($Fast) {
+        $zipName = "fluxer_client-$releaseVersion-fast.zip"
     }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($distDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
-
-    $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $zipSize = (Get-Item -LiteralPath $zipPath).Length
+    $zipPath = Join-Path $releaseDir $zipName
+    $pendingZip = Join-Path $releaseDir ("pending-" + [guid]::NewGuid().ToString('N') + '.zip')
+    # Stage only the files permitted by the updater, even if this portable folder has been run.
+    $zipInputs = @($distExe, $readmePath)
+    $distWorker = Join-Path $distDir 'fluxer_voice_worker.exe'
+    if (Test-Path -LiteralPath $distWorker -PathType Leaf) {
+        $zipInputs += $distWorker
+    }
+    $signed = $null
+    # Use the PE machine field so the manifest matches the packaged executable.
+    $peReader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($distExe))
+    try {
+        $peReader.BaseStream.Position = 0x3C
+        $peReader.BaseStream.Position = $peReader.ReadInt32()
+        if ($peReader.ReadUInt32() -ne 0x00004550) {
+            throw 'The packaged app is not a PE executable.'
+        }
+        $platform = switch ($peReader.ReadUInt16()) {
+            0x8664 { 'windows-x86_64' }
+            0xAA64 { 'windows-aarch64' }
+            0x014C { 'windows-x86' }
+            default { throw 'Unsupported PE architecture.' }
+        }
+    }
+    finally {
+        $peReader.Dispose()
+    }
+    try {
+        Compress-Archive -LiteralPath $zipInputs -DestinationPath $pendingZip -CompressionLevel Optimal
+        $zipHash = (Get-FileHash -LiteralPath $pendingZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $zipSize = (Get-Item -LiteralPath $pendingZip).Length
+        if (-not $Fast) {
+            $signedJson = & node (Join-Path $PSScriptRoot 'sign_fluxer_update.cjs') $releaseVersion $zipHash $platform
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Could not sign the update manifest.'
+            }
+            $signed = $signedJson | ConvertFrom-Json
+        }
+        Move-Item -LiteralPath $pendingZip -Destination $zipPath -Force
+    }
+    finally {
+        if (Test-Path -LiteralPath $pendingZip) {
+            Remove-Item -LiteralPath $pendingZip
+        }
+    }
+    Write-Host "Zip:      $zipPath ($zipSize bytes)"
+    Write-Host "Zip SHA256: $zipHash"
+    if ($Fast) {
+        Write-Warning '-Fast produced a test ZIP. Use a release build to generate the signed update feed.'
+        return
+    }
     $zipUrl = $zipName
     if (-not [string]::IsNullOrWhiteSpace($FeedBaseUrl)) {
         $zipUrl = $FeedBaseUrl.TrimEnd('/') + '/' + $zipName
     }
-    else {
-        Write-Warning 'No -FeedBaseUrl: latest.json "url" is only the file name; set it before publishing.'
-    }
     $feed = [ordered]@{
         version = $releaseVersion
+        product = $signed.product
+        platform = $signed.platform
         url     = $zipUrl
         sha256  = $zipHash
+        signature = $signed.signature
         size    = $zipSize
         notes   = $Notes
     }
@@ -210,7 +259,5 @@ if ($Zip) {
     # UTF-8 without BOM: the client parses the file with serde_json.
     [System.IO.File]::WriteAllText($feedPath, ($feed | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
     Write-Host ""
-    Write-Host "Zip:      $zipPath ($zipSize bytes)"
     Write-Host "Feed:     $feedPath"
-    Write-Host "Zip SHA256: $zipHash"
 }

@@ -43,6 +43,9 @@ mod tray;
 mod trusted_domains;
 mod tts;
 mod ui;
+#[cfg(windows)]
+mod update_apply;
+mod update_manifest;
 mod updater;
 mod view_model;
 mod visual_gallery;
@@ -173,6 +176,18 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
 }
 
 fn main() {
+    platform::init_logging();
+    // The update helper (a copy of this exe) swaps the install folder after the app quit.
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some(update_apply::APPLY_FLAG) {
+        if let Err(err) = update_apply::run_helper() {
+            if std::env::var_os("FLUXER_UPDATE_HELPER_QUIET").is_none() {
+                platform::show_fatal_error(&format!("The update could not finish.\n\n{err:#}"));
+            }
+            std::process::exit(1);
+        }
+        return;
+    }
     if std::env::args_os()
         .skip(1)
         .take_while(|arg| arg != "--")
@@ -180,8 +195,11 @@ fn main() {
     {
         platform::set_os_integration_enabled(false);
     }
-    platform::init();
-    if let Err(err) = run() {
+    #[cfg(windows)]
+    let update_start = std::env::args().nth(1).as_deref() == Some(update_apply::START_FLAG);
+    #[cfg(not(windows))]
+    let update_start = false;
+    if let Err(err) = run(update_start) {
         let message = format!("{err:#}");
         tracing::error!(error = %message, "fatal error");
         platform::show_fatal_error(&format!("{} could not start.\n\n{message}", platform::APP_DISPLAY_NAME));
@@ -190,8 +208,15 @@ fn main() {
     tracing::info!("Fluxer client stopped");
 }
 
-fn run() -> Result<()> {
-    let args = parse_args(std::env::args().skip(1))?;
+fn run(update_start: bool) -> Result<()> {
+    #[cfg(windows)]
+    if update_start {
+        update_apply::wait_for_start()?;
+    } else if update_apply::recover_on_startup()? {
+        return Ok(());
+    }
+    platform::init();
+    let args = parse_args(std::env::args().skip(1 + usize::from(update_start)))?;
     if let Some(dir) = &args.visual_gallery {
         return visual_gallery::run_visual_gallery(std::path::Path::new(dir));
     }
@@ -312,6 +337,12 @@ fn run() -> Result<()> {
             }
             if autostart_launch && tray::close_to_tray() && tray::is_active() {
                 window.minimize_window();
+            }
+            #[cfg(windows)]
+            if update_start {
+                window.on_next_frame(|window, _| {
+                    window.on_next_frame(|_, _| update_apply::signal_ready());
+                });
             }
             root
         });

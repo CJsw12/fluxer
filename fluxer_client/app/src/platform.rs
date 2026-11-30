@@ -129,10 +129,13 @@ pub fn sync_autostart_on_startup(enabled: bool) {
     }
 }
 
-/// Installs the file logger, sets the process AUMID, and ensures the Start menu
+pub(crate) fn init_logging() {
+    logging::init();
+}
+
+/// Sets the process AUMID and ensures the Start menu
 /// shortcut exists. Called once at the very start of `main`, before the window.
 pub fn init() {
-    logging::init();
     install_panic_hook();
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),

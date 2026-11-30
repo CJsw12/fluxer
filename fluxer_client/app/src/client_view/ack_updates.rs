@@ -110,24 +110,59 @@ impl ClientView {
         }
         self.update_status = crate::updater::UpdateStatus::Checking;
         cx.notify();
+        let feed_url = self.update_feed_url();
         let bg = cx.background_executor().clone();
         self._update_task = Some(cx.spawn(async move |this, cx| {
-            let status = bg
-                .spawn(async move {
-                    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
-                        return crate::updater::UpdateStatus::Error("Could not start update runtime".to_owned());
-                    };
-                    rt.block_on(crate::updater::check_for_updates(
-                        crate::updater::DEFAULT_RELEASES_API_URL,
-                        crate::updater::CURRENT_VERSION,
-                    ))
-                })
-                .await;
+            let status = bg.spawn(run_update_check(feed_url)).await;
             let _ = this.update(cx, |view, cx| {
                 view.update_status = status;
                 view._update_task = None;
                 cx.notify();
             });
+        }));
+    }
+
+    fn update_feed_url(&self) -> String {
+        crate::updater::resolve_feed_url(self.prefs.data.update_feed_url.as_deref())
+    }
+
+    /// Checks once shortly after start and then every few hours; only a found
+    /// update changes the status (a failed or "up to date" check stays silent).
+    #[cfg(not(test))]
+    pub(crate) fn start_auto_update_checks(&mut self, cx: &mut Context<Self>) {
+        const FIRST_DELAY: std::time::Duration = std::time::Duration::from_secs(20);
+        const INTERVAL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+        // Isolated runs (`--no-os-integration`) stay offline unless a feed is set explicitly.
+        let isolated =
+            !crate::platform::os_integration_enabled() && std::env::var_os("FLUXER_UPDATE_FEED_URL").is_none();
+        if self._auto_update_task.is_some() || isolated {
+            return;
+        }
+        let bg = cx.background_executor().clone();
+        self._auto_update_task = Some(cx.spawn(async move |this, cx| {
+            let mut delay = FIRST_DELAY;
+            loop {
+                bg.timer(delay).await;
+                delay = INTERVAL;
+                let Ok(feed_url) = this.update(cx, |view, _| view.update_feed_url()) else { return };
+                let status = bg.spawn(run_update_check(feed_url)).await;
+                let alive = this.update(cx, |view, cx| {
+                    let replaceable = matches!(
+                        view.update_status,
+                        crate::updater::UpdateStatus::Idle
+                            | crate::updater::UpdateStatus::UpToDate { .. }
+                            | crate::updater::UpdateStatus::Error(_)
+                            | crate::updater::UpdateStatus::Available { .. }
+                    );
+                    if replaceable && matches!(status, crate::updater::UpdateStatus::Available { .. }) {
+                        view.update_status = status;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
         }));
     }
 
@@ -137,6 +172,7 @@ impl ClientView {
             asset_name: Some(asset_name),
             asset_url: Some(asset_url),
             checksum_url,
+            manifest,
             ..
         } = &self.update_status
         else {
@@ -146,12 +182,9 @@ impl ClientView {
         let asset_name = asset_name.clone();
         let asset_url = asset_url.clone();
         let checksum_url = checksum_url.clone();
-        let dest_dir = std::env::var_os("LOCALAPPDATA")
-            .filter(|v| !v.is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("FluxerClient")
-            .join("updates");
+        let manifest = manifest.clone();
+        let allow_loopback = crate::updater::feed_allows_loopback(&self.update_feed_url());
+        let dest_dir = crate::updater::updates_dir();
 
         self.update_status = crate::updater::UpdateStatus::Downloading {
             latest: latest.clone(),
@@ -166,13 +199,22 @@ impl ClientView {
                             "Could not start update download runtime".to_owned(),
                         );
                     };
-                    rt.block_on(crate::updater::download_update(
-                        &latest,
-                        &asset_name,
-                        &asset_url,
-                        checksum_url.as_deref(),
-                        &dest_dir,
-                    ))
+                    match manifest {
+                        Some(manifest) => rt.block_on(crate::updater::download_feed_update(
+                            &latest,
+                            &asset_name,
+                            &asset_url,
+                            manifest,
+                            allow_loopback,
+                        )),
+                        None => rt.block_on(crate::updater::download_update(
+                            &latest,
+                            &asset_name,
+                            &asset_url,
+                            checksum_url.as_deref(),
+                            &dest_dir,
+                        )),
+                    }
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
@@ -181,6 +223,27 @@ impl ClientView {
                 cx.notify();
             });
         }));
+    }
+
+    /// Installs a verified downloaded archive: starts the apply helper and quits
+    /// so it can swap the install folder and restart the app.
+    #[cfg(windows)]
+    pub(crate) fn apply_downloaded_update(&mut self, cx: &mut Context<Self>) {
+        let crate::updater::UpdateStatus::Downloaded { path, manifest: Some(manifest), .. } = &self.update_status else {
+            return;
+        };
+        if !path.to_ascii_lowercase().ends_with(".zip") {
+            self.update_status = crate::updater::UpdateStatus::Error("The update is not a zip archive".to_owned());
+            cx.notify();
+            return;
+        }
+        match crate::update_apply::spawn_helper(std::path::Path::new(path), manifest.clone()) {
+            Ok(()) => cx.quit(),
+            Err(err) => {
+                self.update_status = crate::updater::UpdateStatus::Error(format!("Could not start the update: {err:#}"));
+                cx.notify();
+            }
+        }
     }
 
     pub(super) fn cancel_ack(&mut self) {
@@ -271,4 +334,12 @@ impl ClientView {
         self.can_send = can_send;
         self.composer.update(cx, |s, cx| s.set_disabled(!can_send, cx));
     }
+}
+
+async fn run_update_check(feed_url: String) -> crate::updater::UpdateStatus {
+    // reqwest needs a tokio reactor; the check runs on a short-lived runtime of its own.
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+        return crate::updater::UpdateStatus::Error("Could not start update runtime".to_owned());
+    };
+    rt.block_on(crate::updater::check_for_updates(&feed_url, crate::updater::CURRENT_VERSION))
 }

@@ -32,6 +32,10 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] 
 # In-memory attachment bodies (`UploadSource::Bytes`); same crate as core.
 bytes = "1"
 sha2 = "0.10"
+ring = "0.17.14"
+tempfile = "3.27"
+# Update archive extraction (read-only; same crate version as tools/ci).
+zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Image frame construction for GPUI RenderImage (live video viewer).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 # Bounded body reads for Copy image (already in the lockfile via gpui).
@@ -54,10 +58,13 @@ windows = { version = "0.62.2", features = [
     "Media_SpeechSynthesis",
     "Storage_Streams",
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_Networking_WindowsWebServices",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_LibraryLoader",
+    "Win32_System_JobObjects",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_Shell",

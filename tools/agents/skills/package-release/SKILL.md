@@ -16,13 +16,13 @@ description: 배포 zip·latest.json을 만들거나 voice_worker가 바뀐 클�
 |---|---|
 | (없음) | `fluxer_client/target/fc-release`에서 릴리스 빌드 후 `dist\fluxer_client\`에 exe·README 배치 |
 | `-IncludeVoiceWorker` | 음성 워커 `fluxer_voice_worker.exe` 포함(빠지면 음성이 안 된다는 경고가 뜬다) |
-| `-Zip` | `dist\release\fluxer_client-<version>.zip`과 `latest.json`(version·url·sha256·size·notes) 추가 |
+| `-Zip` | 배포 ZIP과 Ed25519 서명 매니페스트가 포함된 `latest.json` 생성. `-Fast`에서는 시험 ZIP만 생성 |
 | `-FeedBaseUrl <https 폴더>` | `latest.json`의 `url` 기준. 없으면 url이 파일명뿐이라 게시 전 설정 필요 |
 | `-Notes "<문구>"` | `latest.json` notes |
 | `-Fast` | `target/fc-root`의 `parity` 프로파일(증분 빌드) 사용. 검증용이고 배포용이 아니다 |
 | `-DistRoot <경로>` | 실행 중인 `dist` exe를 건드리지 않도록 다른 스테이징 폴더 사용 |
 - 예(배포용): `scripts\package_fluxer_client.ps1 -IncludeVoiceWorker -Zip -FeedBaseUrl <https://...> -Notes "..."`. 끝에 exe SHA256이 출력된다.
-- 서명·설치 프로그램은 없다. 클라이언트는 `latest.json`의 SHA256을 검증한 뒤 zip을 설치한다.
+- `FLUXER_UPDATE_SIGNING_KEY`에 저장소 밖 Ed25519 PKCS#8 PEM 파일의 절대 경로를 지정한다. PEM에서 SPKI DER 공개키를 추출하고 마지막 32바이트를 Base64로 인코딩해 `update_manifest.rs`의 `UPDATE_PUBLIC_KEY`에 넣은 뒤 빌드한다. 클라이언트는 다운로드와 적용 단계에서 서명 및 ZIP SHA-256을 검증한다.
 
 ## 개발 루프에서 voice_worker 변경
 - `python -I tools/parity_lab/cycle.py --release --worker` (dist가 현재 git 상태와 같으면 빌드를 생략, `--force`로 강제, `--fast`는 증분 parity 프로파일).
@@ -37,7 +37,7 @@ description: 배포 zip·latest.json을 만들거나 voice_worker가 바뀐 클�
 ## 흔한 실패와 대처
 - PowerShell·Rust 편집에 역슬래시가 있으면 bash heredoc·인라인 `python -c`가 이스케이프를 벗긴다 → Write·Edit 도구를 쓴다.
 - 실행 중인 dist exe 때문에 복사가 실패한다 → 클라이언트를 종료하거나 `-DistRoot`를 쓴다.
-- UI 테스트가 실제 업데이트 헬퍼를 띄워 `app/apply/` 잔재를 남길 수 있다 → 테스트에서 `spawn_helper` 거부를 유지하고 잔재가 있으면 삭제한다.
+- UI 단위 테스트는 실제 업데이트 헬퍼를 실행하지 않는다. 적용 확인에는 임시 설치 폴더와 시험 키를 사용한다.
 
 ## 하지 말 것
 - `-Fast` 산출물을 배포하지 않는다.

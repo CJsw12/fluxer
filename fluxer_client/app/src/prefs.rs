@@ -130,6 +130,8 @@ pub struct Prefs {
     pub locale: String,
     pub autostart: bool,
     pub close_to_tray: bool,
+    /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
+    pub update_feed_url: Option<String>,
     pub font_size: u8,
     pub ui_zoom: u16,
     pub compact: bool,
@@ -187,6 +189,7 @@ impl Default for Prefs {
             },
             autostart: false,
             close_to_tray: true,
+            update_feed_url: None,
             font_size: DEFAULT_FONT_SIZE,
             ui_zoom: DEFAULT_UI_ZOOM,
             compact: false,
@@ -282,6 +285,12 @@ impl Prefs {
                 .get("close_to_tray")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.close_to_tray),
+            update_feed_url: value
+                .get("update_feed_url")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned),
             font_size: value
                 .get("font_size")
                 .and_then(Value::as_u64)
@@ -511,6 +520,9 @@ impl Prefs {
         map.insert("locale".into(), json!(self.locale));
         map.insert("autostart".into(), json!(self.autostart));
         map.insert("close_to_tray".into(), json!(self.close_to_tray));
+        if let Some(url) = &self.update_feed_url {
+            map.insert("update_feed_url".into(), json!(url));
+        }
         map.insert("font_size".into(), json!(self.font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)));
         map.insert("ui_zoom".into(), json!(self.ui_zoom.clamp(MIN_UI_ZOOM, MAX_UI_ZOOM)));
         map.insert("compact".into(), json!(self.compact));
@@ -1031,6 +1043,7 @@ mod tests {
                 locale: "ko".to_owned(),
                 autostart: theme == ThemeKind::Darker,
                 close_to_tray: theme != ThemeKind::System,
+                update_feed_url: None,
                 font_size: if theme == ThemeKind::Light { 16 } else { 14 },
                 ui_zoom: if theme == ThemeKind::Black { 120 } else { 100 },
                 compact: theme == ThemeKind::Darker,

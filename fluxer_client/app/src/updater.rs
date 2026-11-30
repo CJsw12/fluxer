@@ -9,6 +9,8 @@ use reqwest::Url;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::update_manifest::SignedManifest;
+
 pub(crate) const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const DEFAULT_RELEASES_API_URL: &str = "https://api.github.com/repos/CJsw12/fluxer/releases/latest";
 
@@ -39,6 +41,7 @@ pub(crate) enum UpdateStatus {
         asset_name: Option<String>,
         asset_url: Option<String>,
         checksum_url: Option<String>,
+        manifest: Option<SignedManifest>,
     },
     Downloading {
         latest: String,
@@ -48,8 +51,30 @@ pub(crate) enum UpdateStatus {
         path: String,
         sha256: String,
         verified: bool,
+        manifest: Option<SignedManifest>,
     },
     Error(String),
+}
+
+/// Self-hosted `latest.json` with a publisher-signed manifest.
+#[derive(Debug, Deserialize)]
+struct StaticFeed {
+    #[serde(flatten)]
+    manifest: SignedManifest,
+    url: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    size: Option<u64>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum FeedDoc {
+    Static(StaticFeed),
+    GitHub(GitHubRelease),
 }
 
 #[derive(Debug, Deserialize)]
@@ -108,6 +133,10 @@ fn parse_semver(raw: &str) -> Option<SemVer<'_>> {
         patch,
         pre,
     })
+}
+
+pub(crate) fn is_valid_version(version: &str) -> bool {
+    parse_semver(version).is_some()
 }
 
 fn parse_u64_strict(part: &str) -> Option<u64> {
@@ -185,10 +214,10 @@ pub(crate) fn validate_api_url(url: &str) -> Result<Url, String> {
             Ok(parsed)
         }
         "http" => {
-            if is_loopback_host(&parsed) {
+            if loopback_http_enabled() && is_loopback_host(&parsed) {
                 Ok(parsed)
             } else {
-                Err("Plain HTTP update URL is only allowed for loopback hosts".to_owned())
+                Err("Update URL must use https (loopback HTTP is available in development builds)".to_owned())
             }
         }
         scheme => Err(format!("Unsupported update URL scheme: {scheme}")),
@@ -218,6 +247,11 @@ pub(crate) fn validate_asset_url(url: &str) -> Result<Url, String> {
 }
 
 fn validate_asset_url_with_options(url: &str, allow_loopback: bool) -> Result<Url, String> {
+    validate_asset_url_with_policy(url, allow_loopback, None)
+}
+
+/// `extra_host` is the feed-pinned archive host of a static feed.
+fn validate_asset_url_with_policy(url: &str, allow_loopback: bool, extra_host: Option<&str>) -> Result<Url, String> {
     let parsed = Url::parse(url).map_err(|err| format!("Invalid asset URL: {err}"))?;
     if has_userinfo(&parsed) {
         return Err("Asset URL must not contain userinfo".to_owned());
@@ -230,13 +264,14 @@ fn validate_asset_url_with_options(url: &str, allow_loopback: bool) -> Result<Ur
             if ALLOWED_ASSET_HOSTS
                 .iter()
                 .any(|allowed| host.eq_ignore_ascii_case(allowed))
+                || extra_host.is_some_and(|extra| host.eq_ignore_ascii_case(extra))
             {
                 Ok(parsed)
             } else {
                 Err(format!("Untrusted asset host: {host}"))
             }
         }
-        "http" if allow_loopback && is_loopback_host(&parsed) => Ok(parsed),
+        "http" if loopback_http_enabled() && allow_loopback && is_loopback_host(&parsed) => Ok(parsed),
         "http" => Err("Asset URL must use https".to_owned()),
         scheme => Err(format!("Unsupported asset URL scheme: {scheme}")),
     }
@@ -368,12 +403,109 @@ fn encode_hex_lower(bytes: &[u8]) -> String {
     out
 }
 
+/// Where archives are downloaded.
+pub(crate) fn updates_dir() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("FluxerClient")
+        .join("updates")
+}
+
+/// Feed URL: `FLUXER_UPDATE_FEED_URL`, then the `update_feed_url` preference,
+/// then the GitHub releases API (the previous fixed behavior).
+pub(crate) fn resolve_feed_url(pref: Option<&str>) -> String {
+    std::env::var("FLUXER_UPDATE_FEED_URL")
+        .ok()
+        .or_else(|| pref.map(str::to_owned))
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| DEFAULT_RELEASES_API_URL.to_owned())
+}
+
+/// Plain-HTTP downloads are only allowed when the configured feed itself is a loopback URL.
+pub(crate) fn feed_allows_loopback(feed_url: &str) -> bool {
+    loopback_http_enabled() && Url::parse(feed_url).is_ok_and(|u| u.scheme() == "http" && is_loopback_host(&u))
+}
+
+fn loopback_http_enabled() -> bool {
+    cfg!(any(debug_assertions, test))
+}
+
+/// The update archive of a static feed must be served over https from the feed's own
+/// host (or a GitHub release host); a loopback feed may use a loopback http archive.
+fn validate_feed_asset_url(asset_url: &str, feed_url: &Url) -> Result<Url, String> {
+    let parsed = Url::parse(asset_url).map_err(|err| format!("Invalid update archive URL: {err}"))?;
+    if has_userinfo(&parsed) {
+        return Err("Update archive URL must not contain userinfo".to_owned());
+    }
+    match parsed.scheme() {
+        "https" => {
+            let host = parsed.host_str().ok_or_else(|| "Update archive URL is missing a host".to_owned())?;
+            let same_host = feed_url.host_str().is_some_and(|f| f.eq_ignore_ascii_case(host));
+            if same_host || ALLOWED_ASSET_HOSTS.iter().any(|allowed| host.eq_ignore_ascii_case(allowed)) {
+                Ok(parsed)
+            } else {
+                Err(format!("Untrusted update archive host: {host}"))
+            }
+        }
+        "http" if feed_allows_loopback(feed_url.as_str()) && is_loopback_host(&parsed) => Ok(parsed),
+        "http" => Err("Update archive URL must use https".to_owned()),
+        scheme => Err(format!("Unsupported update archive URL scheme: {scheme}")),
+    }
+}
+
+fn static_feed_status(
+    feed: StaticFeed,
+    feed_url: &Url,
+    current_version: &str,
+    verify: impl FnOnce(&SignedManifest) -> anyhow::Result<()>,
+) -> UpdateStatus {
+    let current = normalize_version_label(current_version);
+    let latest = normalize_version_label(&feed.manifest.version);
+    if let Err(err) = verify(&feed.manifest) {
+        return UpdateStatus::Error(format!("Invalid update manifest: {err:#}"));
+    }
+    if !is_newer_version(current_version, &feed.manifest.version) {
+        return UpdateStatus::UpToDate { current, latest };
+    }
+    let archive = match feed_url.join(&feed.url).map_err(|err| err.to_string())
+        .and_then(|url| validate_feed_asset_url(url.as_str(), feed_url)) {
+        Ok(url) => url,
+        Err(err) => return UpdateStatus::Error(err),
+    };
+    let name = archive
+        .path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .map(str::to_owned)
+        .filter(|n| n.to_ascii_lowercase().ends_with(".zip") && sanitize_asset_filename(n).is_ok())
+        .unwrap_or_else(|| format!("fluxer_client-{latest}.zip"));
+    UpdateStatus::Available {
+        current,
+        latest,
+        release_url: feed_url.to_string(),
+        asset_name: Some(name),
+        asset_url: Some(archive.to_string()),
+        checksum_url: None,
+        manifest: Some(feed.manifest),
+    }
+}
+
 fn normalize_version_label(version: &str) -> String {
     let trimmed = version.trim();
     trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed).to_owned()
 }
 
 pub(crate) async fn check_for_updates(api_url: &str, current_version: &str) -> UpdateStatus {
+    check_for_updates_with_key(api_url, current_version, SignedManifest::verify).await
+}
+
+async fn check_for_updates_with_key(
+    api_url: &str,
+    current_version: &str,
+    verify: impl FnOnce(&SignedManifest) -> anyhow::Result<()>,
+) -> UpdateStatus {
     let url = match validate_api_url(api_url) {
         Ok(url) => url,
         Err(err) => return UpdateStatus::Error(err),
@@ -389,7 +521,7 @@ pub(crate) async fn check_for_updates(api_url: &str, current_version: &str) -> U
         Err(err) => return UpdateStatus::Error(format!("Could not build HTTP client: {err}")),
     };
 
-    let mut response = match client.get(url).send().await {
+    let mut response = match client.get(url.clone()).send().await {
         Ok(resp) => resp,
         Err(err) => return UpdateStatus::Error(format!("Update check failed: {err}")),
     };
@@ -416,8 +548,9 @@ pub(crate) async fn check_for_updates(api_url: &str, current_version: &str) -> U
         }
     }
 
-    let release: GitHubRelease = match serde_json::from_slice(&body) {
-        Ok(release) => release,
+    let release: GitHubRelease = match serde_json::from_slice::<FeedDoc>(&body) {
+        Ok(FeedDoc::GitHub(release)) => release,
+        Ok(FeedDoc::Static(feed)) => return static_feed_status(feed, &url, current_version, verify),
         Err(err) => return UpdateStatus::Error(format!("Invalid update response JSON: {err}")),
     };
 
@@ -438,6 +571,7 @@ pub(crate) async fn check_for_updates(api_url: &str, current_version: &str) -> U
             asset_name,
             asset_url,
             checksum_url,
+            manifest: None,
         }
     } else {
         UpdateStatus::UpToDate { current, latest }
@@ -448,8 +582,9 @@ async fn get_with_validated_redirects(
     client: &reqwest::Client,
     initial_url: &str,
     allow_loopback: bool,
+    extra_host: Option<&str>,
 ) -> Result<reqwest::Response, String> {
-    let mut current_url = validate_asset_url_with_options(initial_url, allow_loopback)?;
+    let mut current_url = validate_asset_url_with_policy(initial_url, allow_loopback, extra_host)?;
     let mut redirects = 0usize;
 
     loop {
@@ -471,7 +606,7 @@ async fn get_with_validated_redirects(
             let next_url = current_url
                 .join(location)
                 .map_err(|err| format!("Invalid redirect URL: {err}"))?;
-            current_url = validate_asset_url_with_options(next_url.as_str(), allow_loopback)?;
+            current_url = validate_asset_url_with_policy(next_url.as_str(), allow_loopback, extra_host)?;
             redirects += 1;
             continue;
         }
@@ -490,7 +625,7 @@ async fn fetch_expected_sha256(
     target_filename: &str,
     allow_loopback: bool,
 ) -> Result<String, String> {
-    let mut response = get_with_validated_redirects(client, checksum_url, allow_loopback).await?;
+    let mut response = get_with_validated_redirects(client, checksum_url, allow_loopback, None).await?;
     if response
         .content_length()
         .is_some_and(|len| len > MAX_RESPONSE_BYTES as u64)
@@ -539,6 +674,70 @@ async fn download_update_with_options(
     dest_dir: &Path,
     allow_loopback: bool,
 ) -> UpdateStatus {
+    let expected = checksum_url.map_or(Expected::None, Expected::Url);
+    download_inner(latest, asset_name, asset_url, expected, dest_dir, allow_loopback, None).await
+}
+
+/// Downloads an archive authenticated by the publisher's signed manifest.
+pub(crate) async fn download_feed_update(
+    latest: &str,
+    asset_name: &str,
+    asset_url: &str,
+    manifest: SignedManifest,
+    allow_loopback: bool,
+) -> UpdateStatus {
+    if let Err(err) = manifest.verify() {
+        return UpdateStatus::Error(format!("Invalid update manifest: {err:#}"));
+    }
+    #[cfg(windows)]
+    let _lock = match crate::update_apply::lock_for_download() {
+        Ok(lock) => lock,
+        Err(err) => return UpdateStatus::Error(format!("Could not lock the updater: {err:#}")),
+    };
+    #[cfg(windows)]
+    let dest_dir = _lock.state();
+    #[cfg(not(windows))]
+    let dest_dir = updates_dir();
+    download_signed_archive(latest, asset_name, asset_url, manifest, &dest_dir, allow_loopback).await
+}
+
+async fn download_signed_archive(
+    latest: &str,
+    asset_name: &str,
+    asset_url: &str,
+    manifest: SignedManifest,
+    dest_dir: &Path,
+    allow_loopback: bool,
+) -> UpdateStatus {
+    let host = Url::parse(asset_url).ok().and_then(|u| u.host_str().map(str::to_owned));
+    download_inner(
+        latest,
+        asset_name,
+        asset_url,
+        Expected::Signed(manifest),
+        dest_dir,
+        allow_loopback,
+        host.as_deref(),
+    )
+    .await
+}
+
+enum Expected<'a> {
+    None,
+    /// `SHA256SUMS.txt` URL.
+    Url(&'a str),
+    Signed(SignedManifest),
+}
+
+async fn download_inner(
+    latest: &str,
+    asset_name: &str,
+    asset_url: &str,
+    expected: Expected<'_>,
+    dest_dir: &Path,
+    allow_loopback: bool,
+    extra_host: Option<&str>,
+) -> UpdateStatus {
     let safe_name = match sanitize_asset_filename(asset_name) {
         Ok(name) => name,
         Err(err) => return UpdateStatus::Error(err),
@@ -554,15 +753,16 @@ async fn download_update_with_options(
         Err(err) => return UpdateStatus::Error(format!("Could not build HTTP client: {err}")),
     };
 
-    let expected_sha256 = match checksum_url {
-        Some(url) => match fetch_expected_sha256(&client, url, &safe_name, allow_loopback).await {
+    let expected_sha256 = match &expected {
+        Expected::Url(url) => match fetch_expected_sha256(&client, url, &safe_name, allow_loopback).await {
             Ok(hash) => Some(hash),
             Err(err) => return UpdateStatus::Error(err),
         },
-        None => None,
+        Expected::Signed(manifest) => Some(manifest.sha256.clone()),
+        Expected::None => None,
     };
 
-    let mut response = match get_with_validated_redirects(&client, asset_url, allow_loopback).await {
+    let mut response = match get_with_validated_redirects(&client, asset_url, allow_loopback, extra_host).await {
         Ok(resp) => resp,
         Err(err) => return UpdateStatus::Error(err),
     };
@@ -578,8 +778,16 @@ async fn download_update_with_options(
         return UpdateStatus::Error(format!("Could not create update directory: {err}"));
     }
 
-    let final_path = dest_dir.join(&safe_name);
-    let part_path = dest_dir.join(format!("{safe_name}.part"));
+    let manifest = match expected {
+        Expected::Signed(manifest) => Some(manifest),
+        _ => None,
+    };
+    let attempt = match tempfile::Builder::new().prefix("download-").tempdir_in(dest_dir) {
+        Ok(dir) => dir,
+        Err(err) => return UpdateStatus::Error(format!("Could not create update staging directory: {err}")),
+    };
+    let final_path = if manifest.is_some() { attempt.path() } else { dest_dir }.join(&safe_name);
+    let part_path = attempt.path().join("archive.part");
 
     let stream_result = stream_to_part_and_hash(&mut response, &part_path).await;
     let actual_sha256 = match stream_result {
@@ -607,12 +815,16 @@ async fn download_update_with_options(
         let _ = std::fs::remove_file(&part_path);
         return UpdateStatus::Error(format!("Could not finalize downloaded update: {err}"));
     }
+    if manifest.is_some() {
+        let _ = attempt.keep();
+    }
 
     UpdateStatus::Downloaded {
         latest: normalize_version_label(latest),
         path: final_path.to_string_lossy().into_owned(),
         sha256: actual_sha256,
         verified,
+        manifest,
     }
 }
 
@@ -620,7 +832,7 @@ async fn stream_to_part_and_hash(
     response: &mut reqwest::Response,
     part_path: &Path,
 ) -> Result<String, String> {
-    let file = std::fs::File::create(part_path)
+    let file = std::fs::File::create_new(part_path)
         .map_err(|err| format!("Could not create temporary update file: {err}"))?;
     let mut writer = BufWriter::new(file);
     let mut hasher = Sha256::new();
@@ -728,6 +940,7 @@ mod tests {
                 asset_name: None,
                 asset_url: None,
                 checksum_url: None,
+                manifest: None,
             }
         );
     }
@@ -762,6 +975,7 @@ mod tests {
                 checksum_url: Some(
                     "https://github.com/CJsw12/fluxer/releases/download/v0.2.0/SHA256SUMS.txt".to_owned(),
                 ),
+                manifest: None,
             }
         );
     }
@@ -790,6 +1004,7 @@ mod tests {
                 asset_name: None,
                 asset_url: None,
                 checksum_url: None,
+                manifest: None,
             }
         );
     }
@@ -1002,6 +1217,7 @@ mod tests {
                 path: final_path.to_string_lossy().into_owned(),
                 sha256: expected_hash,
                 verified: true,
+                manifest: None,
             }
         );
         assert_eq!(std::fs::read(&final_path).expect("read downloaded"), payload);
@@ -1035,6 +1251,7 @@ mod tests {
                 path: final_path.to_string_lossy().into_owned(),
                 sha256: expected_hash,
                 verified: false,
+                manifest: None,
             }
         );
         assert_eq!(std::fs::read(&final_path).expect("read downloaded"), payload);
@@ -1119,6 +1336,7 @@ mod tests {
                 path: temp.0.join("fluxer_client.zip").to_string_lossy().into_owned(),
                 sha256: expected_hash,
                 verified: false,
+                manifest: None,
             }
         );
 
@@ -1204,5 +1422,88 @@ mod tests {
         assert!(matches!(status, UpdateStatus::Error(ref msg) if msg.contains("128 MiB")));
         assert!(!temp.0.join("fluxer_client.zip").exists());
         assert!(!temp.0.join("fluxer_client.zip.part").exists());
+    }
+
+    fn feed_json(manifest: &SignedManifest, url: &str) -> String {
+        let mut json = serde_json::to_value(manifest).unwrap();
+        json["url"] = serde_json::json!(url);
+        json.to_string()
+    }
+
+    #[tokio::test]
+    async fn static_feed_reports_newer_older_and_rejects_bad_entries() {
+        use ring::signature::KeyPair as _;
+        let key = crate::update_manifest::test_key();
+        let verify = |m: &SignedManifest| m.verify_with_key(key.public_key().as_ref());
+        let signed = |v: &str, h: &str| SignedManifest::signed(v, h, &key);
+        let sha = "ab".repeat(32);
+        let (feed_url, srv) = spawn_mock_http_server(
+            "200 OK",
+            &feed_json(&signed("0.2.0", &sha), "http://127.0.0.1:9/fluxer_client-0.2.0.zip"),
+        )
+        .await;
+        let status = check_for_updates_with_key(&feed_url, "0.1.0", verify).await;
+        srv.await.expect("server");
+        assert!(matches!(
+            status,
+            UpdateStatus::Available { ref latest, manifest: Some(ref m), asset_name: Some(ref n), .. }
+                if latest == "0.2.0" && m.sha256 == sha && n == "fluxer_client-0.2.0.zip"
+        ));
+
+        for version in ["0.1.0", "0.0.9"] {
+            let (feed_url, srv) =
+                spawn_mock_http_server("200 OK", &feed_json(&signed(version, &sha), "a.zip")).await;
+            assert!(matches!(check_for_updates_with_key(&feed_url, "0.1.0", verify).await, UpdateStatus::UpToDate { .. }));
+            srv.await.expect("server");
+        }
+
+        // bad hash, off-host archive, plain-http remote archive
+        for (url, hash) in [
+            ("http://127.0.0.1:9/a.zip", "xyz"),
+            ("https://evil.example.com/a.zip", sha.as_str()),
+            ("http://evil.example.com/a.zip", sha.as_str()),
+        ] {
+            let (feed_url, srv) = spawn_mock_http_server("200 OK", &feed_json(&signed("0.2.0", hash), url)).await;
+            assert!(matches!(check_for_updates_with_key(&feed_url, "0.1.0", verify).await, UpdateStatus::Error(_)), "{url} {hash}");
+            srv.await.expect("server");
+        }
+        let forged = SignedManifest::signed("0.2.0", &sha, &crate::update_manifest::test_key());
+        let (feed_url, srv) = spawn_mock_http_server("200 OK", &feed_json(&forged, "a.zip")).await;
+        let status = check_for_updates_with_key(&feed_url, "0.1.0", verify).await;
+        assert!(matches!(status, UpdateStatus::Error(ref msg) if msg.contains("signature")));
+        srv.await.unwrap();
+    }
+
+    #[test]
+    fn static_feed_archive_must_share_the_feed_host_over_https() {
+        let feed = Url::parse("https://updates.example.org/fluxer/latest.json").unwrap();
+        assert!(validate_feed_asset_url("https://updates.example.org/fluxer/a.zip", &feed).is_ok());
+        assert!(validate_feed_asset_url("https://UPDATES.example.org/a.zip", &feed).is_ok());
+        assert!(validate_feed_asset_url("https://evil.example.com/a.zip", &feed).is_err());
+        assert!(validate_feed_asset_url("http://updates.example.org/a.zip", &feed).is_err());
+        assert!(validate_feed_asset_url("http://127.0.0.1/a.zip", &feed).is_err());
+        assert!(validate_feed_asset_url("https://user@updates.example.org/a.zip", &feed).is_err());
+        assert!(!feed_allows_loopback("https://updates.example.org/latest.json"));
+        assert!(feed_allows_loopback("http://127.0.0.1:8080/latest.json"));
+    }
+
+    #[tokio::test]
+    async fn feed_download_rejects_wrong_hash_and_keeps_matching_one() {
+        let temp = TempDirGuard::new("feedhash");
+        let payload = b"zip-bytes".to_vec();
+        let good = encode_hex_lower(&Sha256::digest(&payload));
+        let key = crate::update_manifest::test_key();
+        let signed = |hash: &str| SignedManifest::signed("0.2.0", hash, &key);
+        let (url, srv) = spawn_mock_bytes_server("200 OK", "", payload.clone()).await;
+        let status = download_signed_archive("0.2.0", "fluxer_client-0.2.0.zip", &url, signed(&"0".repeat(64)), &temp.0, true).await;
+        srv.await.expect("server");
+        assert!(matches!(status, UpdateStatus::Error(ref msg) if msg.contains("mismatch")));
+        assert!(!temp.0.join("fluxer_client-0.2.0.zip").exists());
+        assert!(!temp.0.join("fluxer_client-0.2.0.zip.part").exists());
+
+        let (url, srv) = spawn_mock_bytes_server("200 OK", "", payload).await;
+        let status = download_signed_archive("0.2.0", "fluxer_client-0.2.0.zip", &url, signed(&good), &temp.0, true).await;
+        srv.await.expect("server");
+        assert!(matches!(status, UpdateStatus::Downloaded { verified: true, manifest: Some(_), .. }));
     }
 }

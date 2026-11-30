@@ -693,8 +693,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             Some(format!("{}: v{latest}", l10n::tr("Update available")))
                         }
                         UpdateStatus::Downloading { .. } => Some(l10n::tr("Updating…")),
-                        UpdateStatus::Downloaded { latest, .. } => {
+                        #[cfg(windows)]
+                        UpdateStatus::Downloaded { latest, manifest: Some(_), .. } => {
                             Some(format!("{}: v{latest}", l10n::tr("Restart to update")))
+                        }
+                        UpdateStatus::Downloaded { latest, .. } => {
+                            Some(format!("{}: v{latest}", l10n::tr("Downloaded")))
                         }
                         _ => None,
                     },

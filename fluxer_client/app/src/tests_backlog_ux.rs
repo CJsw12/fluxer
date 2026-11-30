@@ -181,6 +181,7 @@ fn header_search_scope_and_update_buttons_work(cx: &mut TestAppContext) {
             asset_name: Some("fluxer.zip".into()),
             asset_url: Some("https://invalid.test/fluxer.zip".into()),
             checksum_url: None,
+            manifest: None,
         };
         cx.notify();
     });
@@ -203,6 +204,7 @@ fn header_search_scope_and_update_buttons_work(cx: &mut TestAppContext) {
             asset_name: None,
             asset_url: None,
             checksum_url: None,
+            manifest: None,
         };
         cx.notify();
     });
@@ -225,7 +227,8 @@ fn header_search_scope_and_update_buttons_work(cx: &mut TestAppContext) {
             latest: "0.2.0".into(),
             path: "fluxer.zip".into(),
             sha256: "abc".into(),
-            verified: true,
+            verified: false,
+            manifest: None,
         };
         cx.notify();
     });
@@ -236,6 +239,35 @@ fn header_search_scope_and_update_buttons_work(cx: &mut TestAppContext) {
         &v.overlay,
         Overlay::Settings(m) if m.active_tab == SettingsTab::Advanced
     )));
+
+    // A signed download reaches the apply action, whose helper is disabled under test.
+    #[cfg(windows)]
+    {
+        cx.update(|w, cx| view.update(cx, |v, cx| v.close_overlay(w, cx)));
+        cx.run_until_parked();
+        draw(cx);
+        view.update(cx, |v, cx| {
+            v.update_status = UpdateStatus::Downloaded {
+                latest: "0.2.0".into(),
+                path: "fluxer.zip".into(),
+                sha256: "abc".into(),
+                verified: true,
+                manifest: Some(crate::update_manifest::SignedManifest::signed(
+                    "0.2.0",
+                    &"ab".repeat(32),
+                    &crate::update_manifest::test_key(),
+                )),
+            };
+            cx.notify();
+        });
+        cx.run_until_parked();
+        draw(cx);
+        click_selector(cx, "header-update-btn");
+        assert!(view.read_with(cx, |v, _| matches!(
+            &v.update_status,
+            UpdateStatus::Error(msg) if msg.contains("disabled in tests")
+        )));
+    }
 }
 
 #[gpui_kit::test]

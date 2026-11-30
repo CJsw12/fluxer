@@ -356,6 +356,7 @@ fn settings_modal_renders_all_update_statuses(cx: &mut TestAppContext) {
             asset_name: None,
             asset_url: None,
             checksum_url: None,
+            manifest: None,
         };
         cx.notify();
     });
@@ -379,6 +380,7 @@ fn settings_modal_renders_all_update_statuses(cx: &mut TestAppContext) {
             checksum_url: Some(
                 "https://github.com/CJsw12/fluxer/releases/download/v0.2.0/SHA256SUMS.txt".to_owned(),
             ),
+            manifest: None,
         };
         cx.notify();
     });
@@ -407,6 +409,7 @@ fn settings_modal_renders_all_update_statuses(cx: &mut TestAppContext) {
                 .to_owned(),
             sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_owned(),
             verified: true,
+            manifest: None,
         };
         cx.notify();
     });
@@ -421,6 +424,7 @@ fn settings_modal_renders_all_update_statuses(cx: &mut TestAppContext) {
                 .to_owned(),
             sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_owned(),
             verified: false,
+            manifest: None,
         };
         cx.notify();
     });

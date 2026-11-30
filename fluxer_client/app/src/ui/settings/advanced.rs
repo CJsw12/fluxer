@@ -565,6 +565,7 @@ fn render_updates_section(view: &ClientView, theme: &Theme, cx: &mut Context<Cli
                     path,
                     sha256,
                     verified,
+                    ..
                 } => {
                     let short_hash = &sha256[..sha256.len().min(16)];
                     let verify_label = if *verified {

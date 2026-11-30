@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "m9_1": {
     "batch": "user_share",
     "status": "verified",
@@ -304,7 +304,8 @@
         {
           "name": "음소거·알림 레벨 로직",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "F1Cfix의 채널 알림 override 보존 수정은 stash에 보관 중이다. 시험 서버 알림 설정 GET이 404를 반환해 실기 변경·원복은 확인하지 못했다."
         },
         {
           "name": "데스크톱 토스트",
@@ -599,7 +600,8 @@
         {
           "name": "자동 업데이트",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "pkg1commit에서 서명 검증, 설치별 잠금, 업데이트 저널과 롤백, 커밋 후 정리를 통합했다. 내장 공개키 등록과 실제 앱에서의 업데이트 적용 검증이 남았다."
         }
       ]
     },

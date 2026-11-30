@@ -1,0 +1,121 @@
+use anyhow::{Context as _, Result, anyhow, ensure};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use ring::signature::{ED25519, UnparsedPublicKey};
+use serde::{Deserialize, Serialize};
+
+const PRODUCT: &str = "fluxer-client";
+const PLATFORM: &str = std::env::consts::OS;
+
+// Generate outside the repo: openssl genpkey -algorithm ED25519 -out <key.pem>.
+// Export with openssl pkey -in <key.pem> -pubout -outform DER. Encode the last
+// 32 bytes of that SPKI DER in base64 and replace None with Some("...").
+const UPDATE_PUBLIC_KEY: Option<&str> = None;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct SignedManifest {
+    pub(crate) version: String,
+    pub(crate) product: String,
+    pub(crate) platform: String,
+    pub(crate) sha256: String,
+    pub(crate) signature: String,
+}
+
+impl SignedManifest {
+    fn payload(&self) -> String {
+        format!(
+            "fluxer-update-v1\n{}\n{}\n{}\n{}\n",
+            self.product, self.platform, self.version, self.sha256,
+        )
+    }
+
+    pub(crate) fn verify(&self) -> Result<()> {
+        let key = UPDATE_PUBLIC_KEY.context("No update signing public key is configured")?;
+        let key = STANDARD
+            .decode(key)
+            .context("Invalid embedded update public key")?;
+        self.verify_with_key(&key)
+    }
+
+    pub(crate) fn verify_with_key(&self, key: &[u8]) -> Result<()> {
+        ensure!(
+            self.product == PRODUCT,
+            "Update product does not match this app"
+        );
+        ensure!(
+            self.platform == format!("{PLATFORM}-{}", std::env::consts::ARCH),
+            "Update platform does not match this app"
+        );
+        ensure!(
+            self.version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+                && crate::updater::is_valid_version(&self.version),
+            "Invalid update version"
+        );
+        ensure!(
+            self.sha256.len() == 64
+                && self
+                    .sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+            "Invalid update SHA-256"
+        );
+        let signature = STANDARD
+            .decode(&self.signature)
+            .context("Invalid update signature encoding")?;
+        UnparsedPublicKey::new(&ED25519, key)
+            .verify(self.payload().as_bytes(), &signature)
+            .map_err(|_| anyhow!("Update signature verification failed"))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn signed(
+        version: &str,
+        sha256: &str,
+        key: &ring::signature::Ed25519KeyPair,
+    ) -> Self {
+        let mut manifest = Self {
+            version: version.into(),
+            product: PRODUCT.into(),
+            platform: format!("{PLATFORM}-{}", std::env::consts::ARCH),
+            sha256: sha256.into(),
+            signature: String::new(),
+        };
+        manifest.signature = STANDARD.encode(key.sign(manifest.payload().as_bytes()).as_ref());
+        manifest
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_key() -> ring::signature::Ed25519KeyPair {
+    use ring::{rand::SystemRandom, signature::Ed25519KeyPair};
+    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+    Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap()
+}
+
+#[cfg(test)]
+#[test]
+fn rejects_forged_signature_and_modified_manifest() {
+    use ring::signature::KeyPair as _;
+    let key = test_key();
+    let good = SignedManifest::signed("0.2.0", &"ab".repeat(32), &key);
+    let public = key.public_key().as_ref();
+    good.verify_with_key(public).unwrap();
+    assert!(
+        good.verify_with_key(test_key().public_key().as_ref())
+            .is_err()
+    );
+    let mut modified = good.clone();
+    modified.version = "0.3.0".into();
+    assert!(modified.verify_with_key(public).is_err());
+    modified = good.clone();
+    modified.sha256 = "cd".repeat(32);
+    assert!(modified.verify_with_key(public).is_err());
+    modified = good.clone();
+    modified.product = "other".into();
+    assert!(modified.verify_with_key(public).is_err());
+    modified = good;
+    modified.platform = "other".into();
+    assert!(modified.verify_with_key(public).is_err());
+}

@@ -118,6 +118,7 @@ impl ClientView {
             Overlay::EditChannel(modal) => Some(ui::channel_modal::render_edit(modal, theme, cx)),
             Overlay::MemberModeration(modal) => Some(ui::moderation_modal::render_action(modal, theme, cx)),
             Overlay::GuildBans(modal) => Some(ui::moderation_modal::render_bans(modal, theme, cx)),
+            Overlay::GuildMembers(modal) => Some(ui::guild_members_modal::render(self, modal, theme, cx)),
             Overlay::Access(modal) => Some(ui::access::render(self, modal, theme, cx)),
             Overlay::ForwardMessage(modal) => Some(ui::forward_modal::render(self, modal, theme, cx)),
             Overlay::CreateThread(modal) => Some(ui::create_thread_modal::render(modal, theme, cx)),

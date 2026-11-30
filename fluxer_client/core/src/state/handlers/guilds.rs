@@ -29,12 +29,14 @@ impl ClientState {
         let large_feature = props.large_feature();
         let member_dms_disabled = props.has_feature("MEMBER_DMS_DISABLED");
         let invites_disabled = props.has_feature("INVITES_DISABLED");
+        let max_voice_bitrate = props.max_voice_bitrate();
         let guild = Guild {
             id,
             default_message_notifications: props.default_message_notifications,
             large_feature,
             member_dms_disabled,
             invites_disabled,
+            max_voice_bitrate,
             name: props.name,
             icon: props.icon,
             owner_id: props.owner_id,
@@ -154,6 +156,7 @@ impl ClientState {
         guild.large_feature = props.large_feature();
         guild.member_dms_disabled = props.has_feature("MEMBER_DMS_DISABLED");
         guild.invites_disabled = props.has_feature("INVITES_DISABLED");
+        guild.max_voice_bitrate = props.max_voice_bitrate();
         guild.name = props.name;
         guild.icon = props.icon;
         guild.owner_id = props.owner_id;

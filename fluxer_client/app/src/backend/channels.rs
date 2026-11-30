@@ -271,6 +271,12 @@ impl Backend {
                             {
                                 patch["rate_limit_per_user"] = json!(after.rate_limit_per_user);
                             }
+                            if settings.bitrate.is_some() && current.bitrate == before.bitrate {
+                                patch["bitrate"] = json!(after.bitrate);
+                            }
+                            if settings.user_limit.is_some() && current.user_limit == before.user_limit {
+                                patch["user_limit"] = json!(after.user_limit);
+                            }
                         }
                         if unchanged && current_parent == after.parent_id {
                             state.set_denied_channel_access(channel_id, false);

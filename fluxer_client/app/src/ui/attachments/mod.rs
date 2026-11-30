@@ -305,6 +305,11 @@ impl AttachmentTray {
         self.by_channel.retain(|id, _| exists(*id));
     }
 
+    /// Restarts `clipboard-image-N` numbering; official names are per paste (`ClipboardFilePasteUtils.ts`).
+    pub fn begin_paste(&mut self) {
+        self.pasted_images = 0;
+    }
+
     /// A pasted image as `clipboard-image-N.ext` (empty images are skipped).
     /// A Windows bitmap (`CF_DIB`) is re-encoded as PNG like the browser's
     /// clipboard read (`ClipboardFilePasteUtils.ts`); one over the size limit

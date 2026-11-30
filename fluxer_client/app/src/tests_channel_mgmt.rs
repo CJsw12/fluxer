@@ -499,6 +499,8 @@ fn edit_channel_dirty_patch_topic_clear_and_row_propagation(cx: &mut TestAppCont
                 nsfw: None,
                 nsfw_override: Some(Some(true)),
                 rate_limit_per_user: Some(300),
+                bitrate: None,
+                user_limit: None,
             },
         }]
     );
@@ -1066,4 +1068,78 @@ fn channel_row_affordances_match_official_invite_and_gear(cx: &mut TestAppContex
         matches!(&v.overlay, Overlay::InviteMembers(m) if m.channel_id == Some(ANNOUNCE) && m.guild_id == GUILD)
     }));
     assert!(view.read_with(cx, |v, _| v.selected_channel != Some(ANNOUNCE)));
+}
+
+#[gpui_kit::test]
+fn edit_voice_channel_sends_bitrate_and_user_limit_in_dirty_patch(cx: &mut TestAppContext) {
+    let (_rt, backend, view, cx) = open_guild(cx, OWNER, bits::MANAGE_CHANNELS, 0);
+    let edit = cx.debug_bounds("edit-channel-13").expect("voice row edit button").center();
+    cx.simulate_click(edit, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    // Defaults: 64 kbps, no limit; the standard guild ceiling is 96 kbps.
+    assert!(view.read_with(cx, |v, _| matches!(
+        &v.overlay,
+        Overlay::EditChannel(m) if m.bitrate_kbps == 64 && m.user_limit == 0 && m.max_bitrate_kbps == 96
+    )));
+    // Untouched voice settings never reach the patch.
+    assert!(view.read_with(cx, |v, cx| match &v.overlay {
+        Overlay::EditChannel(m) => m.build_patch(cx).is_empty(),
+        _ => false,
+    }));
+
+    view.update(cx, |v, cx| {
+        v.set_edit_channel_bitrate(500, cx);
+        v.set_edit_channel_user_limit(1, cx);
+    });
+    draw(cx);
+    let save = cx.debug_bounds("edit-channel-save").unwrap().center();
+    cx.simulate_click(save, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        *lock_sent(&backend.sent_guild_channels),
+        vec![GuildChannelCall::Update {
+            channel_id: VOICE,
+            patch: GuildChannelPatch { bitrate: Some(96_000), user_limit: Some(1), ..Default::default() },
+        }]
+    );
+}
+
+#[test]
+fn guild_channel_patch_voice_fields_serialize_and_validate() {
+    use fluxer_client_core::rest::validate_guild_channel_patch;
+    let patch = GuildChannelPatch { bitrate: Some(128_000), user_limit: Some(0), ..Default::default() };
+    assert_eq!(serde_json::to_value(&patch).unwrap(), json!({ "bitrate": 128000, "user_limit": 0 }));
+    assert!(validate_guild_channel_patch(&patch).is_ok());
+    let low = GuildChannelPatch { bitrate: Some(7_999), ..Default::default() };
+    assert!(matches!(validate_guild_channel_patch(&low), Err(fluxer_client_core::rest::RestError::InvalidArgument("bitrate"))));
+    let high = GuildChannelPatch { user_limit: Some(100), ..Default::default() };
+    assert!(matches!(validate_guild_channel_patch(&high), Err(fluxer_client_core::rest::RestError::InvalidArgument("user_limit"))));
+}
+
+#[test]
+fn full_voice_channel_blocks_join_and_ignores_own_connection() {
+    use crate::backend::voice::ChannelVoiceMember;
+    use crate::client_view::voice::voice_channel_full;
+    let member = |user: u64| ChannelVoiceMember {
+        user_id: Snowflake(user),
+        guild_id: Some(GUILD),
+        channel_id: VOICE,
+        session_id: String::new(),
+        connection_id: None,
+        self_mute: false,
+        self_deaf: false,
+        self_video: false,
+        self_stream: false,
+        mute: false,
+        deaf: false,
+        suppress: false,
+    };
+    let members = [member(1), member(2)];
+    assert!(!voice_channel_full(0, &members, None), "0 means unlimited");
+    assert!(!voice_channel_full(3, &members, None));
+    assert!(voice_channel_full(2, &members, None));
+    // The joiner's own existing connection does not count against the cap.
+    assert!(!voice_channel_full(2, &members, Some(Snowflake(2))));
+    assert!(voice_channel_full(1, &members, Some(Snowflake(2))));
 }

@@ -407,3 +407,39 @@ fn tray_ui_renders_and_drop_paths_respect_limits(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&temp_dir);
     drop(rt);
 }
+
+fn png_bytes() -> Vec<u8> {
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgba8(2, 2)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+#[gpui_kit::test]
+fn pasted_clipboard_image_joins_the_tray_with_per_paste_names_and_bmp_becomes_png(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_general(cx, backend, events);
+
+    let png = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png_bytes());
+    assert!(view.update(cx, |v, cx| v.paste(&ClipboardItem::new_image(&png), cx)), "image paste is taken");
+    // A second paste restarts at 1 like the official client.
+    assert!(view.update(cx, |v, cx| v.paste(&ClipboardItem::new_image(&png), cx)));
+    // Windows screenshots arrive as CF_DIB (BMP) and are re-encoded to PNG.
+    let mut bmp = Vec::new();
+    image::DynamicImage::new_rgba8(2, 2)
+        .write_to(&mut std::io::Cursor::new(&mut bmp), image::ImageFormat::Bmp)
+        .unwrap();
+    let bmp = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Bmp, bmp);
+    assert!(view.update(cx, |v, cx| v.paste(&ClipboardItem::new_image(&bmp), cx)));
+    view.read_with(cx, |v, _| {
+        let files = v.attachments.files(GENERAL);
+        let names: Vec<_> = files.iter().map(|f| f.file.name.as_str()).collect();
+        assert_eq!(names, ["clipboard-image-1.png"; 3]);
+        assert!(files.iter().all(|f| f.file.mime.as_deref() == Some("image/png")));
+        assert!(files.iter().all(|f| matches!(f.file.preview, Preview::Image(_))));
+        assert!(v.error.is_none());
+    });
+    drop(rt);
+}

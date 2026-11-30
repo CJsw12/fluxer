@@ -47,6 +47,96 @@ pub struct GuildBanEntry {
     pub expires_at: Option<String>,
 }
 
+/// `GuildMemberSearchRequest.limit` max (`GuildMemberSearchSchemas.ts`).
+pub const MAX_MEMBER_SEARCH_LIMIT: u32 = 100;
+/// `GuildMemberSearchRequest.query` max length.
+pub const MAX_MEMBER_SEARCH_QUERY: usize = 100;
+/// `GuildMemberSearchRequest.role_ids` max count.
+pub const MAX_MEMBER_SEARCH_ROLES: usize = 10;
+
+/// Request body for `POST /guilds/{g}/members-search`
+/// (`GuildMemberSearchRequest`); `role_ids` requires members to hold *all* roles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GuildMemberSearchRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    pub limit: u32,
+    pub offset: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub role_ids: Vec<String>,
+    /// `joinedAt` or `relevance`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_by: Option<&'static str>,
+    /// `asc` or `desc`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_order: Option<&'static str>,
+}
+
+impl Default for GuildMemberSearchRequest {
+    fn default() -> Self {
+        Self { query: None, limit: 25, offset: 0, role_ids: Vec::new(), sort_by: None, sort_order: None }
+    }
+}
+
+/// One hit of `POST /guilds/{g}/members-search` (`GuildMemberSearchResult` subset).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct GuildMemberSearchHit {
+    pub user_id: String,
+    pub username: String,
+    #[serde(default)]
+    pub discriminator: Option<String>,
+    #[serde(default)]
+    pub global_name: Option<String>,
+    #[serde(default)]
+    pub nickname: Option<String>,
+    #[serde(default)]
+    pub role_ids: Vec<String>,
+    #[serde(default)]
+    pub joined_at: Option<f64>,
+    #[serde(default)]
+    pub is_bot: bool,
+}
+
+impl GuildMemberSearchHit {
+    /// Official `toMemberDisplayData` name order: nickname, global name, username.
+    pub fn display_name(&self) -> &str {
+        [self.nickname.as_deref(), self.global_name.as_deref()]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.is_empty())
+            .unwrap_or(&self.username)
+    }
+}
+
+/// `GuildMemberSearchResponse` subset.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct GuildMemberSearchResponse {
+    #[serde(default)]
+    pub members: Vec<GuildMemberSearchHit>,
+    #[serde(default)]
+    pub total_result_count: u64,
+    /// The server is still building the member index; results may be partial.
+    #[serde(default)]
+    pub indexing: bool,
+}
+
+/// Validates a members-search body against the official schema bounds.
+pub fn validate_member_search_request(req: &GuildMemberSearchRequest) -> Result<(), RestError> {
+    if req.limit == 0 || req.limit > MAX_MEMBER_SEARCH_LIMIT {
+        return Err(RestError::InvalidArgument("limit"));
+    }
+    if req.query.as_deref().is_some_and(|q| q.encode_utf16().count() > MAX_MEMBER_SEARCH_QUERY) {
+        return Err(RestError::InvalidArgument("query"));
+    }
+    if req.role_ids.len() > MAX_MEMBER_SEARCH_ROLES {
+        return Err(RestError::InvalidArgument("role_ids"));
+    }
+    for id in &req.role_ids {
+        check_snowflake(id, "role_ids")?;
+    }
+    Ok(())
+}
+
 /// Request body for `PUT /guilds/{g}/bans/{u}` (`GuildBanCreateRequest`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct BanMemberRequest {
@@ -260,6 +350,21 @@ impl RestClient {
         serde_json::from_value(val).map_err(|err| RestError::Decode(err.to_string()))
     }
 
+    /// `POST /guilds/{guild_id}/members-search` (needs MANAGE_GUILD, MANAGE_ROLES, MANAGE_NICKNAMES,
+    /// BAN_MEMBERS, MODERATE_MEMBERS or KICK_MEMBERS).
+    pub async fn search_guild_members(
+        &self,
+        guild_id: &str,
+        req: &GuildMemberSearchRequest,
+    ) -> Result<GuildMemberSearchResponse, RestError> {
+        check_snowflake(guild_id, "guild_id")?;
+        validate_member_search_request(req)?;
+        let body = serde_json::to_value(req).map_err(|err| RestError::Decode(err.to_string()))?;
+        let path = format!("/guilds/{guild_id}/members-search");
+        let val = self.request(Method::POST, &path, &[], Some(&body), Auth::Required).await?;
+        serde_json::from_value(val).map_err(|err| RestError::Decode(err.to_string()))
+    }
+
     /// `PATCH /guilds/{guild_id}/members/{user_id}` → updated `GuildMemberResponse`.
     pub async fn update_guild_member(
         &self,
@@ -322,6 +427,46 @@ fn normalized_member_patch_json(patch: &GuildMemberPatch) -> Result<Value, RestE
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn member_search_body_validation_and_response_decode() {
+        let req = GuildMemberSearchRequest {
+            query: Some("ann".into()),
+            limit: 10,
+            offset: 20,
+            role_ids: vec!["5".into()],
+            sort_by: Some("joinedAt"),
+            sort_order: Some("desc"),
+        };
+        assert!(validate_member_search_request(&req).is_ok());
+        assert_eq!(
+            serde_json::to_value(&req).unwrap(),
+            json!({ "query": "ann", "limit": 10, "offset": 20, "role_ids": ["5"], "sort_by": "joinedAt", "sort_order": "desc" })
+        );
+        assert_eq!(
+            serde_json::to_value(GuildMemberSearchRequest::default()).unwrap(),
+            json!({ "limit": 25, "offset": 0 })
+        );
+        let too_many = GuildMemberSearchRequest { limit: 101, ..Default::default() };
+        assert!(matches!(validate_member_search_request(&too_many), Err(RestError::InvalidArgument("limit"))));
+        let long = GuildMemberSearchRequest { query: Some("a".repeat(101)), ..Default::default() };
+        assert!(matches!(validate_member_search_request(&long), Err(RestError::InvalidArgument("query"))));
+        let bad_role = GuildMemberSearchRequest { role_ids: vec!["x".into()], ..Default::default() };
+        assert!(matches!(validate_member_search_request(&bad_role), Err(RestError::InvalidArgument("role_ids"))));
+
+        let resp: GuildMemberSearchResponse = serde_json::from_value(json!({
+            "guild_id": "1", "page_result_count": 1, "total_result_count": 7, "indexing": false,
+            "members": [{
+                "id": "1:2", "guild_id": "1", "user_id": "2", "username": "ann", "discriminator": "0001",
+                "global_name": "Ann G", "nickname": null, "role_ids": ["5"], "joined_at": 1_700_000_000,
+                "is_bot": false, "supplemental": { "join_source_type": null, "source_invite_code": null, "inviter_id": null }
+            }]
+        }))
+        .unwrap();
+        assert_eq!(resp.total_result_count, 7);
+        assert_eq!(resp.members[0].display_name(), "Ann G");
+        assert_eq!(resp.members[0].role_ids, vec!["5".to_owned()]);
+    }
 
     #[test]
     fn validates_ban_reason_nickname_and_timeout_bounds() {

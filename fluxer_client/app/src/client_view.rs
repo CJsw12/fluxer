@@ -773,6 +773,7 @@ impl ClientView {
                 | Overlay::EditChannel(_)
                 | Overlay::MemberModeration(_)
                 | Overlay::GuildBans(_)
+                | Overlay::GuildMembers(_)
                 | Overlay::Access(_)
                 | Overlay::ForwardMessage(_)
                 | Overlay::CreateThread(_)
@@ -1202,7 +1203,7 @@ mod probe_app;
 mod render;
 mod resize;
 mod unread;
-mod voice;
+pub(crate) mod voice;
 
 impl Drop for ClientView {
     fn drop(&mut self) {

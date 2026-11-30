@@ -112,6 +112,8 @@ pub struct ChannelItem {
     pub is_group_dm: bool,
     /// Peer presence for a 1:1 DM, or the highest visible presence in a group DM.
     pub dm_status: Option<Status>,
+    /// Voice participant cap; 0 = unlimited.
+    pub user_limit: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -441,6 +443,7 @@ fn channel_item(
         dm_avatar_url,
         is_group_dm: channel.kind == ChannelKind::GroupDm,
         dm_status,
+        user_limit: channel.user_limit.unwrap_or(0),
     }
 }
 

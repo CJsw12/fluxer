@@ -33,11 +33,13 @@ pub use connections::{
 pub use channels::{
     CreateGuildChannelRequest, GroupDmPatch, GuildChannelPatch, MAX_CHANNEL_NAME_UTF16,
     MAX_CHANNEL_RATE_LIMIT_PER_USER, MAX_CHANNEL_TOPIC_UTF16, MAX_GROUP_DM_OTHER_RECIPIENTS,
-    VOICE_CHANNEL_BITRATE_DEFAULT, VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, validate_create_guild_channel,
+    VOICE_CHANNEL_BITRATE_DEFAULT, VOICE_CHANNEL_BITRATE_MAX, VOICE_CHANNEL_BITRATE_MIN,
+    VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, VOICE_CHANNEL_USER_LIMIT_MAX, validate_create_guild_channel,
     validate_guild_channel_patch,
 };
 pub use guilds::{
-    BanMemberRequest, GuildBanEntry, GuildMemberPatch, MAX_AUDIT_LOG_REASON_UTF16, MAX_BAN_DELETE_MESSAGE_SECONDS,
+    BanMemberRequest, GuildBanEntry, GuildMemberPatch, GuildMemberSearchHit, GuildMemberSearchRequest,
+    GuildMemberSearchResponse, MAX_MEMBER_SEARCH_LIMIT, MAX_MEMBER_SEARCH_ROLES, validate_member_search_request, MAX_AUDIT_LOG_REASON_UTF16, MAX_BAN_DELETE_MESSAGE_SECONDS,
     MAX_MEMBER_BIO_UTF16, MAX_MEMBER_PRONOUNS_UTF16, MAX_NICKNAME_UTF16, MAX_TEMP_BAN_DURATION_SECONDS,
     MAX_TIMEOUT_DURATION_SECONDS, MIN_TEMP_BAN_DURATION_SECONDS, MemberQuery, normalize_audit_log_reason,
     validate_audit_log_reason, validate_ban_request, validate_member_patch,

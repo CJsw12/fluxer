@@ -464,6 +464,8 @@ async fn guild_channel_crud_routes() {
                 nsfw: None,
                 nsfw_override: Some(Some(false)),
                 rate_limit_per_user: Some(15),
+                bitrate: None,
+                user_limit: None,
             },
         )
         .await

@@ -767,3 +767,107 @@ fn profile_popout_add_role_button_needs_a_toggleable_role(cx: &mut TestAppContex
         assert!(vcx.debug_bounds("profile-add-role-btn").is_none());
     }
 }
+
+fn search_hit(id: u64, username: &str, nick: Option<&str>) -> fluxer_client_core::rest::GuildMemberSearchHit {
+    fluxer_client_core::rest::GuildMemberSearchHit {
+        user_id: id.to_string(),
+        username: username.into(),
+        discriminator: None,
+        global_name: None,
+        nickname: nick.map(str::to_owned),
+        role_ids: vec![ROLE_LOW.0.to_string()],
+        joined_at: Some(1_700_000_000.0),
+        is_bot: false,
+    }
+}
+
+#[gpui_kit::test]
+fn guild_members_search_sends_query_role_filter_pages_and_drops_stale_results(cx: &mut TestAppContext) {
+    use fluxer_client_core::rest::{GuildMemberSearchRequest, GuildMemberSearchResponse};
+    let (_rt, backend, view, cx) = open_guild(cx, OWNER, vec![ROLE_MOD_HIGH]);
+    cx.update(|window, app| view.update(app, |v, cx| v.open_guild_members(window, cx)));
+    cx.run_until_parked();
+    draw(cx);
+    let request = |query: Option<&str>, offset: u32, roles: &[Snowflake]| ModerationCall::SearchMembers {
+        guild_id: GUILD,
+        request: GuildMemberSearchRequest {
+            query: query.map(str::to_owned),
+            limit: 25,
+            offset,
+            role_ids: roles.iter().map(ToString::to_string).collect(),
+            sort_by: Some("joinedAt"),
+            sort_order: Some("desc"),
+        },
+    };
+    assert_eq!(*lock_sent(&backend.sent_moderation), vec![request(None, 0, &[])]);
+    let first_seq = view.read_with(cx, |v, _| match &v.overlay {
+        Overlay::GuildMembers(m) => m.seq,
+        _ => panic!("expected GuildMembers"),
+    });
+
+    // A query plus a role filter produce one new request; the earlier response is now stale.
+    cx.update(|window, app| {
+        view.update(app, |v, cx| {
+            if let Overlay::GuildMembers(m) = &v.overlay {
+                m.search_input.update(cx, |s, cx| s.set_value("  ann  ", window, cx));
+            }
+            v.toggle_member_role_filter(ROLE_LOW, cx);
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        lock_sent(&backend.sent_moderation).last().cloned(),
+        Some(request(Some("ann"), 0, &[ROLE_LOW]))
+    );
+    view.update(cx, |v, cx| {
+        v.finish_member_search(
+            first_seq,
+            GUILD,
+            Ok(GuildMemberSearchResponse { members: vec![search_hit(7, "stale", None)], total_result_count: 1, indexing: false }),
+            cx,
+        );
+    });
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::GuildMembers(m) if m.members.is_empty() && m.loading)));
+
+    let seq = view.read_with(cx, |v, _| match &v.overlay {
+        Overlay::GuildMembers(m) => m.seq,
+        _ => panic!("expected GuildMembers"),
+    });
+    view.update(cx, |v, cx| {
+        v.finish_member_search(
+            seq,
+            GUILD,
+            Ok(GuildMemberSearchResponse {
+                members: vec![search_hit(8, "ann", Some("Annie")), search_hit(9, "anna", None)],
+                total_result_count: 60,
+                indexing: false,
+            }),
+            cx,
+        );
+    });
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| matches!(
+        &v.overlay,
+        Overlay::GuildMembers(m) if m.members.len() == 2 && m.total == 60 && !m.loading
+    )));
+    assert!(cx.debug_bounds("guild-member-row-8").is_some());
+
+    // Next page keeps the query and role filter and advances the offset by one page.
+    view.update(cx, |v, cx| v.member_search_page(true, cx));
+    assert_eq!(
+        lock_sent(&backend.sent_moderation).last().cloned(),
+        Some(request(Some("ann"), 25, &[ROLE_LOW]))
+    );
+    // Removing the role filter returns to the first page without the role.
+    view.update(cx, |v, cx| v.toggle_member_role_filter(ROLE_LOW, cx));
+    assert_eq!(lock_sent(&backend.sent_moderation).last().cloned(), Some(request(Some("ann"), 0, &[])));
+}
+
+#[gpui_kit::test]
+fn guild_members_search_requires_a_member_management_permission(cx: &mut TestAppContext) {
+    let (_rt, backend, view, cx) = open_guild(cx, OWNER, vec![ROLE_LOW]);
+    cx.update(|window, app| view.update(app, |v, cx| v.open_guild_members(window, cx)));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+    assert!(lock_sent(&backend.sent_moderation).is_empty());
+}

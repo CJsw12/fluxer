@@ -82,6 +82,14 @@ impl ClientView {
                     cx.notify();
                     return;
                 }
+                let me = state.current_user_id();
+                if voice_channel_full(ch.user_limit.unwrap_or(0), &self.voice.members_in_channel(channel_id), me) {
+                    self.error = Some(
+                        l10n::tr("Voice channel full: this voice channel is at its user limit.").into(),
+                    );
+                    cx.notify();
+                    return;
+                }
             }
             ch.guild_id
         };
@@ -545,4 +553,14 @@ impl ClientView {
             .or_else(|| state.current_user.as_ref().filter(|u| u.id == user_id))?;
         crate::view_model::avatar_url(media, user).map(Into::into)
     }
+}
+
+/// `useVoiceJoinEligibility`: with a user limit set, a channel already holding that many
+/// other connections (the joiner's own excluded) cannot be joined.
+pub(crate) fn voice_channel_full(
+    user_limit: u32,
+    members: &[crate::backend::voice::ChannelVoiceMember],
+    me: Option<Snowflake>,
+) -> bool {
+    user_limit > 0 && members.iter().filter(|m| Some(m.user_id) != me).count() >= user_limit as usize
 }

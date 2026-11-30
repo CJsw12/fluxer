@@ -25,6 +25,11 @@ pub const MAX_CHANNEL_TOPIC_UTF16: usize = 1024;
 pub const MAX_CHANNEL_RATE_LIMIT_PER_USER: u32 = 21_600;
 /// `VOICE_CHANNEL_BITRATE_DEFAULT` (`LimitConstants.ts:11`).
 pub const VOICE_CHANNEL_BITRATE_DEFAULT: u32 = 64_000;
+/// `VOICE_CHANNEL_BITRATE_MIN` / `VOICE_CHANNEL_BITRATE_MAX` (`LimitConstants.ts:10,16`).
+pub const VOICE_CHANNEL_BITRATE_MIN: u32 = 8_000;
+pub const VOICE_CHANNEL_BITRATE_MAX: u32 = 384_000;
+/// `VOICE_CHANNEL_USER_LIMIT_MAX` (`LimitConstants.ts:18`).
+pub const VOICE_CHANNEL_USER_LIMIT_MAX: u32 = 99;
 /// `VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT` (`LimitConstants.ts:20`).
 pub const VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT: u32 = 5;
 
@@ -71,6 +76,12 @@ pub struct GuildChannelPatch {
     pub nsfw_override: Option<Option<bool>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate_limit_per_user: Option<u32>,
+    /// Voice only, bps (`VOICE_CHANNEL_BITRATE_MIN..=MAX`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bitrate: Option<u32>,
+    /// Voice only, 0 = unlimited (`0..=VOICE_CHANNEL_USER_LIMIT_MAX`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_limit: Option<u32>,
 }
 
 impl GuildChannelPatch {
@@ -82,6 +93,8 @@ impl GuildChannelPatch {
             && self.nsfw.is_none()
             && self.nsfw_override.is_none()
             && self.rate_limit_per_user.is_none()
+            && self.bitrate.is_none()
+            && self.user_limit.is_none()
     }
 }
 
@@ -143,6 +156,16 @@ pub fn validate_guild_channel_patch(patch: &GuildChannelPatch) -> Result<(), Res
         && slowmode > MAX_CHANNEL_RATE_LIMIT_PER_USER
     {
         return Err(RestError::InvalidArgument("rate_limit_per_user"));
+    }
+    if let Some(bitrate) = patch.bitrate
+        && !(VOICE_CHANNEL_BITRATE_MIN..=VOICE_CHANNEL_BITRATE_MAX).contains(&bitrate)
+    {
+        return Err(RestError::InvalidArgument("bitrate"));
+    }
+    if let Some(limit) = patch.user_limit
+        && limit > VOICE_CHANNEL_USER_LIMIT_MAX
+    {
+        return Err(RestError::InvalidArgument("user_limit"));
     }
     Ok(())
 }

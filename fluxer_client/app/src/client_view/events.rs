@@ -334,6 +334,9 @@ impl ClientView {
                         }
                     }
                 }
+                UiEvent::GuildMembersSearched { seq, guild_id, result } => {
+                    self.finish_member_search(seq, guild_id, result, cx);
+                }
                 UiEvent::GuildBansLoaded { seq, guild_id, result } => {
                     let Overlay::GuildBans(modal) = &mut self.overlay else {
                         continue;
@@ -859,6 +862,11 @@ impl ClientView {
                     self.place != Place::Guild(m.guild_id)
                         || !state.guilds.contains_key(&m.guild_id)
                         || !state.can_ban_members(m.guild_id)
+                }
+                Overlay::GuildMembers(m) => {
+                    self.place != Place::Guild(m.guild_id)
+                        || !state.guilds.contains_key(&m.guild_id)
+                        || !ui::guild_members_modal::can_search_members(&state, m.guild_id)
                 }
                 Overlay::Access(m) => !m.allowed(self.place, &state),
                 Overlay::InviteMembers(m) => !state.guilds.contains_key(&m.guild_id),

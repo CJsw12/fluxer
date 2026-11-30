@@ -51,6 +51,17 @@
     },
     "core17": {
       "note": "프라이빗 채널 생성, 역할 색상 편집, Windows의 로그인 시 트레이 시작과 최소화 동작을 연결했다. channel-create·tray 시나리오와 빠른 게이트를 통과했다."
+    },
+    "core18": {
+      "commit": "c9b1b3972",
+      "note": "초대 수신자 목록을 고치고 참가자별 재생 설정을 저장하며, 수동 음성 감지 임계값 슬라이더를 자동 감도가 꺼졌을 때만 보이게 했다."
+    },
+    "core19": {
+      "commit": "c4b5bca57",
+      "note": "멤버 우클릭 메뉴의 Roles 하위 메뉴와 프로필 팝아웃 + 버튼 뒤 역할 체크리스트로 멤버 역할 추가·제거를 연결하고(MANAGE_ROLES·역할 계층 게이트), 창 크기·위치·최대화 기억과 트레이 아이콘 모양 설정을 적용했다."
+    },
+    "core20": {
+      "note": "음성 채널 편집에 비트레이트·인원 제한을 추가하고 가득 찬 채널 참가를 막으며 사이드바에 현재/한도를 표시한다. 서버 설정 Members 화면에서 members-search 검색(이름·역할 필터·페이지)을 지원한다. 클립보드 이미지 붙여넣기는 실기 Ctrl+V로 첨부 대기열·전송까지 확인했고 이름을 붙여넣기마다 1부터 매긴다."
     }
   },
   "areas": [
@@ -355,7 +366,7 @@
           "name": "클립보드·드래그 업로드",
           "status": "done",
           "verified": true,
-          "note": "시나리오 paste(클립보드 이미지)와 drag-upload(gpui FileDrop 이벤트 주입, 탐색기 OLE 원본은 미재현)로 확인했다."
+          "note": "시나리오 paste(클립보드 이미지)와 drag-upload(gpui FileDrop 이벤트 주입, 탐색기 OLE 원본은 미재현)로 확인했다. core20: Ctrl+V 이미지 붙여넣기(CF_DIB→PNG)로 대기열 표시와 전송을 다시 확인했고 이름을 붙여넣기마다 1부터 매긴다. 공식 앱(tester2) 수신은 CDP 인증 미관측으로 확인하지 못했다."
         }
       ]
     },
@@ -501,19 +512,19 @@
           "name": "채널 생성·편집",
           "status": "done",
           "verified": true,
-          "note": "시나리오 danger-confirm: 채널 설정의 삭제 확인 모달을 Escape로 취소한 뒤 REST 채널 정보가 그대로임을 확인했다. core17: 생성 POST에 @everyone의 보기 거부와 허용 역할·멤버를 함께 보낸다. 공식 앱에서 tester2에 허용한 채널만 보이는 것을 확인했다."
+          "note": "시나리오 danger-confirm: 채널 설정의 삭제 확인 모달을 Escape로 취소한 뒤 REST 채널 정보가 그대로임을 확인했다. core17: 생성 POST에 @everyone의 보기 거부와 허용 역할·멤버를 함께 보낸다. 공식 앱에서 tester2에 허용한 채널만 보이는 것을 확인했다. core20: 음성 채널 편집에 비트레이트(8kbps~길드 상한)·인원 제한(0~99) 칩을 추가했다. user_limit=1로 저장한 뒤 tester2가 입장한 상태에서 Rust 참가가 'Voice channel full'로 막히고 사이드바에 01/01이 표시되는 것을 실기로 확인하고 원복했다. 슬라이더 대신 칩이며 연결 수 제한은 미구현이다."
         },
         {
           "name": "역할·권한 편집",
           "status": "implemented",
           "verified": true,
-          "note": "시나리오 default-role-edit: @everyone의 Change nickname 권한을 저장하고 REST PATCH로 원복했다. core5 role-edit는 시험 역할 scn-role의 생성·저장·원복을 검증했다. core17: 색 프리셋, 사용자 지정 HEX, 0으로 초기화가 서버에 반영되고 tester1의 멤버 이름에 같은 색이 두 앱에서 표시되는 것을 확인했다. Rust UI에서 멤버에게 역할을 할당하는 기능은 남아 있다."
+          "note": "시나리오 default-role-edit: @everyone의 Change nickname 권한을 저장하고 REST PATCH로 원복했다. core5 role-edit는 시험 역할 scn-role의 생성·저장·원복을 검증했다. core17: 색 프리셋, 사용자 지정 HEX, 0으로 초기화가 서버에 반영되고 tester1의 멤버 이름에 같은 색이 두 앱에서 표시되는 것을 확인했다. core19: 멤버 메뉴·프로필 팝아웃에서 역할을 추가·제거하는 UI를 연결했다(실기 미확인)."
         },
         {
           "name": "멤버 관리(킥·밴)",
           "status": "implemented",
           "verified": true,
-          "note": "시나리오 danger-confirm: 킥과 밴 확인창을 각각 Escape로 취소한 뒤 REST 멤버 정보와 밴 목록이 그대로임을 확인했다."
+          "note": "시나리오 danger-confirm: 킥과 밴 확인창을 각각 Escape로 취소한 뒤 REST 멤버 정보와 밴 목록이 그대로임을 확인했다. core20: 서버 설정 Members 탭에 POST members-search 검색(이름·역할 필터·페이지)을 추가했다. 시험 서버 색인이 비어 있어 실결과 렌더는 단위 테스트로만 확인했다."
         },
         {
           "name": "채널 음소거",

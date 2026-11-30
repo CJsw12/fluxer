@@ -214,12 +214,25 @@ impl ClientView {
                 let Some(text) = args.get("text").and_then(Value::as_str) else {
                     return json!({"ok": false, "error": "text missing"});
                 };
+                if matches!(field, "user_limit" | "bitrate") && matches!(self.overlay, Overlay::EditChannel(_)) {
+                    // Same handlers as the voice-settings chips of the edit-channel modal (kbps for `bitrate`).
+                    let Ok(n) = text.trim().parse::<u32>() else {
+                        return json!({"ok": false, "error": "number expected"});
+                    };
+                    if field == "user_limit" {
+                        self.set_edit_channel_user_limit(n, cx);
+                    } else {
+                        self.set_edit_channel_bitrate(n, cx);
+                    }
+                    return json!({"ok": true});
+                }
                 let input = match (&self.overlay, field) {
                     (Overlay::CreateChannel(m), "name") => Some(m.name_input.clone()),
                     (Overlay::EditChannel(m), "name") => Some(m.name_input.clone()),
                     (Overlay::EditChannel(m), "topic") => m.topic_input.clone(),
                     (Overlay::Access(m), "name") => Some(m.name_input()),
                     (Overlay::Access(m), "color") => Some(m.color_input()),
+                    (Overlay::GuildMembers(m), "search") => Some(m.search_input.clone()),
                     _ => None,
                 };
                 let Some(input) = input else {
@@ -736,6 +749,7 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::EditChannel(_) => "EditChannel",
         O::MemberModeration(_) => "MemberModeration",
         O::GuildBans(_) => "GuildBans",
+        O::GuildMembers(_) => "GuildMembers",
         O::Access(_) => "Access",
         O::ForwardMessage(_) => "ForwardMessage",
         O::CreateThread(_) => "CreateThread",

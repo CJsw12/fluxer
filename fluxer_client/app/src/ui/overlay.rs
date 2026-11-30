@@ -57,6 +57,7 @@ pub enum Overlay {
     EditChannel(EditChannelModal),
     MemberModeration(MemberModerationModal),
     GuildBans(GuildBansModal),
+    GuildMembers(crate::ui::guild_members_modal::GuildMembersModal),
     Access(AccessModal),
     ForwardMessage(ForwardMessageModal),
     CreateThread(CreateThreadModal),

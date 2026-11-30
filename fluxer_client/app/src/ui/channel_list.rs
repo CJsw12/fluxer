@@ -1002,8 +1002,13 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, cx: &mut Co
     } else {
         Vec::new()
     };
-    if is_voice && !voice_members.is_empty() {
-        let count_label = format!("{}", voice_members.len());
+    if is_voice && (!voice_members.is_empty() || c.user_limit > 0) {
+        // Official `VoiceChannelUserCount`: `current/limit` as two-digit numbers once a limit is set.
+        let count_label = if c.user_limit > 0 {
+            format!("{:02}/{:02}", voice_members.len(), c.user_limit)
+        } else {
+            format!("{}", voice_members.len())
+        };
         let hover_affordances_active = can_edit_row || invite_guild.is_some() || row_permissions.is_some();
         row = row.child(
             div()

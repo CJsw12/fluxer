@@ -707,6 +707,8 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
         Scope::Guild(_) => false,
     };
     let can_view_bans = matches!(modal.scope, Scope::Guild(_)) && state.can_ban_members(guild);
+    let can_view_members = matches!(modal.scope, Scope::Guild(_))
+        && crate::ui::guild_members_modal::can_search_members(&state, guild);
     let sidebar_list: AnyElement = if allowed {
         match modal.scope {
             Scope::Guild(_) => role_rows(&state, guild, selected_role, busy, cx).into_any_element(),
@@ -1035,6 +1037,7 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
                     .child(Icon::new(AppIcon::SlidersHorizontal).small())
                     .child(div().text_sm().truncate().child(l10n::tr("Roles"))),
             )
+            .when(can_view_members, |d| d.child(crate::ui::guild_members_modal::members_tab(theme, cx)))
             .when(can_view_bans, |d| {
                 d.child(
                     div()

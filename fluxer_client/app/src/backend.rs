@@ -84,6 +84,12 @@ pub enum UiEvent {
     AccessChanged { seq: u64, error: Option<String> },
     /// Kick / ban / timeout / nickname update finished for a guild member.
     MemberModerated { seq: u64, guild_id: Snowflake, user_id: Snowflake, error: Option<String> },
+    /// `POST /guilds/{guild_id}/members-search` finished.
+    GuildMembersSearched {
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<fluxer_client_core::rest::GuildMemberSearchResponse, String>,
+    },
     /// `GET /guilds/{guild_id}/bans` finished.
     GuildBansLoaded { seq: u64, guild_id: Snowflake, result: Result<Vec<GuildBanEntry>, String> },
     /// `DELETE /guilds/{guild_id}/bans/{user_id}` finished.

@@ -54,7 +54,7 @@ pub use messages::{
 };
 pub use model::{
     Channel, ChannelKind, Guild, Member, Message, MessageState, PermissionOverwrite, ReadState, Role, User,
-    parse_timestamp_ms,
+    VOICE_BITRATE_MAX_STANDARD, parse_timestamp_ms,
 };
 pub use notify::{NotificationKind, effective_notification_level, should_notify};
 pub use visibility::{user_can_view_channel, user_channel_permissions};

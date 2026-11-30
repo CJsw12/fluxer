@@ -487,6 +487,7 @@ mod tests {
             large_feature: false,
             member_dms_disabled: false,
             invites_disabled: false,
+            max_voice_bitrate: fluxer_client_core::state::VOICE_BITRATE_MAX_STANDARD,
         }
     }
 

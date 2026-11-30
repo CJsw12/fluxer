@@ -16,6 +16,7 @@ pub mod explore;
 pub mod forward_modal;
 pub mod friends;
 pub mod group_dm;
+pub mod guild_members_modal;
 pub mod guild_modal;
 pub mod guild_settings_modals;
 pub mod guild_rail;

@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use fluxer_client_core::rest::{
     CreateGuildChannelRequest, GuildChannelPatch, MAX_CHANNEL_NAME_UTF16, MAX_CHANNEL_TOPIC_UTF16, RestError,
     VOICE_CHANNEL_BITRATE_DEFAULT, VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, validate_create_guild_channel,
-    validate_guild_channel_patch,
+    VOICE_CHANNEL_USER_LIMIT_MAX, validate_guild_channel_patch,
 };
+use fluxer_client_core::state::VOICE_BITRATE_MAX_STANDARD;
 use fluxer_client_core::state::{ChannelKind, ClientState, PermissionOverwrite, Snowflake, bits};
 use crate::icons::AppIcon;
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
@@ -97,6 +98,12 @@ pub struct EditChannelModal {
     pub original_parent_id: Option<Snowflake>,
     pub original_nsfw: bool,
     pub original_slowmode: u32,
+    /// Voice channels only: bitrate in kbps and participant cap (0 = no limit).
+    pub original_bitrate_kbps: u32,
+    pub original_user_limit: u32,
+    pub max_bitrate_kbps: u32,
+    pub bitrate_kbps: u32,
+    pub user_limit: u32,
     pub can_manage_root: bool,
     pub can_manage_permissions: bool,
     pub can_change_parent: bool,
@@ -169,6 +176,10 @@ impl EditChannelModal {
         };
         let nsfw_override =
             (!self.original_kind.is_category() && self.nsfw != self.original_nsfw).then_some(Some(self.nsfw));
+        let is_voice = self.original_kind == ChannelKind::GuildVoice;
+        let bitrate_patch = (is_voice && self.bitrate_kbps != self.original_bitrate_kbps)
+            .then(|| self.bitrate_kbps.min(self.max_bitrate_kbps) * 1000);
+        let user_limit_patch = (is_voice && self.user_limit != self.original_user_limit).then_some(self.user_limit);
         let slowmode_patch = (matches!(
             self.original_kind,
             ChannelKind::GuildText | ChannelKind::GuildAnnouncement
@@ -182,6 +193,8 @@ impl EditChannelModal {
             nsfw: None,
             nsfw_override,
             rate_limit_per_user: slowmode_patch,
+            bitrate: bitrate_patch,
+            user_limit: user_limit_patch,
         }
     }
 }
@@ -455,7 +468,19 @@ impl ClientView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (guild_id, kind, name, topic, parent_id, nsfw, slowmode, can_manage_root, can_manage_permissions, categories) = {
+        let (
+            guild_id,
+            kind,
+            name,
+            topic,
+            parent_id,
+            nsfw,
+            slowmode,
+            (bitrate_kbps, user_limit, max_bitrate_kbps),
+            can_manage_root,
+            can_manage_permissions,
+            categories,
+        ) = {
             let state = self.backend.state();
             let Some(ch) = state.channels.get(&channel_id) else { return };
             let Some(guild_id) = ch.guild_id else { return };
@@ -473,6 +498,11 @@ impl ClientView {
                 ch.parent_id,
                 ch.nsfw,
                 ch.rate_limit_per_user.unwrap_or(0),
+                (
+                    ch.bitrate.unwrap_or(VOICE_CHANNEL_BITRATE_DEFAULT) / 1000,
+                    ch.user_limit.unwrap_or(0),
+                    state.guilds.get(&guild_id).map_or(VOICE_BITRATE_MAX_STANDARD, |g| g.max_voice_bitrate) / 1000,
+                ),
                 can_manage_root,
                 can_manage_permissions,
                 categories,
@@ -560,6 +590,11 @@ impl ClientView {
             original_parent_id: parent_id,
             original_nsfw: nsfw,
             original_slowmode: slowmode,
+            original_bitrate_kbps: bitrate_kbps,
+            original_user_limit: user_limit,
+            max_bitrate_kbps,
+            bitrate_kbps,
+            user_limit,
             can_manage_root,
             can_manage_permissions,
             can_change_parent,
@@ -611,6 +646,26 @@ impl ClientView {
             return;
         }
         modal.slowmode = secs;
+        modal.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn set_edit_channel_bitrate(&mut self, kbps: u32, cx: &mut Context<Self>) {
+        let Overlay::EditChannel(modal) = &mut self.overlay else { return };
+        if modal.submitting || modal.original_kind != ChannelKind::GuildVoice {
+            return;
+        }
+        modal.bitrate_kbps = kbps.clamp(8, modal.max_bitrate_kbps);
+        modal.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn set_edit_channel_user_limit(&mut self, limit: u32, cx: &mut Context<Self>) {
+        let Overlay::EditChannel(modal) = &mut self.overlay else { return };
+        if modal.submitting || modal.original_kind != ChannelKind::GuildVoice {
+            return;
+        }
+        modal.user_limit = limit.min(VOICE_CHANNEL_USER_LIMIT_MAX);
         modal.error = None;
         cx.notify();
     }
@@ -1097,6 +1152,46 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
         div().flex().flex_col().gap_1().child(section_label(l10n::tr("Slowmode"), theme)).child(row)
     });
 
+    let is_voice_channel = modal.original_kind == ChannelKind::GuildVoice;
+    let bitrate_section = is_voice_channel.then(|| {
+        let max = modal.max_bitrate_kbps;
+        let mut marks: Vec<u32> = [8u32, 64, 128, 256].into_iter().filter(|m| *m < max).collect();
+        marks.push(max);
+        let mut row = div().flex().flex_row().flex_wrap().gap_1();
+        for kbps in marks {
+            let sel = format!("edit-channel-bitrate-{kbps}");
+            row = row.child(
+                div().debug_selector(move || sel.clone()).child(
+                    Button::new(("edit-channel-bitrate", u64::from(kbps)))
+                        .ghost()
+                        .small()
+                        .selected(modal.bitrate_kbps == kbps)
+                        .label(format!("{kbps} kbps"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_edit_channel_bitrate(kbps, cx))),
+                ),
+            );
+        }
+        div().flex().flex_col().gap_1().child(section_label(l10n::tr("Bitrate"), theme)).child(row)
+    });
+    let user_limit_section = is_voice_channel.then(|| {
+        let mut row = div().flex().flex_row().flex_wrap().gap_1();
+        for limit in [0u32, 1, 2, 5, 10, 25, 50, 99] {
+            let sel = format!("edit-channel-user-limit-{limit}");
+            let label = if limit == 0 { l10n::tr("∞ No limit").to_string() } else { limit.to_string() };
+            row = row.child(
+                div().debug_selector(move || sel.clone()).child(
+                    Button::new(("edit-channel-user-limit", u64::from(limit)))
+                        .ghost()
+                        .small()
+                        .selected(modal.user_limit == limit)
+                        .label(label)
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_edit_channel_user_limit(limit, cx))),
+                ),
+            );
+        }
+        div().flex().flex_col().gap_1().child(section_label(l10n::tr("User limit"), theme)).child(row)
+    });
+
     let parent_section = if modal.can_change_parent {
         let mut row = div().flex().flex_row().flex_wrap().gap_1();
         if modal.can_manage_root || modal.original_parent_id.is_none() {
@@ -1358,7 +1453,10 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
             d.child(div().h(px(1.)).bg(theme.border)).child(sec)
         });
 
-    let has_options = announcement_section.is_some() || slowmode_section.is_some() || nsfw_section.is_some();
+    let has_options = announcement_section.is_some()
+        || slowmode_section.is_some()
+        || bitrate_section.is_some()
+        || nsfw_section.is_some();
     let options_card = has_options.then(|| {
         let mut card = div()
             .p_4()
@@ -1375,6 +1473,13 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
             card = card.child(sec);
         }
         if let Some(sec) = slowmode_section {
+            if !first {
+                card = card.child(div().h(px(1.)).bg(theme.border));
+            }
+            first = false;
+            card = card.child(sec);
+        }
+        for sec in [bitrate_section, user_limit_section].into_iter().flatten() {
             if !first {
                 card = card.child(div().h(px(1.)).bg(theme.border));
             }

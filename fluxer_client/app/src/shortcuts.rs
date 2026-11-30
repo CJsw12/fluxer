@@ -129,6 +129,7 @@ const IN_CREATE_CHANNEL_INPUT: &str = "CreateChannelModal > Input";
 const IN_EDIT_CHANNEL_INPUT: &str = "EditChannelModal > Input";
 const IN_MODERATION_INPUT: &str = "MemberModerationModal > Input";
 const IN_BANS_INPUT: &str = "GuildBansModal > Input";
+const IN_MEMBERS_INPUT: &str = "GuildMembersModal > Input";
 const IN_ACCESS_INPUT: &str = "AccessEditor > Input";
 const IN_FORWARD_INPUT: &str = "ForwardMessageModal > Input";
 const IN_CREATE_THREAD_INPUT: &str = "CreateThreadModal > Input";
@@ -143,6 +144,7 @@ const MODAL_CONTEXTS: &[&str] = &[
     channel_modal::EDIT_CONTEXT,
     moderation_modal::ACTION_CONTEXT,
     moderation_modal::BANS_CONTEXT,
+    crate::ui::guild_members_modal::MEMBERS_CONTEXT,
     access::CONTEXT,
     forward_modal::CONTEXT,
     create_thread_modal::CONTEXT,
@@ -221,6 +223,8 @@ fn bindings() -> Vec<KeyBinding> {
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(IN_MODERATION_INPUT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(moderation_modal::BANS_CONTEXT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(IN_BANS_INPUT)));
+    out.push(KeyBinding::new("ctrl-k", NoAction, Some(crate::ui::guild_members_modal::MEMBERS_CONTEXT)));
+    out.push(KeyBinding::new("ctrl-k", NoAction, Some(IN_MEMBERS_INPUT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(access::CONTEXT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(IN_ACCESS_INPUT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(forward_modal::CONTEXT)));
@@ -1514,7 +1518,7 @@ mod tests {
             let key = (format!("{:?}", b.keystrokes()), b.predicate().map(|p| p.to_string()));
             assert!(seen.insert(key.clone()), "{key:?} bound twice");
         }
-        assert_eq!(seen.len(), 1401);
+        assert_eq!(seen.len(), 1475);
     }
 
     #[test]

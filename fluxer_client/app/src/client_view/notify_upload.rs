@@ -181,6 +181,7 @@ impl ClientView {
         }
         let mut files = Vec::new();
         let mut paths = Vec::new();
+        self.attachments.begin_paste();
         for entry in item.entries() {
             match entry {
                 ClipboardEntry::ExternalPaths(p) => paths.extend(p.paths().iter().cloned()),

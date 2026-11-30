@@ -130,7 +130,13 @@ pub struct Guild {
     /// `INVITES_DISABLED` in `features`.
     #[serde(default)]
     pub invites_disabled: bool,
+    /// Voice channel bitrate ceiling in bps from the `AUDIO_BITRATE_*` features
+    /// (`getMaxVoiceChannelBitrate`, `GuildConstants.ts`).
+    pub max_voice_bitrate: u32,
 }
+
+/// `VOICE_CHANNEL_BITRATE_MAX_STANDARD` (`LimitConstants.ts`).
+pub const VOICE_BITRATE_MAX_STANDARD: u32 = 96_000;
 
 /// `LARGE_GUILD_THRESHOLD` (`GatewayConstants.ts`).
 pub const LARGE_GUILD_THRESHOLD: u64 = 250;
@@ -169,6 +175,15 @@ pub(crate) struct GuildProperties {
 impl GuildProperties {
     pub(crate) fn has_feature(&self, name: &str) -> bool {
         self.features.iter().any(|f| f == name)
+    }
+
+    /// `getMaxVoiceChannelBitrate`: the highest `AUDIO_BITRATE_*_KBPS` feature wins.
+    pub(crate) fn max_voice_bitrate(&self) -> u32 {
+        [("AUDIO_BITRATE_384_KBPS", 384_000), ("AUDIO_BITRATE_256_KBPS", 256_000), ("AUDIO_BITRATE_128_KBPS", 128_000)]
+            .into_iter()
+            .filter(|(feature, _)| self.has_feature(feature))
+            .map(|(_, bps)| bps)
+            .fold(VOICE_BITRATE_MAX_STANDARD, u32::max)
     }
 
     pub(crate) fn large_feature(&self) -> bool {
@@ -308,6 +323,12 @@ pub struct Channel {
     pub nsfw: bool,
     #[serde(default)]
     pub rate_limit_per_user: Option<u32>,
+    /// Voice channel bitrate in bps (`GUILD_VOICE` only).
+    #[serde(default)]
+    pub bitrate: Option<u32>,
+    /// Voice channel participant cap, 0 = unlimited (`GUILD_VOICE` only).
+    #[serde(default)]
+    pub user_limit: Option<u32>,
 }
 
 /// Guild member (`GuildMemberSchemas.ts`), subset.

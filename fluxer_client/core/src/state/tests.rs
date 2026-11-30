@@ -164,6 +164,7 @@ fn guild(owner: Option<u64>, roles: &[(u64, u64)]) -> Guild {
         large_feature: false,
         member_dms_disabled: false,
         invites_disabled: false,
+        max_voice_bitrate: VOICE_BITRATE_MAX_STANDARD,
         roles: roles
             .iter()
             .map(|&(id, permissions)| {

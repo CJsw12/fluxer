@@ -17,6 +17,7 @@ pub enum ModerationCall {
     Ban { guild_id: Snowflake, user_id: Snowflake, request: BanMemberRequest },
     Unban { guild_id: Snowflake, user_id: Snowflake, reason: Option<String> },
     ListBans { guild_id: Snowflake },
+    SearchMembers { guild_id: Snowflake, request: fluxer_client_core::rest::GuildMemberSearchRequest },
     UpdateMember {
         guild_id: Snowflake,
         user_id: Snowflake,
@@ -159,6 +160,18 @@ impl Backend {
         self.runtime.spawn(async move {
             let result = rest.list_guild_bans(&guild_id.to_string()).await.map_err(|e| e.to_string());
             let _ = events.send(UiEvent::GuildBansLoaded { seq, guild_id, result });
+        });
+    }
+
+    /// `POST /guilds/{guild_id}/members-search`, echoing `seq`.
+    pub fn search_guild_members(&self, seq: u64, guild_id: Snowflake, request: fluxer_client_core::rest::GuildMemberSearchRequest) {
+        #[cfg(test)]
+        lock_sent(&self.sent_moderation).push(ModerationCall::SearchMembers { guild_id, request: request.clone() });
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest.search_guild_members(&guild_id.to_string(), &request).await.map_err(|e| e.to_string());
+            let _ = events.send(UiEvent::GuildMembersSearched { seq, guild_id, result });
         });
     }
 

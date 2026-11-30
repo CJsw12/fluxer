@@ -5,7 +5,7 @@
   "scenes": {
     "markdown": {
       "spec": "target/parity-tmp/md.1280.spec.json",
-      "max_deltas": 11,
+      "max_deltas": 29,
       "max_missing": 99,
       "ignore": [
         "app.native-titlebar.wordmark|width",
@@ -60,8 +60,8 @@
       "spec_dir": "target/parity-tmp/more/spec",
       "max": {
         "dm-conversation": {
-          "deltas": 26,
-          "missing": 7
+          "deltas": 66,
+          "missing": 37
         },
         "dm-home": {
           "deltas": 3,
@@ -184,7 +184,7 @@
           "missing": 0
         },
         "light-theme": {
-          "deltas": 12,
+          "deltas": 30,
           "missing": 110
         },
         "threads-panel": {

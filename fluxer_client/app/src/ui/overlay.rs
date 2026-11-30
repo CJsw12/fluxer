@@ -367,6 +367,10 @@ pub fn settings_modal_with_preview(
                 .flex_col()
                 .gap(px(20.))
                 .flx("app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll-inner")
+                .children(crate::parity_probe::scroll_anchor(
+                    "app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll",
+                    0,
+                ))
                 .child(
                     div()
                         .w_full()

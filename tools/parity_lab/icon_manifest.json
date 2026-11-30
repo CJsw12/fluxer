@@ -3,7 +3,7 @@
   {
    "rust_icon": "Hash",
    "file": "fluxer_client/app/src/ui/access.rs",
-   "line": 867,
+   "line": 872,
    "rust_asset": "fluxer_client/app/assets/icons/hash.svg",
    "kind": "phosphor",
    "phosphor": "bold/hash-bold.svg",
@@ -18,7 +18,7 @@
   {
    "rust_icon": "SlidersHorizontal",
    "file": "fluxer_client/app/src/ui/access.rs",
-   "line": 885,
+   "line": 890,
    "rust_asset": "fluxer_client/app/assets/icons/sliders-horizontal.svg",
    "kind": "phosphor",
    "phosphor": "bold/sliders-horizontal-bold.svg",
@@ -33,7 +33,7 @@
   {
    "rust_icon": "SlidersHorizontal",
    "file": "fluxer_client/app/src/ui/access.rs",
-   "line": 906,
+   "line": 911,
    "rust_asset": "fluxer_client/app/assets/icons/sliders-horizontal.svg",
    "kind": "phosphor",
    "phosphor": "bold/sliders-horizontal-bold.svg",
@@ -48,7 +48,7 @@
   {
    "rust_icon": "Prohibit",
    "file": "fluxer_client/app/src/ui/access.rs",
-   "line": 927,
+   "line": 932,
    "rust_asset": "fluxer_client/app/assets/icons/prohibit.svg",
    "kind": "phosphor",
    "phosphor": "bold/prohibit-bold.svg",
@@ -1952,7 +1952,7 @@
   {
    "rust_icon": "TextChannel",
    "file": "fluxer_client/app/src/ui/message_list.rs",
-   "line": 492,
+   "line": 515,
    "rust_asset": "fluxer_client/app/assets/icons/text-channel.svg",
    "kind": "phosphor",
    "phosphor": null,

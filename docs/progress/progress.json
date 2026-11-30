@@ -107,7 +107,8 @@
         {
           "name": "로그아웃",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "시나리오 logout-modal: 설정 사이드바의 Sign out이 확인 패널(Sign out / Stay signed in)을 열고 Stay signed in으로 닫혀 계정이 유지됨을 확인했다. 실제 로그아웃 실행은 하지 않았다."
         },
         {
           "name": "패스키·보안 키",
@@ -381,12 +382,14 @@
         {
           "name": "라이트 테마",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "시나리오 theme-appearance: Themes 탭에서 Light를 고르면 채팅 화면이 즉시 라이트로 바뀌고 재시작 뒤에도 유지되며 Dark로 복원했다."
         },
         {
           "name": "사용자 설정 모델·REST",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "시나리오 settings-persist: 개인정보의 프로필 공개 범위를 바꾸면 PATCH 응답이 상태에 반영되고 재시작 뒤 READY의 서버 값이 유지되며 원래 값으로 복원했다. 언어는 드롭다운 목록을 IPC로 스크롤할 수 없어 미검증이다."
         },
         {
           "name": "사용자 패널",
@@ -404,7 +407,7 @@
           "name": "글꼴·밀도·확대",
           "status": "done",
           "verified": true,
-          "note": "Gen 22에서 모양 설정의 앱 확대 컨트롤을 눈금이 있는 슬라이더로 바꿨다."
+          "note": "Gen 22에서 모양 설정의 앱 확대 컨트롤을 눈금이 있는 슬라이더로 바꿨다. 시나리오 theme-appearance: 앱 확대 125%가 즉시 반영·재시작 뒤 유지되고 100%로 복원했다(글꼴 크기·밀도 카드는 IPC로 스크롤할 수 없어 미검증)."
         }
       ]
     },
@@ -540,7 +543,8 @@
         {
           "name": "접근성 설정",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "시나리오 accessibility: 모션 섹션의 시스템 동기화를 끄고 애니메이션 줄이기를 켜면 화면에 즉시 반영되고 재시작 뒤에도 유지되며 시스템 동기화로 복원했다. 밑줄·스트라이크·TTS·애니메이션 이모지/GIF 토글 등 나머지 항목은 저장 없이 표시만 한다(TODO backlog)."
         },
         {
           "name": "스크린리더 라벨",

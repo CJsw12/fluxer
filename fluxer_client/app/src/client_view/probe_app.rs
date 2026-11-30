@@ -274,6 +274,20 @@ impl ClientView {
                 })
                 .collect::<serde_json::Map<_, _>>(),
         });
+        // Server-confirmed user settings (READY / PATCH response / gateway merge) for the settings persistence scenarios.
+        let server_settings: Value = {
+            let raw = &state.user_settings.raw;
+            let pick = |key: &str| raw.get(key).cloned().unwrap_or(Value::Null);
+            json!({
+                "theme": state.user_settings.theme,
+                "locale": state.user_settings.locale,
+                "message_display_compact": pick("message_display_compact"),
+                "default_guilds_restricted": pick("default_guilds_restricted"),
+                "bot_default_guilds_restricted": pick("bot_default_guilds_restricted"),
+                "friend_source_flags": pick("friend_source_flags"),
+                "profile_privacy": pick("profile_privacy"),
+            })
+        };
         let friends: Vec<Value> = state
             .relationships
             .values()
@@ -343,6 +357,7 @@ impl ClientView {
             "search": search_info,
             "window": window_info,
             "presence": presence,
+            "user_settings": server_settings,
             "loading_history": self.loading_history,
             "channel_id": channel.map(|c| c.0.to_string()),
             "connection": format!("{:?}", self.connection),

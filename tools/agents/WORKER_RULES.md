@@ -15,7 +15,7 @@
 
 ## 빌드·실기
 - `cargo check`/`cargo test`는 `fluxer_client/`로 이동해 `-p fluxer_client_app -j 4`로 실행한다(`CARGO_TARGET_DIR=<repo>/target/fc-root`, `jobs=4`). 루트에서 `--manifest-path`로 돌리면 `fluxer_client/.cargo` 설정이 빠져 전체 재빌드·게이트 시간 초과가 난다. 병렬 `swarm`·Codex 서브에이전트는 `check_colors.py`·`check_icons.py`만 돌리고, 배치 워커가 통합 빌드와 테스트를 맡는다.
-- 수정 후 실기 재측정이 필요하면 `python -I tools/parity_lab/cycle.py --skip-tests`로 한다. 클라이언트는 `cycle.py`·`env.py`가 띄우므로 직접 실행 파일을 띄우지 않는다.
+- 수정 후 실기 재측정이 필요하면 `python -I tools/parity_lab/cycle.py --skip-tests`로 한다. 클라이언트는 `cycle.py`·`env.py`가 띄우므로 직접 실행 파일을 띄우지 않는다. 사용자가 같은 PC를 쓰므로 실제 커서를 움직이는 입력(`SetCursorPos`·`mouse_event`, 창 끌기 등)은 쓰지 않고 IPC·probe·소스 계측으로 대체한다.
 - 기존 UI 행 수·칩 인덱스·표시용 콤보(`default_shortcut_rows` 등)는 명시적 요청 없이 바꾸지 않고, 수정으로 대상 장면의 `deltas`/`missing`이 늘면 즉시 원복한다.
 - `flx` 태그·구조를 바꾼 뒤 `verify_all` 전에 `cycle.py --skip-tests` + `spec_delta.py <S.json> --live --scope <flx>`로 해당 장면 deltas가 늘지 않았는지 먼저 확인한다. 늘면 공식 rect·부모 구조·스크롤 위치를 맞추거나 그 묶음만 되돌린다.
 - 실기 테스트 후 반드시 원래 길드 채널·다크 테마·음성 퇴장·마이크 켜짐(`Mute microphone`) 상태로 복원한다. `cycle.py` 재시작 뒤 클라이언트는 Friends 화면이고 길드 딥링크는 `#한국어`로 열리므로, 장면 측정·`spec_gate` 전에 `rust_probe.py inspect`로 확인하며 `#markdown`을 클릭해 선택한다. 아이콘 호출을 추가·이동한 배치는 통합 검증 전에 `check_icons.py --sync`로 manifest를 맞추고 결과를 보고한다.

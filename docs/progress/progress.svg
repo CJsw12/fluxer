@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620" role="img" aria-label="Fluxer Rust 클라이언트 진행 지도">
   <rect width="900" height="620" fill="#0d1117"/>
   <text x="24" y="38" fill="#e6edf3" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="18" font-weight="600">Fluxer Rust 클라이언트 진행 지도</text>
-  <text x="876" y="38" fill="#8b949e" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="12" text-anchor="end">기준일 2026-11-30 · 실기 69 · 구현 0 · 미검증 27 · 부분 1 · 미착수 0</text>
+  <text x="876" y="38" fill="#8b949e" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="12" text-anchor="end">기준일 2026-11-30 · 실기 73 · 구현 0 · 미검증 23 · 부분 1 · 미착수 0</text>
   <line x1="24" y1="54" x2="876" y2="54" stroke="#21262d" stroke-width="1"/>
   <text x="24" y="92.0" fill="#e6edf3" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="13">코어(게이트웨이·상태·REST·세션)</text>
   <rect x="270" y="81.0" width="190" height="10" rx="5" fill="#21262d"/>
-  <rect x="270" y="81.0" width="166.2" height="10" rx="5" fill="#58a6ff"/>
-  <text x="474" y="91.0" fill="#8b949e" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="12" text-anchor="end">88%</text>
+  <rect x="270" y="81.0" width="178.1" height="10" rx="5" fill="#58a6ff"/>
+  <text x="474" y="91.0" fill="#8b949e" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="12" text-anchor="end">94%</text>
   <g><title>게이트웨이 연결·하트비트 : 실기 완료</title><rect x="510" y="81.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>zstd 스트림 수신 : 실기 완료</title><rect x="524" y="81.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>상태 디스패치·모델 확장 : 실기 완료</title><rect x="538" y="81.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
@@ -14,7 +14,7 @@
   <g><title>세션 저장(DPAPI·잠금) : 실기 완료</title><rect x="566" y="81.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>op14 멤버 목록 : 실기 완료</title><rect x="580" y="81.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>op3 프레즌스 갱신 : 미검증</title><rect x="594" y="81.0" width="10" height="10" rx="2" fill="#a371f7"/></g>
-  <g><title>재연결·장시간 안정성 : 미검증</title><rect x="608" y="81.0" width="10" height="10" rx="2" fill="#a371f7"/></g>
+  <g><title>재연결·장시간 안정성 : 실기 완료</title><rect x="608" y="81.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <text x="24" y="126.0" fill="#e6edf3" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="13">로그인·계정</text>
   <rect x="270" y="115.0" width="190" height="10" rx="5" fill="#21262d"/>
   <rect x="270" y="115.0" width="135.7" height="10" rx="5" fill="#58a6ff"/>
@@ -59,24 +59,24 @@
   <g><title>드래프트 보존 : 실기 완료</title><rect x="650" y="183.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <text x="24" y="228.0" fill="#e6edf3" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="13">탐색·단축키</text>
   <rect x="270" y="217.0" width="190" height="10" rx="5" fill="#21262d"/>
-  <rect x="270" y="217.0" width="174.2" height="10" rx="5" fill="#58a6ff"/>
-  <text x="474" y="227.0" fill="#8b949e" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="12" text-anchor="end">92%</text>
+  <rect x="270" y="217.0" width="190.0" height="10" rx="5" fill="#3fb950"/>
+  <text x="474" y="227.0" fill="#8b949e" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="12" text-anchor="end">100%</text>
   <g><title>Ctrl+K 빠른 전환 : 실기 완료</title><rect x="510" y="217.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>단축키 등록·처리 : 실기 완료</title><rect x="524" y="217.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>길드·채널 순회 : 실기 완료</title><rect x="538" y="217.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
-  <g><title>안읽음·멘션 점프 : 미검증</title><rect x="552" y="217.0" width="10" height="10" rx="2" fill="#a371f7"/></g>
+  <g><title>안읽음·멘션 점프 : 실기 완료</title><rect x="552" y="217.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>딥링크(fluxer://) : 실기 완료</title><rect x="566" y="217.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>방문 기록·앞뒤 이동 : 실기 완료</title><rect x="580" y="217.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <text x="24" y="262.0" fill="#e6edf3" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="13">알림·첨부</text>
   <rect x="270" y="251.0" width="190" height="10" rx="5" fill="#21262d"/>
-  <rect x="270" y="251.0" width="158.3" height="10" rx="5" fill="#58a6ff"/>
-  <text x="474" y="261.0" fill="#8b949e" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="12" text-anchor="end">83%</text>
+  <rect x="270" y="251.0" width="190.0" height="10" rx="5" fill="#3fb950"/>
+  <text x="474" y="261.0" fill="#8b949e" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="12" text-anchor="end">100%</text>
   <g><title>음소거·알림 레벨 로직 : 실기 완료</title><rect x="510" y="251.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>데스크톱 토스트 : 실기 완료</title><rect x="524" y="251.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
-  <g><title>알림 소리 : 미검증</title><rect x="538" y="251.0" width="10" height="10" rx="2" fill="#a371f7"/></g>
+  <g><title>알림 소리 : 실기 완료</title><rect x="538" y="251.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>첨부 업로드 UI : 실기 완료</title><rect x="552" y="251.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <g><title>비이미지 첨부 표시 : 실기 완료</title><rect x="566" y="251.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
-  <g><title>클립보드·드래그 업로드 : 미검증</title><rect x="580" y="251.0" width="10" height="10" rx="2" fill="#a371f7"/></g>
+  <g><title>클립보드·드래그 업로드 : 실기 완료</title><rect x="580" y="251.0" width="10" height="10" rx="2" fill="#3fb950"/></g>
   <text x="24" y="296.0" fill="#e6edf3" font-family="Segoe UI, Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, Noto Sans CJK KR, sans-serif" font-size="13">임베드·미디어</text>
   <rect x="270" y="285.0" width="190" height="10" rx="5" fill="#21262d"/>
   <rect x="270" y="285.0" width="174.2" height="10" rx="5" fill="#58a6ff"/>

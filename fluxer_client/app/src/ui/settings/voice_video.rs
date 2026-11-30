@@ -562,11 +562,9 @@ pub(super) fn render_voice_tab(
         (15000, "15 Mbps"),
     ];
 
-    let meter_fill = if mic_testing {
-        (f32::from(view.prefs.data.voice_input_volume.min(200)) / 250.).clamp(0.15, 0.92)
-    } else {
-        0.04
-    };
+    // Real input level from `mic_meter.rs` while the test runs (not the saved input volume).
+    let meter_fill = if mic_testing { view.mic_meter_level().clamp(0.02, 1.0) } else { 0.04 };
+    let mic_error = if mic_testing { view.mic_meter_error() } else { None };
 
     let refresh_devices_btn = div().debug_selector(|| "voice-refresh-devices".to_owned()).child(
         Button::new("voice-refresh-devices")
@@ -1178,11 +1176,14 @@ pub(super) fn render_voice_tab(
                                                 .child(l10n::tr("Input monitor")),
                                         )
                                         .child(
-                                            div().text_xs().text_color(theme.muted_foreground).child(format!(
-                                                "{}: {active_in_dev} ({}%)",
-                                                l10n::tr("Active input"),
-                                                view.prefs.data.voice_input_volume
-                                            )),
+                                            div().text_xs().text_color(theme.muted_foreground).child(match &mic_error {
+                                                Some(error) => format!("{}: {error}", l10n::tr("Active input")),
+                                                None => format!(
+                                                    "{}: {active_in_dev} ({}%)",
+                                                    l10n::tr("Active input"),
+                                                    view.prefs.data.voice_input_volume
+                                                ),
+                                            }),
                                         ),
                                 )
                                 .child(

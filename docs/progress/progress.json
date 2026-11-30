@@ -73,8 +73,9 @@
         },
         {
           "name": "재연결·장시간 안정성",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "시나리오 reconnect, reconnect-outage(6초 끊김 중 tester2 메시지가 재연결 뒤 표시), reconnect-idle(10분 유휴 재연결 0회·수신·메모리 -5.9MB)로 확인했다. 30분 이상 장시간은 측정하지 않았다."
         }
       ]
     },
@@ -270,8 +271,9 @@
         },
         {
           "name": "안읽음·멘션 점프",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "시나리오 unread-mention: 다른 채널 안읽음·멘션 배지 표시, 열면 해제, 새 메시지 바의 첫 안읽음 점프와 읽음 처리까지 확인했다."
         },
         {
           "name": "딥링크(fluxer://)",
@@ -302,8 +304,9 @@
         },
         {
           "name": "알림 소리",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "시나리오 notify-sound: 열린 채널·다른 채널 멘션의 소리 요청과 재생기 결과(played)를 카운터로 확인하고, 알림 스위치를 끄면 무음임을 확인했다. 실청취와 소리 전용 스위치는 단위 테스트 범위다."
         },
         {
           "name": "첨부 업로드 UI",
@@ -317,8 +320,9 @@
         },
         {
           "name": "클립보드·드래그 업로드",
-          "status": "implemented",
-          "verified": false
+          "status": "done",
+          "verified": true,
+          "note": "시나리오 paste(클립보드 이미지)와 drag-upload(gpui FileDrop 이벤트 주입, 탐색기 OLE 원본은 미재현)로 확인했다."
         }
       ]
     },
@@ -598,7 +602,7 @@
           "name": "오디오 장치·볼륨",
           "status": "implemented",
           "verified": false,
-          "note": "core3 audio-device: 장치 목록·입출력 선택 저장·연결 중 변경·복원 확인, voice-audio: 송수신 트랙·tester2 테스트 톤 수신 레벨 확인. 마이크 테스트 미터는 실레벨이 아니라 입력 볼륨 값이고 볼륨 슬라이더 실측은 남았다."
+          "note": "core3 audio-device: 장치 목록·입출력 선택 저장·연결 중 변경·복원 확인, voice-audio: 송수신 트랙·tester2 테스트 톤 수신 레벨 확인. 마이크 테스트 미터는 실제 입력 레벨(cpal 캡처)로 바꿨고 mic-meter 시나리오로 시작·정지·설정 닫기 종료를 확인했다. 소리를 낸 상태의 레벨 반응과 볼륨 슬라이더 실측은 남았다."
         },
         {
           "name": "음성 UI",

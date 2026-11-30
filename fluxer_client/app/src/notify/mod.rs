@@ -271,12 +271,21 @@ pub struct Notifier {
     pub enabled: bool,
     /// Separate settings switch gating notification sounds.
     pub sounds_enabled: bool,
+    /// Sound requests handed to the player and the newest one (measurement probe counter).
+    pub sounds_requested: u32,
+    pub last_sound: Option<Sound>,
     recent: VecDeque<Snowflake>,
 }
 
 impl Notifier {
     pub fn new(toaster: Box<dyn Toaster>, sounds: Box<dyn SoundPlayer>) -> Self {
-        Self { toaster, sounds, enabled: true, sounds_enabled: true, recent: VecDeque::new() }
+        Self { toaster, sounds, enabled: true, sounds_enabled: true, sounds_requested: 0, last_sound: None, recent: VecDeque::new() }
+    }
+
+    fn play(&mut self, sound: Sound) {
+        self.sounds_requested = self.sounds_requested.saturating_add(1);
+        self.last_sound = Some(sound);
+        self.sounds.play(sound);
     }
 
     /// Plays the sound and shows the toast `n` asks for.
@@ -292,11 +301,11 @@ impl Notifier {
         }
         self.recent.push_back(n.message_id);
         if n.kind == NotificationKind::SameChannelSound {
-            self.sounds.play(Sound::SameChannel);
+            self.play(Sound::SameChannel);
             return Outcome::SoundOnly;
         }
         if self.sounds_enabled {
-            self.sounds.play(Sound::Message);
+            self.play(Sound::Message);
         }
         self.toaster.show(Toast {
             guild_id: n.guild_id,

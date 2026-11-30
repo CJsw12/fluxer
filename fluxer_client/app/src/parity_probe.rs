@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{
     App, Bounds, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, OperatingSystem, ParentElement, Pixels, PlatformInput, Styled, Window,
-    AbsoluteLength, Div, ScrollDelta, ScrollEvent, StyleRefinement, TouchPhase, canvas, point, px, size,
+    AbsoluteLength, Div, ExternalPaths, FileDropEvent, ScrollDelta, ScrollEvent, StyleRefinement, TouchPhase, canvas, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -442,6 +442,8 @@ pub enum ProbeRequest {
     Drag { from: Target, to: (f32, f32), steps: usize },
     Scroll { flx: String, dy: f32, pixels: bool, count: u32, interval_ms: u64 },
     Hover(Target),
+    /// OS file drop at a point: the gpui `FileDrop` events the Windows OLE drop target forwards.
+    Drop { paths: Vec<std::path::PathBuf>, at: Target },
     Key(String),
     /// App-level command run on the view by `ClientView::probe_app` (routed in `single_instance`).
     App { cmd: String, args: Value },
@@ -486,6 +488,17 @@ pub fn parse_request(action: &str, val: &Value) -> Option<ProbeRequest> {
             })
         }
         "probe_hover" => parse_target(val).map(ProbeRequest::Hover),
+        "probe_drop" => {
+            let paths: Vec<std::path::PathBuf> = val
+                .get("paths")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(std::path::PathBuf::from)
+                .collect();
+            (!paths.is_empty() && paths.len() <= 16).then_some(())?;
+            parse_target(val).map(|at| ProbeRequest::Drop { paths, at })
+        }
         "probe_scroll" => {
             let flx = val.get("flx")?.as_str()?.to_owned();
             let dy = val.get("dy")?.as_f64()? as f32;
@@ -654,6 +667,20 @@ pub fn execute(req: ProbeRequest, window: &mut Window, cx: &mut App, reply: Send
                 return;
             };
             dispatch_move(window, cx, x, y);
+            ack_next_frame(window, reply, x, y);
+        }
+        ProbeRequest::Drop { paths, at } => {
+            let Some((x, y)) = resolve(&at) else {
+                let _ = reply.send(error_reply("element not found"));
+                return;
+            };
+            let position = point(px(x), px(y));
+            window.dispatch_event(
+                PlatformInput::FileDrop(FileDropEvent::Entered { position, paths: ExternalPaths(paths.into_iter().collect()) }),
+                cx,
+            );
+            window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Pending { position }), cx);
+            window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position }), cx);
             ack_next_frame(window, reply, x, y);
         }
         ProbeRequest::Click(target) => {

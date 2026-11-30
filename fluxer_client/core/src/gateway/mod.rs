@@ -17,6 +17,7 @@ pub use subscriptions::{
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -132,8 +133,9 @@ pub(crate) enum Command {
     Send(String),
     /// Presence `d`; remembered for IDENTIFY and re-sent after RESUMED.
     Presence(Value),
-    /// Drops the socket and runs the normal reconnect/RESUME path (parity probe).
-    Reconnect,
+    /// Drops the socket and runs the normal reconnect/RESUME path (parity probe); `hold` keeps the
+    /// gateway offline for at least that long first (simulated outage).
+    Reconnect { hold: Duration },
 }
 
 /// Cloneable control handle. Commands are queued (bounded) and sent once the
@@ -166,7 +168,12 @@ impl GatewayHandle {
     /// Drops the current socket without ending the task, so the gateway reconnects and resumes
     /// like after a network loss (measurement probe: forced reconnect scenario).
     pub fn force_reconnect(&self) -> Result<(), GatewayError> {
-        self.push(Command::Reconnect)
+        self.force_reconnect_hold(Duration::ZERO)
+    }
+
+    /// Like `force_reconnect`, but stays offline for `hold` before reconnecting (outage simulation).
+    pub fn force_reconnect_hold(&self, hold: Duration) -> Result<(), GatewayError> {
+        self.push(Command::Reconnect { hold })
     }
 
     /// Closes the connection with code 1000 (server drops the session) and

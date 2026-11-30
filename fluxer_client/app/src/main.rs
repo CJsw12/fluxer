@@ -25,6 +25,7 @@ mod frecency;
 mod http;
 mod icons;
 mod login;
+mod mic_meter;
 mod nav;
 mod notify;
 mod parity_probe;

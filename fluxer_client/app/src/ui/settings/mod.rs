@@ -1072,10 +1072,7 @@ impl ClientView {
                 self.prefs.set_voice_ptt_release_delay_ms(delay_ms);
                 cx.notify();
             }
-            SettingsEffect::ToggleMicTest => {
-                self.mic_test_active = !self.mic_test_active;
-                cx.notify();
-            }
+            SettingsEffect::ToggleMicTest => self.toggle_mic_test(cx),
             SettingsEffect::CameraResolutionChanged(res) => {
                 self.prefs.set_camera_resolution(&res);
                 cx.notify();

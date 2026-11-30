@@ -928,6 +928,300 @@ def sc_audio_device(ctx: Ctx) -> str:
     return "; ".join(detail)
 
 
+# ------------------------------------------------------------------------- core4: P0 reliability (reconnect, unread, sound, drop)
+
+
+def post_retry(ctx: Ctx, channel: str, content: str, tries: int = 6) -> dict:
+    """tester2 POST that waits out the message rate limit (HTTP 429)."""
+    for _ in range(tries):
+        r = ctx.rest.post(f"/channels/{p.channel_id(channel)}/messages", {"content": content})
+        if r.ok:
+            return r.json
+        if r.status != 429:
+            break
+        time.sleep(1.6)
+    raise AssertionError(f"tester2 POST failed: HTTP {r.status} {r.error}")
+
+
+def client_has(needle: str, last: int = 30) -> bool:
+    return any(needle in m["content"] for m in client_msgs(last))
+
+
+def sc_reconnect_outage(ctx: Ctx) -> str:
+    """4b. Gateway held offline for 6 s: status text shows, a tester2 message sent meanwhile arrives after reconnect."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    before = p.state()
+    r = p.reconnect(hold_ms=6000)
+    must(r.get("ok"), f"reconnect IPC failed: {r}")
+    t0 = time.monotonic()
+    down = p.wait(lambda: p.state()["connection"] != "Online" and p.state(), 5, 0.2)
+    must(down, "client still Online right after the forced disconnect")
+    mk = marker("outage")
+    msg = tester2_post(ctx, TEXT_CHANNEL, f"{mk} sent while tester1 was offline")
+    time.sleep(1.0)
+    mid = p.state()
+    still_down = mid["connection"] != "Online"
+    seen_early = client_has(mk)
+    ctx.shot("offline")
+    # the status text sits in the composer rail and the user area (no flx tag), so the screenshot is the evidence
+    back = p.wait(lambda: (s := p.state())["connection"] == "Online" and s["gateway_readies"] > before["gateway_readies"] and s, 30, 0.4)
+    must(back, f"gateway did not come back (state={ {k: p.state()[k] for k in ('connection', 'gateway_reconnects', 'gateway_readies')} })")
+    offline_sec = time.monotonic() - t0
+    got = p.wait(lambda: client_has(mk), 15)
+    must(got, "message sent during the outage never appeared after reconnect")
+    must(p.wait(lambda: find_client(mk) and find_client(mk)["id"] == msg["id"], 3), "outage message id mismatch")
+    time.sleep(0.5)
+    ctx.shot("recovered")
+    p.set_text(f"{mk} tester1 after outage")
+    p.submit()
+    must(p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk + " tester1 after outage", "tester1"), 10), "tester1 message not on server after outage")
+    ctx.evidence["state"] = ["connection", "gateway_reconnects", "gateway_readies", "messages[]"]
+    return (
+        f"끊김 {offline_sec:.1f}s(Connecting, 재연결 시도 표시) 동안 tester2가 보낸 메시지가 재연결 뒤 표시(끊긴 중 수신={'예' if seen_early else '아니오'}, "
+        f"끊김 유지={'예' if still_down else '아니오'}), reconnects +{back['gateway_reconnects'] - before['gateway_reconnects']}, 이후 송신 정상"
+    )
+
+
+def process_memory_mb(name: str = "fluxer_client.exe") -> float | None:
+    """Private bytes (MB) of the newest process with this image name, via PowerShell."""
+    stem = name.removesuffix(".exe")
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", f"(Get-Process {stem} -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -Last 1).PrivateMemorySize64"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    out = r.stdout.strip()
+    return round(int(out) / 1048576, 1) if out.isdigit() else None
+
+
+IDLE_SECONDS = 600
+
+
+def sc_reconnect_idle(ctx: Ctx) -> str:
+    """4c. 10 minutes idle (state polled once a minute): no unplanned reconnect, then a message arrives; memory delta."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    before = p.state()
+    mem0 = process_memory_mb()
+    end = time.monotonic() + IDLE_SECONDS
+    dropped = 0
+    while time.monotonic() < end:
+        time.sleep(60)
+        s = p.state()
+        if s["connection"] != "Online":
+            dropped += 1
+    after = p.state()
+    mk = marker("idle")
+    tester2_post(ctx, TEXT_CHANNEL, f"{mk} after idle")
+    got = p.wait(lambda: client_has(mk), 15)
+    must(got, "message sent after the idle period was not received")
+    mem1 = process_memory_mb()
+    extra = after["gateway_reconnects"] - before["gateway_reconnects"]
+    ctx.evidence["state"] = ["connection", "gateway_reconnects", "gateway_readies"]
+    delta = f"{mem1 - mem0:+.1f}MB ({mem0}→{mem1}MB)" if mem0 is not None and mem1 is not None else "측정 불가"
+    return f"{IDLE_SECONDS // 60}분 유휴: 재연결 {extra}회(끊김 관측 {dropped}회), 이후 tester2 메시지 수신, 메모리 {delta}"
+
+
+def sc_unread_mention(ctx: Ctx) -> str:
+    """2c. Plain + mention messages in another channel raise unread/mention markers; opening clears them; the bar jumps."""
+    p.resize(1280, 800)
+    gen = p.channel_id(TEXT_CHANNEL)
+    # start from a read #general so the first unread is the first message posted below
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    must(p.wait(lambda: not p.state(channels=[gen])["channels"][0]["unread"], 6), "#general did not become read")
+    time.sleep(0.5)
+    must(p.open_channel("announcements"), "could not open #announcements")
+    base = p.state(channels=[gen])
+    base_total = base["mention_total"]
+    mk = marker("unread")
+    first_id = None
+    for i in range(9):
+        m = post_retry(ctx, TEXT_CHANNEL, f"{mk} plain {i}\nline 2\nline 3")
+        first_id = first_id or m["id"]
+    post_retry(ctx, TEXT_CHANNEL, f"<@{ctx.tester1_id}> {mk} mention\nline 2\nline 3")
+
+    def marked() -> dict | None:
+        s = p.state(channels=[gen])
+        c = s["channels"][0]
+        return s if c["unread"] and c["mentions"] >= 1 and s["mention_total"] > base_total else None
+
+    s = p.wait(marked, 12)
+    must(s, f"no unread/mention marker in state ({p.state(channels=[gen])['channels']})")
+    mentions = s["channels"][0]["mentions"]
+    time.sleep(0.5)
+    ctx.shot("list-badge")
+    p.open_channel(TEXT_CHANNEL)
+    cleared = p.wait(lambda: (c := p.state(channels=[gen])["channels"][0]) and not c["unread"] and c["mentions"] == 0 and p.state()["mention_total"] <= base_total, 8)
+    must(cleared, f"unread/mention not cleared after opening ({p.state(channels=[gen])['channels']})")
+    bar = p.wait(lambda: p.state()["unread_bar"], 5)
+    must(bar, "unread bar not shown after opening the channel")
+    time.sleep(0.8)
+    ctx.shot("bar")
+    must(p.state()["following_tail"], "list is not at the tail before the jump (jump not distinguishable)")
+    # jump button is the bar's left half (debug_selector only, no flx): the click point follows the channel header
+    head = p.elements("channel.channel-header.header-left-section")
+    must(head, "channel header not found")
+    left = head[0]["rect"][0]
+    bar_y = head[0]["rect"][1] + head[0]["rect"][3] + 33
+    p.send("probe_click", x=left + 100, y=bar_y)
+    ok = p.wait(lambda: first_id in p.state()["scroll_top_ids"], 8)
+    must(ok, f"jump did not scroll the first unread's group to the top (top ids={p.state()['scroll_top_ids']}, first={first_id})")
+    must(not p.state()["following_tail"], "list still follows the tail after the jump")
+    hl = p.state()["highlighted_message"]
+    must(hl and hl["message_id"] == first_id, f"jump target is not the first unread (highlighted={hl}, first={first_id})")
+    time.sleep(0.5)
+    ctx.shot("jumped")
+    mark_x = left + 540
+    p.send("probe_click", x=mark_x, y=bar_y)
+    gone = p.wait(lambda: not p.state()["unread_bar"], 5)
+    must(gone, "unread bar still shown after Mark as read")
+    ctx.evidence["state"] = ["channels[].unread/mentions", "mention_total", "unread_bar", "highlighted_message"]
+    return f"#general 안읽음·멘션({mentions}) 배지 표시(합계 {s['mention_total']}), 열면 해제, '새 메시지' 바 표시 → 첫 안읽음 점프(화면 진입·강조 일치) → 읽음 처리로 바 닫힘"
+
+
+def sc_notify_sound(ctx: Ctx) -> str:
+    """3b. Message/mention notifications call the sound path; the desktop-notification switch off silences it."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    detail: list[str] = []
+    try:
+        p.focus(True)
+        must(p.state()["window_active"], "focus pin did not take")
+        s0 = p.state()["sounds"]
+        must(s0["enabled"], "notification sounds are disabled in settings (cannot judge)")
+        mk = marker("snd-a")
+        tester2_post(ctx, TEXT_CHANNEL, f"{mk} 열린 채널 일반 메시지")
+        a = p.wait(lambda: (s := p.state()["sounds"]) and s["requested"] > s0["requested"] and s, 10)
+        must(a, f"no sound request for a message in the open channel ({p.state()['sounds']})")
+        must(a["last"] == "SameChannel", f"expected SameChannel sound, got {a['last']}")
+        detail.append("열린 채널 메시지 → SameChannel 소리 요청")
+        # other channel: mention -> Message sound + toast
+        must(p.open_channel("announcements"), "could not open #announcements")
+        s1 = p.state()["sounds"]
+        mk = marker("snd-b")
+        tester2_post(ctx, TEXT_CHANNEL, f"<@{ctx.tester1_id}> {mk} 다른 채널 멘션")
+        b = p.wait(lambda: (s := p.state()["sounds"]) and s["requested"] > s1["requested"] and s, 10)
+        must(b, f"no sound request for a mention in another channel ({p.state()['sounds']})")
+        must(b["last"] == "Message", f"expected Message sound, got {b['last']}")
+        rec = p.wait(lambda: next((n for n in p.state()["notifications"] if mk in n["body"]), None), 5)
+        must(rec and rec["outcome"] == "Toast", f"mention outcome {rec and rec['outcome']}, expected Toast")
+        detail.append("다른 채널 멘션 → Message 소리 요청+토스트")
+        os_req = b["os"]["requested"] - s1["os"]["requested"] if b.get("os") and s1.get("os") else None
+        must(os_req is None or os_req >= 1, "real player was not asked to play")
+        done = p.wait(
+            lambda: (o := p.state()["sounds"]["os"]) and (o["played"] + o["failed"]) > (s0["os"]["played"] + s0["os"]["failed"]) and o,
+            8,
+            0.5,
+        )
+        if done:
+            detail.append(f"재생기 결과 played={done['played']} failed={done['failed']}" + (f" ({done['last_error']})" if done["failed"] else ""))
+        # desktop notifications off (settings switch, UI click path) -> no sound, no toast
+        p.link("fluxer://scene/settings/notifications")
+        time.sleep(1.2)
+        sw = p.elements("user.notifications-tab.notifications.switches-container")
+        must(sw, "notification settings tab not shown")
+        x0, y0, w0, _ = sw[0]["rect"]
+        p.send("probe_click", x=x0 + w0 - 20, y=y0 + 36)
+        off = p.wait(lambda: not p.state()["notifications_enabled"], 5)
+        must(off, "desktop notification switch did not turn off")
+        ctx.shot("switch-off")
+        p.link("fluxer://scene/close-overlays")
+        s2 = p.state()
+        n2 = len(s2["notifications"])
+        mk = marker("snd-c")
+        tester2_post(ctx, TEXT_CHANNEL, f"<@{ctx.tester1_id}> {mk} 알림 꺼짐 멘션")
+        p.wait(lambda: any(mk in n["body"] for n in p.state()["notifications"]), 6)
+        time.sleep(1.5)
+        s3 = p.state()
+        silent = s3["sounds"]["requested"] == s2["sounds"]["requested"]
+        rec = next((n for n in s3["notifications"] if mk in n["body"]), None)
+        must(silent, f"sound requested although notifications are off ({s2['sounds']['requested']}→{s3['sounds']['requested']})")
+        must(not rec or rec["outcome"] != "Toast", "toast recorded although notifications are off")
+        detail.append(f"알림 스위치 끔 → 소리 요청 0·토스트 없음(outcome={rec['outcome'] if rec else '기록 없음'})")
+    finally:
+        try:
+            if not p.state()["notifications_enabled"]:
+                p.link("fluxer://scene/settings/notifications")
+                time.sleep(1.2)
+                sw = p.elements("user.notifications-tab.notifications.switches-container")
+                if sw:
+                    x0, y0, w0, _ = sw[0]["rect"]
+                    p.send("probe_click", x=x0 + w0 - 20, y=y0 + 36)
+                    p.wait(lambda: p.state()["notifications_enabled"], 5)
+            p.link("fluxer://scene/close-overlays")
+        finally:
+            p.focus(None)
+    must(p.state()["notifications_enabled"], "could not restore the desktop notification switch")
+    ctx.evidence["state"] = ["sounds{requested,last,os}", "notifications[]", "notifications_enabled"]
+    ctx.notes.append("실청취 없음: 알림 판정 → 소리 요청 카운터(Notifier)와 재생기 결과 카운터(RodioPlayer)로 판정. 설정 'Disable all notification sounds'는 스크롤 불가라 단위 테스트 범위")
+    return "; ".join(detail)
+
+
+def sc_drag_upload(ctx: Ctx) -> str:
+    """3c. OS file drop (gpui FileDrop events at a window point) queues files in the tray, upload reaches the server."""
+    must(p.open_channel(TEXT_CHANNEL), "could not open #general")
+    mk = marker("drop")
+    tag = mk.strip("[]")
+    png, txt = ctx.out / f"{tag}.png", ctx.out / f"{tag}.txt"
+    tiny_png(png)
+    txt.write_text("scenario drop 한글\n", encoding="utf-8")
+    pane = p.elements("channel.channel-header.header-left-section")
+    must(pane, "channel header not found")
+    hx, hy, _, hh = pane[0]["rect"]
+    r = p.drop_files([png, txt], x=hx + 200, y=hy + hh + 200)
+    must(r.get("ok"), f"drop IPC failed: {r}")
+    queued = p.wait(lambda: (n := p.state()["attachments"]) == 2 and n, 6)
+    must(queued, f"dropped files not queued in the tray (attachments={p.state()['attachments']})")
+    time.sleep(0.5)
+    must(p.elements("channel.channel-attachment-area.sortable-attachment-item"), "no tray items rendered after the drop")
+    ctx.shot("tray")
+    p.set_text(f"{mk} 드롭 업로드")
+    p.submit()
+    names = {png.name, txt.name}
+    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 15)
+    must(srv, "dropped upload message not found on the server")
+    got = {a["filename"] for a in srv.get("attachments", [])}
+    must(names <= got, f"server attachments {sorted(got)} lack {sorted(names - got)}")
+    ctx.evidence["state"] = ["attachments"]
+    ctx.notes.append("OS 드래그 원본(탐색기 OLE)은 재현하지 않고 Windows 드롭 대상이 gpui에 넘기는 FileDrop 이벤트(Entered·Pending·Submit)를 같은 경로로 주입")
+    return f"FileDrop 이벤트 → 트레이 2개 대기 → 업로드 → 서버 첨부 {sorted(got)} 확인"
+
+
+def sc_mic_meter(ctx: Ctx) -> str:
+    """5b. Settings voice tab mic test: real input capture drives the meter, stops on Stop and when settings close."""
+    p.link("fluxer://scene/settings/voice")
+    time.sleep(1.2)
+    try:
+        must(p.app("mic_test", on=True).get("active"), "mic test did not start")
+        s0 = p.state()["mic_test"]
+        ok = p.wait(lambda: (m := p.state()["mic_test"]) and (m["error"] or m["callbacks"] >= 5) and m, 6, 0.3)
+        must(ok, f"no input callbacks within 6 s ({p.state()['mic_test']})")
+        if ok["error"]:
+            raise Skip(f"input device unavailable: {ok['error']}")
+        levels = []
+        for _ in range(10):
+            time.sleep(0.2)
+            levels.append(p.state()["mic_test"]["level"])
+        ctx.shot("running")
+        peak = max(levels)
+        p.app("mic_test", on=False)
+        stopped = p.state()["mic_test"]
+        must(not stopped["active"], "mic test still active after stop")
+        time.sleep(0.4)
+        must(p.state()["mic_test"]["level"] == 0.0, "meter level not reset after stop")
+        # closing the settings modal must end an active test (the capture does not keep running in the background)
+        p.app("mic_test", on=True)
+        must(p.wait(lambda: p.state()["mic_test"]["callbacks"] >= 3, 5), "second run produced no callbacks")
+        p.link("fluxer://scene/close-overlays")
+        ended = p.wait(lambda: not p.state()["mic_test"]["active"], 4)
+        must(ended, "mic test kept running after the settings modal closed")
+    finally:
+        p.app("mic_test", on=False)
+        p.link("fluxer://scene/close-overlays")
+    ctx.evidence["state"] = ["mic_test{active,level,callbacks,error}"]
+    ctx.notes.append("레벨 값은 방 소음에 따라 달라 callbacks(장치가 오디오를 전달함)와 오류 없음으로 판정, 0..1 dB 스케일은 단위 테스트")
+    return f"마이크 테스트 시작 → 입력 콜백 {ok['callbacks']}+회 수신(오류 없음), 관측 최대 레벨 {peak:.2f}, 정지 시 0 복귀, 설정 닫으면 자동 종료"
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "message": (sc_message, "메시지 전송(한글)·tester2 실시간 수신"),
     "reaction": (sc_reaction, "반응 pill 표시·토글"),
@@ -950,7 +1244,16 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "tray": (sc_tray, "트레이 설치·닫기→최소화·복원·자동 시작 Run 값"),
     "voice-audio": (sc_voice_audio, "음성 송수신 트랙·tester2 테스트 톤 레벨"),
     "audio-device": (sc_audio_device, "오디오 장치 목록·입출력 선택 저장·복원"),
+    "reconnect-outage": (sc_reconnect_outage, "게이트웨이 6초 끊김 중 tester2 메시지가 재연결 뒤 표시"),
+    "reconnect-idle": (sc_reconnect_idle, "10분 유휴 후 수신·메모리 증가(긴 시나리오, all 제외, --timeout 800)"),
+    "unread-mention": (sc_unread_mention, "다른 채널 안읽음·멘션 배지·해제·첫 안읽음 점프·읽음 처리"),
+    "notify-sound": (sc_notify_sound, "메시지·멘션 소리 재생 경로 호출·알림 끔 시 무음"),
+    "mic-meter": (sc_mic_meter, "설정 음성 탭 마이크 테스트 미터 실입력 레벨·정지·설정 닫으면 종료"),
+    "drag-upload": (sc_drag_upload, "파일 드롭(FileDrop 이벤트) 트레이 대기·업로드"),
 }
+
+# Scenarios that run for minutes: skipped by `run all`, named explicitly (`run reconnect-idle --timeout 800`).
+LONG = {"reconnect-idle"}
 
 
 # ------------------------------------------------------------------------------------------------ runner
@@ -1032,7 +1335,7 @@ def main(argv: list[str]) -> int:
         for n, (_, title) in SCENARIOS.items():
             print(f"{n:24} {title}")
         return 0
-    names = list(SCENARIOS) if "all" in args.names else args.names
+    names = [n for n in SCENARIOS if n not in LONG] if "all" in args.names else args.names
     unknown = [n for n in names if n not in SCENARIOS]
     if unknown:
         print(f"unknown scenario(s): {unknown}; see --list")

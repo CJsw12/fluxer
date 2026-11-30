@@ -2,7 +2,7 @@
 //! is used by tests.
 
 use std::io::Cursor;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
@@ -135,6 +135,28 @@ fn show_wait(handle: notify_rust::NotificationHandle, events: mpsc::UnboundedSen
 #[cfg(not(target_os = "windows"))]
 fn show_wait(_: notify_rust::NotificationHandle, _: mpsc::UnboundedSender<UiEvent>, _: Toast) {}
 
+static SOUND_REQUESTS: AtomicU32 = AtomicU32::new(0);
+static SOUND_PLAYED: AtomicU32 = AtomicU32::new(0);
+static SOUND_FAILED: AtomicU32 = AtomicU32::new(0);
+static SOUND_LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+/// Counters of the real player (measurement probe): requests queued, played to the end, failed to open/decode.
+pub struct SoundStats {
+    pub requested: u32,
+    pub played: u32,
+    pub failed: u32,
+    pub last_error: Option<String>,
+}
+
+pub fn sound_stats() -> SoundStats {
+    SoundStats {
+        requested: SOUND_REQUESTS.load(Ordering::Relaxed),
+        played: SOUND_PLAYED.load(Ordering::Relaxed),
+        failed: SOUND_FAILED.load(Ordering::Relaxed),
+        last_error: SOUND_LAST_ERROR.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+    }
+}
+
 /// Sounds on one lazily started thread. The output device is opened per
 /// sound and closed when it ends, so no audio stream stays open while idle.
 #[derive(Default)]
@@ -144,6 +166,7 @@ pub struct RodioPlayer {
 
 impl SoundPlayer for RodioPlayer {
     fn play(&self, sound: Sound) {
+        SOUND_REQUESTS.fetch_add(1, Ordering::Relaxed);
         let mut queue = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(sender) = queue.as_ref()
             && sender.send(sound).is_ok()
@@ -169,8 +192,15 @@ fn sound_loop(receiver: std_mpsc::Receiver<Sound>) {
         while let Ok(newer) = receiver.try_recv() {
             sound = newer;
         }
-        if let Err(err) = play_once(sound) {
-            tracing::warn!(%err, ?sound, "could not play the notification sound");
+        match play_once(sound) {
+            Ok(()) => {
+                SOUND_PLAYED.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(err) => {
+                SOUND_FAILED.fetch_add(1, Ordering::Relaxed);
+                *SOUND_LAST_ERROR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(format!("{err:#}"));
+                tracing::warn!(%err, ?sound, "could not play the notification sound");
+            }
         }
     }
 }

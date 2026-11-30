@@ -63,6 +63,12 @@ def click(flx: str, index: int = 0) -> dict:
     return send("probe_click", **_target(flx, index))
 
 
+def drop_files(paths: list, flx: str | None = None, index: int = 0, *, x: float | None = None, y: float | None = None) -> dict:
+    """OS file drop on an element (or window point): the gpui FileDrop events (enter, over, submit) the Windows drop target forwards."""
+    target = _target(flx, index) if flx else {"x": x, "y": y}
+    return send("probe_drop", paths=[str(p) for p in paths], **target)
+
+
 def click_el(el: dict) -> dict:
     """Clicks the center of one inspect() element (pick the right one when a flx tag repeats)."""
     x, y, w, h = el["rect"]
@@ -156,8 +162,9 @@ def attach(paths: list[str | Path]) -> dict:
     return app("attach", paths=[str(Path(x).resolve()) for x in paths])
 
 
-def reconnect() -> dict:
-    return app("reconnect")
+def reconnect(hold_ms: int = 0) -> dict:
+    """Drops the gateway socket; `hold_ms` keeps it offline that long first (simulated outage, max 60 s)."""
+    return app("reconnect", hold_ms=hold_ms)
 
 
 def focus(on: bool | None) -> dict:

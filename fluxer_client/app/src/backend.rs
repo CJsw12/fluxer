@@ -932,8 +932,8 @@ impl Backend {
     }
 
     /// Parity probe: drops the gateway socket so it reconnects and resumes. False without a gateway.
-    pub fn force_gateway_reconnect(&self) -> bool {
-        self.gateway.as_ref().is_some_and(|gateway| gateway.force_reconnect().is_ok())
+    pub fn force_gateway_reconnect(&self, hold: std::time::Duration) -> bool {
+        self.gateway.as_ref().is_some_and(|gateway| gateway.force_reconnect_hold(hold).is_ok())
     }
 
     pub fn close(&self) {

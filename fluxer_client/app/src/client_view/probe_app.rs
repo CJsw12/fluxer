@@ -128,8 +128,18 @@ impl ClientView {
                 json!({"ok": true, "pref": self.prefs.data.autostart, "error": self.error.as_ref().map(ToString::to_string)})
             }
             "reconnect" => {
-                let ok = self.backend.force_gateway_reconnect();
+                // `hold_ms` keeps the gateway offline that long (capped at 60 s) to simulate an outage.
+                let hold = args.get("hold_ms").and_then(Value::as_u64).unwrap_or(0).min(60_000);
+                let ok = self.backend.force_gateway_reconnect(std::time::Duration::from_millis(hold));
                 json!({"ok": ok, "error": (!ok).then_some("no gateway")})
+            }
+            "mic_test" => {
+                // The Settings "Test Microphone" button path (`ToggleMicTest`); `on` sets the wanted state.
+                let on = args.get("on").and_then(Value::as_bool).unwrap_or(!self.mic_test_active);
+                if on != self.mic_test_active {
+                    self.apply_settings_effect(crate::settings_model::SettingsEffect::ToggleMicTest, window, cx);
+                }
+                json!({"ok": true, "active": self.mic_test_active})
             }
             "focus" => {
                 // `on: true/false` pins the notification focus state, `on: null` releases the pin.
@@ -232,6 +242,19 @@ impl ClientView {
             .map_or((None, None), |c| (Some(format!("{:?}", c.kind)), c.name.clone()));
         drop(state);
         let channel = self.selected_channel;
+        // Message ids of the group at the top of the list viewport (jump checks) and whether the list follows the tail.
+        let (top_ids, at_tail) = {
+            let scroller = self.scroller.read(cx);
+            let top = scroller.logical_scroll_top().item_ix;
+            let rows = self.rows.borrow();
+            let groups = self.row_groups.borrow();
+            let ids: Vec<String> = groups
+                .get(top)
+                .and_then(|range| rows.get(range.clone()))
+                .map(|rs| rs.iter().map(|r| r.id.0.to_string()).collect())
+                .unwrap_or_default();
+            (ids, scroller.is_following_tail())
+        };
         let composer = self.composer.read(cx).content().text().to_owned();
         json!({
             "ok": true,
@@ -244,6 +267,10 @@ impl ClientView {
             "composer_text": composer,
             "attachments": channel.map_or(0, |c| self.attachments.files(c).len()),
             "mention_total": self.mention_total,
+            "unread_bar": self.unread_anchor.is_some() && self.selected_channel.is_some() && !self.guild_unavailable,
+            "scroll_top_ids": top_ids,
+            "following_tail": at_tail,
+            "highlighted_message": self.highlighted_message.map(|(c, m)| json!({"channel_id": c.0.to_string(), "message_id": m.0.to_string()})),
             "channels": mentions,
             "messages": messages,
             "voice": {
@@ -258,6 +285,13 @@ impl ClientView {
             },
             "voice_input_device": self.prefs.data.voice_input_device,
             "voice_output_device": self.prefs.data.voice_output_device,
+            "sounds": sound_json(&self.notifier),
+            "mic_test": json!({
+                "active": self.mic_test_active,
+                "level": self.mic_meter_level(),
+                "callbacks": self.mic_meter.as_ref().map_or(0, crate::mic_meter::MicMeter::callbacks),
+                "error": self.mic_meter_error(),
+            }),
             "notifications": self.probe.notifications.iter().cloned().map(with_os_result).collect::<Vec<_>>(),
             "audio_devices": {
                 "input": self.audio_devices.input_devices,
@@ -298,6 +332,23 @@ fn with_os_result(mut record: Value) -> Value {
         map.insert("os_error".to_owned(), error.map_or(Value::Null, Value::from));
     }
     record
+}
+
+/// Notification sound counters: the notifier's requests plus the real player's outcome (not in tests).
+fn sound_json(notifier: &crate::notify::Notifier) -> Value {
+    #[cfg(not(test))]
+    let os = {
+        let s = crate::notify::os::sound_stats();
+        json!({"requested": s.requested, "played": s.played, "failed": s.failed, "last_error": s.last_error})
+    };
+    #[cfg(test)]
+    let os = Value::Null;
+    json!({
+        "enabled": notifier.sounds_enabled,
+        "requested": notifier.sounds_requested,
+        "last": notifier.last_sound.map(|s| format!("{s:?}")),
+        "os": os,
+    })
 }
 
 fn track_json(key: &crate::backend::voice::TrackSubscriptionKey) -> Value {

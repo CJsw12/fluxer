@@ -356,6 +356,9 @@ pub struct ClientView {
     pub(crate) favorites_selected: bool,
     /// True while the user is running the interactive Microphone Test monitor in Settings -> Voice & Video.
     pub(crate) mic_test_active: bool,
+    /// Input capture feeding the mic test meter while the test runs (`mic_meter.rs`).
+    pub(crate) mic_meter: Option<crate::mic_meter::MicMeter>,
+    pub(crate) _mic_meter_task: Option<Task<()>>,
     /// Active inline voice settings/details popout (`VoiceControlBar.tsx` / `VoiceConnectionStatusInner.tsx`).
     pub(crate) voice_popout: Option<VoicePopoutKind>,
     /// Enumerated OS audio input/output devices for the settings modal.
@@ -621,6 +624,8 @@ impl ClientView {
             hovered_user_control: None,
             favorites_selected: false,
             mic_test_active: false,
+            mic_meter: None,
+            _mic_meter_task: None,
             voice_popout: None,
             audio_devices: crate::audio_devices::AudioDeviceLists::default(),
             watched_video_track_sid: None,

@@ -10,7 +10,7 @@
 ## 컨텍스트 절약
 - 300줄이 넘는 파일은 `rg -n`으로 위치를 찾은 뒤 **해당 함수·섹션 전체(150~300줄)를 1턴에 병렬로** 읽는다(`read_file`에 `StartLine`/`EndLine` 필수). 30~50줄씩 여러 턴 나눠 읽지 않고, 고친 뒤 확인은 `rg -n`으로 바꾼 줄만 보며 이미 읽은 구간을 다시 읽지 않는다.
 - 출력·임시 파일이 6KB를 넘을 것 같으면 통째로 읽지 말고 필터(`--flx`, `--scene`, `--limit`, `--fields`)를 좁혀 다시 실행하거나 `rg`/`Select-Object`로 필요한 줄만 본다. 검색은 `rg -l`·`rg -c`로 먼저 좁히고, 본문 검색은 경로를 지정해 `-m 3` 이하·`-A/-B` 2줄 이하로 한다.
-- 명세·래칫·차이 JSON은 즉석 파이썬 대신 `python -I tools/parity_lab/spec_query.py`(`baseline` · `spec` · `delta`)로 조회한다.
+- 명세·래칫·차이 JSON은 `spec_query.py`(`baseline`·`spec`·`delta`)로 조회한다. 실기 조작·측정을 여러 단계 묶을 때는 명령을 하나씩 왕복하지 말고 `tools/parity_lab/probe_api.py`(있으면)를 import한 짧은 스크립트 하나로 실행해 요약만 출력한다(코드 모드).
 - 도구 소스코드(`tools/parity_lab/*.py`, `*.mjs`)는 읽지 않는다. 사용법은 `--help`로 본다.
 
 ## 빌드·실기

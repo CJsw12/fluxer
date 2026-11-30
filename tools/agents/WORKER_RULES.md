@@ -11,7 +11,7 @@
 - 300줄이 넘는 파일은 `rg -n`으로 위치를 찾은 뒤 **해당 함수·섹션 전체(150~300줄)를 1턴에 병렬로** 읽는다(`read_file`에 `StartLine`/`EndLine` 필수). 30~50줄씩 여러 턴 나눠 읽지 않고, 고친 뒤 확인은 `rg -n`으로 바꾼 줄만 보며 이미 읽은 구간을 다시 읽지 않는다.
 - 출력·임시 파일이 6KB를 넘을 것 같으면 통째로 읽지 말고 필터(`--flx`, `--scene`, `--limit`, `--fields`)를 좁혀 다시 실행하거나 `rg`/`Select-Object`로 필요한 줄만 본다. 검색은 `rg -l`·`rg -c`로 먼저 좁히고, 본문 검색은 경로를 지정해 `-m 3` 이하·`-A/-B` 2줄 이하로 한다.
 - 명세·래칫·차이 JSON은 `spec_query.py`(`baseline`·`spec`·`delta`)로 조회한다. 실기 조작·측정을 여러 단계 묶을 때는 명령을 하나씩 왕복하지 말고 `tools/parity_lab/probe_api.py`(있으면)를 import한 짧은 스크립트 하나로 실행해 요약만 출력한다(코드 모드).
-- 도구 소스코드(`tools/parity_lab/*.py`, `*.mjs`)는 읽지 않는다. 사용법은 `--help`로 본다. 역슬래시가 든 코드·스크립트는 bash heredoc·인라인 `python -c`로 쓰지 말고 파일 작성 도구로 쓴다(이스케이프가 벗겨져 편집이 깨진다, 2026-11-30 core1·pkg1).
+- 도구 소스코드(`tools/parity_lab/*.py`, `*.mjs`)는 읽지 않는다. 사용법은 `--help`로 본다. 역슬래시가 든 코드·스크립트는 bash heredoc·인라인 `python -c`로 쓰지 말고 파일 작성 도구로 쓴다(이스케이프가 벗겨져 편집이 깨진다, 2026-11-30 core1·pkg1). 반복 작업(환경 복구·시나리오·패키징·화면 공유 확인)은 `tools/agents/skills/*/SKILL.md`를 먼저 읽는다.
 
 ## 빌드·실기
 - `cargo check`/`cargo test`는 `fluxer_client/`로 이동해 `-p fluxer_client_app -j 4`로 실행한다(`CARGO_TARGET_DIR=<repo>/target/fc-root`, `jobs=4`). 루트에서 `--manifest-path`로 돌리면 `fluxer_client/.cargo` 설정이 빠져 전체 재빌드·게이트 시간 초과가 난다. 병렬 `swarm`·Codex 서브에이전트는 `check_colors.py`·`check_icons.py`만 돌리고, 배치 워커가 통합 빌드와 테스트를 맡는다.

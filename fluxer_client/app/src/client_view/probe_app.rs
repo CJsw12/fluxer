@@ -339,6 +339,7 @@ impl ClientView {
         });
         json!({
             "ok": true,
+            "renders": crate::parity_probe::render_count(),
             "search": search_info,
             "window": window_info,
             "presence": presence,

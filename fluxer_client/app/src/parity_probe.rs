@@ -237,6 +237,17 @@ fn sample_scroll_frames(window: &Window) {
     });
 }
 
+static RENDERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Counts one `ClientView::render` (idle redraw measurement: the probe state reports the total).
+pub fn count_render() {
+    RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn render_count() -> u64 {
+    RENDERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn scroll_anchor(target: &'static str, row: usize) -> Option<impl IntoElement> {
     enabled().then(|| {
         canvas(

@@ -893,6 +893,7 @@ impl EventEmitter<ClientEvent> for ClientView {}
 
 impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::parity_probe::count_render();
         self.sync_watched_video_frame();
         self.sync_local_screen_preview(window, cx);
         let title = self.title_text();

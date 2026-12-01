@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 669,
+    "tests_passed": 679,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -169,6 +169,14 @@
     "core58": {
       "commit": "bc40e78bf",
       "note": "동영상·오디오 첨부 재생. Media Foundation 디코더 스레드(H.264/AAC mp4)+rodio 오디오로 인라인 플레이어(최대 400x400, 최소 높이 112)와 뷰어 재생 컨트롤(재생/일시정지·진행 바 시킹·시간·볼륨)을 추가하고, 오디오 첨부는 진행 바·시간·볼륨 카드로 교체했다. 한 번에 하나만 재생하며 뷰어를 닫으면 영상이 멈춘다. core56(레인 1)은 결과 파일이 없어 미반영."
+    },
+    "core59": {
+      "commit": "88657b217",
+      "note": "A(0295c8f48): 음성 분할 장면이 기본 320px에서 시작하고 퇴장 시 저장 높이를 복원, check_resize 도움말 수정. C(c6136c6d9): 확인 모달 7곳을 공식 모달 레이어(타이틀바 아래) 중앙에 정렬. B(4e3da308c): 작성창 Textarea 안쪽 패딩을 상쇄해 박스 64px, 래칫 기준선 갱신(88657b217 기록). D(23dc114ee): director_ctl finish --lane N이 해당 레인 공식 앱·Rust 클라이언트를 종료."
+    },
+    "core60": {
+      "commit": "719c8579e",
+      "note": "A: 길드 스티커 상태(GUILD_STICKERS_UPDATE·길드 페이로드)와 검색, 스티커 픽커 그리드(120px 트랙)·선택 즉시 전송(sticker_ids, 낙관 행)을 실기로 확인했다. GIF REST 래퍼(search/trending/suggest/register-share)와 masonry GIF 탭·검색·오류 상태를 구현했으며 탭은 discovery services.gif_enabled일 때만 보인다(시험 서버는 /gifs/trending가 403 FEATURE_TEMPORARILY_DISABLED라 공식도 3탭이고 실검증은 단위 테스트). 밈 즐겨찾기 목록(GET /users/@me/memes는 200 빈 목록)은 parked. B: 전송 실패·너무 빠른 편집(대기 시간)·고정/해제 실패(dm_restricted) small 오류 모달을 중앙에 띄운다(프로브 주입으로 확인). C: 음성 채널 선택 시 공식 미접속 화면(아이콘 마크·채널명·Join voice channel·CONNECT 툴팁)을 보인다. D: 첨부 삭제 확인 모달도 중앙 정렬."
     }
   },
   "areas": [

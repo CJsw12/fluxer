@@ -40,11 +40,6 @@ pub enum AccessChange {
         guild: Snowflake,
         before: Role,
     },
-    MoveRole {
-        guild: Snowflake,
-        role: Snowflake,
-        adjacent: Snowflake,
-    },
     ReorderRole {
         guild: Snowflake,
         role: Snowflake,
@@ -249,14 +244,6 @@ async fn run_change(rest: &RestClient, state: &Mutex<ClientState>, change: Acces
                     json!({ "guild_id": guild, "role_id": before.id }),
                 );
             }
-        }
-        AccessChange::MoveRole { guild, role, adjacent } => {
-            let (before, positions) = {
-                let state = lock(state);
-                let positions = role_move_positions(&state, guild, role, adjacent).ok_or(CHANGED)?;
-                (state.guilds[&guild].roles.clone(), positions)
-            };
-            apply_role_reorder(rest, state, &session, guild, before, &positions).await?;
         }
         AccessChange::ReorderRole {
             guild,
@@ -518,44 +505,6 @@ fn apply_confirmed_overwrite(
         "CHANNEL_UPDATE",
         json!({ "id": channel, "permission_overwrites": merged }),
     );
-}
-
-fn role_move_positions(
-    state: &ClientState,
-    guild: Snowflake,
-    role: Snowflake,
-    adjacent: Snowflake,
-) -> Option<Vec<(Snowflake, i32)>> {
-    if !state.can_manage_role(guild, role)
-        || !state.can_manage_role(guild, adjacent)
-        || role == guild
-        || adjacent == guild
-    {
-        return None;
-    }
-    let mut roles: Vec<_> = state
-        .guilds
-        .get(&guild)?
-        .roles
-        .values()
-        .filter(|r| r.id != guild)
-        .collect();
-    roles.sort_by_key(|role| (std::cmp::Reverse(role.position), role.id));
-    let from = roles.iter().position(|r| r.id == role)?;
-    let to = roles.iter().position(|r| r.id == adjacent)?;
-    if from.abs_diff(to) != 1 {
-        return None;
-    }
-    roles.swap(from, to);
-    Some(
-        roles
-            .iter()
-            .rev()
-            .filter(|r| state.can_manage_role(guild, r.id))
-            .enumerate()
-            .map(|(index, r)| (r.id, index as i32 + 1))
-            .collect(),
-    )
 }
 
 async fn fetch_overwrites(

@@ -940,15 +940,15 @@ fn role_rows(
     let mut roles: Vec<_> = state.guilds[&guild].roles.values().collect();
     roles.sort_by_key(|role| (role.id == guild, std::cmp::Reverse(role.position), role.id));
     let drop_bg = theme.accent;
+    let hover_bg = theme.hover_bg;
     let mut list = div()
         .id("access-role-list")
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
         .flex()
-        .flex_col()
-        .gap_1();
-    for (index, role) in roles.iter().enumerate() {
+        .flex_col();
+    for role in roles.iter() {
         let editable = state.can_manage_role(guild, role.id);
         let id = role.id.0;
         let is_selected = selected_role == Some(role.id);
@@ -962,12 +962,20 @@ fn role_rows(
         let drop_after = drag_after.clone();
         let can_drag = editable && id != guild.0 && !busy;
         let drag_name: SharedString = label.clone().into();
-        let mut row = div()
+        let role_dot = if role.color == 0 { 0x99_aab5 } else { u32::try_from(role.color & 0xff_ffff).unwrap_or(0x99_aab5) };
+        let selectable = !busy && editable;
+        let row = div()
             .id(("access-role-row", id))
-            .rounded(px(6.))
+            .w_full()
+            .h(px(32.))
+            .px(px(8.))
+            .rounded(px(4.))
             .flex()
             .items_center()
-            .gap_1()
+            .gap(px(8.))
+            .when(selectable, |d| d.cursor_pointer())
+            .when(is_selected, |d| d.bg(theme.brand).text_color(theme.on_fill))
+            .when(!is_selected && selectable, |d| d.hover(|style| style.bg(hover_bg)))
             .when(can_drag, |d| {
                 d.on_drag(
                     RoleDrag {
@@ -998,59 +1006,35 @@ fn role_rows(
                         }
                     }))
             })
-            .child(
-            div().flex_1().min_w_0().flx_text("probe.roles.role", label.clone())
-                .when(id == guild.0, |d| d.flx("probe.roles.everyone")).child(
-                Button::new(("access-role", id))
-                    .small()
-                    .ghost()
-                    .w_full()
-                    .selected(is_selected)
-                    .label(label)
-                    .disabled(busy || !editable)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.change_access_draft(
-                            Draft::Role {
-                                permissions: role.permissions,
-                                hoist: role.hoist,
-                                mentionable: role.mentionable,
-                                icon_draft: RoleIconDraft::Unchanged,
-                                before: role.clone(),
-                            },
-                            window,
-                            cx,
-                        );
-                    })),
-            ),
-        );
-        if editable && id != guild.0 {
-            for (offset, title) in [(-1, "Move up"), (1, "Move down")] {
-                let adjacent = index
-                    .checked_add_signed(offset)
-                    .and_then(|index| roles.get(index))
-                    .filter(|role| role.id != guild && state.can_manage_role(guild, role.id));
-                if let Some(adjacent) = adjacent {
-                    let adjacent = adjacent.id;
-                    row = row.child(
-                        Button::new((title, id))
-                            .small()
-                            .ghost()
-                            .label(l10n::tr(title))
-                            .disabled(busy)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.start_access_change(
-                                    AccessChange::MoveRole {
-                                        guild,
-                                        role: Snowflake(id),
-                                        adjacent,
-                                    },
-                                    cx,
-                                )
-                            })),
+            .when(selectable, |d| {
+                d.on_click(cx.listener(move |this, _, window, cx| {
+                    this.change_access_draft(
+                        Draft::Role {
+                            permissions: role.permissions,
+                            hoist: role.hoist,
+                            mentionable: role.mentionable,
+                            icon_draft: RoleIconDraft::Unchanged,
+                            before: role.clone(),
+                        },
+                        window,
+                        cx,
                     );
-                }
-            }
-        }
+                }))
+            })
+            .child(div().w(px(12.)).h(px(12.)).flex_shrink_0().rounded_full().bg(rgb(role_dot)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(14.))
+                    .text_left()
+                    .flx_text("probe.roles.role", label.clone())
+                    .when(id == guild.0, |d| d.flx("probe.roles.everyone"))
+                    .child(label),
+            );
         list = list.child(row);
     }
     list

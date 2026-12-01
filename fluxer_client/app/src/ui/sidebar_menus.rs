@@ -309,7 +309,7 @@ pub(crate) fn render_context_menu(
                 (false, ComposerMenuAction::Paste, "composer-menu-paste", "channel.textarea.textarea-context-menu.menu-item.paste", "Paste", false),
                 (false, ComposerMenuAction::SelectAll, "composer-menu-select-all", "channel.textarea.textarea-context-menu.menu-item.exec-command--5", "Select all", false),
             ];
-            // TODO(backlog): Spellcheck submenu (needs a spellcheck engine).
+            // TODO(backlog): Inline spellcheck suggestions & dictionary (needs a spellcheck engine).
             let mut content = content.flx("channel.textarea.textarea-context-menu.menu-group");
             for (separator, action, id, tag, label, needs_selection) in items {
                 if separator {
@@ -326,6 +326,20 @@ pub(crate) fn render_context_menu(
                     item.opacity(0.5).cursor_default()
                 });
             }
+            content = content
+                .child(div().mx_1().my_1().h(px(1.)).bg(theme.border))
+                .child(
+                    row(
+                        "composer-menu-spellcheck",
+                        "channel.textarea.textarea-context-menu.menu-item.spellcheck",
+                        l10n::tr("Spellcheck settings"),
+                    )
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        close_context_menu(view, cx);
+                        view.open_settings(window, cx);
+                        view.select_settings_tab(crate::ui::settings::SettingsTab::Language, cx);
+                    })),
+                );
             content
         }
         SidebarMenuKind::ChannelList(guild_id) => {

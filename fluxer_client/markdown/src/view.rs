@@ -243,9 +243,33 @@ impl RenderOnce for MessageMarkdown {
                     .inline_code_style(inline_code.clone())
                     .blockquote_style(quote_style.clone())
                     .list_style(list_style.clone())
-                    // Official code blocks show no language label; an
-                    // (empty) actions slot suppresses TextView's own.
-                    .code_block_actions(|_, _, _| div())
+                    // Official code blocks show no language label; provide a copy button
+                    // in the actions slot (`CodeElements.tsx:152-159`).
+                    .code_block_actions(move |code_block, _window, _cx| {
+                        let code: SharedString = code_block.code().clone();
+                        let fg = block_style.code_foreground;
+                        let bg = block_style.inline_code_background;
+                        let border = block_style.code_border;
+                        div()
+                            .id("code-block-copy-btn")
+                            .cursor_pointer()
+                            .px(px(6.))
+                            .py(px(2.))
+                            .rounded(px(4.))
+                            .bg(bg)
+                            .border_1()
+                            .border_color(border)
+                            .text_xs()
+                            .text_color(fg)
+                            .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(code.to_string()));
+                            })
+                            .child("Copy")
+                    })
                     .selectable(true);
                 if let Some(handler) = on_link_click.clone() {
                     view = view.on_link_click(move |url, _, window, cx| handler(url, window, cx));
@@ -363,7 +387,13 @@ impl MarkdownPlugin for ObjectPlugin {
                     .child(label);
                 if let Some(handler) = self.on_mention_click.clone().filter(|_| mention.resolved) {
                     let target = mention.target.clone();
-                    pill = pill.cursor_pointer().on_click(move |_, window, cx| handler(&target, window, cx));
+                    pill = pill
+                        .cursor_pointer()
+                        .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            handler(&target, window, cx);
+                        });
                 }
                 pill.into_any_element()
             }

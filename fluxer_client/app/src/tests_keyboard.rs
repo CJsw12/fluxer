@@ -1225,3 +1225,99 @@ fn global_ptt_events_drive_the_same_gate(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!view.read_with(cx, |v, _| v.ptt_held));
 }
+
+/// Core49: Shift+Enter does not send; slash command autocomplete expands on send;
+/// mass mention shows confirmation banner before sending; markdown shortcuts wrap selection;
+/// double-click edits own / replies to other; keyboard nav steps messages and returns to composer.
+#[gpui_kit::test]
+fn core49_composer_rules_and_message_interactions(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend(&rt);
+    let (view, cx) = open(cx, backend.clone(), events);
+    let composer = view.read_with(cx, |v, _| v.composer.clone());
+
+    // 1. Shift+Enter does not send the message (scenario 21).
+    focus_composer(&view, cx);
+    typed(cx, "line1");
+    let before_sent = lock_sent(&backend.sent).len();
+    keys(cx, "shift-enter");
+    assert_eq!(lock_sent(&backend.sent).len(), before_sent, "Shift+Enter must not send");
+
+    // 2. Markdown formatting shortcut Ctrl+B wraps selection (scenario 37).
+    cx.update(|window, cx| {
+        composer.update(cx, |s, cx| {
+            s.set_value("hello", window, cx);
+            s.set_selected_range(0..5, cx);
+        });
+    });
+    keys(cx, "ctrl-b");
+    assert_eq!(composer_text(&composer, cx), "**hello**");
+
+    // 3. Slash command autocomplete & expansion on send (scenario 44).
+    cx.update(|window, cx| composer.update(cx, |s, cx| s.set_value("", window, cx)));
+    typed(cx, "/shr");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.autocomplete.as_ref().map(|a| a.trigger)),
+        Some(Trigger::Command)
+    );
+    keys(cx, "tab");
+    typed(cx, "ok");
+    keys(cx, "enter");
+    let (_, req) = lock_sent(&backend.sent).last().cloned().expect("slash command sent");
+    assert_eq!(req.content.as_deref(), Some("ok ¯\\_(ツ)_/¯"));
+
+    // 4. Mass mention confirmation popout (scenario 45).
+    let count_before = lock_sent(&backend.sent).len();
+    cx.update(|window, cx| composer.update(cx, |s, cx| s.set_value("hi @everyone ", window, cx)));
+    focus_composer(&view, cx);
+    cx.run_until_parked();
+    draw(cx);
+    view.update_in(cx, |v, window, cx| v.submit(window, cx));
+    cx.run_until_parked();
+    assert_eq!(lock_sent(&backend.sent).len(), count_before, "mass mention waits for confirmation");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.pending_mass_mention.clone()),
+        Some("@everyone".into()),
+        "composer={:?} error={:?}",
+        composer_text(&composer, cx),
+        view.read_with(cx, |v, _| v.error.clone()),
+    );
+    view.update_in(cx, |v, window, cx| v.confirm_mass_mention_send(window, cx));
+    cx.run_until_parked();
+    assert_eq!(lock_sent(&backend.sent).len(), count_before + 1);
+    assert_eq!(view.read_with(cx, |v, _| v.pending_mass_mention.clone()), None);
+
+    // 5. Double-click on message row: other -> reply, own -> edit (scenarios 49 & 50).
+    let (other_id, own_id) = view.read_with(cx, |v, _| {
+        let rows = v.rows.borrow();
+        let other = rows.iter().find(|r| !r.actions.own && r.actions.sent).map(|r| r.id);
+        let own = rows.iter().find(|r| r.actions.own && r.actions.sent).map(|r| r.id);
+        (other, own)
+    });
+    if let Some(id) = other_id {
+        view.update_in(cx, |v, window, cx| v.handle_message_double_click(GENERAL, id, false, window, cx));
+        assert!(matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), crate::ui::composer::ComposerMode::Replying(_)));
+        keys(cx, "escape");
+    }
+    if let Some(id) = own_id {
+        view.update_in(cx, |v, window, cx| v.handle_message_double_click(GENERAL, id, true, window, cx));
+        assert!(matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), crate::ui::composer::ComposerMode::Editing(_)));
+        keys(cx, "escape");
+    }
+
+    // 6. Keyboard mode message focus navigation (scenario 19).
+    view.update(cx, |v, cx| v.enter_keyboard_message_nav(cx));
+    assert!(view.read_with(cx, |v, _| v.keyboard_nav_active && v.keyboard_message.is_some()));
+    let first_focus = view.read_with(cx, |v, _| v.keyboard_message);
+    keys(cx, "up");
+    let after_up = view.read_with(cx, |v, _| v.keyboard_message);
+    assert_ne!(after_up, None);
+    if view.read_with(cx, |v, _| v.rows.borrow().len()) > 1 {
+        assert_ne!(first_focus, after_up, "Up moves focus to previous message");
+    }
+    keys(cx, "down");
+    keys(cx, "down");
+    assert!(!view.read_with(cx, |v, _| v.keyboard_nav_active), "Down past bottom exits keyboard nav");
+
+    drop(rt);
+}

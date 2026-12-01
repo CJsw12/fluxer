@@ -612,4 +612,73 @@ impl ClientView {
         self.autocomplete_accept(selected, window, cx);
         true
     }
+
+    /// Enters keyboard message-list focus mode on the newest sent message.
+    pub(crate) fn enter_keyboard_message_nav(&mut self, cx: &mut Context<Self>) {
+        let last_id = self
+            .rows
+            .borrow()
+            .iter()
+            .rev()
+            .find(|r| r.system.is_none() && !r.blocked && !r.spam)
+            .map(|r| r.id);
+        let Some(id) = last_id else { return };
+        self.keyboard_nav_active = true;
+        self.keyboard_message = Some(id);
+        if let Some(group_ix) = self.group_index_for_message(id) {
+            self.scroller.update(cx, |s, cx| s.scroll_to_item(group_ix, cx));
+        }
+        cx.notify();
+    }
+
+    /// Moves keyboard message focus up (`delta < 0`) or down (`delta > 0`).
+    /// Stepping past the bottom message exits keyboard mode and returns focus to the composer.
+    pub(crate) fn step_keyboard_message_focus(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<Snowflake> = self
+            .rows
+            .borrow()
+            .iter()
+            .filter(|r| r.system.is_none() && !r.blocked && !r.spam)
+            .map(|r| r.id)
+            .collect();
+        if ids.is_empty() {
+            self.keyboard_nav_active = false;
+            self.keyboard_message = None;
+            self.focus_composer(window, cx);
+            cx.notify();
+            return;
+        }
+        let cur_ix = self
+            .keyboard_message
+            .and_then(|id| ids.iter().position(|x| *x == id));
+        let next_ix = match cur_ix {
+            None => ids.len().saturating_sub(1),
+            Some(ix) if delta < 0 => ix.saturating_sub(1),
+            Some(ix) => {
+                if ix + 1 >= ids.len() {
+                    self.keyboard_nav_active = false;
+                    self.keyboard_message = None;
+                    self.focus_composer(window, cx);
+                    cx.notify();
+                    return;
+                }
+                ix + 1
+            }
+        };
+        let target_id = ids[next_ix];
+        self.keyboard_message = Some(target_id);
+        if let Some(group_ix) = self.group_index_for_message(target_id) {
+            self.scroller.update(cx, |s, cx| s.scroll_to_item(group_ix, cx));
+        }
+        cx.notify();
+    }
+
+    fn group_index_for_message(&self, message_id: Snowflake) -> Option<usize> {
+        let rows = self.rows.borrow();
+        let groups = self.row_groups.borrow();
+        groups.iter().position(|range| {
+            rows.get(range.clone())
+                .is_some_and(|slice| slice.iter().any(|r| r.id == message_id))
+        })
+    }
 }

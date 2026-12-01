@@ -468,6 +468,57 @@ impl ClientView {
         if self.overlay.is_open() {
             return false;
         }
+        // Markdown formatting shortcuts while composer has a text selection (Ctrl+B/I/U, Ctrl+Shift+S).
+        // Requiring a non-empty selection avoids conflicting with Ctrl+U (member list) and Ctrl+I (inbox).
+        if self.composer.read(cx).focus_handle(cx).is_focused(window)
+            && !self.composer.read(cx).selected_range().is_empty()
+            && (keystroke.modifiers.control || keystroke.modifiers.platform)
+            && !keystroke.modifiers.alt
+        {
+            let marker = match (keystroke.key.as_str(), keystroke.modifiers.shift) {
+                ("b" | "B", false) => Some("**"),
+                ("i" | "I", false) => Some("*"),
+                ("u" | "U", false) => Some("__"),
+                ("s" | "S", true) => Some("~~"),
+                _ => None,
+            };
+            if let Some(marker) = marker {
+                crate::ui::composer_text::wrap_selection(&self.composer, marker, window, cx);
+                cx.notify();
+                return true;
+            }
+        }
+        // Copy focused message(s) in keyboard nav mode when composer is unfocused (scenario 104).
+        if self.keyboard_nav_active
+            && !self.composer.read(cx).focus_handle(cx).is_focused(window)
+            && (keystroke.modifiers.control || keystroke.modifiers.platform)
+            && !keystroke.modifiers.alt
+            && !keystroke.modifiers.shift
+            && matches!(keystroke.key.as_str(), "c" | "C")
+            && let Some(msg_id) = self.keyboard_message
+        {
+            let text = {
+                let rows = self.rows.borrow();
+                Self::format_messages_for_copy(&rows, msg_id, msg_id)
+            };
+            if !text.is_empty() {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                return true;
+            }
+        }
+        // Keyboard mode message focus navigation (Up/Down without modifiers when not typing).
+        if !keystroke.modifiers.control
+            && !keystroke.modifiers.alt
+            && !keystroke.modifiers.shift
+            && !keystroke.modifiers.platform
+            && matches!(keystroke.key.as_str(), "up" | "down")
+            && self.keyboard_nav_active
+            && self.selected_channel.is_some()
+        {
+            let delta = if keystroke.key == "up" { -1 } else { 1 };
+            self.step_keyboard_message_focus(delta, window, cx);
+            return true;
+        }
         let Some(combo) = shortcuts::keystroke_to_combo(keystroke) else {
             return false;
         };

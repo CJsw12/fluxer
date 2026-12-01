@@ -277,6 +277,8 @@ pub fn render(
     }
     if let Some(document) = &row.document {
         let view_link = view.clone();
+        let view_mention = view.clone();
+        let mention_guild_id = row.actions.guild_id;
         let mut md_style = view
             .upgrade()
             .map(|v| {
@@ -289,6 +291,12 @@ pub fn render(
             .style(md_style)
             .on_link_click(move |url, window, cx| {
                 let _ = view_link.update(cx, |v, cx| v.open_external_url(url, window, cx));
+            })
+            .on_mention_click(move |target, window, cx| {
+                let anchor = window.mouse_position();
+                let _ = view_mention.update(cx, |v, cx| {
+                    v.handle_mention_click(target, mention_guild_id, anchor, window, cx);
+                });
             });
         if document.spoiler_count > 0 {
             body = body.spoiler_state(spoiler_state(row.id, cx));
@@ -1067,6 +1075,8 @@ pub fn render(
     let mention_border: Hsla = rgb(0xfaa61a).into();
     let rclick_view = view.clone();
     let rclick_target = row.actions.clone();
+    let dblclick_view = view.clone();
+    let dblclick_own = row.actions.own;
     let article = div()
         .flex()
         .flex_col()
@@ -1087,6 +1097,19 @@ pub fn render(
                 let pos = ev.position;
                 let target = rclick_target.clone();
                 let _ = rclick_view.update(cx, |v, cx| v.open_message_menu_at(target, pos, window, cx));
+            })
+            .on_mouse_down(gpui_kit::MouseButton::Left, move |ev, window, cx| {
+                if ev.click_count != 2
+                    || ev.modifiers.shift
+                    || ev.modifiers.control
+                    || ev.modifiers.alt
+                    || ev.modifiers.platform
+                {
+                    return;
+                }
+                let _ = dblclick_view.update(cx, |v, cx| {
+                    v.handle_message_double_click(channel_id, message_id, dblclick_own, window, cx);
+                });
             })
         })
         .children(reply_line)

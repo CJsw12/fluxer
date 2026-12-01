@@ -471,6 +471,29 @@ impl ClientState {
         !timed_out
     }
 
+    /// True when the current user is exempt from slowmode in `channel_id`
+    /// (`SlowmodeIndicator.tsx`: private channels or BYPASS_SLOWMODE / MANAGE_CHANNELS / MANAGE_MESSAGES).
+    pub fn is_slowmode_bypassed(&self, channel_id: Snowflake) -> bool {
+        let Some(channel) = self.channels.get(&channel_id) else { return true };
+        if channel.kind.is_private() {
+            return true;
+        }
+        let perms = self.channel_permissions(channel_id);
+        has(perms, bits::BYPASS_SLOWMODE)
+            || has(perms, bits::MANAGE_CHANNELS)
+            || has(perms, bits::MANAGE_MESSAGES)
+    }
+
+    /// Effective slowmode interval in seconds for `channel_id` (0 when none or bypassed).
+    pub fn channel_slowmode_seconds(&self, channel_id: Snowflake) -> u32 {
+        let Some(channel) = self.channels.get(&channel_id) else { return 0 };
+        let secs = channel.rate_limit_per_user.unwrap_or(0);
+        if secs == 0 || self.is_slowmode_bypassed(channel_id) {
+            return 0;
+        }
+        secs
+    }
+
     pub fn is_message_saved(&self, message_id: Snowflake) -> bool {
         self.saved_messages.contains_key(&message_id)
     }

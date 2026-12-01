@@ -6,8 +6,9 @@ use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::message_scroller::MessageScroller;
-use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, DispatchPhase, ElementId, FontWeight, HighlightStyle, Hitbox, HitboxBehavior, Hsla,
     MouseButton, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, SharedString, StyleRefinement,
@@ -37,7 +38,8 @@ pub(crate) fn compute_row_groups(rows: &[MessageRow]) -> Vec<Range<usize>> {
             || row.new_divider
             || row.system.is_some()
             || rows[i - 1].system.is_some()
-            || row.blocked != rows[i - 1].blocked;
+            || row.blocked != rows[i - 1].blocked
+            || row.spam != rows[i - 1].spam;
         let split_long_run = !starts_group && groups.last().is_some_and(|g| splits_long_run(g.len(), row));
         if starts_group || split_long_run {
             groups.push(i..i + 1);
@@ -85,6 +87,35 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
     if let Some(text) = placeholder {
         return div().flex_1().p_4().text_color(theme.muted_foreground).child(text).into_any_element();
     }
+    let load_error_bar = view.history_load_error.clone().map(|err| {
+        let retry_handle = handle.clone();
+        let loading = view.loading_history;
+        div()
+            .id("load-error-bar")
+            .debug_selector(|| "load-error-bar".to_owned())
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py(px(6.))
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.background_secondary)
+            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(theme.danger).child(err))
+            .child(
+                Button::new("load-error-retry-btn")
+                    .primary()
+                    .small()
+                    .disabled(loading)
+                    .label(l10n::tr("Retry"))
+                    .on_click(move |_, _, cx| {
+                        let _ = retry_handle.update(cx, |v, cx| v.retry_load_history(cx));
+                    }),
+            )
+            .into_any_element()
+    });
     if view.rows.borrow().is_empty()
         && view.selected_channel.is_some()
         && !view.channel_title.is_empty()
@@ -109,8 +140,8 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
             .min_h_0()
             .flex()
             .flex_col()
-            .justify_end()
-            .child(banner)
+            .children(load_error_bar)
+            .child(div().flex_1().flex().flex_col().justify_end().child(banner))
             .into_any_element();
     }
     let rows = view.rows.clone();
@@ -178,6 +209,7 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
             let _ = drag.update(cx, |v, _| v.suppress_jump_scroll = false);
         })
+        .children(load_error_bar)
         .child(list)
         .into_any_element()
 }
@@ -377,12 +409,19 @@ fn render_group(
         }
         return column.child(message).into_any_element();
     }
-    if first.blocked {
+    if first.blocked || first.spam {
+        let is_spam = first.spam && !first.blocked;
         let count = group_rows.len();
         let revealed = window.use_keyed_state(("blocked-group-revealed", first.id.0), cx, |_, _| false);
         let is_revealed = *revealed.read(cx);
-        let label = if count == 1 {
-            l10n::tr("1 blocked message")
+        let label = if is_spam {
+            if count == 1 {
+                l10n::tr("1 potential spammer message").to_owned()
+            } else {
+                format!("{count} {}", l10n::tr("potential spammer messages"))
+            }
+        } else if count == 1 {
+            l10n::tr("1 blocked message").to_owned()
         } else {
             format!("{count} {}", l10n::tr("blocked messages"))
         };

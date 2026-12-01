@@ -26,6 +26,7 @@ pub enum Trigger {
     Mention,
     Channel,
     Emoji,
+    Command,
 }
 
 /// A trigger found in the text up to the cursor.
@@ -50,7 +51,9 @@ pub fn detect(text_before_cursor: &str) -> Option<TriggerMatch<'_>> {
     if has_open_code_fence(text_before_cursor) {
         return None;
     }
-    let (trigger, query) = if let Some(q) = mention_query(text_before_cursor) {
+    let (trigger, query) = if let Some(q) = crate::ui::slash_commands::command_query(text_before_cursor) {
+        (Trigger::Command, q)
+    } else if let Some(q) = mention_query(text_before_cursor) {
         (Trigger::Mention, q)
     } else if let Some(q) = channel_query(text_before_cursor) {
         (Trigger::Channel, q)
@@ -68,6 +71,7 @@ pub enum SuggestionKind {
     Special,
     Channel,
     Emoji,
+    Command,
 }
 
 /// One row of the popup.
@@ -120,6 +124,7 @@ pub fn compute(
         Trigger::Mention => mention_suggestions(state, channel_id, m.query),
         Trigger::Channel => channel_suggestions(state, channel_id, m.query),
         Trigger::Emoji => emoji_suggestions(state, channel_id, m.query, frecency, now_ms),
+        Trigger::Command => crate::ui::slash_commands::command_suggestions(m.query),
     };
     if items.is_empty() {
         return None;
@@ -376,6 +381,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         Trigger::Mention => l10n::tr("Members"),
         Trigger::Channel => l10n::tr("Channels"),
         Trigger::Emoji => l10n::tr("Emoji"),
+        Trigger::Command => l10n::tr("Commands"),
     };
     let mut list = div()
         .id("autocomplete")

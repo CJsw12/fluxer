@@ -5,14 +5,76 @@ use super::*;
 impl ClientView {
     /// Enter in the composer: send, reply or save the edit as the composer
     /// mode decides.
-    pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit_inner(false, window, cx);
+    }
+
+    pub(crate) fn confirm_mass_mention_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_mass_mention = None;
+        self.submit_inner(true, window, cx);
+    }
+
+    pub(crate) fn cancel_mass_mention(&mut self, cx: &mut Context<Self>) {
+        if self.pending_mass_mention.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Shift+Enter in the composer: insert a newline without sending.
+    pub(crate) fn insert_composer_newline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composer.update(cx, |s, cx| s.marked_text_range(window, cx)).is_some() {
+            return;
+        }
+        composer_text::insert_newline(&self.composer, window, cx);
+        cx.notify();
+    }
+
+    /// Remaining slowmode cooldown seconds for `channel_id` (0 when ready or bypassed).
+    pub(crate) fn slowmode_remaining_secs(&self, channel_id: Snowflake) -> u32 {
+        if self.backend.state().channel_slowmode_seconds(channel_id) == 0 {
+            return 0;
+        }
+        let Some(until) = self.slowmode_until.get(&channel_id) else { return 0 };
+        let now = std::time::Instant::now();
+        if *until <= now {
+            return 0;
+        }
+        until.duration_since(now).as_secs().min(u64::from(u32::MAX)) as u32 + 1
+    }
+
+    fn start_slowmode_cooldown(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        let secs = self.backend.state().channel_slowmode_seconds(channel_id);
+        if secs == 0 {
+            return;
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(u64::from(secs));
+        self.slowmode_until.insert(channel_id, until);
+        self._slowmode_timer = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                let keep_running = this
+                    .update(cx, |view, cx| {
+                        let now = std::time::Instant::now();
+                        view.slowmode_until.retain(|_, exp| *exp > now);
+                        cx.notify();
+                        !view.slowmode_until.is_empty()
+                    })
+                    .unwrap_or(false);
+                if !keep_running {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn submit_inner(&mut self, confirmed_mass_mention: bool, window: &mut Window, cx: &mut Context<Self>) {
         // Enter during IME composition only commits the composition.
         if self.composer.update(cx, |s, cx| s.marked_text_range(window, cx)).is_some() {
             return;
         }
         let Some(channel_id) = self.selected_channel else { return };
         let editing = matches!(self.composer_mode.mode(), ComposerMode::Editing(_));
-        let (can_submit, keep_attachments) = {
+        let (can_submit, keep_attachments, can_mass_mention) = {
             let state = self.backend.state();
             let allowed = if editing {
                 state.can_view_channel(channel_id)
@@ -22,13 +84,45 @@ impl ClientView {
             let keep_attachments = self.prefs.data.keep_attachments_on_empty_edit
                 && matches!(self.composer_mode.mode(), ComposerMode::Editing(target)
                     if state.messages.message(target.channel_id, target.message_id).is_some_and(|m| !m.attachments.is_empty()));
-            (allowed, keep_attachments)
+            let is_guild_channel = state.channels.get(&channel_id).is_some_and(|c| c.guild_id.is_some());
+            let can_mass_mention = is_guild_channel
+                && fluxer_client_core::state::has(
+                    state.channel_permissions(channel_id),
+                    fluxer_client_core::state::bits::MENTION_EVERYONE,
+                );
+            (allowed, keep_attachments, can_mass_mention)
         };
         if !can_submit {
             return;
         }
+        if !editing {
+            let remaining = self.slowmode_remaining_secs(channel_id);
+            if remaining > 0 {
+                self.error = Some(
+                    format!(
+                        "{} ({})",
+                        l10n::tr("Slowmode is enabled"),
+                        ui::composer::format_slowmode_remaining(remaining)
+                    )
+                    .into(),
+                );
+                cx.notify();
+                return;
+            }
+        }
         // Mention / channel / custom emoji tokens go out in wire form.
-        let text = composer_text::wire_text(self.composer.read(cx));
+        let mut text = composer_text::wire_text(self.composer.read(cx));
+        if !editing {
+            match ui::slash_commands::expand_client_command(&text) {
+                Ok(Some(expanded)) => text = expanded,
+                Ok(None) => {}
+                Err(reason) => {
+                    self.error = Some(l10n::tr(reason).into());
+                    cx.notify();
+                    return;
+                }
+            }
+        }
         // The server counts UTF-16 units; an over-long message keeps the
         // draft instead of failing after the input was cleared.
         if ui::attachments::is_long_text(text.trim()) {
@@ -36,6 +130,16 @@ impl ClientView {
             cx.notify();
             return;
         }
+        if !editing
+            && !confirmed_mass_mention
+            && can_mass_mention
+            && let Some(mention) = ui::composer::detects_mass_mention(&text)
+        {
+            self.pending_mass_mention = Some(mention.to_owned());
+            cx.notify();
+            return;
+        }
+        self.pending_mass_mention = None;
         if !editing && !self.attachments.files(channel_id).is_empty() {
             self.submit_with_files(channel_id, text, window, cx);
             return;
@@ -76,9 +180,11 @@ impl ClientView {
 
     pub(crate) fn after_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.manual_unread_channel = None;
+        self.pending_mass_mention = None;
         self.set_composer(String::new(), window, cx);
         if let Some(id) = self.selected_channel {
             self.drafts.remove(&id);
+            self.start_slowmode_cooldown(id, cx);
         }
         self.typing.message_sent();
         self.error = None;
@@ -287,6 +393,17 @@ impl ClientView {
             return true;
         }
         if self.close_floating_popouts(window, cx) {
+            return true;
+        }
+        if self.pending_mass_mention.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        if self.keyboard_nav_active {
+            self.keyboard_nav_active = false;
+            self.keyboard_message = None;
+            self.focus_composer(window, cx);
+            cx.notify();
             return true;
         }
         if self.autocomplete.take().is_some() {
@@ -637,5 +754,80 @@ impl ClientView {
     /// (reply lines, the "Replying to" bar).
     pub(crate) fn jump_to_message(&mut self, channel_id: Snowflake, message_id: Snowflake, cx: &mut Context<Self>) {
         self.jump_to_channel_message(None, channel_id, message_id, cx);
+    }
+
+    /// Double-click on a message row (`ChannelMessage.tsx:325-344`): own message
+    /// starts editing, other message starts replying (when user can send).
+    pub(crate) fn handle_message_double_click(
+        &mut self,
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        own: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.overlay.is_open() {
+            return;
+        }
+        if own {
+            self.start_edit(channel_id, message_id, window, cx);
+        } else if self.can_send {
+            self.start_reply(channel_id, message_id, window, cx);
+        }
+    }
+
+    /// Handles clicks on resolved inline mentions in message markdown (`MentionRenderer.tsx`).
+    pub(crate) fn handle_mention_click(
+        &mut self,
+        target: &fluxer_client_markdown::MentionTarget,
+        guild_id: Option<Snowflake>,
+        anchor: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            fluxer_client_markdown::MentionTarget::User(id_str) => {
+                if let Ok(raw) = id_str.parse::<u64>() {
+                    self.open_profile(Snowflake(raw), guild_id, anchor, window, cx);
+                }
+            }
+            fluxer_client_markdown::MentionTarget::Channel(id_str) => {
+                if let Ok(raw) = id_str.parse::<u64>() {
+                    self.jump_to_channel_mention(Snowflake(raw), cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Opens a channel or thread referenced by a `#channel` mention pill.
+    pub(crate) fn jump_to_channel_mention(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        let target = {
+            let state = self.backend.state();
+            let Some(ch) = state.channels.get(&channel_id) else { return };
+            if !opens_message_pane(ch.kind) || !state.can_view_channel(channel_id) {
+                return;
+            }
+            ch.guild_id.map_or(Place::Home, Place::Guild)
+        };
+        if self.place != target {
+            self.place = target;
+        }
+        self.select_channel(channel_id, cx);
+    }
+
+    /// Formats a contiguous range of message rows as plain text for multi-message copy.
+    pub(crate) fn format_messages_for_copy(rows: &[MessageRow], start_id: Snowflake, end_id: Snowflake) -> String {
+        let (lo, hi) = if start_id <= end_id { (start_id, end_id) } else { (end_id, start_id) };
+        let mut lines = Vec::new();
+        for row in rows {
+            if row.id >= lo && row.id <= hi && !row.blocked && row.system.is_none() {
+                let content = row.actions.content.trim();
+                if !content.is_empty() {
+                    lines.push(format!("{}: {}", row.author, content));
+                }
+            }
+        }
+        lines.join("\n")
     }
 }

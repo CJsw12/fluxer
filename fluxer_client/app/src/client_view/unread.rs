@@ -78,6 +78,11 @@ impl ClientView {
     }
 
     pub(super) fn render_unread_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let label = match self.unread_count {
+            0 => l10n::tr("Jump to first unread message").to_owned(),
+            1 => format!("1 {} — {}", l10n::tr("new message"), l10n::tr("Jump to unread")),
+            n => format!("{n} {} — {}", l10n::tr("new messages"), l10n::tr("Jump to unread")),
+        };
         div()
             .id("unread-bar")
             .debug_selector(|| "unread-bar".to_owned())
@@ -95,7 +100,7 @@ impl ClientView {
                     Button::new("jump-to-unread-btn")
                         .small()
                         .ghost()
-                        .label(l10n::tr("Jump to first unread message"))
+                        .label(label)
                         .disabled(self.loading_history)
                         .on_click(cx.listener(|view, _, _, cx| view.jump_to_unread(cx))),
                 ),

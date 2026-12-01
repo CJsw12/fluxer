@@ -362,6 +362,12 @@ impl ClientView {
         } else {
             None
         };
+        self.unread_count = self.unread_anchor.map_or(0, |anchor| {
+            new_rows
+                .iter()
+                .filter(|r| r.state == MessageState::Sent && r.id > anchor)
+                .count()
+        });
         *self.rows.borrow_mut() = new_rows;
         *self.row_groups.borrow_mut() = new_groups;
         if start == old_end && new_count == 0 {

@@ -76,6 +76,66 @@ pub fn insert_at_cursor(input: &Entity<InputState>, insert: &Insert, window: &mu
     replace_range(input, range, insert, window, cx);
 }
 
+/// Inserts a literal newline at the current selection/cursor (Shift+Enter).
+pub fn insert_newline(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    input.update(cx, |s, cx| {
+        s.insert("\n", window, cx);
+    });
+}
+
+/// Pure helper for Markdown formatting shortcuts (`Ctrl+B` `**`, `Ctrl+I` `*`,
+/// `Ctrl+U` `__`, `Ctrl+Shift+S` `~~`). Toggles `marker` around `range` (or
+/// inserts `marker` twice when `range` is empty) and returns `(new_text, new_selection)`.
+pub fn toggle_markdown_wrap(text: &str, range: Range<usize>, marker: &str) -> (String, Range<usize>) {
+    let start = range.start.min(text.len());
+    let end = range.end.min(text.len()).max(start);
+    let mlen = marker.len();
+    // Case 1: markers immediately surround the selection (`**sel**`).
+    if start >= mlen
+        && text.get(start - mlen..start) == Some(marker)
+        && text.get(end..end + mlen) == Some(marker)
+    {
+        let mut out = String::with_capacity(text.len().saturating_sub(mlen * 2));
+        out.push_str(&text[..start - mlen]);
+        out.push_str(&text[start..end]);
+        out.push_str(&text[end + mlen..]);
+        let new_start = start - mlen;
+        let new_end = end - mlen;
+        return (out, new_start..new_end);
+    }
+    let selected = text.get(start..end).unwrap_or_default();
+    // Case 2: selection itself starts and ends with the marker.
+    if selected.len() >= mlen * 2 && selected.starts_with(marker) && selected.ends_with(marker) {
+        let inner = &selected[mlen..selected.len() - mlen];
+        let mut out = String::with_capacity(text.len().saturating_sub(mlen * 2));
+        out.push_str(&text[..start]);
+        out.push_str(inner);
+        out.push_str(&text[end..]);
+        return (out, start..start + inner.len());
+    }
+    // Case 3: wrap selection (or insert empty pair at cursor).
+    let mut out = String::with_capacity(text.len() + mlen * 2);
+    out.push_str(&text[..start]);
+    out.push_str(marker);
+    out.push_str(selected);
+    out.push_str(marker);
+    out.push_str(&text[end..]);
+    let new_start = start + mlen;
+    let new_end = new_start + selected.len();
+    (out, new_start..new_end)
+}
+
+/// Applies [`toggle_markdown_wrap`] to the composer's current selection.
+pub fn wrap_selection(input: &Entity<InputState>, marker: &str, window: &mut Window, cx: &mut App) {
+    input.update(cx, |s, cx| {
+        let text = s.value().to_string();
+        let range = s.selected_range();
+        let (next, next_range) = toggle_markdown_wrap(&text, range, marker);
+        s.set_value(next, window, cx);
+        s.set_selected_range(next_range, cx);
+    });
+}
+
 /// `text` with every token range replaced by its wire form. `tokens` are
 /// (byte range, wire) in any order; ranges outside `text` are ignored.
 pub fn to_wire(text: &str, tokens: &[(Range<usize>, &str)]) -> String {
@@ -126,5 +186,14 @@ mod tests {
         assert_eq!(trailing_space("abc"), " ");
         assert_eq!(trailing_space(" rest"), "");
         assert_eq!(trailing_space("\nnext"), "");
+    }
+
+    #[test]
+    fn toggle_markdown_wrap_wraps_and_unwraps() {
+        assert_eq!(toggle_markdown_wrap("hello world", 6..11, "**"), ("hello **world**".into(), 8..13));
+        assert_eq!(toggle_markdown_wrap("hello **world**", 8..13, "**"), ("hello world".into(), 6..11));
+        assert_eq!(toggle_markdown_wrap("hello **world**", 6..15, "**"), ("hello world".into(), 6..11));
+        assert_eq!(toggle_markdown_wrap("ab", 1..1, "*"), ("a**b".into(), 2..2));
+        assert_eq!(toggle_markdown_wrap("strike", 0..6, "~~"), ("~~strike~~".into(), 2..8));
     }
 }

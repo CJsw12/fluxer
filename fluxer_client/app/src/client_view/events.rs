@@ -56,16 +56,36 @@ impl ClientView {
                             if self.pending_jump.is_some_and(|(ch, _)| ch == channel_id) {
                                 self.pending_jump = None;
                             }
-                            self.error =
-                                Some(format!("{}: {error}", l10n::tr("Messages failed to load")).into());
+                            let msg: SharedString =
+                                format!("{}: {error}", l10n::tr("Messages failed to load")).into();
+                            self.history_load_error = Some(msg.clone());
+                            self.error = Some(msg);
+                        } else {
+                            self.history_load_error = None;
                         }
                     }
                 }
                 UiEvent::SendFailed { error } => {
-                    self.error = Some(format!("{}: {error}", l10n::tr("Failed to send message.")).into());
+                    let lower = error.to_lowercase();
+                    if lower.contains("429") || lower.contains("too quickly") || lower.contains("rate limit") {
+                        let msg: SharedString =
+                            l10n::tr("You're sending messages too quickly. Please wait a moment and try again.").into();
+                        self.error = Some(msg.clone());
+                        self.show_error_toast(msg, cx);
+                    } else {
+                        self.error = Some(format!("{}: {error}", l10n::tr("Failed to send message.")).into());
+                    }
                 }
                 UiEvent::ActionFailed { error } => {
-                    self.error = Some(error.into());
+                    let lower = error.to_lowercase();
+                    if lower.contains("429") || lower.contains("too quickly") || lower.contains("rate limit") {
+                        let msg: SharedString =
+                            l10n::tr("You're doing that too quickly. Please wait a moment and try again.").into();
+                        self.error = Some(msg.clone());
+                        self.show_error_toast(msg, cx);
+                    } else {
+                        self.error = Some(error.into());
+                    }
                 }
                 UiEvent::DmOpened { channel_id } => self.open_channel(None, channel_id, cx),
                 UiEvent::Notify(notification) => self.notify(&notification, cx),

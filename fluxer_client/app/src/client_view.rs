@@ -199,8 +199,17 @@ pub struct ClientView {
     /// `ClientState::unread_anchor` of the selected channel when it was
     /// opened; places the "NEW" divider until another channel is opened.
     pub(crate) unread_anchor: Option<Snowflake>,
+    /// Derived count of unread messages in the selected channel (computed in `ack_updates.rs`).
+    pub(crate) unread_count: usize,
     pub(crate) loading_history: bool,
+    /// Last message-history load error for the selected channel (drives the retry bar).
+    pub(crate) history_load_error: Option<SharedString>,
     pub(crate) can_send: bool,
+    /// Per-channel slowmode cooldown expiry (when the user cannot send again yet).
+    pub(crate) slowmode_until: BTreeMap<Snowflake, std::time::Instant>,
+    _slowmode_timer: Option<Task<()>>,
+    /// Pending mass-mention (`@everyone`/`@here`) confirmation target before sending.
+    pub(crate) pending_mass_mention: Option<String>,
     pub(crate) guild_unavailable: bool,
     pub(crate) gateway_status: GatewayStatus,
     pub(crate) status: SharedString,
@@ -224,6 +233,8 @@ pub struct ClientView {
     pub(crate) hovered_message: Option<Snowflake>,
     /// Message row selected by keyboard message navigation/actions.
     pub(crate) keyboard_message: Option<Snowflake>,
+    /// True while keyboard message-list focus mode (Up/Down) is active.
+    pub(crate) keyboard_nav_active: bool,
     /// For composer updates outside a window callback.
     pub(crate) window_handle: AnyWindowHandle,
     /// Own status (user panel dot); `user_settings.status`.
@@ -530,7 +541,9 @@ impl ClientView {
             }),
             cx.subscribe_in(&composer, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
+                InputEvent::PressEnter { shift: true, .. } => this.insert_composer_newline(window, cx),
                 InputEvent::Change => {
+                    this.pending_mass_mention = None;
                     this.composer_changed(cx);
                     this.update_autocomplete(cx);
                 }
@@ -628,8 +641,13 @@ impl ClientView {
             has_more_before: false,
             has_more_after: false,
             unread_anchor: None,
+            unread_count: 0,
             loading_history: false,
+            history_load_error: None,
             can_send: false,
+            slowmode_until: BTreeMap::new(),
+            _slowmode_timer: None,
+            pending_mass_mention: None,
             guild_unavailable: false,
             gateway_status: GatewayStatus::Connecting,
             status: l10n::tr("Connecting…").into(),
@@ -645,6 +663,7 @@ impl ClientView {
             reaction_picker: None,
             hovered_message: None,
             keyboard_message: None,
+            keyboard_nav_active: false,
             window_handle: window.window_handle(),
             own_status: Status::Online,
             member_list_open: true,

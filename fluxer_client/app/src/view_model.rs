@@ -245,6 +245,7 @@ pub struct MessageRow {
     pub mentioned: bool,
     /// True when the message author is currently blocked by the logged-in user.
     pub blocked: bool,
+    pub spam: bool,
     /// Markdown source: the content, then a `📎 [name](url)` line per
     /// non-image attachment.
     pub body: SharedString,
@@ -579,6 +580,7 @@ where
     let mut unread_pending = unread_anchor;
     for m in &window.messages {
         let is_blocked_user_msg = state.is_blocked(m.author.id) && matches!(m.kind, 0 | 19);
+        let is_spam_msg = !is_blocked_user_msg && (m.flags & (1 << 20)) != 0 && matches!(m.kind, 0 | 19);
         if hide_blocked && is_blocked_user_msg {
             continue;
         }
@@ -586,6 +588,7 @@ where
         let group_start = starts_group(prev.as_ref().map(|(p, t)| (*p, t.as_ref())), m, at.as_ref());
         let mut row = row_ctx.row(m, at.as_ref(), now, group_start, &mut documents);
         row.blocked = is_blocked_user_msg;
+        row.spam = is_spam_msg;
         let prev_day = prev.as_ref().and_then(|(_, t)| t.as_ref()).map(|t| t.date_naive());
         if let Some(at) = &at
             && (prev.is_none() || prev_day != Some(at.date_naive()))
@@ -782,6 +785,7 @@ impl RowContext<'_> {
             group_start,
             mentioned: mentions_me,
             blocked: false,
+            spam: false,
             body,
             document,
             images,

@@ -168,11 +168,32 @@ pub fn render_with(
                 d.child(rail_tooltip::top(l10n::tr("Emojis"), &["CTRL", "E"], theme))
             })
     });
+    let composer_raw = view.composer.read(cx).value().to_string();
+    let slash_bar = matches!(view.composer_mode.mode(), ComposerMode::Normal)
+        .then(|| crate::ui::slash_commands::active_command(&composer_raw))
+        .flatten()
+        .map(|cmd| crate::ui::slash_commands::render_param_bar(cmd, theme));
+    let mass_mention_bar = view.pending_mass_mention.as_ref().map(|mention| {
+        render_mass_mention_confirm(mention, theme, cx)
+    });
+    let wire_len = crate::ui::composer_text::wire_text(view.composer.read(cx)).encode_utf16().count();
+    let counter = character_counter(wire_len);
+    let slowmode_interval = view
+        .selected_channel
+        .map(|ch| view.backend.state().channel_slowmode_seconds(ch))
+        .unwrap_or(0);
+    let slowmode_remaining = if slowmode_interval > 0 {
+        view.selected_channel.map(|ch| view.slowmode_remaining_secs(ch)).unwrap_or(0)
+    } else {
+        0
+    };
     let input = div()
         .flex()
         .flex_col()
         .children(popup)
+        .children(mass_mention_bar)
         .children(tray)
+        .children(slash_bar)
         .children(top_bar)
         .child(
             div()
@@ -196,14 +217,14 @@ pub fn render_with(
                         .child(
                             div()
                                 .flex_1()
-                                .h(px(32.))
+                                .min_h(px(32.))
                                 .flex()
                                 .items_center()
                                 .flx("channel.lexical-channel-textarea-content.content-area-dense")
                                 .child(
                                     div()
                                         .w_full()
-                                        .h(px(22.))
+                                        .min_h(px(22.))
                                         .flex()
                                         .items_center()
                                         .line_height(px(22.))
@@ -263,7 +284,16 @@ pub fn render_with(
                     .justify_end()
                     .flx("channel.lexical-channel-textarea-content.flx-channel-textarea-status-rail")
                     .child(div().absolute().left(px(-1.)).top(px(11.5)).size(px(1.)).overflow_hidden().flx("channel.typing-users.announcer"))
-                    .child(typing_row)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
+                            .child(typing_row)
+                            .children(render_status_right(slowmode_interval, slowmode_remaining, counter, theme)),
+                    )
                     .when(view.gateway_status != crate::backend::GatewayStatus::Ready, |d| {
                         d.child(div().pb_1().text_xs().text_color(theme.muted_foreground).child(view.status.clone()))
                     }),
@@ -597,6 +627,149 @@ pub fn mode_bar(
     }
 }
 
+/// Shows the remaining character count once within this many UTF-16 units of
+/// [`crate::ui::attachments::MAX_MESSAGE_LENGTH`].
+pub const CHAR_COUNTER_THRESHOLD: usize = 200;
+
+/// Returns `Some((remaining, over_limit))` when the counter should be visible.
+pub fn character_counter(wire_utf16_len: usize) -> Option<(isize, bool)> {
+    let remaining = crate::ui::attachments::MAX_MESSAGE_LENGTH as isize - wire_utf16_len as isize;
+    (remaining <= CHAR_COUNTER_THRESHOLD as isize).then_some((remaining, remaining < 0))
+}
+
+/// Formats slowmode remaining seconds as `MM:SS` (or `H:MM:SS` for >= 1h).
+pub fn format_slowmode_remaining(secs: u32) -> String {
+    let hours = secs / 3600;
+    let mins = (secs % 3600) / 60;
+    let s = secs % 60;
+    if hours > 0 {
+        format!("{hours}:{mins:02}:{s:02}")
+    } else {
+        format!("{mins:02}:{s:02}")
+    }
+}
+
+/// Returns `"@everyone"` or `"@here"` when the message contains a mass mention
+/// outside fenced code blocks / inline code spans.
+pub fn detects_mass_mention(text: &str) -> Option<&'static str> {
+    let mut in_fence = false;
+    let mut in_inline = false;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"```") {
+            in_fence = !in_fence;
+            i += 3;
+            continue;
+        }
+        if !in_fence && bytes[i] == b'`' {
+            in_inline = !in_inline;
+            i += 1;
+            continue;
+        }
+        if !in_fence && !in_inline && bytes[i] == b'@' {
+            let boundary_before = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+            if boundary_before {
+                for tag in ["@everyone", "@here"] {
+                    if text[i..].starts_with(tag) {
+                        let after = i + tag.len();
+                        let boundary_after = after == bytes.len() || !bytes[after].is_ascii_alphanumeric();
+                        if boundary_after {
+                            return Some(tag);
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn render_status_right(
+    slowmode_interval: u32,
+    slowmode_remaining: u32,
+    counter: Option<(isize, bool)>,
+    theme: &Theme,
+) -> Option<AnyElement> {
+    if slowmode_interval == 0 && counter.is_none() {
+        return None;
+    }
+    let mut row = div().flex().flex_row().items_center().gap(px(10.)).text_xs();
+    if slowmode_interval > 0 {
+        let label = if slowmode_remaining > 0 {
+            format_slowmode_remaining(slowmode_remaining)
+        } else {
+            l10n::tr("Slowmode is enabled").to_owned()
+        };
+        row = row.child(
+            div()
+                .id("composer-slowmode-indicator")
+                .debug_selector(|| "composer-slowmode-indicator".to_owned())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
+                .text_color(if slowmode_remaining > 0 { theme.foreground } else { theme.muted_foreground })
+                .child(label),
+        );
+    }
+    if let Some((remaining, over)) = counter {
+        row = row.child(
+            div()
+                .id("composer-char-counter")
+                .debug_selector(|| "composer-char-counter".to_owned())
+                .text_color(if over { theme.danger } else { theme.muted_foreground })
+                .child(remaining.to_string()),
+        );
+    }
+    Some(row.into_any_element())
+}
+
+fn render_mass_mention_confirm(mention: &str, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let prompt = format!("Notify everyone? This message mentions {mention}.");
+    div()
+        .id("mass-mention-confirm")
+        .debug_selector(|| "mass-mention-confirm".to_owned())
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .py(px(6.))
+        .mb(px(4.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .text_sm()
+        .text_color(theme.foreground)
+        .child(div().flex_1().min_w_0().truncate().child(prompt))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    Button::new("mass-mention-cancel")
+                        .ghost()
+                        .small()
+                        .label(l10n::tr("Cancel"))
+                        .on_click(cx.listener(|v, _, _, cx| v.cancel_mass_mention(cx))),
+                )
+                .child(
+                    Button::new("mass-mention-send")
+                        .primary()
+                        .small()
+                        .label(l10n::tr("Send anyway"))
+                        .on_click(cx.listener(|v, _, window, cx| v.confirm_mass_mention_send(window, cx))),
+                ),
+        )
+        .into_any_element()
+}
+
 /// "Editing message · escape to cancel · enter to save" (`ChannelEditBar.tsx`).
 pub fn editing_bar(theme: &Theme, on_cancel: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     div()
@@ -884,6 +1057,21 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(value(cx), "draft");
         assert!(cx.update(|_, cx| harness.read(cx).controller.mode() == &ComposerMode::Normal));
+    }
+
+    #[test]
+    fn character_counter_and_mass_mention_helpers() {
+        assert_eq!(character_counter(100), None);
+        assert_eq!(character_counter(1800), Some((200, false)));
+        assert_eq!(character_counter(2005), Some((-5, true)));
+        assert_eq!(format_slowmode_remaining(5), "00:05");
+        assert_eq!(format_slowmode_remaining(125), "02:05");
+        assert_eq!(format_slowmode_remaining(3661), "1:01:01");
+        assert_eq!(detects_mass_mention("hi @everyone!"), Some("@everyone"));
+        assert_eq!(detects_mass_mention("ping @here"), Some("@here"));
+        assert_eq!(detects_mass_mention("`@everyone`"), None);
+        assert_eq!(detects_mass_mention("```\n@here\n```"), None);
+        assert_eq!(detects_mass_mention("foo@everyone"), None);
     }
 }
 

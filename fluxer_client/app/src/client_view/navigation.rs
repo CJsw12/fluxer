@@ -266,6 +266,10 @@ impl ClientView {
         // New channel: start from an empty list that follows the tail.
         self.rows.borrow_mut().clear();
         self.row_groups.borrow_mut().clear();
+        self.history_load_error = None;
+        self.keyboard_nav_active = false;
+        self.pending_mass_mention = None;
+        self.unread_count = 0;
         self.suppress_jump_scroll = false;
         self.scroller.update(cx, |s, cx| s.reset(0, cx));
         self.loading_history = needs_load && auto_load_latest;
@@ -300,6 +304,20 @@ impl ClientView {
         let (Some(channel_id), Some(newest)) = (self.selected_channel, newest) else { return };
         self.loading_history = true;
         self.backend.load_newer(channel_id, newest);
+        cx.notify();
+    }
+
+    /// Retries loading message history after a `HistoryLoaded` failure (`LoadErrorBar`).
+    pub(crate) fn retry_load_history(&mut self, cx: &mut Context<Self>) {
+        if self.loading_history {
+            return;
+        }
+        let Some(channel_id) = self.selected_channel else { return };
+        self.history_load_error = None;
+        self.error = None;
+        self.loading_history = true;
+        let oldest = self.rows.borrow().iter().find(|r| r.state == MessageState::Sent).map(|r| r.id);
+        self.backend.load_messages(channel_id, oldest);
         cx.notify();
     }
 }

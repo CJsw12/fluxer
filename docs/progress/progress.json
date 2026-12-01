@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 596,
+    "tests_passed": 610,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -85,6 +85,26 @@
     },
     "core29": {
       "note": "입력창 우클릭 메뉴(실행 취소·다시 실행·잘라내기·복사·붙여넣기·전체 선택)와 GIF·영상·오디오 파일 복사(CF_HDROP, 실패 시 링크 복사), 알림 마스터 볼륨과 소리별 스위치를 prefs에 저장하고 미리듣기를 재생, 마이크·스피커 우클릭 장치·볼륨 메뉴, 채널 목록·카테고리 우클릭 메뉴, DM 닫기(DELETE /channels/{id}), 음성 참가자 우클릭 메뉴. 입력창 우클릭이 입력 위젯 안에서 창 프레임을 멈추던 문제를 캡처 단계 처리로 피했다."
+    },
+    "core30_31": {
+      "commit": "8c08d5f55",
+      "note": "Push-to-Mute 홀드와 타임아웃 해제 확인 모달(c0d79f5df), 미디어 재생 설정과 커뮤니티 레일 메뉴(478f2fd51), 카테고리 우클릭 액션과 채널 설정 동기화(8c08d5f55)."
+    },
+    "core32": {
+      "commit": "0e6a263e2",
+      "note": "커뮤니티 생성 모달과 POST /guilds(b01ae1d3a), 수신 DM 통화 벨소리·CALL_* 상태·수락/거절 배너(0e6a263e2)."
+    },
+    "core33": {
+      "commit": "722ade6ab",
+      "note": "카메라 장치 열거·캡처·TrackSource::Camera 송출(c765c2737)과 카메라 토글·장치 팝아웃·설정 미리보기·자기 비디오 타일(722ade6ab)."
+    },
+    "core34_35": {
+      "commit": "024f5c12e",
+      "note": "공용 이미지 크롭 모달과 커뮤니티 아이콘 업로드(dd176b684), 프로필 아바타 업로드·삭제 연결(6ef815fa4), CALL_UPDATE 벨 멈춤 시 무시 통화 상태 정리(024f5c12e)."
+    },
+    "core36": {
+      "commit": "4dbfb7c71",
+      "note": "음성 메시지 녹음 모달(cpal 캡처·16-bit PCM 모노 WAV·0.1초 RMS 파형·VOICE_MESSAGE 플래그 업로드)과 수신 32바 파형/클릭 탐색/0.75~2x 배속 rodio 플레이어 구현 및 Rust↔공식 양방향 실기 확인(4dbfb7c71)."
     }
   },
   "areas": [

@@ -27,15 +27,24 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lanes as _lanes  # noqa: E402
+
 DEFAULT_IPC = Path(os.environ.get("APPDATA", "")) / "fluxer_client" / "instance.ipc"
 
 
-def _ipc(path: Path = DEFAULT_IPC) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+def default_ipc(lane: int | None = None) -> Path:
+    return _lanes.get_lane(lane).ipc_path
 
 
-def send(action: str, ipc_path: Path = DEFAULT_IPC, timeout: float = 8.0, **fields) -> dict:
-    result = _send(action, ipc_path, timeout, **fields)
+def _ipc(path: Path | None = None) -> dict:
+    p = default_ipc() if path is None else path
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def send(action: str, ipc_path: Path | None = None, timeout: float = 8.0, **fields) -> dict:
+    p = default_ipc() if ipc_path is None else ipc_path
+    result = _send(action, p, timeout, **fields)
     if action != "probe_resize" or not result.get("ok") or not result.get("viewport"):
         return result
     width, height = fields["w"], fields["h"]
@@ -45,7 +54,7 @@ def send(action: str, ipc_path: Path = DEFAULT_IPC, timeout: float = 8.0, **fiel
     # GPUI can resize the outer bounds while the probe reports the client area.
     corrected = (2 * width - actual_width, 2 * height - actual_height)
     if all(200 <= axis <= 8192 for axis in corrected):
-        result = _send(action, ipc_path, timeout, w=corrected[0], h=corrected[1])
+        result = _send(action, p, timeout, w=corrected[0], h=corrected[1])
         if result.get("ok") and result.get("viewport") == [width, height]:
             return result
     return {**result, "ok": False, "error": f"could not resize client area to {width:g}x{height:g}"}
@@ -70,15 +79,15 @@ def _send(action: str, ipc_path: Path, timeout: float, **fields) -> dict:
     return json.loads(text)
 
 
-def deep_link(url: str, ipc_path: Path = DEFAULT_IPC) -> dict:
+def deep_link(url: str, ipc_path: Path | None = None) -> dict:
     return send("deep_link", ipc_path, url=url)
 
 
-def inspect_until(ready: Callable[[dict], bool], timeout: float) -> dict:
+def inspect_until(ready: Callable[[dict], bool], timeout: float, ipc_path: Path | None = None) -> dict:
     """Return the first ready frame, or the last observed frame at the deadline."""
     deadline = time.monotonic() + timeout
     while True:
-        data = send("probe_inspect")
+        data = send("probe_inspect", ipc_path)
         remaining = deadline - time.monotonic()
         if (data.get("ok") and ready(data)) or remaining <= 0:
             return data
@@ -92,11 +101,11 @@ def markdown_ready(data: dict) -> bool:
     )
 
 
-def pid(ipc_path: Path = DEFAULT_IPC) -> int:
+def pid(ipc_path: Path | None = None) -> int:
     return int(_ipc(ipc_path)["pid"])
 
 
-def screenshot(out: Path, ipc_path: Path = DEFAULT_IPC) -> Path:
+def screenshot(out: Path, ipc_path: Path | None = None) -> Path:
     """Captures the Rust window client area via PrintWindow (works while occluded)."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     import visual_parity_diff as vpd  # noqa: PLC0415
@@ -106,28 +115,33 @@ def screenshot(out: Path, ipc_path: Path = DEFAULT_IPC) -> Path:
     return out
 
 
-def shot_via_broker(out: Path) -> dict:
+def shot_via_broker(out: Path, lane: int | None = None) -> dict:
     """Off the interactive desktop EnumWindows cannot see the client; ask the user-desktop broker."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import env  # noqa: PLC0415
 
     out = out if out.is_absolute() else Path.cwd() / out
-    code, text = env.submit_broker_request("shot", [str(out)])
+    extra = [str(out)]
+    resolved_lane = _lanes.resolve_lane(lane)
+    if resolved_lane:
+        extra += ["--lane", str(resolved_lane)]
+    code, text = env.submit_broker_request("shot", extra)
     if code == 0 and out.is_file():
         return {"ok": True, "file": str(out)}
     return {"ok": False, "error": f"broker shot failed (exit {code}): {text[-300:]}"}
 
 
-def shot(out: Path) -> dict:
+def shot(out: Path, ipc_path: Path | None = None) -> dict:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import env  # noqa: PLC0415
 
-    if os.environ.get("FLUXER_ENV_FORCE_BROKER") == "1" or not env.on_interactive_desktop():
-        return shot_via_broker(out)
-    return {"ok": True, "file": str(screenshot(out))}
+    lane = _lanes.resolve_lane()
+    if lane == 0 and (os.environ.get("FLUXER_ENV_FORCE_BROKER") == "1" or not env.on_interactive_desktop()):
+        return shot_via_broker(out, lane=0)
+    return {"ok": True, "file": str(screenshot(out, ipc_path))}
 
 
-def wake_a11y(ipc_path: Path = DEFAULT_IPC) -> bool:
+def wake_a11y(ipc_path: Path | None = None) -> bool:
     """Send WM_GETOBJECT (UiaRootObjectId) so AccessKit activates on hidden desktops."""
     if sys.platform != "win32":
         return False
@@ -155,23 +169,37 @@ def wake_a11y(ipc_path: Path = DEFAULT_IPC) -> bool:
 
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    if not argv:
+    ipc_override: Path | None = None
+    cleaned: list[str] = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--lane" and i + 1 < len(argv):
+            os.environ["FLUXER_LANE"] = str(_lanes.resolve_lane(argv[i + 1]))
+            i += 2
+        elif argv[i] == "--ipc" and i + 1 < len(argv):
+            ipc_override = Path(argv[i + 1])
+            i += 2
+        else:
+            cleaned.append(argv[i])
+            i += 1
+    if not cleaned:
         print(__doc__)
         return 2
-    cmd, rest = argv[0], argv[1:]
+    cmd, rest = cleaned[0], cleaned[1:]
     if cmd == "inspect":
-        r = send("probe_inspect")
+        r = send("probe_inspect", ipc_override)
     elif cmd == "resize":
-        r = send("probe_resize", w=float(rest[0]), h=float(rest[1]))
+        r = send("probe_resize", ipc_override, w=float(rest[0]), h=float(rest[1]))
     elif cmd == "click":
-        r = send("probe_click", flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
+        r = send("probe_click", ipc_override, flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
     elif cmd in ("right-click", "rclick"):
-        r = send("probe_right_click", flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
+        r = send("probe_right_click", ipc_override, flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
     elif cmd == "dblclick":
-        r = send("probe_dblclick", flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
+        r = send("probe_dblclick", ipc_override, flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
     elif cmd == "drag":
         r = send(
             "probe_drag",
+            ipc_override,
             flx=rest[0],
             to_x=float(rest[1]),
             to_y=float(rest[2]),
@@ -179,12 +207,13 @@ def main(argv: list[str]) -> int:
             **({"steps": int(rest[4])} if len(rest) > 4 else {}),
         )
     elif cmd == "hover":
-        r = send("probe_hover", flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
+        r = send("probe_hover", ipc_override, flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
     elif cmd == "scroll-into-view" and 1 <= len(rest) <= 2:
-        r = send("probe_scroll_into_view", flx=rest[0], index=int(rest[1]) if len(rest) > 1 else 0)
+        r = send("probe_scroll_into_view", ipc_override, flx=rest[0], index=int(rest[1]) if len(rest) > 1 else 0)
     elif cmd == "scroll" and 2 <= len(rest) <= 5:
         r = send(
             "probe_scroll",
+            ipc_override,
             flx=rest[0],
             dy=float(rest[1]),
             unit=rest[2] if len(rest) > 2 else "lines",
@@ -192,11 +221,11 @@ def main(argv: list[str]) -> int:
             interval_ms=int(rest[4]) if len(rest) > 4 else 60,
         )
     elif cmd == "key":
-        r = send("probe_key", keystroke=rest[0])
+        r = send("probe_key", ipc_override, keystroke=rest[0])
     elif cmd == "link":
-        r = deep_link(rest[0])
+        r = deep_link(rest[0], ipc_override)
     elif cmd == "shot":
-        r = shot(Path(rest[0]))
+        r = shot(Path(rest[0]), ipc_override)
     else:
         print(__doc__)
         return 2

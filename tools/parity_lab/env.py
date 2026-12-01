@@ -57,7 +57,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+import lanes as _lanes  # noqa: E402
+
+REPO = _lanes.MAIN_REPO
 MASK = "<masked>"
 DEFAULT_CONFIG_REL = Path("..") / "Logs" / "fluxer-dev" / "env.json"
 DEFAULT_TUNNEL_LOCAL = "127.0.0.1:443"
@@ -193,10 +196,25 @@ class Config:
     rust_exe: Path
     rust_localappdata: Path
     markdown_route: str
+    lane: int = 0
+    rust_session_dir: Path | None = None
+    official_user_data_dir: Path | None = None
+    target_dir: Path | None = None
+    worktree: Path | None = None
+    window_pos: str | None = None
+    rust_account: str = "tester1"
+    official_account: str = "tester2"
+
+    @property
+    def ipc_path(self) -> Path:
+        if self.rust_session_dir is not None:
+            return self.rust_session_dir / "instance.ipc"
+        return _lanes.get_lane(self.lane).ipc_path
 
     def masked(self) -> dict:
         return {
             "path": str(self.path),
+            "lane": self.lane,
             "ssh_exe": self.ssh_exe,
             "ssh_key": MASK,
             "ssh_target": MASK,
@@ -204,13 +222,17 @@ class Config:
             "tunnel_remote": self.tunnel_remote,
             "official_exe": str(self.official_exe),
             "official_cdp_port": self.official_cdp_port,
+            "official_user_data_dir": str(self.official_user_data_dir) if self.official_user_data_dir else None,
             "rust_exe": str(self.rust_exe),
             "rust_localappdata": str(self.rust_localappdata),
+            "rust_session_dir": str(self.rust_session_dir) if self.rust_session_dir else None,
             "markdown_route": self.markdown_route,
+            "rust_account": self.rust_account,
+            "official_account": self.official_account,
         }
 
 
-def load_config(explicit: str | None = None, environ: dict | None = None) -> Config:
+def load_config(explicit: str | None = None, environ: dict | None = None, lane: int | None = None) -> Config:
     path = resolve_config_path(explicit, environ)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -248,6 +270,23 @@ def load_config(explicit: str | None = None, environ: dict | None = None) -> Con
     if is_personal_app_path(rust_exe):
         raise ConfigError("rust_exe points at the personal app; refusing")
 
+    base_localappdata = _resolve_path(
+        raw.get("rust_localappdata") or REPO.parent / "Logs" / "fluxer_test_profile", REPO
+    )
+    try:
+        spec = _lanes.get_lane(
+            lane,
+            base_cdp_port=port,
+            base_localappdata=base_localappdata,
+            main_repo=REPO,
+            environ=environ,
+        )
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+
+    if spec.lane > 0:
+        rust_exe = spec.dist_exe if spec.dist_exe.is_file() else spec.debug_exe
+
     return Config(
         path=path,
         ssh_exe=str(raw.get("ssh_exe") or "ssh.exe"),
@@ -256,12 +295,18 @@ def load_config(explicit: str | None = None, environ: dict | None = None) -> Con
         tunnel_local=tunnel_local,
         tunnel_remote=str(raw["tunnel_remote"]),
         official_exe=official_exe,
-        official_cdp_port=port,
+        official_cdp_port=spec.cdp_port,
         rust_exe=rust_exe,
-        rust_localappdata=_resolve_path(
-            raw.get("rust_localappdata") or REPO.parent / "Logs" / "fluxer_test_profile", REPO
-        ),
+        rust_localappdata=spec.rust_localappdata,
         markdown_route=str(raw.get("markdown_route") or DEFAULT_ROUTE),
+        lane=spec.lane,
+        rust_session_dir=spec.rust_session_dir,
+        official_user_data_dir=spec.official_user_data_dir,
+        target_dir=spec.target_dir,
+        worktree=spec.worktree,
+        window_pos=spec.window_pos,
+        rust_account=spec.rust_account,
+        official_account=spec.official_account,
     )
 
 
@@ -401,13 +446,18 @@ def tunnel_command(cfg: Config) -> list[str]:
 def official_command(cfg: Config) -> list[str]:
     # The occlusion flags keep the page `visible` when another window (the Rust client) covers it: a hidden page never
     # finishes its boot reveal (no __FLUXER_DEBUG__, half-loaded member list), which looked like a broken official app.
-    return [
+    cmd = [
         str(cfg.official_exe),
         f"--remote-debugging-port={cfg.official_cdp_port}",
         "--disable-features=CalculateNativeWinOcclusion",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
     ]
+    if cfg.official_user_data_dir is not None:
+        cmd.append(f"--user-data-dir={cfg.official_user_data_dir}")
+    if cfg.window_pos:
+        cmd.append(f"--window-position={cfg.window_pos}")
+    return cmd
 
 
 def official_env(cfg: Config, base: dict | None = None) -> dict:
@@ -425,6 +475,11 @@ def rust_env(cfg: Config, base: dict | None = None) -> dict:
     env.pop("SSL_CERT_FILE", None)
     env["FLUXER_PARITY_PROBE"] = "1"
     env["LOCALAPPDATA"] = str(cfg.rust_localappdata)
+    env["FLUXER_LANE"] = str(cfg.lane)
+    if cfg.lane > 0 and cfg.rust_session_dir is not None:
+        env["FLUXER_SESSION_DIR"] = str(cfg.rust_session_dir)
+    if cfg.window_pos:
+        env["FLUXER_WINDOW_POS"] = cfg.window_pos
     return env
 
 
@@ -646,12 +701,33 @@ def _norm(path: object) -> str:
 
 
 def rust_exes(cfg: "Config") -> list[Path]:
-    """Configured dist exe plus the dev build that cycle.py (non --release) launches."""
-    return [cfg.rust_exe, REPO / "target" / "fc-root" / "debug" / "fluxer_client.exe"]
+    """Configured dist exe plus the dev build that cycle.py (non --release) launches for this lane."""
+    target = cfg.target_dir or (REPO / "target" / "fc-root")
+    exes = [cfg.rust_exe, target / "debug" / "fluxer_client.exe"]
+    if cfg.worktree is not None and cfg.lane > 0:
+        exes.append(cfg.worktree / "dist" / "fluxer_client" / "fluxer_client.exe")
+    return exes
 
 
 def matches_rust(proc: dict, cfg: "Config") -> bool:
     return any(matches_exe(proc, exe) for exe in rust_exes(cfg))
+
+
+def matches_official(proc: dict, cfg: "Config") -> bool:
+    if not matches_exe(proc, cfg.official_exe):
+        return False
+    cmd = str(proc.get("cmd") or "")
+    port_flag = f"--remote-debugging-port={cfg.official_cdp_port}"
+    if port_flag in cmd:
+        return True
+    if cfg.official_user_data_dir is not None:
+        return str(cfg.official_user_data_dir).lower() in cmd.lower()
+    # Lane 0: match child Electron processes that belong to lane 0 (no other lane's user-data-dir / port)
+    if "--remote-debugging-port=" in cmd and port_flag not in cmd:
+        return False
+    if "fluxer_official_lane" in cmd.lower():
+        return False
+    return True
 
 
 def matches_exe(proc: dict, exe: Path) -> bool:
@@ -670,7 +746,7 @@ def matches_ssh(proc: dict, ssh_target: str) -> bool:
 
 
 def find_targets(cfg: Config, procs: list[dict]) -> list[dict]:
-    """Our processes only: ssh matching the target, official/rust by exact path, voice worker."""
+    """Our processes only: ssh matching the target, official/rust by lane, voice worker."""
     out = []
     for proc in procs:
         if not proc.get("pid"):
@@ -678,7 +754,7 @@ def find_targets(cfg: Config, procs: list[dict]) -> list[dict]:
         kind = None
         if matches_ssh(proc, cfg.ssh_target):
             kind = "ssh"
-        elif matches_exe(proc, cfg.official_exe):
+        elif matches_official(proc, cfg):
             kind = "official"
         elif matches_rust(proc, cfg):
             kind = "rust"
@@ -799,10 +875,10 @@ def mic_state(port: int, timeout: int = NODE_TIMEOUT) -> dict | None:
 
 def check_official(cfg: Config, level: int = 2) -> Check:
     procs = process_snapshot()
-    matched = [proc for proc in procs if matches_exe(proc, cfg.official_exe)]
-    details: dict = {"pids": [proc["pid"] for proc in matched]}
+    matched = [proc for proc in procs if matches_official(proc, cfg)]
+    details: dict = {"pids": [proc["pid"] for proc in matched], "cdp_port": cfg.official_cdp_port}
     if not matched:
-        return Check("official", "down", False, "not running (no process with ExecutablePath == official_exe)", details)
+        return Check("official", "down", False, f"not running (no lane {cfg.lane} official process)", details)
     if cdp_version(cfg.official_cdp_port) is None:
         return Check(
             "official", "unreachable", False,
@@ -841,12 +917,13 @@ def check_official(cfg: Config, level: int = 2) -> Check:
     )
 
 
-def rust_user_status() -> tuple[str | None, str | None]:
+def rust_user_status(cfg: Config | None = None) -> tuple[str | None, str | None]:
     try:
         sys.path.insert(0, str(HERE))
         import rust_probe  # noqa: PLC0415  (reads the IPC file only when called)
 
-        reply = rust_probe.send("probe_inspect", timeout=PROBE_TIMEOUT)
+        ipc = cfg.ipc_path if cfg is not None else None
+        reply = rust_probe.send("probe_inspect", ipc_path=ipc, timeout=PROBE_TIMEOUT)
     except Exception as exc:  # noqa: BLE001  (transport failures become the reason)
         return None, f"{type(exc).__name__}: {exc}"
     return rust_status_from_inspect(reply)
@@ -856,25 +933,27 @@ def check_rust(cfg: Config, level: int = 2) -> Check:
     procs = process_snapshot()
     matched = [proc for proc in procs if matches_rust(proc, cfg)]
     if not matched:
-        return Check("rust", "down", False, "not running (no process with ExecutablePath == rust_exe or the target/fc-root debug exe)")
+        return Check("rust", "down", False, f"not running (no lane {cfg.lane} rust process)")
     pids = [proc["pid"] for proc in matched]
     handles = window_handles(pids)
     visible = [pid for pid in pids if handles.get(pid, 0)]
-    details: dict = {"pids": pids, "visible_pids": visible}
-    if not visible:
+    details: dict = {"pids": pids, "visible_pids": visible, "lane": cfg.lane}
+    if not visible and cfg.lane == 0:
         return Check(
             "rust", "hidden-desktop", False,
             f"pid(s) {pids} have no visible top-level window (MainWindowHandle == 0)", details,
         )
     if level < 1:
-        return Check("rust", "running", True, f"pid(s) {visible} visible (probe not checked)", details)
-    status, error = rust_user_status()
+        shown = visible or pids
+        return Check("rust", "running", True, f"pid(s) {shown} running (probe not checked)", details)
+    status, error = rust_user_status(cfg)
     details["user_status"] = status
     if error:
         return Check("rust", "probe-unreachable", False, f"parity probe unreachable: {error}", details)
     if status != "Online":
         return Check("rust", "unhealthy", False, f"user status {status!r} != 'Online'", details)
-    return Check("rust", "pass", True, f"pid(s) {visible} visible, user status 'Online'", details)
+    shown = visible or pids
+    return Check("rust", "pass", True, f"pid(s) {shown} {'visible' if visible else 'offscreen'}, user status 'Online'", details)
 
 
 def collect_status(cfg: Config, level: int = 2) -> dict[str, Check]:
@@ -941,8 +1020,11 @@ def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
 
 
 def _start_rust(cfg: Config, actions: list[str]) -> Check:
+    if cfg.lane > 0 and cfg.rust_session_dir is not None:
+        cfg.rust_session_dir.mkdir(parents=True, exist_ok=True)
+    cfg.rust_localappdata.mkdir(parents=True, exist_ok=True)
     pid = launch_detached(rust_command(cfg), cwd=cfg.rust_exe.parent, env=rust_env(cfg))
-    actions.append(f"rust: started pid={pid} (cwd {cfg.rust_exe.parent}, FLUXER_PARITY_PROBE=1)")
+    actions.append(f"rust: started pid={pid} (lane={cfg.lane}, cwd {cfg.rust_exe.parent}, FLUXER_PARITY_PROBE=1)")
     return wait_until(lambda: check_rust(cfg, 1), RUST_WAIT)
 
 
@@ -983,7 +1065,7 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
     elif official.state == "unreachable":
         start = "CDP unreachable"
         if not dry:
-            procs = [p for p in process_snapshot() if matches_exe(p, cfg.official_exe)]
+            procs = [p for p in process_snapshot() if matches_official(p, cfg)]
             killed, remaining = kill_pids([p["pid"] for p in procs])
             actions.append(f"official: stopped pid(s) {killed} before relaunch" + (f", still {remaining}" if remaining else ""))
     elif not official.ok:
@@ -995,6 +1077,8 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
         if dry:
             actions.append(f"official: would start ({start}): {mask_command(official_cmd, cfg)}")
         else:
+            if cfg.official_user_data_dir is not None:
+                cfg.official_user_data_dir.mkdir(parents=True, exist_ok=True)
             actions.append(f"official: start ({start})")
             pid = launch_detached(official_cmd, cwd=cfg.official_exe.parent, env=official_env(cfg))
             actions.append(f"official: pid={pid} {mask_command(official_cmd, cfg)}")
@@ -1026,7 +1110,7 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
             actions.append(f"rust: after wait {rust.state} ({rust.reason})")
         if rust.state in ("down", "probe-unreachable"):
             if rust.state == "probe-unreachable":
-                procs = [p for p in process_snapshot() if matches_exe(p, cfg.rust_exe)]
+                procs = [p for p in process_snapshot() if matches_rust(p, cfg)]
                 killed, remaining = kill_pids([p["pid"] for p in procs])
                 actions.append(
                     f"rust: probe unreachable, stopped pid(s) {killed}"
@@ -1203,10 +1287,12 @@ def cmd_heal(cfg: Config, args: argparse.Namespace) -> int:
 def cmd_down(cfg: Config, args: argparse.Namespace) -> int:
     actions: list[str] = []
     procs = process_snapshot()
-    targets = find_targets(cfg, procs)
+    # Non-zero lanes share the SSH tunnel with lane 0; only stop this lane's clients.
+    kinds = ("official", "rust", "voice-worker") if cfg.lane > 0 else ("ssh", "official", "rust", "voice-worker")
+    targets = [t for t in find_targets(cfg, procs) if t["kind"] in kinds]
     if not targets:
-        actions.append("nothing to stop (no matching ssh/official/rust/voice-worker process)")
-    for kind in ("ssh", "official", "rust", "voice-worker"):
+        actions.append(f"nothing to stop (no matching lane {cfg.lane} process)")
+    for kind in kinds:
         pids = [target["pid"] for target in targets if target["kind"] == kind]
         if not pids:
             continue
@@ -1219,7 +1305,7 @@ def cmd_down(cfg: Config, args: argparse.Namespace) -> int:
     if args.dry_run:
         actions.append("dry-run: nothing was stopped")
         return emit({}, actions, args.json, cfg)
-    leftover = [target for target in find_targets(cfg, process_snapshot())]
+    leftover = [target for target in find_targets(cfg, process_snapshot()) if target["kind"] in kinds]
     if leftover:
         names = ", ".join(f"{target['kind']} pid={target['pid']}" for target in leftover)
         actions.append(f"still matching after stop: {names}")
@@ -1232,7 +1318,8 @@ def cmd_restart_client(cfg: Config, args: argparse.Namespace) -> int:
     actions: list[str] = []
     kill_cfg = cfg  # stop any running client (dist or debug) before launching the requested one
     if getattr(args, "dev", False):
-        cfg = dataclasses.replace(cfg, rust_exe=(REPO / "target" / "fc-root" / "debug" / "fluxer_client.exe").resolve())
+        target = cfg.target_dir or (REPO / "target" / "fc-root")
+        cfg = dataclasses.replace(cfg, rust_exe=(target / "debug" / "fluxer_client.exe").resolve())
     procs = process_snapshot()
     targets = [t for t in find_targets(kill_cfg, procs) if t["kind"] in ("rust", "voice-worker")]
     if args.dry_run:
@@ -1298,8 +1385,8 @@ def on_interactive_desktop() -> bool:
         return False
 
 
-def needs_broker(command: str | None, dry_run: bool, environ: dict | None = None, interactive: bool | None = None) -> bool:
-    if command not in BROKER_ACTIONS or dry_run:
+def needs_broker(command: str | None, dry_run: bool, environ: dict | None = None, interactive: bool | None = None, lane: int = 0) -> bool:
+    if command not in BROKER_ACTIONS or dry_run or lane > 0:
         return False
     environ = os.environ if environ is None else environ
     if environ.get("FLUXER_ENV_FORCE_BROKER") == "1":
@@ -1313,6 +1400,8 @@ def broker_args(args: argparse.Namespace) -> list[str]:
         out.append("--json")
     if args.config:
         out += ["--config", str(args.config)]
+    if getattr(args, "lane", None):
+        out += ["--lane", str(args.lane)]
     if getattr(args, "dev", False):
         out.append("--dev")
     if getattr(args, "no_route", False):
@@ -1578,6 +1667,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="read-only checks only (process/TCP/HTTP); print planned actions, change nothing")
     parser.add_argument("--config", metavar="PATH",
                         help="config JSON (default: $FLUXER_ENV_CONFIG or <repo>/../Logs/fluxer-dev/env.json)")
+    _lanes.add_lane_arg(parser)
     parser.add_argument("--selftest", action="store_true", help="unit-test config, guards, commands and parsers")
     return parser
 
@@ -1594,14 +1684,16 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 2
     try:
-        cfg = load_config(args.config)
-    except ConfigError as exc:
+        resolved_lane = _lanes.resolve_lane(args.lane)
+        os.environ["FLUXER_LANE"] = str(resolved_lane)
+        cfg = load_config(args.config, lane=resolved_lane)
+    except (ConfigError, ValueError) as exc:
         if args.json:
             print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         else:
             print(f"env: {exc}", file=sys.stderr)
         return 2
-    if needs_broker(args.command, args.dry_run):
+    if needs_broker(args.command, args.dry_run, lane=cfg.lane):
         code, out = submit_broker_request(args.command, broker_args(args))
         print(out)
         return code

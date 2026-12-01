@@ -675,7 +675,7 @@ def user_id(ctx: Ctx, username: str) -> str:
 
 def official_tone(*args: str) -> dict:
     r = subprocess.run(
-        ["node", str(HERE / "voice_tone.mjs"), "--attach", "9334", *args],
+        ["node", str(HERE / "voice_tone.mjs"), "--attach", str(_lane_cdp_port()), *args],
         capture_output=True, text=True, encoding="utf-8", timeout=200,
     )
     line = (r.stdout.strip().splitlines() or ["{}"])[-1]
@@ -857,7 +857,7 @@ def sc_voice_audio(ctx: Ctx) -> str:
             official_tone("tone", "--gain", "0")
             official_tone("leave")
             subprocess.run(
-                ["node", str(HERE / "voice_official.mjs"), "--attach", "9334", "restore", "--guild", gid, "--channel", p.channel_id("markdown")],
+                ["node", str(HERE / "voice_official.mjs"), "--attach", str(_lane_cdp_port()), "restore", "--guild", gid, "--channel", p.channel_id("markdown")],
                 capture_output=True, text=True, timeout=60,
             )
         except Exception:  # noqa: BLE001
@@ -2585,7 +2585,7 @@ def official_guard() -> str:
     """
 
     def probe(fix: bool) -> dict:
-        args = ["node", str(HERE / "official_health.mjs"), "--attach", "9334"] + (["--fix"] if fix else [])
+        args = ["node", str(HERE / "official_health.mjs"), "--attach", str(_lane_cdp_port())] + (["--fix"] if fix else [])
         try:
             r = subprocess.run(args, capture_output=True, text=True, timeout=30, cwd=ROOT)
             return json.loads(r.stdout.strip().splitlines()[-1])
@@ -2661,16 +2661,30 @@ def head_sha() -> str:
     return r.stdout.strip()
 
 
+def _lane_cdp_port() -> int:
+    sys.path.insert(0, str(HERE))
+    import lanes as _lanes  # noqa: PLC0415
+
+    return _lanes.get_lane().cdp_port
+
+
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", action="store_true", help="list scenarios")
     ap.add_argument("--timeout", type=float, default=90.0, help="per-scenario time limit in seconds")
     ap.add_argument("--out", type=Path, help="output directory (default target/parity-tmp/scenario/<time>)")
+    ap.add_argument("--lane", type=int, default=None, metavar="N", help="parallel lane index (default: $FLUXER_LANE or 0)")
     sub = ap.add_subparsers(dest="cmd")
     run = sub.add_parser("run")
     run.add_argument("names", nargs="+", help="scenario names or `all`")
     args = ap.parse_args(argv)
+    if args.lane is not None:
+        import os  # noqa: PLC0415
+        sys.path.insert(0, str(HERE))
+        import lanes as _lanes  # noqa: PLC0415
+
+        os.environ["FLUXER_LANE"] = str(_lanes.resolve_lane(args.lane))
     if args.list or not args.cmd:
         for n, (_, title) in SCENARIOS.items():
             print(f"{n:24} {title}")

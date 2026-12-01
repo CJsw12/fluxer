@@ -655,6 +655,17 @@ def run_scenes(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
+    if "--lane" in argv:
+        idx = argv.index("--lane")
+        if idx + 1 >= len(argv):
+            print("spec_delta: --lane requires an integer", file=sys.stderr)
+            return 2
+        import os  # noqa: PLC0415
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import lanes as _lanes  # noqa: PLC0415
+
+        os.environ["FLUXER_LANE"] = str(_lanes.resolve_lane(argv[idx + 1]))
+        argv = argv[:idx] + argv[idx + 2:]
     if "--scenes" in argv and "--live" in argv and "--spec-dir" in argv:
         return run_scenes(argv)
     if not argv or argv[0].startswith("--") or ("--live" not in argv and "--rust" not in argv):

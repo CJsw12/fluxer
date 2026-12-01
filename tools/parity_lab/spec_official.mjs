@@ -17,10 +17,11 @@ const REPO = resolve(HERE, '../..');
 const BASELINE_PATH = join(HERE, 'spec_baseline.json');
 const RECAPTURE = 'See docs/PARITY_LAB.md §10.1 to restore the pinned build or recapture for a new build.';
 const argv = process.argv.slice(2);
-const opts = {attach: null, out: null, viewport: null, hover: [], scenes: null, outDir: null, expectedWebBuild: null, timeoutSec: 0};
+const opts = {attach: null, lane: null, out: null, viewport: null, hover: [], scenes: null, outDir: null, expectedWebBuild: null, timeoutSec: 0};
 for (let i = 0; i < argv.length; i++) {
 	const a = argv[i];
 	if (a === '--attach') opts.attach = Number(argv[++i]);
+	else if (a === '--lane') opts.lane = Number(argv[++i]);
 	else if (a === '--out') opts.out = argv[++i];
 	else if (a === '--viewport') opts.viewport = argv[++i];
 	else if (a === '--hover') opts.hover.push(argv[++i]);
@@ -31,6 +32,12 @@ for (let i = 0; i < argv.length; i++) {
 	else if (a === '--scene-bundles') opts.bundles = true;
 	else if (a === '--skip-captured') opts.skipCaptured = true;
 	else if (a === '--timeout-sec') opts.timeoutSec = Number(argv[++i]) || 0;
+}
+if (!opts.attach) {
+	const laneVal = opts.lane !== null ? opts.lane : (process.env.FLUXER_LANE ? Number(process.env.FLUXER_LANE) : null);
+	if (laneVal !== null && Number.isInteger(laneVal) && laneVal >= 0) {
+		opts.attach = 9334 + laneVal;
+	}
 }
 if (!opts.attach || !(opts.out || (opts.scenes && opts.outDir))) {
 	console.error('usage: node spec_official.mjs --attach <port> --out <spec.json> [--hover <flx>]... [--viewport 1280x800] [--expected-web-build <ver>]');

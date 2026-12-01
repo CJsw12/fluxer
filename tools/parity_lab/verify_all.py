@@ -617,7 +617,10 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
         if mic_ok:
             lines.append("rust: 'Mute microphone' present in a11y OK (mic on)")
 
-    port = 9334
+    sys.path.insert(0, str(HERE))
+    import lanes as _lanes  # noqa: PLC0415
+
+    port = _lanes.get_lane().cdp_port
     code, text, timed_out = capture(["node", str(HERE / "mic_state.mjs"), "--attach", str(port)], 30)
     lines.append(f"official mic_state ({port}): {clip(text, 300) or '<no output>'}")
     state = None
@@ -1458,6 +1461,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="do not build/capture a missing baseline shots cache automatically (the gate then ends SEEDED)")
     p.add_argument("--shots-official-dir", metavar="DIR",
                    help="official scene bundles (default: target/parity-tmp/shots_official)")
+    p.add_argument("--lane", type=int, default=None, metavar="N",
+                   help="parallel lane index (default: $FLUXER_LANE or 0)")
     return p
 
 
@@ -1469,6 +1474,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.selftest:
         selftest()
         return 0
+    if args.lane is not None:
+        sys.path.insert(0, str(HERE))
+        import lanes as _lanes  # noqa: PLC0415
+
+        os.environ["FLUXER_LANE"] = str(_lanes.resolve_lane(args.lane))
     try:
         steps = select_steps(args.only, args.build)
     except ValueError as exc:

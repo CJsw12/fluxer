@@ -425,9 +425,15 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Default store directory: `%APPDATA%\fluxer_client` on Windows,
-/// `$XDG_CONFIG_HOME/fluxer_client` or `~/.config/fluxer_client` elsewhere.
+/// Default store directory: `FLUXER_SESSION_DIR` (when set to an absolute path),
+/// otherwise `%APPDATA%\fluxer_client` on Windows, `$XDG_CONFIG_HOME/fluxer_client`
+/// or `~/.config/fluxer_client` elsewhere.
 pub fn default_dir() -> Result<PathBuf, SessionError> {
+    if let Some(custom) = std::env::var_os("FLUXER_SESSION_DIR").map(PathBuf::from)
+        && custom.is_absolute()
+    {
+        return Ok(custom);
+    }
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else {

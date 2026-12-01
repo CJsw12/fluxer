@@ -107,8 +107,13 @@ def validate(req: object, now: float) -> tuple[str | None, list[str], str | None
         return None, [], "bad args"
     extra: list[str] = []
     if action == "shot":
-        target = shot_path(raw[0]) if len(raw) == 1 else None
-        return (action, [target], None) if target else (None, [], "shot path not allowed")
+        if len(raw) == 1:
+            target = shot_path(raw[0])
+            return (action, [target], None) if target else (None, [], "shot path not allowed")
+        if len(raw) == 3 and raw[1] == "--lane" and raw[2].isdigit():
+            target = shot_path(raw[0])
+            return (action, [target, "--lane", raw[2]], None) if target else (None, [], "shot path not allowed")
+        return None, [], "shot path not allowed"
     if action == "gate":
         g = gate_args(raw)
         return (action, g, None) if g else (None, [], "gate args not allowed")
@@ -125,6 +130,9 @@ def validate(req: object, now: float) -> tuple[str | None, list[str], str | None
             i += 1
         elif raw[i] == "--config" and i + 1 < len(raw) and not raw[i + 1].startswith("-"):
             extra += ["--config", raw[i + 1]]
+            i += 2
+        elif raw[i] == "--lane" and i + 1 < len(raw) and raw[i + 1].isdigit():
+            extra += ["--lane", raw[i + 1]]
             i += 2
         else:
             return None, [], "arg not allowed"

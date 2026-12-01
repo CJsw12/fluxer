@@ -252,37 +252,67 @@ def claude_score(u: dict) -> int:
     return min(u.get("claude_week", -1), u.get("claude_5h", -1))
 
 
+def get_active_workers(state: dict) -> dict[str, dict]:
+    """Returns lane-keyed active workers dict (supports legacy single `active_worker`)."""
+    workers: dict[str, dict] = {}
+    raw = state.get("active_workers")
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if isinstance(v, dict):
+                workers[str(k)] = dict(v)
+    legacy = state.get("active_worker")
+    if isinstance(legacy, dict):
+        key = str(legacy.get("lane", 0))
+        if key not in workers:
+            workers[key] = dict(legacy)
+    return workers
+
+
+def set_active_workers(state: dict, workers: dict[str, dict]) -> None:
+    """Persists lane-keyed `active_workers` and keeps `active_worker` synced for legacy callers."""
+    if workers:
+        state["active_workers"] = workers
+        state["active_worker"] = workers.get("0") or (next(iter(workers.values())) if len(workers) == 1 else None)
+    else:
+        state["active_workers"] = {}
+        state["active_worker"] = None
+
+
 def check_active_worker(state: dict) -> str:
-    aw = state.get("active_worker")
-    if not aw:
+    workers = get_active_workers(state)
+    if not workers:
         return "active_worker: NONE (ready to dispatch next batch)"
-    did = aw.get("dispatch_id")
-    rc, out = run_cmd(
-        [ORCA_BIN, "orchestration", "worker-show", "--dispatch", did, "--json"],
-        timeout=15,
-    )
-    live_info = "unknown"
-    if rc == 0:
+    blocks: list[str] = []
+    for lane_key in sorted(workers, key=lambda k: int(k) if k.isdigit() else 999):
+        aw = workers[lane_key]
+        did = aw.get("dispatch_id")
+        rc, out = run_cmd(
+            [ORCA_BIN, "orchestration", "worker-show", "--dispatch", did, "--json"],
+            timeout=15,
+        )
+        live_info = "unknown"
+        if rc == 0:
+            try:
+                res = json.loads(out).get("result", {})
+                live_info = (
+                    f"state={res.get('state')} liveness={res.get('liveness')} "
+                    f"activity={res.get('activity')} last={res.get('lastActivity')}"
+                )
+            except Exception:
+                live_info = out[:160]
+        elapsed_m = 0.0
         try:
-            res = json.loads(out).get("result", {})
-            live_info = (
-                f"state={res.get('state')} liveness={res.get('liveness')} "
-                f"activity={res.get('activity')} last={res.get('lastActivity')}"
-            )
+            t0 = dt.datetime.fromisoformat(aw["started_utc"].replace("Z", "+00:00"))
+            elapsed_m = (now_utc() - t0).total_seconds() / 60.0
         except Exception:
-            live_info = out[:160]
-    elapsed_m = 0.0
-    try:
-        t0 = dt.datetime.fromisoformat(aw["started_utc"].replace("Z", "+00:00"))
-        elapsed_m = (now_utc() - t0).total_seconds() / 60.0
-    except Exception:
-        pass
-    return (
-        f"active_worker: {aw.get('batch_id')} ({aw.get('agent')}/{aw.get('model')} {aw.get('effort')})\n"
-        f"  dispatch={did} task={aw.get('task_id')} started={aw.get('started_utc')} ({elapsed_m:.1f}m ago)\n"
-        f"  live: {live_info}\n"
-        f"  spec={aw.get('spec_file')} result={aw.get('result_file')}"
-    )
+            pass
+        blocks.append(
+            f"active_worker[lane={lane_key}]: {aw.get('batch_id')} ({aw.get('agent')}/{aw.get('model')} {aw.get('effort')})\n"
+            f"  dispatch={did} task={aw.get('task_id')} started={aw.get('started_utc')} ({elapsed_m:.1f}m ago)\n"
+            f"  live: {live_info}\n"
+            f"  spec={aw.get('spec_file')} result={aw.get('result_file')}"
+        )
+    return "\n".join(blocks)
 
 
 def cmd_boot(_args: argparse.Namespace) -> int:
@@ -351,12 +381,47 @@ def cmd_credits(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_lanes():
+    sys.path.insert(0, str(REPO / "tools" / "parity_lab"))
+    import lanes as _lanes  # noqa: PLC0415
+
+    return _lanes
+
+
+def _prepare_lane_spec(spec_path: Path, lane: int, lane_spec) -> Path:
+    """Prepends lane workspace/env header to a copy of the spec file when lane > 0."""
+    if lane == 0:
+        return spec_path
+    header = (
+        f"> **[LANE {lane}]** 작업 경로: `{lane_spec.worktree}` (브랜치 `{lane_spec.branch}`, "
+        f"target `{lane_spec.target_dir}`, CDP `{lane_spec.cdp_port}`, "
+        f"계정 `{lane_spec.rust_account}/{lane_spec.official_account}`).\n"
+        f"> 모든 명령 실행 전에 `$env:FLUXER_LANE=\"{lane}\"`을 설정하고 위 워크트리에서 작업한 뒤 "
+        f"`desktop-rs`로 rebase 후 push한다.\n\n"
+    )
+    body = spec_path.read_text(encoding="utf-8")
+    if f"**[LANE {lane}]**" in body[:400]:
+        return spec_path
+    out_dir = REPO / "target" / "parity-tmp" / "runner"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wrapped = out_dir / f"lane{lane}_{spec_path.name}"
+    wrapped.write_text(header + body, encoding="utf-8")
+    return wrapped
+
+
 def cmd_start(args: argparse.Namespace) -> int:
     state = load_state()
-    if state.get("active_worker"):
-        print("ERROR: active_worker already set in DIRECTOR_STATE.json; run finish or clear first.")
+    lane = int(getattr(args, "lane", 0) or 0)
+    workers = get_active_workers(state)
+    if str(lane) in workers:
+        print(f"ERROR: active_worker already set for lane {lane} ({workers[str(lane)].get('batch_id')}); run finish --id <batch_id> first.")
         return 2
-    rc_git, git_out = run_cmd(["git", "status", "--short"], timeout=10)
+    lanes_mod = _load_lanes()
+    lane_spec = lanes_mod.get_lane(lane, main_repo=REPO)
+    if lane > 0 and not lane_spec.worktree.is_dir():
+        lanes_mod.ensure_worktree(lane, main_repo=REPO)
+    git_cmd = ["git", "status", "--short"] if lane == 0 else ["git", "-C", str(lane_spec.worktree), "status", "--short"]
+    rc_git, git_out = run_cmd(git_cmd, timeout=10)
     if rc_git == 0 and git_out.strip():
         if getattr(args, "resume_wip", False):
             print("NOTE: dirty tree allowed (--resume-wip); worker must review and finish the WIP:\n" + git_out)
@@ -369,10 +434,13 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 2
 
     if not getattr(args, "skip_precheck", False):
-        rc, output = run_cmd([sys.executable, "-I", "tools/parity_lab/verify_all.py", "--only", "precheck"], timeout=300)
+        precheck_cmd = [sys.executable, "-I", "tools/parity_lab/verify_all.py", "--only", "precheck"]
+        if lane > 0:
+            precheck_cmd += ["--lane", str(lane)]
+        rc, output = run_cmd(precheck_cmd, timeout=300)
         if rc:
             last = output.splitlines()[-1] if output.splitlines() else f"exit {rc}"
-            state["blocker"] = f"precheck: {last}"
+            state["blocker"] = f"precheck(lane={lane}): {last}"
             save_state(state)
             print(f"ERROR: {state['blocker']}")
             return 4
@@ -385,6 +453,12 @@ def cmd_start(args: argparse.Namespace) -> int:
               "Pick the recommended agent, or run `director_ctl.py pause` when none is left.")
         return 3
 
+    spec_to_send = _prepare_lane_spec(spec_path, lane, lane_spec)
+    try:
+        spec_arg = str(spec_to_send.relative_to(REPO))
+    except ValueError:
+        spec_arg = str(spec_to_send)
+
     started = iso_utc()
     cmd = [
         ORCA_BIN, "orchestration", "worker-start",
@@ -394,7 +468,7 @@ def cmd_start(args: argparse.Namespace) -> int:
         "--model", args.model,
         "--effort", args.effort,
         "--task-title", args.title,
-        "--spec-file", args.spec,
+        "--spec-file", spec_arg,
         "--json",
     ]
     if state.get("orca_run_id"):
@@ -409,8 +483,10 @@ def cmd_start(args: argparse.Namespace) -> int:
         print(f"WARN: model/effort mismatch! expected={args.model}/{args.effort} got={res.get('model')}/{res.get('effort')}")
 
     state["orca_run_id"] = res.get("runId") or state.get("orca_run_id")
-    state["active_worker"] = {
+    workers[str(lane)] = {
         "batch_id": args.id,
+        "lane": lane,
+        "worktree": str(lane_spec.worktree),
         "title": args.title,
         "dispatch_id": res.get("dispatchId"),
         "task_id": res.get("taskId"),
@@ -418,12 +494,13 @@ def cmd_start(args: argparse.Namespace) -> int:
         "model": res.get("model"),
         "effort": res.get("effort"),
         "started_utc": started,
-        "spec_file": args.spec,
+        "spec_file": spec_arg,
         "result_file": args.result,
     }
+    set_active_workers(state, workers)
     state["batches_in_current_session"] = state.get("batches_in_current_session", 0) + 1
     save_state(state)
-    print(f"STARTED: {args.id} dispatch={res.get('dispatchId')} run={state['orca_run_id']} utc={started}")
+    print(f"STARTED: {args.id} lane={lane} dispatch={res.get('dispatchId')} run={state['orca_run_id']} utc={started}")
     return 0
 
 
@@ -443,11 +520,32 @@ def latest_verify_summary(since_dt: dt.datetime) -> dict | None:
     return None
 
 
+def _select_active_worker(workers: dict[str, dict], batch_id: str = "", lane: int | None = None) -> tuple[str | None, dict | None, str | None]:
+    if not workers:
+        return None, None, "No active_worker in DIRECTOR_STATE.json."
+    if batch_id:
+        for k, v in workers.items():
+            if v.get("batch_id") == batch_id:
+                return k, v, None
+        return None, None, f"No active worker with batch_id={batch_id!r} (active: {sorted(v.get('batch_id') for v in workers.values())})."
+    if lane is not None:
+        key = str(lane)
+        if key in workers:
+            return key, workers[key], None
+        return None, None, f"No active worker on lane {lane} (active lanes: {sorted(workers)})."
+    if len(workers) == 1:
+        k, v = next(iter(workers.items()))
+        return k, v, None
+    summary = ", ".join(f"lane={k}:{v.get('batch_id')}" for k, v in sorted(workers.items()))
+    return None, None, f"Multiple active workers ({summary}); pass --id <batch_id> or --lane <N>."
+
+
 def cmd_finish(args: argparse.Namespace) -> int:
     state = load_state()
-    aw = state.get("active_worker")
-    if not aw:
-        print("No active_worker in DIRECTOR_STATE.json.")
+    workers = get_active_workers(state)
+    lane_key, aw, err = _select_active_worker(workers, getattr(args, "id", "") or "", getattr(args, "lane", None))
+    if err or aw is None or lane_key is None:
+        print(err or "No active_worker in DIRECTOR_STATE.json.")
         return 1
 
     started_str = aw["started_utc"]
@@ -534,10 +632,11 @@ def cmd_finish(args: argparse.Namespace) -> int:
             rc_rel, rel = run_cmd([ORCA_BIN, "orchestration", "worker-release", "--environment", "local",
                                    "--dispatch", aw["dispatch_id"], "--json"], timeout=30)
             print(f"worker-release {aw['dispatch_id']}: {'ok' if rc_rel == 0 else rel[:160]}")
-        state["active_worker"] = None
+        workers.pop(lane_key, None)
+        set_active_workers(state, workers)
         state["batches_since_progress_sync"] = state.get("batches_since_progress_sync", 0) + 1
         save_state(state)
-        print("State updated (active_worker cleared). Append 1 row to Logs/handoff/worker_retro.md now.")
+        print(f"State updated (lane {lane_key} worker cleared; remaining={len(workers)}). Append 1 row to Logs/handoff/worker_retro.md now.")
     return 0
 
 
@@ -999,7 +1098,22 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
     assert rot is True
     rot2, _ = should_rotate({"batches_in_current_session": 1, "rotate_session_after_batches": 4, "current_director": {"agent": "claude"}}, {"gemini_5h": 10, "gemini_week": 16})
     assert rot2 is False  # worker quota does not rotate the Claude Director
-    print("SELFTEST PASS (batch timing + credit router + rotate guard verified)")
+    # Multi-lane active_workers + finish --id selection
+    multi = {
+        "active_workers": {
+            "0": {"batch_id": "b0", "lane": 0, "started_utc": iso_utc()},
+            "1": {"batch_id": "b1", "lane": 1, "started_utc": iso_utc()},
+        }
+    }
+    wmap = get_active_workers(multi)
+    assert sorted(wmap) == ["0", "1"]
+    assert _select_active_worker(wmap)[2] is not None  # ambiguous without --id/--lane
+    k1, aw1, e1 = _select_active_worker(wmap, batch_id="b1")
+    assert e1 is None and k1 == "1" and aw1["batch_id"] == "b1"
+    wmap.pop(k1)
+    set_active_workers(multi, wmap)
+    assert list(multi["active_workers"]) == ["0"] and multi["active_worker"]["batch_id"] == "b0"
+    print("SELFTEST PASS (batch timing + credit router + rotate guard + multi-lane verified)")
     return 0
 
 
@@ -1018,7 +1132,10 @@ def main() -> int:
     p_st.add_argument("--result", required=True)
     p_st.add_argument("--resume-wip", action="store_true", help="allow a dirty tree when the spec resumes uncommitted WIP")
     p_st.add_argument("--skip-precheck", action="store_true", help="skip precheck only for tool/environment recovery batches")
+    p_st.add_argument("--lane", type=int, default=0, help="parallel lane index (0=main, 1..2=isolated worktree/clients)")
     p_fn = sub.add_parser("finish", help="Audit completed worker and output retro/alerts")
+    p_fn.add_argument("--id", default="", help="batch_id to finish when multiple lane workers are active")
+    p_fn.add_argument("--lane", type=int, default=None, help="lane index to finish")
     p_fn.add_argument("--result", default="")
     p_fn.add_argument("--dry-run", action="store_true")
     p_rt = sub.add_parser("rotate", help="Hand off to a new Claude Director terminal (pauses if no Codex/Gemini worker quota)")

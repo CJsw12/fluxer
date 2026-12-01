@@ -284,6 +284,21 @@ fn run(update_start: bool) -> Result<()> {
                 }
             }
         }
+        None if parity_probe::enabled() => {
+            match std::env::var_os("FLUXER_SESSION_DIR").map(std::path::PathBuf::from).filter(|p| p.is_absolute()) {
+                Some(dir) => {
+                    let _ = std::fs::create_dir_all(&dir);
+                    match single_instance::SingleInstanceServer::bind(&dir) {
+                        Ok((server, rx)) => (Some(server), Some(rx)),
+                        Err(err) => {
+                            tracing::warn!(error = %format!("{err:#}"), "could not start probe IPC server");
+                            (None, None)
+                        }
+                    }
+                }
+                None => (None, None),
+            }
+        }
         _ => (None, None),
     };
     let initial_deep_link = args.deep_link;
@@ -322,13 +337,26 @@ fn run(update_start: bool) -> Result<()> {
         // `img()` loads attachment previews and avatars through this client.
         cx.set_http_client(Arc::new(images));
         let desktop_prefs = initial_prefs.as_ref().map(|prefs| &prefs.data);
-        let (restored_bounds, restored_display) = window_state::restore(desktop_prefs, cx);
+        let (mut restored_bounds, mut restored_display) = window_state::restore(desktop_prefs, cx);
+        let mut focus_on_open = !start_hidden;
+        if let Some((x, y)) = std::env::var("FLUXER_WINDOW_POS").ok().and_then(|raw| {
+            let (xs, ys) = raw.split_once(',')?;
+            Some((xs.trim().parse::<f32>().ok()?, ys.trim().parse::<f32>().ok()?))
+        }) {
+            let sz = restored_bounds.get_bounds().size;
+            restored_bounds = gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+                gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)),
+                sz,
+            ));
+            restored_display = None;
+            focus_on_open = false;
+        }
         let options = WindowOptions {
             window_bounds: Some(restored_bounds),
             // The saved logical coordinates only make sense on the monitor they were captured on.
             display_id: restored_display,
             show: !start_hidden,
-            focus: !start_hidden,
+            focus: focus_on_open,
             ..TitleBar::window_options()
         };
         let opened = gpui_kit::open_window(options, cx, |window, cx| {

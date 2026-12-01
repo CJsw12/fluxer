@@ -35,9 +35,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python -I` drops the script dir
+import lanes as _lanes  # noqa: E402
 import rust_probe as rp  # noqa: E402
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = _lanes.MAIN_REPO
 TARGET = REPO / "target" / "fc-root"
 RESTART_TIMEOUT = 240
 PWSH = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "PowerShell" / "7" / "pwsh.exe"
@@ -77,6 +78,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--worker", action="store_true", help="include fluxer_voice_worker in the release package")
     p.add_argument("--skip-tests", action="store_true", help="skip cargo test before building")
     p.add_argument("--force", action="store_true", help="rebuild even when the release build stamp matches")
+    _lanes.add_lane_arg(p)
     p.add_argument("--selftest", action="store_true", help="unit-test argparse and the stamp match logic, then exit")
     p.add_argument(
         "--check",
@@ -187,14 +189,37 @@ def stamp_matches(stamp: dict | None, current: dict, worker: bool = False) -> bo
     return not (worker and not stamp.get("worker"))
 
 
+def _stop_lane_clients(lane: int) -> None:
+    """Stops only this lane's Rust client and voice worker processes (never kills other lanes)."""
+    import env as _env  # noqa: PLC0415
+
+    try:
+        cfg = _env.load_config(lane=lane)
+        procs = _env.process_snapshot()
+        targets = [t for t in _env.find_targets(cfg, procs) if t["kind"] in ("rust", "voice-worker")]
+        if targets:
+            _env.kill_pids([t["pid"] for t in targets])
+    except Exception:  # noqa: BLE001
+        if lane == 0:
+            for im in ("fluxer_client.exe", "fluxer_voice_worker.exe"):
+                subprocess.run(["taskkill", "/F", "/IM", im], capture_output=True)
+
+
 def run_cycle(opts: argparse.Namespace, timing: dict | None = None) -> int:
     timing = {} if timing is None else timing
-    env = dict(os.environ, CARGO_TARGET_DIR=str(TARGET))
+    spec = _lanes.get_lane(getattr(opts, "lane", None))
+    os.environ["FLUXER_LANE"] = str(spec.lane)
+    worktree = spec.worktree if spec.worktree.is_dir() else REPO
+    target_dir = spec.target_dir
+    dist_dir = worktree / "dist" / "fluxer_client"
+    dist_exe = dist_dir / "fluxer_client.exe"
+    stamp_path = dist_dir / "BUILD_STAMP.json"
+    env = _lanes.cargo_env(spec.lane)
     linker_var = "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"
     if sys.platform == "win32" and not env.get(linker_var) and not shutil.which("rust-lld.exe"):
         target_lib = subprocess.run(
             ["rustc", "--print", "target-libdir", "--target", "x86_64-pc-windows-msvc"],
-            cwd=REPO / "fluxer_client", capture_output=True, text=True, timeout=10,
+            cwd=worktree / "fluxer_client", capture_output=True, text=True, timeout=10,
         )
         if target_lib.returncode == 0 and not (Path(target_lib.stdout.strip()).parent / "bin" / "rust-lld.exe").is_file():
             env[linker_var] = "link.exe"
@@ -202,47 +227,62 @@ def run_cycle(opts: argparse.Namespace, timing: dict | None = None) -> int:
     # Snapshot the source state before building so the stamp describes the
     # sources the binary was built from, even if files change mid-build.
     state = current_state() if opts.release and not opts.fast else {}
-    if opts.release and not opts.fast and not opts.force and DIST_EXE.is_file():
-        if stamp_matches(read_stamp(), state, opts.worker):
+    if opts.release and not opts.fast and not opts.force and dist_exe.is_file():
+        stamp_data = None
+        try:
+            parsed = json.loads(stamp_path.read_text(encoding="utf-8"))
+            stamp_data = parsed if isinstance(parsed, dict) else None
+        except (OSError, ValueError):
+            stamp_data = None
+        if stamp_matches(stamp_data, state, opts.worker):
             do_build = False
             print(STAMP_SKIP_LINE)
     if do_build and not opts.skip_tests:
         t_test = time.monotonic()
-        code = run(["cargo", "test", "-p", "fluxer_client_app", "-j", "4", "--", "--test-threads=2"], REPO / "fluxer_client", env, timeout=300)
+        code = run(["cargo", "test", "-p", "fluxer_client_app", "-j", "4", "--", "--test-threads=2"], worktree / "fluxer_client", env, timeout=300)
         timing["test_s"] = time.monotonic() - t_test
         if code:
             return 1
-    for im in ("fluxer_client.exe", "fluxer_voice_worker.exe"):
-        subprocess.run(["taskkill", "/F", "/IM", im], capture_output=True)
+    _stop_lane_clients(spec.lane)
     t_build = time.monotonic()
     if do_build:
         if opts.release:
             args = [str(PWSH), "-NoProfile", "-File", "scripts/package_fluxer_client.ps1"] + (["-IncludeVoiceWorker"] if opts.worker else [])
             if opts.fast:
                 args.append("-Fast")
-            code = run(args, env=env)
+            code = run(args, cwd=worktree, env=env)
             timing["build_s"] = time.monotonic() - t_build
             if code:
                 return 1
             if not opts.fast:
                 try:
-                    write_stamp(state, opts.worker)
+                    dist_dir.mkdir(parents=True, exist_ok=True)
+                    stamp_path.write_text(json.dumps({
+                        "head": state.get("head", ""),
+                        "tree": state.get("tree", ""),
+                        "worker": bool(opts.worker),
+                        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    }, indent=2) + "\n", encoding="utf-8")
                 except OSError as e:
                     print(f"cycle: could not write build stamp: {e}")
-            exe = DIST_EXE
+            exe = dist_exe
         else:
-            code = run(["cargo", "build", "-p", "fluxer_client_app", "-j", "4"], REPO / "fluxer_client", env)
+            code = run(["cargo", "build", "-p", "fluxer_client_app", "-j", "4"], worktree / "fluxer_client", env)
             timing["build_s"] = time.monotonic() - t_build
             if code:
                 return 1
-            exe = TARGET / "debug" / "fluxer_client.exe"
+            exe = target_dir / "debug" / "fluxer_client.exe"
     else:
-        exe = DIST_EXE
-    restart = [sys.executable, "-I", str(REPO / "tools" / "parity_lab" / "env.py"), "restart-client"] + ([] if opts.release else ["--dev"])
+        exe = dist_exe
+    restart = [sys.executable, "-I", str(REPO / "tools" / "parity_lab" / "env.py"), "restart-client"]
+    if spec.lane > 0:
+        restart += ["--lane", str(spec.lane)]
+    if not opts.release:
+        restart.append("--dev")
     t = time.monotonic()
     try:
         r = subprocess.run(restart, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=RESTART_TIMEOUT, cwd=str(REPO), stdin=subprocess.DEVNULL)
+                           timeout=RESTART_TIMEOUT, cwd=str(worktree), stdin=subprocess.DEVNULL, env=env)
         code, out = r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired:
         code, out = 124, "env.py restart-client timed out"
@@ -253,9 +293,9 @@ def run_cycle(opts: argparse.Namespace, timing: dict | None = None) -> int:
         print("client: NOT online (check tunnel)")
         return 1
     print("client: Online")
-    rp.wake_a11y()
+    rp.wake_a11y(ipc_path=spec.ipc_path)
     if opts.check:
-        return run([sys.executable, "-I", str(REPO / "tools" / "parity_lab" / "check_scene.py"), *opts.check], tail=40)
+        return run([sys.executable, "-I", str(REPO / "tools" / "parity_lab" / "check_scene.py"), *opts.check], cwd=worktree, env=env, tail=40)
     return 0
 
 

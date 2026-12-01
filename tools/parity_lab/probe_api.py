@@ -40,6 +40,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
+import lanes as _lanes  # noqa: E402
 import rust_probe as _rp  # noqa: E402
 
 # ---------------------------------------------------------------------------------------------- Rust IPC
@@ -192,9 +193,11 @@ class Reply:
 
 
 class Rest:
-    """REST as tester2 through a `cdp_rest.mjs` helper process (line protocol)."""
+    """REST as the lane's official account through a `cdp_rest.mjs` helper process (line protocol)."""
 
-    def __init__(self, port: int = 9334) -> None:
+    def __init__(self, port: int | None = None) -> None:
+        if port is None:
+            port = _lanes.get_lane().cdp_port
         self._proc = subprocess.Popen(
             ["node", str(HERE / "cdp_rest.mjs"), "--attach", str(port)],
             stdin=subprocess.PIPE,
@@ -321,7 +324,7 @@ def rest() -> Rest:
 
 def rest_as(account: str) -> Rest | AccountRest:
     """Returns a REST client for the named test account (`tester1`, `tester2`, `tester3`, ...)."""
-    if account.strip().lower() == "tester2":
+    if account.strip().lower() == _lanes.get_lane().official_account.lower():
         return rest()
     base = rest()
     if account not in _ACCOUNT_AUTHED:

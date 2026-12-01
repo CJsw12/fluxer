@@ -199,6 +199,7 @@ class Config:
     lane: int = 0
     rust_session_dir: Path | None = None
     official_user_data_dir: Path | None = None
+    official_source_exe: Path | None = None
     target_dir: Path | None = None
     worktree: Path | None = None
     window_pos: str | None = None
@@ -284,8 +285,11 @@ def load_config(explicit: str | None = None, environ: dict | None = None, lane: 
     except ValueError as exc:
         raise ConfigError(str(exc)) from exc
 
+    official_source_exe = official_exe
     if spec.lane > 0:
         rust_exe = spec.dist_exe if spec.dist_exe.is_file() else spec.debug_exe
+        if spec.official_user_data_dir is not None:
+            official_exe = spec.official_user_data_dir / "app" / official_source_exe.name
 
     return Config(
         path=path,
@@ -302,6 +306,7 @@ def load_config(explicit: str | None = None, environ: dict | None = None, lane: 
         lane=spec.lane,
         rust_session_dir=spec.rust_session_dir,
         official_user_data_dir=spec.official_user_data_dir,
+        official_source_exe=official_source_exe,
         target_dir=spec.target_dir,
         worktree=spec.worktree,
         window_pos=spec.window_pos,
@@ -443,6 +448,40 @@ def tunnel_command(cfg: Config) -> list[str]:
     ]
 
 
+def ensure_lane_official_dir(cfg: Config) -> None:
+    """Materializes a portable lane copy of the official Electron app via hardlinks/junctions.
+
+    Official Fluxer calls `app.setPath('userData', ...)` before `requestSingleInstanceLock()`.
+    Only `--fluxer-portable` redirects `userData` to `<dirname(execPath)>/data`, so each lane
+    launches from its own linked `app/` folder and gets an independent single-instance lock + CDP port.
+    """
+    if cfg.lane == 0 or cfg.official_source_exe is None:
+        return
+    src_dir = cfg.official_source_exe.parent
+    dst_dir = cfg.official_exe.parent
+    if not src_dir.is_dir() or _norm(src_dir) == _norm(dst_dir):
+        return
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for item in src_dir.iterdir():
+        if item.name.lower() == "data":
+            continue
+        dst = dst_dir / item.name
+        if dst.exists():
+            continue
+        if item.is_dir():
+            if os.name == "nt":
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(dst), str(item)], capture_output=True, check=True)
+            else:
+                dst.symlink_to(item, target_is_directory=True)
+        else:
+            try:
+                os.link(item, dst)
+            except OSError:
+                import shutil  # noqa: PLC0415
+
+                shutil.copy2(item, dst)
+
+
 def official_command(cfg: Config) -> list[str]:
     # The occlusion flags keep the page `visible` when another window (the Rust client) covers it: a hidden page never
     # finishes its boot reveal (no __FLUXER_DEBUG__, half-loaded member list), which looked like a broken official app.
@@ -453,8 +492,8 @@ def official_command(cfg: Config) -> list[str]:
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
     ]
-    if cfg.official_user_data_dir is not None:
-        cmd.append(f"--user-data-dir={cfg.official_user_data_dir}")
+    if cfg.lane > 0:
+        cmd.append("--fluxer-portable")
     if cfg.window_pos:
         cmd.append(f"--window-position={cfg.window_pos}")
     return cmd
@@ -463,6 +502,8 @@ def official_command(cfg: Config) -> list[str]:
 def official_env(cfg: Config, base: dict | None = None) -> dict:
     env = dict(os.environ if base is None else base)
     env["FLUXER_DISABLE_MODULE_UPDATES"] = "1"
+    if cfg.lane > 0:
+        env["FLUXER_PORTABLE"] = "1"
     return env
 
 
@@ -1077,8 +1118,7 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
         if dry:
             actions.append(f"official: would start ({start}): {mask_command(official_cmd, cfg)}")
         else:
-            if cfg.official_user_data_dir is not None:
-                cfg.official_user_data_dir.mkdir(parents=True, exist_ok=True)
+            ensure_lane_official_dir(cfg)
             actions.append(f"official: start ({start})")
             pid = launch_detached(official_cmd, cwd=cfg.official_exe.parent, env=official_env(cfg))
             actions.append(f"official: pid={pid} {mask_command(official_cmd, cfg)}")

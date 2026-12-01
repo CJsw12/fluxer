@@ -123,6 +123,35 @@ def sccache_path() -> str | None:
     return shutil.which("sccache")
 
 
+def ensure_sccache_server(sc: str) -> bool:
+    """Starts the shared sccache daemon detached from the current job so parallel builds do not kill it on exit."""
+    try:
+        chk = subprocess.run([sc, "--show-stats"], capture_output=True, timeout=3)
+        if chk.returncode == 0:
+            return True
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    flags = 0
+    if os.name == "nt":
+        flags = (
+            getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+        )
+    try:
+        subprocess.run(
+            [sc, "--start-server"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+            timeout=10,
+        )
+        return True
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def cargo_env(
     lane: int | None = None,
     base: Mapping[str, str] | None = None,
@@ -135,7 +164,7 @@ def cargo_env(
     env["CARGO_TARGET_DIR"] = str(spec.target_dir)
     if not env.get("RUSTC_WRAPPER"):
         sc = sccache_path()
-        if sc:
+        if sc and ensure_sccache_server(sc):
             env["RUSTC_WRAPPER"] = sc
     return env
 

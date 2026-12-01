@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 679,
+    "tests_passed": 691,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -185,6 +185,18 @@
     "core62": {
       "commit": "972840d19",
       "note": "A: 채널별 초안을 prefs.json(drafts, 최대 100개)에 400ms 디바운스로 저장하고 재시작 뒤에도 멘션 토큰까지 복원한다. 전송·채널 삭제 시 삭제하며 편집 중에는 저장하지 않는다(헤드리스 통합 테스트로 확인, 실기 타이핑은 probe 입력 한계로 미검증). B: 화면 공유 PiP 푸터 오른쪽에 시청자 수 배지(눈 아이콘+숫자, 0이면 숨김)를 추가했다(fill 아이콘 자산 없음, 실기 미검증). C: 권한(MOVE_MEMBERS)이 있으면 사이드바 음성 참가자를 다른 음성 채널 행으로 끌어 이동한다(드래그 중 0.5 불투명도, 드롭 대상 호버 배경, 본인은 입장, 타인은 CONNECT 확인 후 PATCH, core member_can_connect). 규칙은 단위 테스트로 확인하고 실기 드래그는 미검증이다. D: 반응 툴팁을 공식 수치(32px 이모지·12px 패딩·13px 본문)와 'Click to view all reactions' 줄로 맞췄다. 툴팁 위쪽 배치·클릭과 반응 목록 모달(message 74)·모달 위 툴팁 잔존은 보류했다."
+    },
+    "core63": {
+      "commit": "ddecc08af",
+      "note": "A(93e762277): 통화 별도 창 팝아웃(Popped out 오버레이·Focus window·항상 위 핀·퇴장 시 자동 닫힘). B(ddecc08af): 메시지 타임스탬프 전체 날짜·시각 툴팁과 개발자 모드 Debug message 모달."
+    },
+    "core64": {
+      "commit": "e62036079",
+      "note": "A(0b6a0b724): 반응 pill 툴팁 클릭으로 여는 반응 목록 모달(필터·페이지네이션·반응 제거). B·D(f8b58c2bd): rust_probe type 명령과 surface 게이트 스티커 그리드 보강. C(e62036079): 음성 채널 더블클릭 입장 설정과 초대 스플래시 카드 정렬."
+    },
+    "core65": {
+      "commit": "a3338121a",
+      "note": "A: 스레드 사이드 패널(450px 분할·멤버 팝아웃·전체 보기·고정·음소거/설정·답글 작성), 메시지 아래 스레드 칩, 사이드바 스레드 목록(spine) 및 core 스레드 REST·게이트웨이 이벤트(THREAD_LIST_SYNC·THREAD_MEMBER(S)_UPDATE). B: 검색 필터(from/-from/in/-in/mentions/-mentions/has/-has/before/after/during/on/pinned) 파서·core REST 확장 및 자동완성 팝업. C: 메시지 더보기 'Report message' 항목과 서버 주도 다단계 신고 모달(요약·제출 검증 단위 테스트, 실기는 1단계까지). F: #한국어 세로 1글자 현상은 모달 가림으로 인한 정상 줄바꿈임을 실기 무모달 캡처로 확인했고, 공용 모달 backdrop을 공식 0.85(dialog_overlay)로 통일했다. core 348 + app 691 테스트 통과, 빠른 게이트 5 PASS."
     }
   },
   "areas": [

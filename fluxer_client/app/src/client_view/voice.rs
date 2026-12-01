@@ -72,6 +72,24 @@ impl ClientView {
             self.voice_joined_at = Some(now);
         }
         self.voice = next;
+        let voice_connected = matches!(
+            self.voice.state,
+            crate::backend::voice::VoiceConnectionState::Connected
+        );
+        let channel_label = if voice_connected {
+            self.voice.channel_id.and_then(|cid| {
+                let state = self.backend.state();
+                state.channels.get(&cid).map(crate::view_model::channel_name)
+            })
+        } else {
+            None
+        };
+        crate::tray::sync_voice_state(crate::tray::TrayVoiceState {
+            connected: voice_connected,
+            channel_label,
+            self_mute: self.voice.self_mute,
+            self_deaf: self.voice.self_deaf,
+        });
         self.start_pending_dm_video();
         self.start_pending_watch_stream();
         self.auto_watch_remote_cameras();

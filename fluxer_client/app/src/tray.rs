@@ -73,12 +73,119 @@ pub fn should_intercept_close() -> bool {
     !should_allow_window_close(close_to_tray(), is_active(), is_quitting())
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrayVoiceState {
+    pub connected: bool,
+    pub channel_label: Option<String>,
+    pub self_mute: bool,
+    pub self_deaf: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     ShowWindow,
     OpenSettings,
     ToggleNotifications,
+    ToggleVoiceMute,
+    ToggleVoiceDeaf,
+    DisconnectVoice,
+    CheckForUpdates,
     Quit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrayMenuEntry {
+    Item { label: String, action: TrayAction },
+    Separator,
+}
+
+/// Builds the tray menu entries matching official `DesktopTray.ts:462-569`.
+/// Account switcher is hidden when `account_count <= 1`.
+pub fn build_menu_entries(voice: &TrayVoiceState, account_count: usize) -> Vec<TrayMenuEntry> {
+    use crate::platform;
+    use crate::ui::l10n;
+    let mut entries = vec![
+        TrayMenuEntry::Item {
+            label: l10n::tr_args("Open {productName}", &[("productName", platform::APP_DISPLAY_NAME)]),
+            action: TrayAction::ShowWindow,
+        },
+        TrayMenuEntry::Item {
+            label: l10n::tr("Settings"),
+            action: TrayAction::OpenSettings,
+        },
+        TrayMenuEntry::Item {
+            label: l10n::tr("Mute notifications"),
+            action: TrayAction::ToggleNotifications,
+        },
+    ];
+    let _ = account_count; // Multi-account switcher hidden when single account (<= 1).
+    if voice.connected {
+        entries.push(TrayMenuEntry::Separator);
+        entries.push(TrayMenuEntry::Item {
+            label: l10n::tr(if voice.self_mute {
+                "Unmute microphone"
+            } else {
+                "Mute microphone"
+            }),
+            action: TrayAction::ToggleVoiceMute,
+        });
+        entries.push(TrayMenuEntry::Item {
+            label: l10n::tr(if voice.self_deaf { "Undeafen" } else { "Deafen" }),
+            action: TrayAction::ToggleVoiceDeaf,
+        });
+        let disconnect_label = match voice.channel_label.as_deref().filter(|s| !s.is_empty()) {
+            Some(channel) => l10n::tr_args("Disconnect from {channel}", &[("channel", channel)]),
+            None => l10n::tr("Disconnect from voice"),
+        };
+        entries.push(TrayMenuEntry::Item {
+            label: disconnect_label,
+            action: TrayAction::DisconnectVoice,
+        });
+    }
+    entries.push(TrayMenuEntry::Separator);
+    entries.push(TrayMenuEntry::Item {
+        label: l10n::tr("Check for updates"),
+        action: TrayAction::CheckForUpdates,
+    });
+    entries.push(TrayMenuEntry::Separator);
+    entries.push(TrayMenuEntry::Item {
+        label: l10n::tr_args("Quit {appName}", &[("appName", platform::APP_DISPLAY_NAME)]),
+        action: TrayAction::Quit,
+    });
+    entries
+}
+
+fn last_voice_state() -> &'static std::sync::Mutex<TrayVoiceState> {
+    static STATE: std::sync::OnceLock<std::sync::Mutex<TrayVoiceState>> = std::sync::OnceLock::new();
+    STATE.get_or_init(|| std::sync::Mutex::new(TrayVoiceState::default()))
+}
+
+/// Returns the current tray menu labels (with `"---"` for separators) for diagnostics/probe.
+pub fn current_menu_labels() -> Vec<String> {
+    let voice = last_voice_state()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    build_menu_entries(&voice, 1)
+        .into_iter()
+        .map(|entry| match entry {
+            TrayMenuEntry::Item { label, .. } => label,
+            TrayMenuEntry::Separator => "---".to_owned(),
+        })
+        .collect()
+}
+
+/// Updates the tray menu when voice connection / mute / deafen state changes.
+/// No-ops if the state has not changed.
+pub fn sync_voice_state(next: TrayVoiceState) {
+    let mut guard = last_voice_state().lock().unwrap_or_else(|e| e.into_inner());
+    if *guard == next {
+        return;
+    }
+    *guard = next.clone();
+    drop(guard);
+    #[cfg(target_os = "windows")]
+    imp::notify_voice_state(next);
 }
 
 /// Maps a clicked tray menu item ID to its corresponding [`TrayAction`].
@@ -174,27 +281,43 @@ pub fn fallback_rgba_icon() -> (Vec<u8>, u32, u32) {
 
 #[cfg(target_os = "windows")]
 mod imp {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
     use std::sync::atomic::Ordering;
 
     use gpui_kit::{AnyWindowHandle, App, AsyncApp, Global, WeakEntity};
     use gpui_kit::Window;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use tokio::sync::mpsc;
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible, SW_HIDE, ShowWindowAsync};
 
-    use super::{TRAY_ACTIVE, TrayAction, TrayAppearance, appearance, fallback_rgba_icon, request_quit};
+    use super::{
+        TRAY_ACTIVE, TrayAction, TrayAppearance, TrayMenuEntry, TrayVoiceState, appearance,
+        build_menu_entries, fallback_rgba_icon, request_quit,
+    };
     use crate::platform;
     use crate::prefs::Prefs;
     use crate::root::{AppRoot, Screen};
     use crate::ui::l10n;
     use crate::ui::overlay::Overlay;
 
+    static VOICE_UPDATE_TX: OnceLock<Mutex<Option<mpsc::UnboundedSender<TrayVoiceState>>>> = OnceLock::new();
+
+    pub(super) fn notify_voice_state(next: TrayVoiceState) {
+        if let Some(cell) = VOICE_UPDATE_TX.get() {
+            if let Some(tx) = cell.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                let _ = tx.send(next);
+            }
+        }
+    }
+
     struct HeldTray {
         tray: Option<TrayIcon>,
         menu: Menu,
+        action_map: Arc<Mutex<HashMap<MenuId, TrayAction>>>,
         appearance: Option<TrayAppearance>,
         /// The app badge the tray icon and tooltip currently show.
         badge: i32,
@@ -202,6 +325,34 @@ mod imp {
         applied: Option<(TrayAppearance, bool)>,
     }
     impl Global for HeldTray {}
+
+    fn build_native_menu(
+        voice: &TrayVoiceState,
+        action_map: &Mutex<HashMap<MenuId, TrayAction>>,
+    ) -> Option<Menu> {
+        let menu = Menu::new();
+        let mut next_map = HashMap::new();
+        for entry in build_menu_entries(voice, 1) {
+            match entry {
+                TrayMenuEntry::Item { label, action } => {
+                    let item = MenuItem::new(label, true, None);
+                    next_map.insert(item.id().clone(), action);
+                    if let Err(err) = menu.append(&item) {
+                        tracing::warn!(%err, "could not append tray menu item");
+                        return None;
+                    }
+                }
+                TrayMenuEntry::Separator => {
+                    if let Err(err) = menu.append(&PredefinedMenuItem::separator()) {
+                        tracing::warn!(%err, "could not append tray menu separator");
+                        return None;
+                    }
+                }
+            }
+        }
+        *action_map.lock().unwrap_or_else(|e| e.into_inner()) = next_map;
+        Some(menu)
+    }
 
     fn load_icon(appearance: TrayAppearance, indicator: bool) -> Option<Icon> {
         const COLORED: &[u8] = include_bytes!("../../../fluxer_desktop/build_resources/icons-stable/16x16.png");
@@ -327,40 +478,30 @@ mod imp {
         if cx.try_global::<HeldTray>().is_some() {
             return;
         }
-        let menu = Menu::new();
-        let open_item = MenuItem::new(
-            l10n::tr_args("Open {productName}", &[("productName", platform::APP_DISPLAY_NAME)]),
-            true,
-            None,
-        );
-        let settings_item = MenuItem::new(l10n::tr("Settings"), true, None);
-        let mute_item = MenuItem::new(l10n::tr("Mute notifications"), true, None);
-        let quit_item = MenuItem::new(
-            l10n::tr_args("Quit {appName}", &[("appName", platform::APP_DISPLAY_NAME)]),
-            true,
-            None,
-        );
-
-        let open_id = open_item.id().clone();
-        let settings_id = settings_item.id().clone();
-        let mute_id = mute_item.id().clone();
-        let quit_id = quit_item.id().clone();
-
-        if let Err(err) = menu
-            .append(&open_item)
-            .and_then(|()| menu.append(&settings_item))
-            .and_then(|()| menu.append(&mute_item))
-            .and_then(|()| menu.append(&PredefinedMenuItem::separator()))
-            .and_then(|()| menu.append(&quit_item))
-        {
-            tracing::warn!(%err, "could not build the tray context menu");
+        let action_map = Arc::new(Mutex::new(HashMap::new()));
+        let initial_voice = super::last_voice_state()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(menu) = build_native_menu(&initial_voice, &action_map) else {
             return;
-        }
+        };
 
-        cx.set_global(HeldTray { tray: None, menu, appearance: None, badge: 0, applied: None });
+        cx.set_global(HeldTray {
+            tray: None,
+            menu,
+            action_map: Arc::clone(&action_map),
+            appearance: None,
+            badge: 0,
+            applied: None,
+        });
         apply(prefs, cx);
 
         let (tx, mut rx) = mpsc::unbounded_channel::<TrayAction>();
+        let (voice_tx, mut voice_rx) = mpsc::unbounded_channel::<TrayVoiceState>();
+        let slot = VOICE_UPDATE_TX.get_or_init(|| Mutex::new(None));
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(voice_tx);
+
         let click_tx = tx.clone();
         TrayIconEvent::set_event_handler(Some(move |event| match event {
             TrayIconEvent::Click {
@@ -378,7 +519,12 @@ mod imp {
         }));
 
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            if let Some(action) = super::map_menu_action(&event.id, &open_id, &settings_id, &mute_id, &quit_id) {
+            let action = action_map
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&event.id)
+                .copied();
+            if let Some(action) = action {
                 let _ = tx.send(action);
             }
         }));
@@ -386,6 +532,25 @@ mod imp {
         cx.spawn(async move |cx: &mut AsyncApp| {
             while let Some(action) = rx.recv().await {
                 handle_action(action, window_handle, &root, cx);
+            }
+        })
+        .detach();
+
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            while let Some(next_voice) = voice_rx.recv().await {
+                let _ = cx.update(|cx| {
+                    if cx.try_global::<HeldTray>().is_none() {
+                        return;
+                    }
+                    let held = cx.global_mut::<HeldTray>();
+                    let Some(new_menu) = build_native_menu(&next_voice, &held.action_map) else {
+                        return;
+                    };
+                    held.menu = new_menu.clone();
+                    if let Some(tray) = &held.tray {
+                        tray.set_menu(Some(Box::new(new_menu)));
+                    }
+                });
             }
         })
         .detach();
@@ -423,6 +588,43 @@ mod imp {
                                 let next = super::toggle_notifications_state(view.notifier.enabled);
                                 view.settings_set_notifications(next, cx);
                             });
+                        }
+                    });
+                });
+            }
+            TrayAction::ToggleVoiceMute => {
+                let _ = cx.update(|cx| {
+                    let _ = root.update(cx, |app_root, cx| {
+                        if let Screen::Client(client) = &app_root.screen {
+                            client.update(cx, |view, cx| view.toggle_voice_mute(cx));
+                        }
+                    });
+                });
+            }
+            TrayAction::ToggleVoiceDeaf => {
+                let _ = cx.update(|cx| {
+                    let _ = root.update(cx, |app_root, cx| {
+                        if let Screen::Client(client) = &app_root.screen {
+                            client.update(cx, |view, cx| view.toggle_voice_deaf(cx));
+                        }
+                    });
+                });
+            }
+            TrayAction::DisconnectVoice => {
+                let _ = cx.update(|cx| {
+                    let _ = root.update(cx, |app_root, cx| {
+                        if let Screen::Client(client) = &app_root.screen {
+                            client.update(cx, |view, cx| view.leave_voice_channel(cx));
+                        }
+                    });
+                });
+            }
+            TrayAction::CheckForUpdates => {
+                let _ = window_handle.update(cx, |_, window, cx| {
+                    window.activate_window();
+                    let _ = root.update(cx, |app_root, cx| {
+                        if let Screen::Client(client) = &app_root.screen {
+                            client.update(cx, |view, cx| view.check_for_updates(cx));
                         }
                     });
                 });
@@ -555,6 +757,10 @@ mod tests {
             TrayAction::ShowWindow,
             TrayAction::OpenSettings,
             TrayAction::ToggleNotifications,
+            TrayAction::ToggleVoiceMute,
+            TrayAction::ToggleVoiceDeaf,
+            TrayAction::DisconnectVoice,
+            TrayAction::CheckForUpdates,
             TrayAction::Quit,
         ];
         for (i, a) in actions.iter().enumerate() {
@@ -562,5 +768,48 @@ mod tests {
                 assert_eq!(i == j, a == b);
             }
         }
+    }
+
+    #[test]
+    fn tray_menu_entries_reflect_voice_state_and_check_updates() {
+        let disconnected = build_menu_entries(&TrayVoiceState::default(), 1);
+        let actions_disc: Vec<TrayAction> = disconnected
+            .iter()
+            .filter_map(|e| match e {
+                TrayMenuEntry::Item { action, .. } => Some(*action),
+                TrayMenuEntry::Separator => None,
+            })
+            .collect();
+        assert_eq!(
+            actions_disc,
+            vec![
+                TrayAction::ShowWindow,
+                TrayAction::OpenSettings,
+                TrayAction::ToggleNotifications,
+                TrayAction::CheckForUpdates,
+                TrayAction::Quit,
+            ]
+        );
+
+        let connected = build_menu_entries(
+            &TrayVoiceState {
+                connected: true,
+                channel_label: Some("Lounge".to_owned()),
+                self_mute: true,
+                self_deaf: false,
+            },
+            1,
+        );
+        let items_conn: Vec<(String, TrayAction)> = connected
+            .iter()
+            .filter_map(|e| match e {
+                TrayMenuEntry::Item { label, action } => Some((label.clone(), *action)),
+                TrayMenuEntry::Separator => None,
+            })
+            .collect();
+        assert!(items_conn.iter().any(|(l, a)| *a == TrayAction::ToggleVoiceMute && l.contains("Unmute")));
+        assert!(items_conn.iter().any(|(l, a)| *a == TrayAction::ToggleVoiceDeaf && l.contains("Deafen")));
+        assert!(items_conn.iter().any(|(l, a)| *a == TrayAction::DisconnectVoice && l.contains("Lounge")));
+        assert!(items_conn.iter().any(|(_, a)| *a == TrayAction::CheckForUpdates));
     }
 }

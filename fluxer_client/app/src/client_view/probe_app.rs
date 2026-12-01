@@ -871,6 +871,7 @@ impl ClientView {
                 "close_to_tray": crate::tray::close_to_tray(),
                 "quitting": crate::tray::is_quitting(),
                 "intercepts_close": crate::tray::should_intercept_close(),
+                "menu_items": crate::tray::current_menu_labels(),
             },
             "guilds": guilds,
             "dms": dms,

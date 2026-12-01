@@ -29,6 +29,7 @@ use crate::ui::guild_settings_modals::{
 };
 use crate::ui::image_crop::ImageCropModal;
 use crate::ui::invite_modal::InviteMembersModal;
+use crate::ui::error_modal::ErrorModal;
 use crate::ui::link_warning::LinkWarningModal;
 use crate::ui::media_viewer::MediaViewerModal;
 use crate::ui::moderation_modal::{GuildBansModal, MemberModerationModal};
@@ -56,6 +57,7 @@ pub enum Overlay {
     LeaveGroupDm(LeaveGroupDmModal),
     MediaViewer(MediaViewerModal),
     LinkWarning(LinkWarningModal),
+    ErrorModal(ErrorModal),
     CreateChannel(CreateChannelModal),
     EditChannel(EditChannelModal),
     MemberModeration(MemberModerationModal),
@@ -176,6 +178,43 @@ pub fn modal_sized(
         .flex_col()
         .items_center()
         .pt(px(96.))
+        .bg(theme.modal_backdrop)
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
+        .child(panel)
+        .into_any_element()
+}
+
+/// Like [`modal_sized`] but sized by its content and centered vertically in the modal layer
+/// (official `ConfirmModal`/`GenericErrorModal` without footer buttons).
+pub fn modal_centered(
+    content: impl IntoElement,
+    size: ModalSize,
+    theme: &Theme,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let panel = div()
+        .w(px(size.width()))
+        .max_w_full()
+        .rounded(px(modal_css::ROOT_BORDER_RADIUS))
+        .border(px(modal_css::ROOT_BORDER_WIDTH))
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .shadow_lg()
+        .flex()
+        .flex_col()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(content);
+    div()
+        .id("modal-backdrop")
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
         .bg(theme.modal_backdrop)
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))

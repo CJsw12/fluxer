@@ -7,6 +7,7 @@
 pub(super) mod calls;
 pub(super) mod channels;
 pub(super) mod emojis;
+pub(super) mod stickers;
 pub(super) mod guilds;
 pub(super) mod member_list;
 pub(super) mod members;

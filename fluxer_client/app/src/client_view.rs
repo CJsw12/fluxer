@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 
 use crate::parity_probe::FlxExt as _;
 use crate::ack::AckScheduler;
-use crate::backend::{Backend, GatewayStatus, TypingSender, UiEvent};
+use crate::backend::{Backend, ErrorModalKind, GatewayStatus, TypingSender, UiEvent};
 use crate::frecency::FrecencyStore;
 use crate::nav;
 use crate::notify::Notifier;
@@ -377,6 +377,8 @@ pub struct ClientView {
     pub(crate) applied_badge: i32,
     /// When true and voice is active, the central pane renders `ui::voice_stage`.
     pub(crate) voice_stage_open: bool,
+    /// Voice channel selected in the sidebar but not joined (shows the join screen).
+    pub(crate) voice_join_preview: Option<Snowflake>,
     /// When true, `ui::voice_stage` fills the central pane; when false, renders top call stage + bottom text chat split view.
     pub(crate) voice_stage_expanded: bool,
     pub(crate) voice_context_menu: Option<ui::voice_panel::VoiceContextMenu>,
@@ -756,6 +758,7 @@ impl ClientView {
             voice_joined_at: None,
             applied_badge: 0,
             voice_stage_open: false,
+            voice_join_preview: None,
             voice_stage_expanded: true,
             voice_context_menu: None,
             sidebar_context_menu: None,
@@ -993,6 +996,7 @@ impl ClientView {
                 | Overlay::LeaveGroupDm(_)
                 | Overlay::MediaViewer(_)
                 | Overlay::LinkWarning(_)
+                | Overlay::ErrorModal(_)
                 | Overlay::CreateChannel(_)
                 | Overlay::EditChannel(_)
                 | Overlay::MemberModeration(_)
@@ -1222,6 +1226,7 @@ impl Render for ClientView {
             show_explore,
             show_friends,
             split_height,
+            window,
             &theme,
             cx,
         );

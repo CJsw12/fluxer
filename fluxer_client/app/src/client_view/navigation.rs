@@ -5,6 +5,7 @@ use super::*;
 impl ClientView {
     pub(crate) fn select_place(&mut self, place: Place, cx: &mut Context<Self>) {
         self.voice_stage_open = false;
+        self.voice_join_preview = None;
         self.favorites_selected = false;
         self.place = place;
         if let Place::Guild(id) = place {
@@ -210,6 +211,7 @@ impl ClientView {
 
     pub(crate) fn select_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
         self.voice_stage_open = false;
+        self.voice_join_preview = None;
         self.select_channel_inner(channel_id, true, cx);
     }
 

@@ -311,8 +311,13 @@ impl ClientView {
     }
 
     pub(crate) fn toggle_gif_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = if self.backend.gif_enabled() {
+            crate::ui::emoji_picker::ExpressionTab::Gifs
+        } else {
+            crate::ui::emoji_picker::ExpressionTab::Media
+        };
         self.toggle_expression_tab(
-            crate::ui::emoji_picker::ExpressionTab::Media,
+            tab,
             Self::default_composer_anchor(window),
             window,
             cx,

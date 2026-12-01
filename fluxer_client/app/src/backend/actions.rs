@@ -14,13 +14,29 @@ use fluxer_client_core::rest::{
     SavedMessagesQuery, SendMessageRequest, TypingPlan, TypingThrottle,
 };
 use fluxer_client_core::state::{
-    ClientState, Message, MessageState, PartialEmoji, SavedMessageEntry, Snowflake, toggled_suppress_embeds,
+    ClientState, Message, MessageState, PartialEmoji, SavedMessageEntry, Snowflake, Sticker, toggled_suppress_embeds,
 };
 use serde_json::{Value, json};
 
 #[cfg(test)]
 use super::lock_sent;
-use super::{Backend, UiEvent, lock};
+use super::{Backend, ErrorModalKind, UiEvent, lock};
+
+/// `Some(retry_after_secs)` when an edit was refused by a rate limit (HTTP 429), mirroring
+/// `MessageCommands.tsx` (`Math.ceil(retryAfterMs / 1000)`); the inner value is `None` when the
+/// server gave no wait time.
+fn edit_rate_limit(err: &RestError) -> Option<Option<u64>> {
+    match err {
+        RestError::RateLimited { retry_after, .. } => Some(Some(retry_after.as_secs_f64().ceil() as u64)),
+        RestError::Api(api) if api.status == 429 => {
+            Some(api.body.get("retry_after").and_then(Value::as_f64).map(|secs| secs.ceil().max(1.0) as u64))
+        }
+        _ => None,
+    }
+}
+
+/// Locale sent with GIF requests (`GifCommands.localizedQuery`).
+const GIF_LOCALE: &str = "en-US";
 
 /// Paces `POST /channels/{c}/typing` for one composer
 /// (`TypingSendThrottle.ts`). Clones share the same slot. The composer
@@ -180,9 +196,50 @@ impl Backend {
             }),
             allowed_mentions: Some(json!({ "replied_user": mention })),
             flags: 0,
+            sticker_ids: Vec::new(),
         };
         self.post_message(channel_id, nonce, request, |err| UiEvent::ActionFailed { error: format!("Reply not sent: {err}") });
         true
+    }
+
+    /// Optimistic sticker send (`useTextareaExpressionHandlers.STICKER_SELECT`): an empty-content
+    /// row with the sticker now, then `POST .../messages` with `sticker_ids`. Returns false before READY.
+    pub fn send_sticker(&self, channel_id: Snowflake, sticker: Sticker) -> bool {
+        let nonce = self.next_nonce();
+        let sticker_id = sticker.id;
+        {
+            let mut state = self.state();
+            let Some(author) = state.current_user.clone() else { return false };
+            state.messages.insert_pending_sticker(channel_id, nonce, author, sticker);
+        }
+        let request =
+            SendMessageRequest { nonce: nonce.to_string(), sticker_ids: vec![sticker_id], ..Default::default() };
+        self.post_message(channel_id, nonce, request, |error| UiEvent::SendFailed { error });
+        true
+    }
+
+    /// `GET /gifs/search` (or `/gifs/trending` without a query) for the picker; the result arrives as
+    /// `UiEvent::GifsLoaded { seq }`. Fails when the instance has no GIF provider configured.
+    pub fn load_gifs(&self, seq: u64, query: Option<String>) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+                Some(q) => rest.search_gifs(q, GIF_LOCALE).await,
+                None => rest.trending_gifs(GIF_LOCALE).await,
+            };
+            let _ = events.send(UiEvent::GifsLoaded { seq, result: result.map_err(|err| err.to_string()) });
+        });
+    }
+
+    /// `POST /gifs/register-share`; the picker ignores failures (`GifCommands.registerShare`).
+    pub fn register_gif_share(&self, gif_id: String, query: String) {
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            if let Err(err) = rest.register_gif_share(&gif_id, &query, GIF_LOCALE).await {
+                tracing::debug!(%err, "GIF share registration failed");
+            }
+        });
     }
 
     /// Retries a failed local message (`MessageRetryUtils.retryFailedMessage`):
@@ -225,6 +282,7 @@ impl Backend {
                 }),
                 allowed_mentions: reply_target.map(|_| json!({ "replied_user": mention })),
                 flags: u32::try_from(message.flags).unwrap_or(0),
+                sticker_ids: message.stickers.iter().map(|sticker| sticker.id).collect(),
             };
             (request, reply_target.is_some())
         };
@@ -275,7 +333,10 @@ impl Backend {
                 Ok(_) => {}
                 Err(err) => {
                     lock(&state).apply(&content_patch(channel_id, message_id, &previous));
-                    let _ = events.send(UiEvent::ActionFailed { error: format!("Could not edit the message: {err}") });
+                    let _ = events.send(match edit_rate_limit(&err) {
+                        Some(retry_after_secs) => UiEvent::ErrorModal(ErrorModalKind::EditTooQuick { retry_after_secs }),
+                        None => UiEvent::ActionFailed { error: format!("Could not edit the message: {err}") },
+                    });
                 }
             }
             let _ = events.send(UiEvent::StateChanged);
@@ -501,10 +562,11 @@ impl Backend {
             };
             if let Err(err) = result {
                 lock(&state).apply(&pin_patch(channel_id, message_id, !already));
-                let verb = if already { "pin" } else { "unpin" };
-                let _ = events.send(UiEvent::ActionFailed {
-                    error: format!("Could not {verb} the message: {err}"),
-                });
+                let dm_restricted = matches!(
+                    err.code(),
+                    Some("CANNOT_SEND_MESSAGES_TO_USER" | "COMMUNITY_MEMBER_DMS_DISABLED")
+                );
+                let _ = events.send(UiEvent::ErrorModal(ErrorModalKind::PinFailed { unpin: !already, dm_restricted }));
                 let _ = events.send(UiEvent::StateChanged);
             }
         });
@@ -615,6 +677,7 @@ impl Backend {
                 }),
                 allowed_mentions: None,
                 flags: 0,
+                sticker_ids: Vec::new(),
             };
             let comment_req = trimmed_comment.as_ref().map(|text| SendMessageRequest {
                 content: Some(text.clone()),

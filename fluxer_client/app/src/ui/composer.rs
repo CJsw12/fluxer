@@ -109,6 +109,7 @@ pub fn render_with(
                     ),
             )
     });
+    let gifs_btn = (view.can_send && view.backend.gif_enabled()).then(|| render_gifs_button(theme, cx));
     let gif_btn = view.can_send.then(|| {
         div()
             .id("composer-gif-wrap")
@@ -286,6 +287,7 @@ pub fn render_with(
                                     .gap(px(4.))
                                     .px(px(4.))
                                     .flx("channel.textarea.textarea-buttons.button-container-dense")
+                                    .children(gifs_btn)
                                     .children(gif_btn)
                                     .children(sticker_btn)
                                     .children(emoji),
@@ -1121,6 +1123,51 @@ fn set_composer_tip(idx: u8, hovered: bool) -> bool {
 }
 
 /// Official 22x22 icon box; the official svg itself is 22x22 (CDP getBoundingClientRect, viewBox 0 0 256 256) (`channel.textarea.textarea-button.icon`).
+/// Official `showGifButton` (only on instances with `services.gif_enabled`).
+/// TODO(backlog): Phosphor `GifIcon` (no AppIcon yet), a text glyph stands in.
+/// Kept out of line so the already large composer render frame does not grow (debug stack depth).
+#[inline(never)]
+fn render_gifs_button(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    div()
+            .id("composer-gifs-wrap")
+            .relative()
+            .debug_selector(|| "composer-gifs".to_owned())
+            .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
+                if set_composer_tip(5, *hovered) {
+                    cx.notify();
+                }
+            }))
+            .child(crate::ui::channel_popouts::track_trigger("composer-gifs-btn"))
+            .child(
+                Button::new("composer-gifs-btn")
+                    .ghost()
+                    .with_size(px(32.))
+                    .size(px(32.))
+                    .p_0()
+                    .rounded(px(6.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(22.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(12.))
+                            .font_weight(gpui_kit::FontWeight::BOLD)
+                            .text_color(theme.muted_foreground)
+                            .child("GIF"),
+                    )
+                    .accessibility_label(l10n::tr("GIFs"))
+                    .on_click(cx.listener(|v, ev: &gpui_kit::ClickEvent, window, cx| {
+                        v.toggle_expression_tab(ExpressionTab::Gifs, ev.position(), window, cx);
+                    })),
+            )
+            .when(COMPOSER_TIP.load(Ordering::Relaxed) == 5, |d| {
+                d.child(rail_tooltip::top(l10n::tr("GIFs"), &["CTRL", "G"], theme))
+            })
+        .into_any_element()
+}
+
 fn composer_glyph(icon: AppIcon, theme: &Theme) -> Div {
     div()
         .flex_none()

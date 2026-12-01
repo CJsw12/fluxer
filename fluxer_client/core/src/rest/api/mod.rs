@@ -9,6 +9,7 @@ mod channels;
 mod connections;
 pub(super) mod entrance_sounds;
 mod guild_discovery;
+mod gifs;
 mod guild_membership;
 mod guilds;
 mod invites;
@@ -21,11 +22,13 @@ mod relationships;
 mod saved_messages;
 mod search;
 mod settings;
+mod stickers;
 mod stream_previews;
 mod threads;
 mod typing;
 mod users;
 
+pub use gifs::Gif;
 pub use access::{RolePatch, validate_role_name};
 pub use applications::{DeveloperApplication, DeveloperApplicationBot};
 pub use connections::{

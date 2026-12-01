@@ -18,6 +18,7 @@ use crate::ui::composer_text;
 use crate::ui::l10n;
 use crate::ui::overlay::Overlay;
 
+pub mod expressions;
 pub mod sections;
 mod view;
 
@@ -30,6 +31,8 @@ pub const CONTEXT: &str = "EmojiPicker";
 /// Active top tab inside the composer expression picker (`ExpressionPickerPopout`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ExpressionTab {
+    /// `gifs`: only offered when the instance has `services.gif_enabled`.
+    Gifs,
     Media,
     Stickers,
     #[default]
@@ -59,6 +62,12 @@ pub struct EmojiPicker {
     pub selected_index: usize,
     pub hovered: Option<EmojiChoice>,
     pub scroll: UniformListScrollHandle,
+    /// Stickers matching the search (all guilds, current guild first).
+    pub stickers: Vec<expressions::StickerEntry>,
+    pub sticker_searching: bool,
+    pub hovered_sticker: Option<String>,
+    pub gifs: expressions::GifPanel,
+    pub provider_name: String,
     pub _subscription: Subscription,
 }
 
@@ -111,12 +120,11 @@ impl EmojiPicker {
 
     pub fn sync_placeholder(&self, window: &mut Window, cx: &mut gpui_kit::App) {
         let placeholder = match self.active_tab {
-            ExpressionTab::Media => l10n::tr("Search media"),
-            ExpressionTab::Stickers => l10n::tr("Search stickers"),
             ExpressionTab::Emojis => self
                 .inspected()
                 .map(EmojiChoice::label)
                 .unwrap_or_else(|| l10n::tr("Search emoji")),
+            tab => expressions::search_placeholder(tab, &self.provider_name, self.hovered_sticker.as_deref()),
         };
         self.input.update(cx, |s, cx| {
             if s.presentation().placeholder().as_ref() != placeholder {
@@ -162,6 +170,7 @@ impl ClientView {
         // Official ResizablePane: right edge 32px past the clicked toggle's centre
         // (toggle right edge + 16), bottom 8px above the toggle; anchored to the trigger rect.
         let trigger = match tab {
+            ExpressionTab::Gifs => "composer-gifs-btn",
             ExpressionTab::Media => "composer-gif-btn",
             ExpressionTab::Stickers => "composer-sticker-btn",
             ExpressionTab::Emojis => "composer-emoji-btn",
@@ -203,11 +212,8 @@ impl ClientView {
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
         let active_tab = if target == PickerTarget::Composer { tab } else { ExpressionTab::Emojis };
-        let placeholder = match active_tab {
-            ExpressionTab::Media => l10n::tr("Search media"),
-            ExpressionTab::Stickers => l10n::tr("Search stickers"),
-            ExpressionTab::Emojis => l10n::tr("Search emoji"),
-        };
+        let provider_name = self.backend.gif_provider_name().to_owned();
+        let placeholder = expressions::search_placeholder(active_tab, &provider_name, None);
         let sections = {
             let state = self.backend.state();
             build_sections(&state, self.selected_channel, &self.frecency.data, now_ms())
@@ -234,10 +240,19 @@ impl ClientView {
             selected_index: 0,
             hovered: None,
             scroll: UniformListScrollHandle::new(),
+            stickers: Vec::new(),
+            sticker_searching: false,
+            hovered_sticker: None,
+            gifs: expressions::GifPanel::default(),
+            provider_name,
             _subscription: subscription,
         };
         picker.rebuild_rows();
         self.overlay = Overlay::EmojiPicker(picker);
+        self.refresh_picker_stickers(cx);
+        if active_tab == ExpressionTab::Gifs {
+            self.begin_gif_load(false, cx);
+        }
         let focus = input.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         cx.notify();
@@ -258,10 +273,16 @@ impl ClientView {
                 picker.active_tab = tab;
                 picker.tone_menu_open = false;
                 picker.hovered = None;
+                picker.hovered_sticker = None;
             }
             picker.sync_placeholder(window, cx);
             picker.input.read(cx).focus_handle(cx)
         };
+        if tab == ExpressionTab::Gifs
+            && matches!(&self.overlay, Overlay::EmojiPicker(p) if p.gifs.load == expressions::GifLoad::Idle)
+        {
+            self.begin_gif_load(false, cx);
+        }
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -281,14 +302,25 @@ impl ClientView {
     }
 
     pub(crate) fn emoji_picker_query_changed(&mut self, cx: &mut Context<Self>) {
-        let query = {
+        let (tab, query) = {
             let Overlay::EmojiPicker(picker) = &self.overlay else { return };
-            if picker.active_tab != ExpressionTab::Emojis {
+            (picker.active_tab, picker.input.read(cx).value().to_string())
+        };
+        match tab {
+            ExpressionTab::Emojis => {}
+            ExpressionTab::Stickers => {
+                self.refresh_picker_stickers(cx);
+                return;
+            }
+            ExpressionTab::Gifs => {
+                self.begin_gif_load(true, cx);
+                return;
+            }
+            ExpressionTab::Media => {
                 cx.notify();
                 return;
             }
-            picker.input.read(cx).value().to_string()
-        };
+        }
         let results = if normalize_picker_query(&query).is_empty() {
             None
         } else {

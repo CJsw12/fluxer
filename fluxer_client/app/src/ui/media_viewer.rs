@@ -678,15 +678,16 @@ impl ClientView {
             return;
         }
         let view = cx.weak_entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        let description = l10n::tr("Are you sure you want to delete this attachment? This action cannot be undone.");
+        window.open_alert_dialog(cx, move |alert, window, _| {
+            let margin_top = crate::ui::alert_center::alert_margin_top(window, &description, 0.0);
             let view = view.clone();
             let attachment_id = attachment_id.clone();
             alert
                 .confirm()
+                .margin_top(margin_top)
                 .title(l10n::tr("Delete Attachment"))
-                .description(l10n::tr(
-                    "Are you sure you want to delete this attachment? This action cannot be undone.",
-                ))
+                .description(description.clone())
                 .ok_text(l10n::tr("Delete Attachment"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, _, cx| {

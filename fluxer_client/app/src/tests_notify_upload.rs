@@ -218,6 +218,11 @@ fn failed_upload_restores_the_files(cx: &mut TestAppContext) {
     view.update(cx, |v, cx| {
         v.handle_events(vec![upload_failure(nonce, "upload failed", false)], cx);
     });
+    // The official send-failed modal opens over the composer; dismiss it before typing again.
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, crate::ui::overlay::Overlay::ErrorModal(_))));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
     view.read_with(cx, |v, _| {
         let names: Vec<&str> = v.attachments.files(GENERAL).iter().map(|f| f.file.name.as_str()).collect();
         assert_eq!(names, ["cat.png"], "back in the tray to send again");
@@ -298,6 +303,9 @@ fn failed_upload_keeps_newly_queued_files_and_checks_the_next_send_limit(cx: &mu
         v.add_files(vec![bytes_file("second.txt", 4)], cx);
         v.handle_events(vec![upload_failure(nonce, "upload failed", false)], cx);
     });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
     cx.simulate_input("still my draft");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();

@@ -206,6 +206,7 @@ impl ClientView {
     }
 
     pub(crate) fn join_voice_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        self.voice_join_preview = None;
         if self.voice.channel_id == Some(channel_id)
             && matches!(
                 self.voice.state,

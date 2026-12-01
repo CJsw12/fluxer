@@ -29,6 +29,17 @@ use crate::notify::{Notification, NotifyFocus, SpeechCandidate, notification_for
 const REPLY_TARGET_RETRY_DELAY: Duration = Duration::from_secs(2);
 type ReplyTargetRequests = BTreeMap<(u64, Snowflake, Snowflake), Option<Instant>>;
 
+/// Which official small error modal to open (`ui/error_modal.rs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ErrorModalKind {
+    /// `MessageSendFailedModal`; `attachments` selects the upload wording.
+    SendFailed { attachments: bool },
+    /// `MessageEditTooQuickModal`; `retry_after_secs` is the rounded-up wait, if known.
+    EditTooQuick { retry_after_secs: Option<u64> },
+    /// `PinFailedModal`; `dm_restricted` selects the interaction-blocked wording.
+    PinFailed { unpin: bool, dm_restricted: bool },
+}
+
 /// Something the UI should react to. The UI re-reads the state on every
 /// event, so events only say *that* something changed plus status/errors.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +54,11 @@ pub enum UiEvent {
     /// A message action (reply, reaction, edit, delete) failed; `error`
     /// already names the action.
     ActionFailed { error: String },
+    /// A GIF picker request finished (`seq` identifies the request; stale ones are ignored).
+    GifsLoaded { seq: u64, result: Result<Vec<fluxer_client_core::rest::Gif>, String> },
+    /// A failure the official client shows as a small error modal
+    /// (`MessageEditTooQuickModal`, `PinFailedModal`, `MessageSendFailedModal`).
+    ErrorModal(ErrorModalKind),
     /// `open_dm` created (or found) the DM channel; it is in the state.
     DmOpened { channel_id: Snowflake },
     /// An incoming message should play a sound and maybe show a toast.
@@ -280,6 +296,10 @@ pub struct Backend {
     instance_hosts: Arc<[String]>,
     /// Window focus and viewed channel for the notification decision.
     focus: Arc<NotifyFocus>,
+    /// `services.gif_enabled` of the discovery document (the picker's GIF tab and composer button).
+    gif_enabled: bool,
+    /// `gif.display_name` of the discovery document (search placeholder `Search {name}`).
+    gif_provider_name: Option<Arc<str>>,
     /// Monotonic sequence counters so overlapping note/settings saves never
     /// roll back a newer change on an older failure.
     note_seq: Arc<AtomicU64>,
@@ -395,6 +415,19 @@ impl Backend {
         };
         let (mut backend, rx) = Self::new(runtime, instance.rest, Some(gateway));
         backend.media = instance.endpoints.media.as_deref().map(Arc::from);
+        backend.gif_enabled = instance
+            .endpoints
+            .document
+            .pointer("/services/gif_enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        backend.gif_provider_name = instance
+            .endpoints
+            .document
+            .pointer("/gif/display_name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.trim().is_empty())
+            .map(Arc::from);
         backend.static_cdn = instance.endpoints.static_cdn.as_deref().map(Arc::from);
         backend.webapp = derive_webapp_origin(&instance.endpoints).map(Arc::from);
         backend.invite_origin = instance.endpoints.invite.as_deref().map(|u| Arc::from(u.trim_end_matches('/')));
@@ -448,6 +481,8 @@ impl Backend {
             invite_origin: None,
             webauthn_origin: None,
             instance_hosts: Arc::from(Vec::new()),
+            gif_enabled: false,
+            gif_provider_name: None,
             focus: Arc::default(),
             note_seq: Arc::new(AtomicU64::new(0)),
             settings_seq: Arc::new(AtomicU64::new(0)),
@@ -676,6 +711,21 @@ impl Backend {
 
     pub fn instance_hosts(&self) -> &[String] {
         &self.instance_hosts
+    }
+
+    /// Whether the instance serves GIFs (`services.gif_enabled`); the GIF tab is hidden otherwise.
+    pub fn gif_enabled(&self) -> bool {
+        self.gif_enabled
+    }
+
+    /// Display name of the GIF provider for the search placeholder.
+    pub fn gif_provider_name(&self) -> &str {
+        self.gif_provider_name.as_deref().unwrap_or("GIFs")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_gif_enabled_for_test(&mut self, enabled: bool) {
+        self.gif_enabled = enabled;
     }
 
     #[cfg(test)]

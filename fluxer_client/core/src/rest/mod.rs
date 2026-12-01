@@ -36,7 +36,7 @@ pub use api::{
     AckRequest, BanMemberRequest, ChannelOverride, ChannelTypingIndicatorMode, CreateGuildChannelRequest, CreateGuildRequest, CreateInviteRequest,
     GuildInviteMetadata, MAX_INVITE_AGE_SECONDS, MAX_INVITE_USES, parse_guild_invites,
     CreateThreadFromMessageRequest, CustomStatus, DiscoveryCategory, DiscoveryCategoryCount,
-    DiscoveryGuild, DiscoveryGuildList, DiscoveryGuildQuery, DmMessagePreviewMode, EditMessageRequest, ExistingAttachment, GroupDmPatch, GuildBanEntry,
+    DiscoveryGuild, DiscoveryGuildList, Gif, DiscoveryGuildQuery, DmMessagePreviewMode, EditMessageRequest, ExistingAttachment, GroupDmPatch, GuildBanEntry,
     GuildChannelPatch, GuildMemberPatch, GuildMemberSearchHit, GuildMemberSearchRequest,
     GuildMemberSearchResponse, GuildPatch, MAX_AFK_TIMEOUT_SECONDS, MAX_GUILD_NAME_UTF16,
     MAX_MEMBER_SEARCH_LIMIT, MAX_MEMBER_SEARCH_ROLES, MIN_AFK_TIMEOUT_SECONDS, SUPPRESS_JOIN_NOTIFICATIONS_FLAG,

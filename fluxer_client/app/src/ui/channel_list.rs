@@ -1326,7 +1326,9 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
     }
     let is_voice = c.icon == ChannelIcon::Voice;
     let voice_active = is_voice && view.voice.channel_id == Some(c.id);
-    let selected = view.selected_channel == Some(c.id) || voice_active;
+    let selected = (view.selected_channel == Some(c.id) && view.voice_join_preview.is_none())
+        || voice_active
+        || view.voice_join_preview == Some(c.id);
     let is_dm = c.icon == ChannelIcon::Dm;
     let (typing_mode, show_faded_muted_unread, dm_preview_mode, channel_typers, pinned, nickname) = {
         let state = view.backend.state();
@@ -1777,7 +1779,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         row = row.on_click(cx.listener(move |this, _, _, cx| this.select_channel(id, cx)));
     } else if is_voice {
         let id = c.id;
-        row = row.on_click(cx.listener(move |this, _, _, cx| this.join_voice_channel(id, cx)));
+        row = row.on_click(cx.listener(move |this, _, _, cx| this.preview_voice_channel(id, cx)));
     }
     if !is_voice {
         return row.into_any_element();

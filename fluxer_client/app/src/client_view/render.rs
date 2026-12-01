@@ -182,6 +182,7 @@ impl ClientView {
             Overlay::LeaveGroupDm(modal) => Some(ui::group_dm::render_leave_modal(modal, theme, cx)),
             Overlay::MediaViewer(modal) => Some(ui::media_viewer::render(self, modal, theme, window, cx)),
             Overlay::LinkWarning(modal) => Some(ui::link_warning::render(modal, theme, cx)),
+            Overlay::ErrorModal(modal) => Some(ui::error_modal::render(modal, theme, cx)),
             Overlay::CreateChannel(modal) => {
                 Some(ui::channel_modal::render_create(modal, &self.backend.state(), theme, cx))
             }
@@ -214,6 +215,28 @@ impl ClientView {
         }
     }
 
+    /// Join screen of a selected, not joined voice channel (kept out of line: debug stack depth).
+    #[inline(never)]
+    fn render_voice_join_pane(
+        &mut self,
+        voice_channel: Snowflake,
+        composer: AnyElement,
+        window: &Window,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(ui::voice_join::render(self, voice_channel, window, theme, cx))
+            // Keep the composer mounted in a 0px hidden slot so shortcut contexts stay live.
+            .child(div().h(px(0.)).overflow_hidden().child(composer))
+            .into_any_element()
+    }
+
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_main_pane(
@@ -225,6 +248,7 @@ impl ClientView {
         show_explore: bool,
         show_friends: bool,
         split_height: f32,
+        window: &Window,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -296,6 +320,9 @@ impl ClientView {
                     .child(div().h(px(0.)).overflow_hidden().child(composer))
                     .into_any_element()
             }
+        } else if let Some(voice_channel) = self.voice_join_preview.filter(|_| !show_explore) {
+            let _ = right_panel.take();
+            self.render_voice_join_pane(voice_channel, composer, window, theme, cx)
         } else if show_explore {
             div()
                 .flex()

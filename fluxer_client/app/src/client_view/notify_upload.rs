@@ -8,7 +8,7 @@ use fluxer_client_core::state::Snowflake;
 use gpui_kit::{ClipboardEntry, ClipboardItem, Context, PathPromptOptions, Window};
 
 use super::ClientView;
-use crate::backend::{Backend, UploadFailure};
+use crate::backend::{Backend, ErrorModalKind, UploadFailure};
 use crate::notify::{Notification, Notifier, Outcome};
 use crate::ui::attachments::{self, NewFile, PendingAttachment};
 use crate::ui::composer::ComposerMode;
@@ -330,7 +330,7 @@ impl ClientView {
     }
 
     /// Returns failed files to the original channel even after a window reset.
-    pub(super) fn upload_ended(&mut self, nonce: Snowflake, error: Option<UploadFailure>) {
+    pub(super) fn upload_ended(&mut self, nonce: Snowflake, error: Option<UploadFailure>, cx: &mut Context<Self>) {
         self.uploads.remove(&nonce);
         let Some((channel_id, files)) = self.sent_files.remove(&nonce) else { return };
         let Some(error) = error else { return };
@@ -355,5 +355,8 @@ impl ClientView {
             l10n::tr("Failed to send message.")
         };
         self.error = Some(format!("{title} {}", error.message).into());
+        if !error.uncertain {
+            self.open_error_modal(ErrorModalKind::SendFailed { attachments: true }, cx);
+        }
     }
 }

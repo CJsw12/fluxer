@@ -313,6 +313,32 @@ impl MessageStore {
         reply: Option<(Snowflake, bool)>,
         attachments: Vec<super::content::Attachment>,
     ) {
+        self.insert_pending_parts(channel_id, nonce, content, author, reply, attachments, Vec::new());
+    }
+
+    /// Optimistic sticker send: an empty-content row carrying `sticker` until the server echo
+    /// replaces it (`sendOptimisticMessage({content: '', stickers})`).
+    pub fn insert_pending_sticker(
+        &mut self,
+        channel_id: Snowflake,
+        nonce: Snowflake,
+        author: User,
+        sticker: super::content::Sticker,
+    ) {
+        self.insert_pending_parts(channel_id, nonce, String::new(), author, None, Vec::new(), vec![sticker]);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_pending_parts(
+        &mut self,
+        channel_id: Snowflake,
+        nonce: Snowflake,
+        content: String,
+        author: User,
+        reply: Option<(Snowflake, bool)>,
+        attachments: Vec<super::content::Attachment>,
+        stickers: Vec<super::content::Sticker>,
+    ) {
         let (kind, message_reference, referenced_message, mentions) = match reply {
             Some((target_id, mention)) => {
                 let target_msg = self.message(channel_id, target_id).cloned();
@@ -351,7 +377,7 @@ impl MessageStore {
             mention_roles: Vec::new(),
             attachments,
             embeds: Vec::new(),
-            stickers: Vec::new(),
+            stickers,
             reactions: Vec::new(),
             message_reference,
             referenced_message,

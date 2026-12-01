@@ -800,3 +800,29 @@ fn clear_channel_messages_empties_window_and_keeps_ready() {
     assert!(!win.has_more_after);
     assert!(!state.clear_channel_messages(sf(GENERAL)));
 }
+
+// ---- stickers -------------------------------------------------------------
+
+#[test]
+fn guild_stickers_load_update_search_and_drop() {
+    let mut payload = ready_payload();
+    payload["guilds"][0]["stickers"] = json!([
+        {"id": "80", "name": "Wave", "description": "hello there", "tags": ["greeting"], "animated": false}
+    ]);
+    let mut state = ClientState::new();
+    state.apply(&dispatch("READY", payload));
+    assert_eq!(state.guild_stickers(sf(GUILD))[0].name, "Wave");
+    assert_eq!(state.search_stickers("GREET", Some(sf(GUILD))).len(), 1);
+    assert!(state.search_stickers("nope", None).is_empty());
+
+    let update = dispatch(
+        "GUILD_STICKERS_UPDATE",
+        json!({"guild_id": GUILD.to_string(), "stickers": [{"id": "81", "name": "Dance", "animated": true}]}),
+    );
+    assert_eq!(state.apply(&update), vec![StateChange::EmojisChanged { guild_id: sf(GUILD) }]);
+    assert_eq!(state.guild_stickers(sf(GUILD)).len(), 1);
+    assert_eq!(state.guild_stickers(sf(GUILD))[0].id, sf(81));
+
+    state.apply(&dispatch("GUILD_DELETE", json!({"id": GUILD.to_string()})));
+    assert!(state.guild_stickers(sf(GUILD)).is_empty());
+}

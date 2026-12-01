@@ -72,10 +72,14 @@ impl ClientView {
                             l10n::tr("You're sending messages too quickly. Please wait a moment and try again.").into();
                         self.error = Some(msg.clone());
                         self.show_error_toast(msg, cx);
-                    } else {
+                    } else if self.overlay.is_open() {
                         self.error = Some(format!("{}: {error}", l10n::tr("Failed to send message.")).into());
+                    } else {
+                        self.open_error_modal(ErrorModalKind::SendFailed { attachments: false }, cx);
                     }
                 }
+                UiEvent::ErrorModal(kind) => self.open_error_modal(kind, cx),
+                UiEvent::GifsLoaded { seq, result } => self.gifs_loaded(seq, result, cx),
                 UiEvent::ActionFailed { error } => {
                     let lower = error.to_lowercase();
                     if lower.contains("429") || lower.contains("too quickly") || lower.contains("rate limit") {
@@ -104,7 +108,7 @@ impl ClientView {
                 UiEvent::UploadProgress { nonce, percent } => {
                     self.uploads.insert(nonce, percent);
                 }
-                UiEvent::UploadEnded { nonce, error } => self.upload_ended(nonce, error),
+                UiEvent::UploadEnded { nonce, error } => self.upload_ended(nonce, error, cx),
                 UiEvent::ProfileLoaded { user_id, guild_id, result } => {
                     self.profile_loaded(user_id, guild_id, result, cx);
                 }

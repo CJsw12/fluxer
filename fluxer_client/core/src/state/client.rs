@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use super::handlers::calls::ActiveCall;
 use super::handlers::emojis::GuildEmoji;
+use super::handlers::stickers::GuildSticker;
 use super::handlers::member_list::MemberLists;
 use super::handlers::presence::Presence;
 use super::handlers::relationships::Relationship;
@@ -129,6 +130,8 @@ pub struct ClientState {
     pub guild_settings: BTreeMap<Option<Snowflake>, UserGuildSettings>,
     /// guild id -> custom emojis.
     pub emojis: BTreeMap<Snowflake, Vec<GuildEmoji>>,
+    /// guild id -> stickers (guild payload `stickers`, GUILD_STICKERS_UPDATE).
+    pub stickers: BTreeMap<Snowflake, Vec<GuildSticker>>,
     /// guild id -> (user, connection) -> voice channel id.
     pub(super) guild_voice: BTreeMap<Snowflake, BTreeMap<(Snowflake, String), Snowflake>>,
     /// guild id -> `online_count` from the guild payload.
@@ -197,6 +200,8 @@ impl ClientState {
             "GUILD_ROLE_DELETE" => self.apply_role_delete(d, out_ref),
             // handlers/emojis.rs
             "GUILD_EMOJIS_UPDATE" => self.apply_guild_emojis_update(d, out_ref),
+            // handlers/stickers.rs
+            "GUILD_STICKERS_UPDATE" => self.apply_guild_stickers_update(d, out_ref),
             // handlers/members.rs, handlers/member_list.rs
             "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => self.apply_member_upsert(d, out_ref),
             "GUILD_MEMBER_REMOVE" => self.apply_member_remove(d, out_ref),

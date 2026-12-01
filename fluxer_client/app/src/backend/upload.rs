@@ -123,6 +123,7 @@ impl Backend {
             }),
             allowed_mentions: reply.map(|(_, mention)| json!({ "replied_user": mention })),
             flags,
+            sticker_ids: Vec::new(),
         };
         #[cfg(test)]
         super::lock_sent(&self.sent_uploads).push(SentUpload {

@@ -38,6 +38,7 @@ pub use embed_model::{
 };
 pub use handlers::calls::ActiveCall;
 pub use handlers::emojis::GuildEmoji;
+pub use handlers::stickers::GuildSticker;
 pub use handlers::member_list::{
     ListPresence, MemberList, MemberListEntry, MemberListGroup, MemberListRow, MemberLists,
 };

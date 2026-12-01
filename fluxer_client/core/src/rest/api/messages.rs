@@ -53,6 +53,9 @@ pub struct SendMessageRequest {
     /// `MessageFlags` bitfield; omitted when 0 (server default).
     #[serde(skip_serializing_if = "is_zero")]
     pub flags: u32,
+    /// Guild sticker ids (`MessageRequestSchema.sticker_ids`); omitted when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sticker_ids: Vec<Snowflake>,
 }
 
 /// JSON body of `PATCH /channels/{c}/messages/{m}` (`buildMessageEditRequest`):

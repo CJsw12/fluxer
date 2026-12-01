@@ -86,6 +86,7 @@ impl ClientState {
         }
         self.guilds.insert(id, guild);
         self.load_guild_emojis(id, g);
+        self.load_guild_stickers(id, g);
         self.load_guild_presences(id, g);
         self.load_guild_voice_states(id, g);
         match g.get("online_count").and_then(Value::as_u64) {
@@ -124,6 +125,7 @@ impl ClientState {
         self.guilds.remove(&guild_id);
         self.members.remove(&guild_id);
         self.emojis.remove(&guild_id);
+        self.stickers.remove(&guild_id);
         self.guild_voice.remove(&guild_id);
         self.guild_online_counts.remove(&guild_id);
         self.member_lists.remove_guild(guild_id);

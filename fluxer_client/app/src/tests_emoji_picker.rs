@@ -301,3 +301,112 @@ fn composer_expression_tabs_switch_and_toggle_close(cx: &mut TestAppContext) {
     }));
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn sticker_tab_lists_guild_stickers_searches_and_sends_sticker_ids(cx: &mut TestAppContext) {
+    use crate::backend::lock_sent;
+    let (rt, backend, view, cx) = open_emoji_channel(cx);
+    backend.state().apply(&Dispatch {
+        t: "GUILD_STICKERS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({"guild_id": GUILD.to_string(), "stickers": [
+            {"id": "7001", "name": "Wave", "description": "hello", "tags": ["greeting"], "animated": false},
+            {"id": "7002", "name": "Dance", "description": "", "tags": [], "animated": true}
+        ]}),
+    });
+    let sticker_btn = cx.debug_bounds("composer-sticker").expect("sticker btn").center();
+    cx.simulate_click(sticker_btn, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("sticker-cell-7001").is_some() && cx.debug_bounds("sticker-cell-7002").is_some());
+
+    // The search matches tags and hides non-matching stickers.
+    cx.simulate_input("greet");
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("sticker-cell-7001").is_some());
+    assert!(cx.debug_bounds("sticker-cell-7002").is_none());
+
+    let pos = cx.debug_bounds("sticker-cell-7001").expect("sticker").center();
+    cx.simulate_click(pos, Modifiers::default());
+    cx.run_until_parked();
+    let (_, request) = lock_sent(&backend.sent).last().cloned().expect("sticker request");
+    assert_eq!(request.sticker_ids, vec![Snowflake(7001)]);
+    assert!(request.content.is_none());
+    assert!(view.read_with(cx, |v, _| !matches!(v.overlay, Overlay::EmojiPicker(_))), "picker closes after sending");
+    drop(rt);
+}
+
+#[gpui_kit::test]
+fn error_modal_event_opens_the_official_small_modal_and_escape_closes_it(cx: &mut TestAppContext) {
+    use crate::backend::{ErrorModalKind, UiEvent};
+
+    let (rt, _backend, view, cx) = open_emoji_channel(cx);
+    view.update(cx, |v, cx| {
+        v.handle_events(vec![UiEvent::ErrorModal(ErrorModalKind::PinFailed { unpin: false, dm_restricted: false })], cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::ErrorModal(m) if m.title == "Failed to pin message" && m.body == "Something went wrong. Try again later.")));
+    assert!(cx.debug_bounds("error-modal-title").is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+    drop(rt);
+}
+
+#[gpui_kit::test]
+fn gif_tab_only_on_gif_enabled_instances_and_shows_results_and_errors(cx: &mut TestAppContext) {
+    use crate::backend::UiEvent;
+    use crate::ui::emoji_picker::ExpressionTab;
+    use crate::ui::emoji_picker::expressions::GifLoad;
+    use fluxer_client_core::rest::Gif;
+
+    let (rt, _backend, view, cx) = open_emoji_channel(cx);
+    // Default (discovery without `services.gif_enabled`): no GIF tab, no composer GIF button.
+    assert!(cx.debug_bounds("composer-gifs").is_none());
+
+    view.update(cx, |v, cx| {
+        v.backend.set_gif_enabled_for_test(true);
+        cx.notify();
+    });
+    draw(cx);
+    let gif_btn = cx.debug_bounds("composer-gifs").expect("GIF button on gif-enabled instances").center();
+    cx.simulate_click(gif_btn, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EmojiPicker(p) if p.active_tab == ExpressionTab::Gifs)));
+    assert!(cx.debug_bounds("expression-tab-GIFs").is_some());
+    assert!(cx.debug_bounds("gif-picker-panel").is_some());
+
+    // A newer result list renders one tile per GIF; a failure shows the error state.
+    let gif = |id: &str, w: u32, h: u32| Gif {
+        id: id.to_owned(),
+        slug: String::new(),
+        provider: String::new(),
+        title: String::new(),
+        url: format!("https://example.test/{id}"),
+        src: String::new(),
+        proxy_src: String::new(),
+        width: w,
+        height: h,
+    };
+    view.update(cx, |v, cx| {
+        let seq = match &v.overlay {
+            Overlay::EmojiPicker(p) => p.gifs.seq,
+            _ => panic!("picker open"),
+        };
+        v.handle_events(vec![UiEvent::GifsLoaded { seq, result: Ok(vec![gif("a", 200, 100), gif("b", 100, 200)]) }], cx);
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("gif-tile-0").is_some() && cx.debug_bounds("gif-tile-1").is_some());
+    view.update(cx, |v, cx| {
+        let seq = match &v.overlay {
+            Overlay::EmojiPicker(p) => p.gifs.seq,
+            _ => panic!("picker open"),
+        };
+        v.handle_events(vec![UiEvent::GifsLoaded { seq, result: Err("403".to_owned()) }], cx);
+    });
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EmojiPicker(p) if p.gifs.load == GifLoad::Failed)));
+    drop(rt);
+}

@@ -378,11 +378,16 @@ pub fn render(
     let is_composer = picker.target == PickerTarget::Composer;
     // Non-composer pickers have no header, so the search row stays inside the Emojis body.
     let (tab_bar, inline_search) = if is_composer {
-        let tabs = [
+        let gif_enabled = view.backend.gif_enabled();
+        let mut tabs = Vec::with_capacity(4);
+        if gif_enabled {
+            tabs.push((ExpressionTab::Gifs, "GIFs"));
+        }
+        tabs.extend([
             (ExpressionTab::Media, "Media"),
             (ExpressionTab::Stickers, "Stickers"),
             (ExpressionTab::Emojis, "Emojis"),
-        ];
+        ]);
         let tab_list = div()
             .flex()
             .flex_row()
@@ -390,7 +395,7 @@ pub fn render(
             .gap(px(8.))
             // Official tab-list measures 193.56px; GPUI text is ~1.4px wider in total,
             // so pin the list width and keep the tabs from shrinking or wrapping.
-            .w(px(193.56))
+            .when(!gif_enabled, |d| d.w(px(193.56)))
             .flex_none()
             .flx("expressions.expression-picker-popout.tab-list")
             .children(tabs.into_iter().map(|(tab, label)| {
@@ -494,43 +499,8 @@ pub fn render(
             )
             .child(inspector)
             .into_any_element(),
-        ExpressionTab::Stickers => {
-            let empty_title = l10n::tr("No stickers yet");
-            div()
-                .id("sticker-picker-panel")
-                .debug_selector(|| "sticker-picker-panel".to_owned())
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .px_6()
-                        .child(Icon::new(AppIcon::Sticker).with_size(px(36.)).text_color(theme.muted_foreground))
-                        .child(
-                            div()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
-                                .flx_text("expressions.sticker-picker.empty", empty_title.clone())
-                                .child(empty_title),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(l10n::tr("Stickers added to your communities show up here.")),
-                        ),
-                )
-                .into_any_element()
-        }
+        ExpressionTab::Stickers => super::expressions::render_stickers(picker, media, panel_w, theme, cx),
+        ExpressionTab::Gifs => super::expressions::render_gifs(picker, panel_w, theme, cx),
         ExpressionTab::Media => {
             let empty_title = l10n::tr("No saved media");
             let pills = ["All", "Images", "Videos", "Audio", "GIFs"];

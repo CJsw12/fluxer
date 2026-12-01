@@ -152,6 +152,35 @@ impl ClientView {
                 self.backend.set_channel_muted_until(None, channel, Some(900_000));
                 json!({"ok": true})
             }
+            "inject_error_modal" => {
+                // Opens one of the official small error modals without a server failure.
+                use crate::backend::ErrorModalKind;
+                let kind = match args.get("kind").and_then(Value::as_str) {
+                    Some("send") => ErrorModalKind::SendFailed { attachments: false },
+                    Some("send_attachments") => ErrorModalKind::SendFailed { attachments: true },
+                    Some("edit") => ErrorModalKind::EditTooQuick {
+                        retry_after_secs: args.get("retry_after").and_then(Value::as_u64),
+                    },
+                    Some("pin") => ErrorModalKind::PinFailed { unpin: false, dm_restricted: false },
+                    Some("unpin_dm") => ErrorModalKind::PinFailed { unpin: true, dm_restricted: true },
+                    _ => return json!({"ok": false, "error": "kind: send|send_attachments|edit|pin|unpin_dm"}),
+                };
+                self.handle_events(vec![UiEvent::ErrorModal(kind)], cx);
+                json!({"ok": true})
+            }
+            "picker_set" => {
+                // Fills the open expression picker's search input (the key IPC sends no text input).
+                let Some(text) = args.get("text").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "text missing"});
+                };
+                let Overlay::EmojiPicker(picker) = &self.overlay else {
+                    return json!({"ok": false, "error": "expression picker not open"});
+                };
+                let input = picker.input.clone();
+                input.update(cx, |s, cx| s.set_value(text, window, cx));
+                self.emoji_picker_query_changed(cx);
+                json!({"ok": true})
+            }
             "set_text" => {
                 let Some(text) = args.get("text").and_then(Value::as_str) else {
                     return json!({"ok": false, "error": "text missing"});
@@ -1076,6 +1105,7 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::LeaveGroupDm(_) => "LeaveGroupDm",
         O::MediaViewer(_) => "MediaViewer",
         O::LinkWarning(_) => "LinkWarning",
+        O::ErrorModal(_) => "ErrorModal",
         O::CreateChannel(_) => "CreateChannel",
         O::EditChannel(_) => "EditChannel",
         O::MemberModeration(_) => "MemberModeration",

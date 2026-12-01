@@ -99,6 +99,24 @@ pub struct ScreenSourceInfo {
     pub display_id: i64,
 }
 
+/// Enumerated camera capture device returned by `fluxer_voice_worker`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CameraDeviceInfo {
+    pub id: String,
+    pub name: String,
+}
+
+/// Camera capture and encoding options sent to `fluxer_voice_worker`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CameraOptions {
+    pub device_id: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub fps: Option<u32>,
+    pub codec: Option<String>,
+    pub max_bitrate: Option<u64>,
+}
+
 /// Screen-share encoding and capture source options sent to `fluxer_voice_worker`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScreenShareOptions {
@@ -157,6 +175,7 @@ pub struct VoiceSnapshot {
     pub self_mute: bool,
     pub self_deaf: bool,
     pub should_unmute_on_undeafen: bool,
+    pub self_video: bool,
     pub self_stream: bool,
     pub screen_share_audio: bool,
     pub server_mute: bool,
@@ -167,6 +186,7 @@ pub struct VoiceSnapshot {
     pub published_tracks: Vec<TrackSubscriptionKey>,
     pub watched_video_track: Option<TrackSubscriptionKey>,
     pub screen_sources: Vec<ScreenSourceInfo>,
+    pub camera_devices: Vec<CameraDeviceInfo>,
     pub screen_source_thumbnails: BTreeMap<(String, u64), Arc<gpui_kit::RenderImage>>,
     pub active_speakers: BTreeSet<Snowflake>,
     /// Quantized audio level per speaking participant (`0..=1000`, representing `0.0..=1.0`).
@@ -191,6 +211,7 @@ impl Default for VoiceSnapshot {
             self_mute: false,
             self_deaf: false,
             should_unmute_on_undeafen: false,
+            self_video: false,
             self_stream: false,
             screen_share_audio: false,
             server_mute: false,
@@ -201,6 +222,7 @@ impl Default for VoiceSnapshot {
             published_tracks: Vec::new(),
             watched_video_track: None,
             screen_sources: Vec::new(),
+            camera_devices: Vec::new(),
             screen_source_thumbnails: BTreeMap::new(),
             active_speakers: BTreeSet::new(),
             audio_levels: BTreeMap::new(),
@@ -294,6 +316,8 @@ pub(crate) enum VoiceRoomEvent {
     Disconnected(String),
     VideoFrameReady,
     ScreenSources(Vec<ScreenSourceInfo>),
+    CameraDevices(Vec<CameraDeviceInfo>),
+    CameraState { request: u64, active: bool, error: Option<String> },
     ScreenSourceThumbnail {
         id: u64,
         kind: String,
@@ -376,6 +400,14 @@ pub(crate) trait VoiceRoom: Send + Sync {
     fn screen_share_request_id(&self) -> Option<u64> {
         None
     }
+    fn set_camera(&self, _active: bool, _opts: &CameraOptions) {}
+    fn request_camera_devices(&self) {}
+    fn camera_request_id(&self) -> Option<u64> {
+        None
+    }
+    fn take_pending_local_camera_frame(&self) -> Option<(u64, u32, u32, Vec<u8>)> {
+        None
+    }
     fn set_audio_settings(&self, _settings: &VoiceAudioSettings) {}
     /// Mutes or unmutes one remote participant's playback (the worker matches `user_id` to identities).
     fn set_user_playback_muted(&self, _user_id: &str, _muted: bool) {}
@@ -420,6 +452,7 @@ impl VoiceTransport for UnconfiguredVoiceTransport {
     }
 }
 mod backend_api;
+mod camera;
 mod gateway;
 mod manager;
 mod reconnect;

@@ -444,6 +444,7 @@ pub(super) fn on_gateway_dispatch_inner(
                                             }
                                         }
                                         ev @ (VoiceRoomEvent::ScreenSources(_)
+                                            | VoiceRoomEvent::CameraDevices(_)
                                             | VoiceRoomEvent::ScreenSourceThumbnail { .. }
                                         | VoiceRoomEvent::ActiveSpeakers(_)) => {
                                             let mut mgr = lock(&voice_for_events);
@@ -452,6 +453,37 @@ pub(super) fn on_gateway_dispatch_inner(
                                             }
                                             if mgr.handle_room_event(ev) {
                                                 let _ = events_for_watcher.send(UiEvent::VoiceChanged);
+                                            }
+                                        }
+                                        ev @ VoiceRoomEvent::CameraState { .. } => {
+                                            let (changed, error, payload) = {
+                                                let mut mgr = lock(&voice_for_events);
+                                                if mgr.attempt_id != attempt_id {
+                                                    break;
+                                                }
+                                                let was_video = mgr.self_video;
+                                                let error = match &ev {
+                                                    VoiceRoomEvent::CameraState { error, .. } => error.clone(),
+                                                    _ => None,
+                                                };
+                                                let changed = mgr.handle_room_event(ev);
+                                                let payload = if was_video && !mgr.self_video {
+                                                    mgr.current_state_update_payload()
+                                                } else {
+                                                    None
+                                                };
+                                                (changed, error, payload)
+                                            };
+                                            if let Some(payload) = payload {
+                                                let _ = send_voice_gateway_update(gateway_for_watcher.as_ref(), &payload);
+                                            }
+                                            if changed {
+                                                let _ = events_for_watcher.send(UiEvent::VoiceChanged);
+                                            }
+                                            if let Some(error) = error {
+                                                let _ = events_for_watcher.send(UiEvent::ActionFailed {
+                                                    error: format!("Camera unavailable: {error}"),
+                                                });
                                             }
                                         }
                                         #[cfg(test)]

@@ -196,6 +196,7 @@ pub(crate) struct VoiceManager {
     pub(super) self_mute: bool,
     pub(super) self_deaf: bool,
     pub(super) should_unmute_on_undeafen: bool,
+    pub(super) self_video: bool,
     pub(super) self_stream: bool,
     pub(super) screen_share_audio: bool,
     pub(super) server_mute: bool,
@@ -208,9 +209,15 @@ pub(crate) struct VoiceManager {
     pub(super) watched_video_track: Option<TrackSubscriptionKey>,
     pub(super) video_frame_queue: LatestVideoFrameQueue,
     pub(super) local_screen_preview: Option<(u64, DecodedVideoFrame)>,
+    pub(super) local_camera_preview: Option<(u64, DecodedVideoFrame)>,
     pub(super) last_screen_preview_upload: Option<std::time::Instant>,
     pub(super) screen_preview_request_task: Option<JoinHandle<()>>,
     pub(super) screen_sources: Vec<ScreenSourceInfo>,
+    pub(super) camera_devices: Vec<CameraDeviceInfo>,
+    pub(super) last_camera_options: CameraOptions,
+    pub(super) standalone_camera_preview: Option<crate::backend::voice_ipc::StandaloneCameraPreview>,
+    pub(super) standalone_camera_frame: Option<DecodedVideoFrame>,
+    pub(super) standalone_camera_error: Option<String>,
     screen_source_thumbnails: BTreeMap<(String, u64), Arc<gpui_kit::RenderImage>>,
     pub(super) active_speakers: BTreeSet<Snowflake>,
     pub(super) audio_levels: BTreeMap<Snowflake, u16>,
@@ -244,6 +251,7 @@ impl VoiceManager {
             self_mute: false,
             self_deaf: false,
             should_unmute_on_undeafen: false,
+            self_video: false,
             self_stream: false,
             screen_share_audio: false,
             server_mute: false,
@@ -256,9 +264,15 @@ impl VoiceManager {
             watched_video_track: None,
             video_frame_queue: LatestVideoFrameQueue::new(),
             local_screen_preview: None,
+            local_camera_preview: None,
             last_screen_preview_upload: None,
             screen_preview_request_task: None,
             screen_sources: Vec::new(),
+            camera_devices: Vec::new(),
+            last_camera_options: CameraOptions::default(),
+            standalone_camera_preview: None,
+            standalone_camera_frame: None,
+            standalone_camera_error: None,
             screen_source_thumbnails: BTreeMap::new(),
             active_speakers: BTreeSet::new(),
             audio_levels: BTreeMap::new(),
@@ -284,6 +298,7 @@ impl VoiceManager {
             self_mute: self.self_mute,
             self_deaf: self.self_deaf,
             should_unmute_on_undeafen: self.should_unmute_on_undeafen,
+            self_video: self.self_video,
             self_stream: self.self_stream,
             screen_share_audio: self.screen_share_audio,
             server_mute: self.server_mute,
@@ -294,6 +309,7 @@ impl VoiceManager {
             published_tracks: self.media.as_ref().map_or_else(Vec::new, OwnedVoiceMedia::published_keys),
             watched_video_track: self.watched_video_track.clone(),
             screen_sources: self.screen_sources.clone(),
+            camera_devices: self.camera_devices.clone(),
             screen_source_thumbnails: self.screen_source_thumbnails.clone(),
             active_speakers: self.active_speakers.clone(),
             audio_levels: self.audio_levels.clone(),
@@ -366,7 +382,9 @@ impl VoiceManager {
     pub(super) fn abort_active_media(&mut self) -> Vec<JoinHandle<()>> {
         self.delete_remote_stream_preview();
         self.stop_watching_video();
+        self.self_video = false;
         self.local_screen_preview = None;
+        self.local_camera_preview = None;
         self.last_screen_preview_upload = None;
         self.screen_sources.clear();
         self.screen_source_thumbnails.clear();
@@ -606,6 +624,7 @@ impl VoiceManager {
         let (self_mute, self_deaf) = self.current_self_flags();
         payload.self_mute = self_mute;
         payload.self_deaf = self_deaf;
+        payload.self_video = self.self_video;
         payload.self_stream = self.self_stream;
         Some(payload)
     }
@@ -982,6 +1001,8 @@ impl VoiceManager {
             let _ = media.shutdown();
         }
         self.stop_watching_video();
+        self.self_video = false;
+        self.local_camera_preview = None;
         self.self_stream = false;
         self.local_screen_preview = None;
         self.last_screen_preview_upload = None;
@@ -1117,6 +1138,25 @@ impl VoiceManager {
                 self.screen_sources = sources;
                 true
             }
+            VoiceRoomEvent::CameraDevices(devices) => {
+                self.camera_devices = devices;
+                true
+            }
+            VoiceRoomEvent::CameraState { request, active, .. } => {
+                if self
+                    .media
+                    .as_ref()
+                    .and_then(|media| media.room.camera_request_id())
+                    != Some(request)
+                {
+                    return false;
+                }
+                if !active {
+                    self.self_video = false;
+                    self.local_camera_preview = None;
+                }
+                true
+            }
             VoiceRoomEvent::ScreenSourceThumbnail { id, kind, image } => {
                 if self
                     .screen_sources
@@ -1153,6 +1193,23 @@ impl VoiceManager {
                     && media.room.screen_share_request_id() == Some(request)
                 {
                     self.local_screen_preview = Some((
+                        request,
+                        DecodedVideoFrame {
+                            width,
+                            height,
+                            timestamp_us: 0,
+                            codec: None,
+                            data: rgba,
+                        },
+                    ));
+                    changed = true;
+                }
+                if let Some((request, width, height, rgba)) =
+                    media.room.take_pending_local_camera_frame()
+                    && self.self_video
+                    && media.room.camera_request_id() == Some(request)
+                {
+                    self.local_camera_preview = Some((
                         request,
                         DecodedVideoFrame {
                             width,

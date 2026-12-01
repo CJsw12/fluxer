@@ -25,9 +25,12 @@ use url::Url;
 
 #[cfg(windows)]
 mod audio_engine;
+mod camera;
 mod screen_audio;
 #[cfg(windows)]
 mod win_volume;
+
+use camera::CameraDeviceInfo;
 
 const MAX_VIDEO_WIDTH: u32 = 960;
 const MAX_VIDEO_HEIGHT: u32 = 540;
@@ -79,6 +82,22 @@ enum WorkerCommand {
         muted: bool,
     },
     ListScreenSources,
+    ListCameras,
+    SetCamera {
+        active: bool,
+        #[serde(default)]
+        device_id: Option<String>,
+        #[serde(default)]
+        width: Option<u32>,
+        #[serde(default)]
+        height: Option<u32>,
+        #[serde(default)]
+        fps: Option<u32>,
+        #[serde(default)]
+        codec: Option<String>,
+        #[serde(default)]
+        max_bitrate: Option<u64>,
+    },
     SetScreenShare {
         active: bool,
         with_audio: bool,
@@ -151,6 +170,25 @@ impl fmt::Debug for WorkerCommand {
                 .field("muted", muted)
                 .finish(),
             Self::ListScreenSources => f.write_str("ListScreenSources"),
+            Self::ListCameras => f.write_str("ListCameras"),
+            Self::SetCamera {
+                active,
+                device_id,
+                width,
+                height,
+                fps,
+                codec,
+                max_bitrate,
+            } => f
+                .debug_struct("SetCamera")
+                .field("active", active)
+                .field("device_id", device_id)
+                .field("width", width)
+                .field("height", height)
+                .field("fps", fps)
+                .field("codec", codec)
+                .field("max_bitrate", max_bitrate)
+                .finish(),
             Self::SetScreenShare {
                 active,
                 with_audio,
@@ -220,6 +258,14 @@ enum WorkerEvent {
     Disconnected { reason: String },
     ScreenSources {
         sources: Vec<ScreenSourceInfo>,
+    },
+    CameraDevices {
+        devices: Vec<CameraDeviceInfo>,
+    },
+    CameraState {
+        request: u64,
+        active: bool,
+        error: Option<String>,
     },
     ScreenSourceThumbnail {
         id: u64,
@@ -291,6 +337,29 @@ struct ActiveScreenShare {
     capture_thread: Option<std::thread::JoinHandle<()>>,
     #[cfg(windows)]
     audio: Option<screen_audio::Capture>,
+}
+
+struct ActiveCamera {
+    pub_sid: TrackSid,
+    request: u64,
+    capture: camera::CameraCaptureHandle,
+}
+
+async fn stop_camera(active_camera: &mut Option<ActiveCamera>, room: &Room) {
+    if let Some(mut cam) = active_camera.take() {
+        cam.capture.stop();
+        let _ = room.local_participant().unpublish_track(&cam.pub_sid).await;
+    }
+}
+
+async fn wait_for_camera_failure(cam: &mut Option<ActiveCamera>) -> String {
+    let Some(cam) = cam else {
+        return std::future::pending().await;
+    };
+    cam.capture.stopped.notified().await;
+    cam.capture
+        .last_error()
+        .unwrap_or_else(|| "Camera capture stopped".to_owned())
 }
 
 fn scaled_preview_rgba(
@@ -1162,11 +1231,16 @@ async fn run_worker() -> i32 {
     let mut watched_video_track_sid: Option<String> = None;
     let (video_frame_tx, mut video_frame_rx) = mpsc::channel::<WorkerEvent>(1);
     let (local_preview_tx, mut local_preview_rx) = mpsc::channel(1);
+    let (local_camera_preview_tx, mut local_camera_preview_rx) = mpsc::channel::<(u64, u32, u32, Vec<u8>)>(1);
     let (screen_sources_tx, mut screen_sources_rx) = mpsc::channel(1);
+    let (camera_devices_tx, mut camera_devices_rx) = mpsc::channel::<WorkerEvent>(1);
     let mut screen_sources_task = None::<tokio::task::JoinHandle<()>>;
+    let mut camera_devices_task = None::<tokio::task::JoinHandle<()>>;
     let mut active_video_task: Option<(String, tokio::task::JoinHandle<()>)> = None;
     let mut active_screen_share: Option<ActiveScreenShare> = None;
+    let mut active_camera: Option<ActiveCamera> = None;
     let mut screen_share_request = 0_u64;
+    let mut camera_request = 0_u64;
     let mut audio_state = WorkerAudioState {
         input_device: None,
         output_device: None,
@@ -1224,6 +1298,181 @@ async fn run_worker() -> i32 {
                                         capture_screen_source_thumbnails(tx);
                                     }));
                                 }
+                            }
+                            WorkerCommand::ListCameras => {
+                                if camera_devices_task.as_ref().is_none_or(|task| task.is_finished()) {
+                                    let tx = camera_devices_tx.clone();
+                                    camera_devices_task = Some(tokio::task::spawn_blocking(move || {
+                                        let devices = camera::list_camera_devices();
+                                        let _ = tx.blocking_send(WorkerEvent::CameraDevices { devices });
+                                    }));
+                                }
+                            }
+                            WorkerCommand::SetCamera {
+                                active,
+                                device_id,
+                                width,
+                                height,
+                                fps,
+                                codec,
+                                max_bitrate,
+                            } => {
+                                camera_request = camera_request.wrapping_add(1);
+                                let req = camera_request;
+                                stop_camera(&mut active_camera, &room).await;
+                                if !active {
+                                    emit_event(
+                                        &mut stdout,
+                                        &WorkerEvent::CameraState {
+                                            request: req,
+                                            active: false,
+                                            error: None,
+                                        },
+                                    )
+                                    .await;
+                                    continue;
+                                }
+                                let target_w = width.filter(|&w| w >= 2).map(|w| w & !1).unwrap_or(1280);
+                                let target_h = height.filter(|&h| h >= 2).map(|h| h & !1).unwrap_or(720);
+                                let (fps_clamped, video_encoding) = resolve_screen_share_encoding(
+                                    Some(target_w),
+                                    Some(target_h),
+                                    fps.or(Some(30)),
+                                    max_bitrate,
+                                );
+                                let source = NativeVideoSource::new(
+                                    VideoResolution {
+                                        width: target_w,
+                                        height: target_h,
+                                    },
+                                    false,
+                                );
+                                let preview_tx = local_camera_preview_tx.clone();
+                                let cb_source = source.clone();
+                                let start_instant = Instant::now();
+                                let mut last_preview = None::<Instant>;
+                                let capture = match camera::start_camera_capture(
+                                    device_id,
+                                    target_w,
+                                    target_h,
+                                    fps_clamped,
+                                    move |bgra, stride, raw_w, raw_h| {
+                                        let src_w = raw_w & !1;
+                                        let src_h = raw_h & !1;
+                                        if src_w < 2 || src_h < 2 {
+                                            return;
+                                        }
+                                        let (dst_w, dst_h) = match compute_scaled_dimensions(
+                                            src_w, src_h, target_w, target_h,
+                                        ) {
+                                            Some((sw, sh)) => ((sw & !1).max(2), (sh & !1).max(2)),
+                                            None => (src_w, src_h),
+                                        };
+                                        let mut i420 = I420Buffer::new(dst_w, dst_h);
+                                        let (y_stride, u_stride, v_stride) = i420.strides();
+                                        let (y_plane, u_plane, v_plane) = i420.data_mut();
+                                        if !bgra_to_i420_scaled(
+                                            bgra,
+                                            stride,
+                                            src_w,
+                                            src_h,
+                                            dst_w,
+                                            dst_h,
+                                            y_plane,
+                                            y_stride as usize,
+                                            u_plane,
+                                            u_stride as usize,
+                                            v_plane,
+                                            v_stride as usize,
+                                        ) {
+                                            return;
+                                        }
+                                        let timestamp_us =
+                                            i64::try_from(start_instant.elapsed().as_micros())
+                                                .unwrap_or(i64::MAX);
+                                        let video_frame = VideoFrame {
+                                            rotation: VideoRotation::VideoRotation0,
+                                            timestamp_us,
+                                            frame_metadata: None,
+                                            buffer: i420,
+                                        };
+                                        let _ = cb_source.capture_frame(&video_frame);
+                                        let now = Instant::now();
+                                        if last_preview.is_none_or(|last| {
+                                            now.duration_since(last) >= LOCAL_PREVIEW_INTERVAL
+                                        }) && let Ok(slot) = preview_tx.try_reserve()
+                                            && let Some((pw, ph, rgba)) = scaled_preview_rgba(
+                                                bgra, stride, src_w, src_h, 480, 270,
+                                            )
+                                        {
+                                            last_preview = Some(now);
+                                            slot.send((req, pw, ph, rgba));
+                                        }
+                                    },
+                                ) {
+                                    Ok(handle) => handle,
+                                    Err(err) => {
+                                        emit_event(
+                                            &mut stdout,
+                                            &WorkerEvent::CameraState {
+                                                request: req,
+                                                active: false,
+                                                error: Some(err.clone()),
+                                            },
+                                        )
+                                        .await;
+                                        emit_event(&mut stdout, &WorkerEvent::Error { message: err })
+                                            .await;
+                                        continue;
+                                    }
+                                };
+                                let track = LocalVideoTrack::create_video_track(
+                                    "camera",
+                                    RtcVideoSource::Native(source),
+                                );
+                                let publish_opts = TrackPublishOptions {
+                                    source: TrackSource::Camera,
+                                    video_encoding: Some(video_encoding),
+                                    video_codec: parse_video_codec(codec.as_deref()),
+                                    ..Default::default()
+                                };
+                                let pub_handle = match room
+                                    .local_participant()
+                                    .publish_track(LocalTrack::Video(track), publish_opts)
+                                    .await
+                                {
+                                    Ok(handle) => handle,
+                                    Err(_) => {
+                                        drop(capture);
+                                        let msg = "Failed to publish camera track".to_owned();
+                                        emit_event(
+                                            &mut stdout,
+                                            &WorkerEvent::CameraState {
+                                                request: req,
+                                                active: false,
+                                                error: Some(msg.clone()),
+                                            },
+                                        )
+                                        .await;
+                                        emit_event(&mut stdout, &WorkerEvent::Error { message: msg })
+                                            .await;
+                                        continue;
+                                    }
+                                };
+                                active_camera = Some(ActiveCamera {
+                                    pub_sid: pub_handle.sid(),
+                                    request: req,
+                                    capture,
+                                });
+                                emit_event(
+                                    &mut stdout,
+                                    &WorkerEvent::CameraState {
+                                        request: req,
+                                        active: true,
+                                        error: None,
+                                    },
+                                )
+                                .await;
                             }
                             WorkerCommand::SetScreenShare {
                                 active,
@@ -1677,6 +1926,7 @@ async fn run_worker() -> i32 {
                     Some(RoomEvent::Disconnected { reason }) => {
                         abort_video_task(&mut active_video_task);
                         stop_screen_share(&mut active_screen_share, &room).await;
+                        stop_camera(&mut active_camera, &room).await;
                         emit_event(
                             &mut stdout,
                             &WorkerEvent::Disconnected {
@@ -1698,6 +1948,29 @@ async fn run_worker() -> i32 {
             }
             Some(source_ev) = screen_sources_rx.recv() => {
                 emit_event(&mut stdout, &source_ev).await;
+            }
+            Some(cam_ev) = camera_devices_rx.recv() => {
+                emit_event(&mut stdout, &cam_ev).await;
+            }
+            Some((request, width, height, rgba)) = local_camera_preview_rx.recv() => {
+                if active_camera.as_ref().is_some_and(|cam| {
+                    cam.request == request && !cam.capture.stop_flag.load(Ordering::Acquire)
+                }) {
+                    emit_event(&mut stdout, &WorkerEvent::VideoFrame {
+                        track_sid: format!("local-camera:{request}"),
+                        width,
+                        height,
+                        rgba_b64: base64::engine::general_purpose::STANDARD.encode(rgba),
+                    }).await;
+                }
+            }
+            reason = wait_for_camera_failure(&mut active_camera) => {
+                stop_camera(&mut active_camera, &room).await;
+                emit_event(&mut stdout, &WorkerEvent::CameraState {
+                    request: camera_request,
+                    active: false,
+                    error: Some(reason),
+                }).await;
             }
             Some((request, width, height, rgba)) = local_preview_rx.recv() => {
                 if active_screen_share.as_ref().is_some_and(|share| {
@@ -1737,6 +2010,7 @@ async fn run_worker() -> i32 {
 
     abort_video_task(&mut active_video_task);
     stop_screen_share(&mut active_screen_share, &room).await;
+    stop_camera(&mut active_camera, &room).await;
 
     if let Some(sid) = mic_pub_sid {
         let _ = room.local_participant().unpublish_track(&sid).await;
@@ -1771,10 +2045,111 @@ async fn wait_for_share_failure(share: &mut Option<ActiveScreenShare>) -> ShareF
     ShareFailure::Video
 }
 
+async fn run_camera_preview_cli(device_id: Option<String>) -> i32 {
+    let mut stdout = tokio::io::stdout();
+    let (tx, mut rx) = mpsc::channel::<(u32, u32, Vec<u8>)>(1);
+    let mut last_preview = None::<Instant>;
+    let capture = match camera::start_camera_capture(device_id, 640, 360, 15, move |bgra, stride, raw_w, raw_h| {
+        let src_w = raw_w & !1;
+        let src_h = raw_h & !1;
+        if src_w < 2 || src_h < 2 {
+            return;
+        }
+        let now = Instant::now();
+        if last_preview.is_none_or(|last| now.duration_since(last) >= LOCAL_PREVIEW_INTERVAL)
+            && let Ok(slot) = tx.try_reserve()
+            && let Some((pw, ph, rgba)) = scaled_preview_rgba(bgra, stride, src_w, src_h, 480, 270)
+        {
+            last_preview = Some(now);
+            slot.send((pw, ph, rgba));
+        }
+    }) {
+        Ok(handle) => handle,
+        Err(err) => {
+            emit_event(
+                &mut stdout,
+                &WorkerEvent::CameraState {
+                    request: 0,
+                    active: false,
+                    error: Some(err),
+                },
+            )
+            .await;
+            return 1;
+        }
+    };
+    emit_event(
+        &mut stdout,
+        &WorkerEvent::CameraState {
+            request: 0,
+            active: true,
+            error: None,
+        },
+    )
+    .await;
+
+    let mut stdin = BufReader::new(tokio::io::stdin());
+    let mut line_buf = Vec::new();
+    loop {
+        tokio::select! {
+            res = read_line_limited(&mut stdin, &mut line_buf, 1024) => {
+                match res {
+                    Ok(None) | Err(_) => break,
+                    Ok(Some(line)) if line.trim() == "stop" => break,
+                    Ok(Some(_)) => {}
+                }
+            }
+            Some((width, height, rgba)) = rx.recv() => {
+                emit_event(
+                    &mut stdout,
+                    &WorkerEvent::VideoFrame {
+                        track_sid: "local-camera-preview".to_owned(),
+                        width,
+                        height,
+                        rgba_b64: base64::engine::general_purpose::STANDARD.encode(rgba),
+                    },
+                )
+                .await;
+            }
+            _ = capture.stopped.notified() => {
+                let err = capture.last_error();
+                emit_event(
+                    &mut stdout,
+                    &WorkerEvent::CameraState {
+                        request: 0,
+                        active: false,
+                        error: err,
+                    },
+                )
+                .await;
+                break;
+            }
+        }
+    }
+    drop(capture);
+    0
+}
+
 #[tokio::main]
 async fn main() {
+    let arg1 = std::env::args().nth(1);
+    if arg1.as_deref() == Some("--list-cameras") {
+        let devices = camera::list_camera_devices();
+        if let Ok(json) = serde_json::to_string(&WorkerEvent::CameraDevices { devices }) {
+            println!("{json}");
+        }
+        return;
+    }
+    if arg1.as_deref() == Some("--camera-preview") {
+        let device_id = std::env::args().nth(2).filter(|s| !s.trim().is_empty());
+        let code = run_camera_preview_cli(device_id).await;
+        if code != 0 {
+            std::process::exit(code);
+        }
+        return;
+    }
     #[cfg(windows)]
-    if std::env::args().nth(1).as_deref() == Some("--audit-sessions") {
+    if arg1.as_deref() == Some("--audit-sessions") {
         let (sessions, endpoint_peaks) = win_volume::audit_sessions();
         for s in sessions {
             println!("session pid={} volume={:.3} peak={:.4}", s.pid, s.volume, s.peak);
@@ -2331,5 +2706,45 @@ mod tests {
         assert_eq!(fps, 60);
         assert_eq!(enc.max_bitrate, 5_000_000);
         assert_eq!(enc.max_framerate, 60.0);
+    }
+
+    #[test]
+    fn camera_commands_and_events_json_round_trip() {
+        let list_cmd = WorkerCommand::ListCameras;
+        let list_json = serde_json::to_string(&list_cmd).unwrap();
+        assert!(list_json.contains("\"type\":\"list_cameras\""));
+        assert_eq!(serde_json::from_str::<WorkerCommand>(&list_json).unwrap(), list_cmd);
+
+        let set_cmd = WorkerCommand::SetCamera {
+            active: true,
+            device_id: Some("fake-camera".to_owned()),
+            width: Some(1280),
+            height: Some(720),
+            fps: Some(30),
+            codec: Some("vp8".to_owned()),
+            max_bitrate: Some(2_500_000),
+        };
+        let set_json = serde_json::to_string(&set_cmd).unwrap();
+        assert!(set_json.contains("\"type\":\"set_camera\""));
+        assert_eq!(serde_json::from_str::<WorkerCommand>(&set_json).unwrap(), set_cmd);
+
+        let devices_ev = WorkerEvent::CameraDevices {
+            devices: vec![CameraDeviceInfo {
+                id: "fake-camera".to_owned(),
+                name: "Fluxer Test Camera (Fake)".to_owned(),
+            }],
+        };
+        let d_json = serde_json::to_string(&devices_ev).unwrap();
+        assert!(d_json.contains("\"type\":\"camera_devices\""));
+        assert_eq!(serde_json::from_str::<WorkerEvent>(&d_json).unwrap(), devices_ev);
+
+        let state_ev = WorkerEvent::CameraState {
+            request: 3,
+            active: false,
+            error: Some("No camera device found".to_owned()),
+        };
+        let st_json = serde_json::to_string(&state_ev).unwrap();
+        assert!(st_json.contains("\"type\":\"camera_state\""));
+        assert_eq!(serde_json::from_str::<WorkerEvent>(&st_json).unwrap(), state_ev);
     }
 }

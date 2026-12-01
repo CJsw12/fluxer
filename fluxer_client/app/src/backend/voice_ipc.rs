@@ -25,9 +25,9 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 use tokio::sync::{mpsc, oneshot};
 
 use super::voice::{
-    ScreenShareOptions, ScreenSourceInfo, SpeakerInfo, TrackSubscriptionKey,
-    UnconfiguredVoiceTransport, VoiceAudioSettings, VoiceCredentials, VoiceRoom, VoiceRoomEvent,
-    VoiceTrackSource, VoiceTransport,
+    CameraDeviceInfo, CameraOptions, ScreenShareOptions, ScreenSourceInfo, SpeakerInfo,
+    TrackSubscriptionKey, UnconfiguredVoiceTransport, VoiceAudioSettings, VoiceCredentials,
+    VoiceRoom, VoiceRoomEvent, VoiceTrackSource, VoiceTransport,
 };
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -109,6 +109,22 @@ pub(crate) enum WorkerCommand {
         muted: bool,
     },
     ListScreenSources,
+    ListCameras,
+    SetCamera {
+        active: bool,
+        #[serde(default)]
+        device_id: Option<String>,
+        #[serde(default)]
+        width: Option<u32>,
+        #[serde(default)]
+        height: Option<u32>,
+        #[serde(default)]
+        fps: Option<u32>,
+        #[serde(default)]
+        codec: Option<String>,
+        #[serde(default)]
+        max_bitrate: Option<u64>,
+    },
     SetScreenShare {
         active: bool,
         with_audio: bool,
@@ -176,6 +192,25 @@ impl fmt::Debug for WorkerCommand {
                 f.debug_struct("SetPlaybackMuted").field("muted", muted).finish()
             }
             Self::ListScreenSources => f.write_str("ListScreenSources"),
+            Self::ListCameras => f.write_str("ListCameras"),
+            Self::SetCamera {
+                active,
+                device_id,
+                width,
+                height,
+                fps,
+                codec,
+                max_bitrate,
+            } => f
+                .debug_struct("SetCamera")
+                .field("active", active)
+                .field("device_id", device_id)
+                .field("width", width)
+                .field("height", height)
+                .field("fps", fps)
+                .field("codec", codec)
+                .field("max_bitrate", max_bitrate)
+                .finish(),
             Self::SetScreenShare {
                 active,
                 with_audio,
@@ -245,6 +280,14 @@ pub(crate) enum WorkerEvent {
     Disconnected { reason: String },
     ScreenSources {
         sources: Vec<ScreenSourceInfo>,
+    },
+    CameraDevices {
+        devices: Vec<CameraDeviceInfo>,
+    },
+    CameraState {
+        request: u64,
+        active: bool,
+        error: Option<String>,
     },
     ScreenSourceThumbnail {
         id: u64,
@@ -389,6 +432,8 @@ impl WorkerEvent {
             | Self::ScreenShareAudio { .. }
             | Self::Disconnected { .. }
             | Self::ScreenSources { .. }
+            | Self::CameraDevices { .. }
+            | Self::CameraState { .. }
             | Self::ScreenSourceThumbnail { .. }
             | Self::ActiveSpeakers { .. }
             | Self::VideoFrame { .. } => None,
@@ -440,8 +485,8 @@ impl VoiceTransport for ProcessVoiceTransport {
                 .kill_on_drop(true);
             #[cfg(windows)]
             {
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                cmd.creation_flags(CREATE_NO_WINDOW);
+                // CREATE_NO_WINDOW
+                cmd.creation_flags(1 << 27);
             }
             if should_strip_proxy_env(&credentials.endpoint) {
                 for var in [
@@ -534,6 +579,7 @@ type IpcVideoFrame = (String, u32, u32, Vec<u8>);
 struct PendingVideoFrames {
     remote: Option<IpcVideoFrame>,
     local: Option<IpcVideoFrame>,
+    local_camera: Option<IpcVideoFrame>,
 }
 
 /// Active voice room backed by a private stdio IPC channel to the worker process.
@@ -548,6 +594,7 @@ pub(crate) struct ProcessVoiceRoom {
     video_frame_notified: Arc<AtomicBool>,
     event_rx: Mutex<Option<mpsc::UnboundedReceiver<VoiceRoomEvent>>>,
     screen_share_request: Mutex<u64>,
+    camera_request: Mutex<u64>,
 }
 
 impl ProcessVoiceRoom {
@@ -622,6 +669,43 @@ impl VoiceRoom for ProcessVoiceRoom {
 
     fn request_screen_sources(&self) {
         self.send_command(WorkerCommand::ListScreenSources);
+    }
+
+    fn set_camera(&self, active: bool, opts: &CameraOptions) {
+        let mut request = self.camera_request.lock().unwrap_or_else(|err| err.into_inner());
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        if self
+            .tx
+            .try_send(WorkerCommand::SetCamera {
+                active,
+                device_id: opts.device_id.clone(),
+                width: opts.width,
+                height: opts.height,
+                fps: opts.fps,
+                codec: opts.codec.clone(),
+                max_bitrate: opts.max_bitrate,
+            })
+            .is_ok()
+        {
+            *request = request.wrapping_add(1);
+        }
+    }
+
+    fn request_camera_devices(&self) {
+        self.send_command(WorkerCommand::ListCameras);
+    }
+
+    fn camera_request_id(&self) -> Option<u64> {
+        self.camera_request.lock().ok().map(|request| *request)
+    }
+
+    fn take_pending_local_camera_frame(&self) -> Option<(u64, u32, u32, Vec<u8>)> {
+        let (sid, width, height, rgba) =
+            self.pending_video_frame.lock().ok()?.local_camera.take()?;
+        let request = sid.strip_prefix("local-camera:")?.parse().ok()?;
+        Some((request, width, height, rgba))
     }
 
     fn set_audio_settings(&self, settings: &VoiceAudioSettings) {
@@ -854,6 +938,12 @@ async fn run_event_reader<R>(
             WorkerEvent::ScreenSources { sources } => {
                 let _ = event_tx.send(VoiceRoomEvent::ScreenSources(sources));
             }
+            WorkerEvent::CameraDevices { devices } => {
+                let _ = event_tx.send(VoiceRoomEvent::CameraDevices(devices));
+            }
+            WorkerEvent::CameraState { request, active, error } => {
+                let _ = event_tx.send(VoiceRoomEvent::CameraState { request, active, error });
+            }
             WorkerEvent::ScreenSourceThumbnail {
                 id,
                 kind,
@@ -896,6 +986,8 @@ async fn run_event_reader<R>(
                     if let Ok(mut guard) = pending_video_frame.lock() {
                         if frame.0.starts_with("local-preview:") {
                             guard.local = Some(frame);
+                        } else if frame.0.starts_with("local-camera:") {
+                            guard.local_camera = Some(frame);
                         } else {
                             guard.remote = Some(frame);
                         }
@@ -1010,6 +1102,7 @@ where
                 video_frame_notified,
                 event_rx: Mutex::new(Some(event_rx)),
                 screen_share_request: Mutex::new(0),
+                camera_request: Mutex::new(0),
             })
         }
         WorkerEvent::Error { message } => Err(message),
@@ -1021,12 +1114,144 @@ where
         | WorkerEvent::TrackSubscribed { .. }
         | WorkerEvent::TrackUnsubscribed { .. }
         | WorkerEvent::ScreenSources { .. }
+        | WorkerEvent::CameraDevices { .. }
+        | WorkerEvent::CameraState { .. }
         | WorkerEvent::ScreenSourceThumbnail { .. }
         | WorkerEvent::ScreenShareAudio { .. }
         | WorkerEvent::ActiveSpeakers { .. }
         | WorkerEvent::VideoFrame { .. } => {
             Err("unexpected track event before voice worker connected".to_owned())
         }
+    }
+}
+
+/// Enumerates camera devices by invoking `fluxer_voice_worker --list-cameras`.
+/// Used when no voice session is currently active.
+pub(crate) async fn list_cameras_via_worker() -> Vec<CameraDeviceInfo> {
+    let Some(worker_path) = resolve_voice_worker_path() else {
+        return Vec::new();
+    };
+    let mut cmd = tokio::process::Command::new(&worker_path);
+    cmd.arg("--list-cameras")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        // CREATE_NO_WINDOW
+        cmd.creation_flags(1 << 27);
+    }
+    let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(5), cmd.output()).await else {
+        return Vec::new();
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in stdout.lines() {
+        if let Ok(WorkerEvent::CameraDevices { devices }) = serde_json::from_str::<WorkerEvent>(line) {
+            return devices;
+        }
+    }
+    Vec::new()
+}
+
+/// Handle to a standalone `--camera-preview` worker subprocess (used in Settings outside a call).
+pub(crate) struct StandaloneCameraPreview {
+    stop_tx: Mutex<Option<oneshot::Sender<()>>>,
+}
+
+impl StandaloneCameraPreview {
+    pub(crate) fn spawn(
+        runtime: &tokio::runtime::Handle,
+        device_id: Option<String>,
+        on_frame: impl Fn(fluxer_client_core::voice::DecodedVideoFrame) + Send + Sync + 'static,
+        on_error: impl Fn(String) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let worker_path = resolve_voice_worker_path()
+            .ok_or_else(|| "Voice worker binary not found".to_owned())?;
+        let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+        runtime.spawn(async move {
+            let mut cmd = tokio::process::Command::new(&worker_path);
+            cmd.arg("--camera-preview");
+            if let Some(id) = device_id.filter(|s| !s.trim().is_empty()) {
+                cmd.arg(id);
+            }
+            cmd.stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .kill_on_drop(true);
+            #[cfg(windows)]
+            {
+                // CREATE_NO_WINDOW
+                cmd.creation_flags(1 << 27);
+            }
+            let mut child = match cmd.spawn() {
+                Ok(child) => child,
+                Err(err) => {
+                    on_error(format!("Failed to start camera preview: {err}"));
+                    return;
+                }
+            };
+            let _stdin = child.stdin.take();
+            let Some(stdout) = child.stdout.take() else {
+                let _ = child.kill().await;
+                on_error("Camera preview output unavailable".to_owned());
+                return;
+            };
+            let mut reader = BufReader::new(stdout);
+            loop {
+                tokio::select! {
+                    _ = &mut stop_rx => {
+                        let _ = child.kill().await;
+                        break;
+                    }
+                    line_res = read_line_limited(&mut reader, MAX_WORKER_EVENT_LINE_BYTES) => {
+                        match line_res {
+                            Ok(Some(line)) => {
+                                let Ok(ev) = serde_json::from_str::<WorkerEvent>(&line) else {
+                                    continue;
+                                };
+                                match ev {
+                                    WorkerEvent::VideoFrame { track_sid, width, height, rgba_b64 } => {
+                                        if let Some((_, w, h, rgba)) = decode_worker_video_frame(track_sid, width, height, &rgba_b64) {
+                                            on_frame(fluxer_client_core::voice::DecodedVideoFrame {
+                                                width: w,
+                                                height: h,
+                                                timestamp_us: 0,
+                                                codec: None,
+                                                data: rgba,
+                                            });
+                                        }
+                                    }
+                                    WorkerEvent::CameraState { active: false, error: Some(err), .. } => {
+                                        on_error(err);
+                                        break;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            Ok(None) | Err(_) => break,
+                        }
+                    }
+                }
+            }
+        });
+        Ok(Self {
+            stop_tx: Mutex::new(Some(stop_tx)),
+        })
+    }
+
+    pub(crate) fn stop(&self) {
+        if let Ok(mut guard) = self.stop_tx.lock()
+            && let Some(tx) = guard.take()
+        {
+            let _ = tx.send(());
+        }
+    }
+}
+
+impl Drop for StandaloneCameraPreview {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 

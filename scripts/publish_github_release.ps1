@@ -14,6 +14,8 @@
 param(
     [Parameter(Mandatory)][string]$Version,
     [string]$Notes = '',
+    # Staging root (default <repo>\dist); use another folder while a dist exe is running.
+    [string]$DistRoot = '',
     [switch]$DryRun
 )
 
@@ -34,19 +36,21 @@ if ($Version -ne $cargoVersion) {
     throw "-Version $Version does not match Cargo.toml version $cargoVersion; bump fluxer_client\app\Cargo.toml and commit first."
 }
 $tag = "fluxer-client-v$Version"
-$releaseDir = Join-Path $repoRoot 'dist\release'
+if (-not $DistRoot) { $DistRoot = Join-Path $repoRoot 'dist' }
+$releaseDir = Join-Path $DistRoot 'release'
 $zip = Join-Path $releaseDir "fluxer_client-$Version.zip"
 $feed = Join-Path $releaseDir 'latest.json'
-$readme = Join-Path $repoRoot 'dist\fluxer_client\README.txt'
+$readme = Join-Path $DistRoot 'fluxer_client\README.txt'
 
 $packageScript = Join-Path $PSScriptRoot 'package_fluxer_client.ps1'
-$packageArgs = @('-IncludeVoiceWorker', '-Zip', '-FeedBaseUrl', $FeedBaseUrl, '-Notes', $Notes)
+# Hashtable splat: array splat passes '-Zip' etc. as positional strings to a script.
+$packageArgs = @{ IncludeVoiceWorker = $true; Zip = $true; FeedBaseUrl = $FeedBaseUrl; Notes = $Notes; DistRoot = $DistRoot }
 $ghArgs = @('release', 'create', $tag, $zip, $feed, $readme, '-R', $Repo, '--target', $Branch,
     '--latest', '--title', "Fluxer client $Version", '--notes', $(if ($Notes) { $Notes } else { "Fluxer client $Version" }))
 
 if ($DryRun) {
     Write-Host "[DryRun] version $Version (Cargo.toml matches)"
-    Write-Host "[DryRun] & $packageScript $($packageArgs -join ' ')"
+    Write-Host "[DryRun] & $packageScript -IncludeVoiceWorker -Zip -FeedBaseUrl $FeedBaseUrl -Notes $Notes"
     Write-Host "[DryRun] gh $($ghArgs -join ' ')"
     return
 }

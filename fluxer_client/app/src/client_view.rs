@@ -854,6 +854,8 @@ impl ClientView {
             self.refresh_status_text();
         }
         self.prefs = prefs;
+        // The worker's marker files preserve explicit choices across the default change.
+        self.prefs.data.voice_native_audio = crate::backend::voice_ipc::native_audio_enabled();
         crate::backend::set_sequential_file_send(self.prefs.data.sequential_file_send);
         self.voice = self.backend.restore_voice_participants(&self.prefs.data.voice_participants);
         self.sync_ptt_gate();

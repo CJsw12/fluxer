@@ -367,7 +367,7 @@ impl Default for Prefs {
             entrance_sound_mutes: BTreeSet::new(),
             voice_vad_auto_threshold: true,
             voice_vad_threshold: 50,
-            voice_native_audio: false,
+            voice_native_audio: true,
             voice_ptt_release_delay_ms: 250,
             camera_device: None,
             camera_resolution: "720p".to_owned(),

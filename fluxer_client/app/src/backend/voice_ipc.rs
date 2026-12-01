@@ -75,6 +75,18 @@ pub(crate) fn resolve_voice_worker_path() -> Option<PathBuf> {
 const NATIVE_AUDIO_FLAG_FILE: &str = "native_audio.flag";
 const PLATFORM_AUDIO_FLAG_FILE: &str = "platform_audio.flag";
 
+pub(crate) fn native_audio_enabled() -> bool {
+    match std::env::var("FLUXER_NATIVE_AUDIO").as_deref().map(str::trim) {
+        Ok("1" | "true" | "on") => return true,
+        Ok("0" | "false" | "off") => return false,
+        _ => {}
+    }
+    let Some(worker) = resolve_voice_worker_path() else { return true };
+    let Some(dir) = worker.parent() else { return true };
+    std::fs::read_to_string(dir.join(NATIVE_AUDIO_FLAG_FILE)).is_ok()
+        || std::fs::read_to_string(dir.join(PLATFORM_AUDIO_FLAG_FILE)).is_err()
+}
+
 /// Writes or removes the sibling flag files next to the voice worker executable so the next
 /// voice join uses the chosen engine (native cpal/APM vs legacy PlatformAudio).
 pub(crate) fn write_native_audio_flag(enabled: bool) {

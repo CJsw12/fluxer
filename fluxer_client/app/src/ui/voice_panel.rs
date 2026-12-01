@@ -643,8 +643,8 @@ pub(crate) fn render_context_menu(
                 })
                 .when(!is_self, |content| {
                     content
-                        // Per-user gain is applied by the opt-in native audio engine's mixer; the default
-                        // PlatformAudio path has no remote-track volume API, so only the mute below works there.
+                        // Per-user gain is applied by the native mixer. PlatformAudio has no
+                        // remote-track volume API, so only mute works there.
                         .child(
                             div()
                                 .w_full()

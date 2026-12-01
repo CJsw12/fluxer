@@ -362,7 +362,7 @@ pub(crate) enum VoiceRoomEvent {
 
 /// User-configured voice input/output devices and volumes (`0..=200`).
 ///
-/// The VAD fields only take effect in the opt-in native audio engine (`FLUXER_NATIVE_AUDIO=1`).
+/// The VAD fields only take effect in the native audio engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoiceAudioSettings {
     pub input_device: Option<String>,

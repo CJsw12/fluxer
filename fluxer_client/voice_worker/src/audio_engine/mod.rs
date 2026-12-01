@@ -1,4 +1,4 @@
-//! Native audio engine (opt-in, `FLUXER_NATIVE_AUDIO=1`): cpal capture, an independent WebRTC APM,
+//! Native audio engine: cpal capture, an independent WebRTC APM,
 //! dynamic AEC delay estimation, clock-drift resampling, independent stream recovery, input gain
 //! and VAD gate, a `NativeAudioSource` uplink and a per-participant playout mixer.
 
@@ -29,7 +29,7 @@ use streams::{RetryState, StreamSide};
 
 /// Environment flag that switches the worker to this engine (`1`/`true`/`on` or `0`/`false`/`off`).
 pub(crate) const ENV_FLAG: &str = "FLUXER_NATIVE_AUDIO";
-/// Marker file next to the worker executable; enables the native engine without a client restart.
+/// Marker file next to the worker executable; explicitly selects the native engine on the next join.
 /// Optional `key=value` lines: `test_tone=<amp>`, `diag=<path>`.
 const FLAG_FILE: &str = "native_audio.flag";
 /// Optional marker file for legacy PlatformAudio diagnostics (`diag=<path>`) or explicit opt-out.
@@ -56,16 +56,20 @@ fn flag_file_value(contents: &str, key: &str) -> Option<String> {
 }
 
 pub(crate) fn enabled() -> bool {
-    if let Ok(v) = std::env::var(ENV_FLAG) {
-        let v = v.trim();
-        if matches!(v, "1" | "true" | "on") {
-            return true;
-        }
-        if matches!(v, "0" | "false" | "off") {
-            return false;
-        }
+    let override_value = std::env::var(ENV_FLAG).ok();
+    select_native_audio(
+        override_value.as_deref(),
+        flag_file_lines().is_some(),
+        read_sibling_file(PLATFORM_FLAG_FILE).is_some(),
+    )
+}
+
+fn select_native_audio(override_value: Option<&str>, native_flag: bool, platform_flag: bool) -> bool {
+    match override_value.map(str::trim) {
+        Some("1" | "true" | "on") => true,
+        Some("0" | "false" | "off") => false,
+        _ => native_flag || !platform_flag,
     }
-    flag_file_lines().is_some()
 }
 
 fn setting(env_key: &str, file_key: &str) -> Option<String> {
@@ -590,6 +594,15 @@ fn write_diag(path: &str, st: &EngineState, mixer: &Arc<Mutex<Mixer>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_audio_is_default_and_platform_audio_can_be_selected() {
+        assert!(select_native_audio(None, false, false));
+        assert!(!select_native_audio(None, false, true));
+        assert!(select_native_audio(None, true, true));
+        assert!(!select_native_audio(Some(" off "), true, false));
+        assert!(select_native_audio(Some("on"), false, true));
+    }
 
     #[test]
     fn flag_file_values_are_key_value_lines() {

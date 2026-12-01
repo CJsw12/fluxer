@@ -1199,7 +1199,7 @@ async fn run_worker() -> i32 {
 
     // Best-effort microphone setup: if no capture device is available, keep
     // running so remote audio subscription/playback continues to work.
-    // Opt-in native engine (`FLUXER_NATIVE_AUDIO=1`): cpal + APM + gain/VAD + per-user mixer instead of ADM.
+    // The native engine uses cpal, APM, gain/VAD and per-user mixing.
     let mut native_engine = audio_engine::enabled().then(|| audio_engine::Engine::start(Default::default()));
     let platform_audio = if native_engine.is_some() { None } else { PlatformAudio::new().ok() };
     let mut platform_diag = if native_engine.is_none() {
@@ -1780,7 +1780,7 @@ async fn run_worker() -> i32 {
                                 if let Some(engine) = &native_engine {
                                     engine.set_user_volume(&user_id, volume.min(200));
                                 } else if !user_id.is_empty() {
-                                    // PlatformAudio (default path): the SDK exposes no per-track gain (livekit
+                                    // PlatformAudio: the SDK exposes no per-track gain (livekit
                                     // 0.10.1 / libwebrtc 0.4 have no volume API) and the remote audio goes straight
                                     // to the OS device, so only 0 % (unsubscribe) and 100 % can take effect.
                                     if volume != 0 && volume != 100 {

@@ -43,6 +43,9 @@ pub struct UserSettingsPatch {
     pub animate_emoji: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gif_auto_play: Option<bool>,
+    /// Developer mode (`UserSettings.developerMode`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub developer_mode: Option<bool>,
     /// 0 always, 1 on interaction, 2 never.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub animate_stickers: Option<u8>,

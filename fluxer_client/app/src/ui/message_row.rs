@@ -610,8 +610,10 @@ pub fn render(
             .flx("channel.message-username.context-menu-underline.key-down")
             .child(author_display);
         // Official `TimestampWithTooltip`: a 22px container holding a 16px `<time>`.
-        let time_el = |time: SharedString| {
+        let time_el = |time: SharedString, full_time: SharedString, id: Snowflake| {
             div()
+                .id(("msg-time", id.0))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(full_time.clone()).build(window, cx))
                 .flex_none()
                 .h(px(22.))
                 .flx("channel.timestamp-with-tooltip.container")
@@ -683,7 +685,7 @@ pub fn render(
                         .h(px(23.))
                         .flx("channel.user-message.message-author-row--2")
                         .child(author_btn)
-                        .child(time_el(row.time.clone())),
+                        .child(time_el(row.time.clone(), row.full_time.clone(), row.id)),
                 )
                 .children(state_label.map(|(label, color)| render_state_label(label, color, view)))
         };
@@ -1469,7 +1471,14 @@ pub fn render(
                 ))
                 .into_any_element()
         } else {
+            let full_time = row.full_time.clone();
             div()
+                .id(("msg-compact-time", row.id.0))
+                .when(is_hovered && !full_time.is_empty(), move |d| {
+                    d.tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(full_time.clone()).build(window, cx)
+                    })
+                })
                 .ml(px(8.))
                 .w(px(40.))
                 .h(px(22.))

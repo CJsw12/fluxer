@@ -21,6 +21,8 @@ pub struct ErrorModal {
     pub title: String,
     pub body: String,
     pub focus: FocusHandle,
+    /// `MessageDebugModal`: `body` is pretty JSON shown in a large, scrollable monospace block.
+    pub debug: bool,
 }
 
 /// Official `formatRateLimitDuration`: whole seconds below a minute, else minutes (and seconds).
@@ -86,7 +88,44 @@ impl ClientView {
                     }
                     let (title, body) = texts(&kind);
                     let focus = cx.focus_handle();
-                    this.overlay = Overlay::ErrorModal(ErrorModal { title, body, focus: focus.clone() });
+                    this.overlay = Overlay::ErrorModal(ErrorModal { title, body, focus: focus.clone(), debug: false });
+                    window.focus(&focus, cx);
+                    cx.notify();
+                });
+            });
+        });
+    }
+}
+
+impl ClientView {
+    /// Developer mode "Debug message" (`MessageDebugModal.tsx`): the message record as JSON.
+    /// TODO(backlog): the official modal also has a "Message AST" tab with parse timings.
+    #[inline(never)]
+    pub(crate) fn open_message_debug_modal(
+        &mut self,
+        channel_id: fluxer_client_core::state::Snowflake,
+        message_id: fluxer_client_core::state::Snowflake,
+        cx: &mut Context<Self>,
+    ) {
+        let body = {
+            let state = self.backend.state();
+            match state.messages.message(channel_id, message_id) {
+                Some(message) => serde_json::to_string_pretty(message)
+                    .unwrap_or_else(|_| l10n::tr("Unable to serialize data")),
+                None => l10n::tr("No data available"),
+            }
+        };
+        let (view, handle) = (cx.weak_entity(), self.window_handle);
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    let focus = cx.focus_handle();
+                    this.overlay = Overlay::ErrorModal(ErrorModal {
+                        title: l10n::tr("Message debug"),
+                        body,
+                        focus: focus.clone(),
+                        debug: true,
+                    });
                     window.focus(&focus, cx);
                     cx.notify();
                 });
@@ -130,16 +169,34 @@ pub fn render(modal: &ErrorModal, theme: &Theme, cx: &mut Context<ClientView>) -
                         .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
                 ),
         )
-        .child(
+        .child(if modal.debug {
+            div()
+                .id("error-modal-debug-body")
+                .debug_selector(|| "error-modal-debug-body".to_owned())
+                .max_h(px(480.))
+                .overflow_y_scroll()
+                .p_3()
+                .rounded(px(8.))
+                .bg(theme.background)
+                .border_1()
+                .border_color(theme.border)
+                .font_family("Consolas")
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(modal.body.clone())
+                .into_any_element()
+        } else {
             div()
                 .debug_selector(|| "error-modal-body".to_owned())
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child(modal.body.clone()),
-        );
+                .child(modal.body.clone())
+                .into_any_element()
+        });
 
     let view = cx.weak_entity();
-    overlay::modal_centered(content, overlay::ModalSize::Small, theme, move |window, cx| {
+    let size = if modal.debug { overlay::ModalSize::Large } else { overlay::ModalSize::Small };
+    overlay::modal_centered(content, size, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

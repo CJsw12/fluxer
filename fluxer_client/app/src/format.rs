@@ -80,6 +80,20 @@ where
     }
 }
 
+/// `getFormattedDateTimeWithSeconds` (en-US): "Wednesday, December 2, 2026 3:41:07 PM" (24-hour
+/// setting: "... 15:41:07"). Shown by the message timestamp tooltip.
+pub fn format_full_date_time_with_seconds<Tz: TimeZone>(at: &DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let time = if TIME_24H.load(std::sync::atomic::Ordering::Relaxed) {
+        at.format("%H:%M:%S").to_string()
+    } else {
+        at.format("%-I:%M:%S %p").to_string()
+    };
+    format!("{} {time}", format_full_date(at))
+}
+
 /// Short time-of-day for grouped message gutter hover timestamps (`7:20 PM` or `19:20`).
 pub fn format_short_time<Tz: TimeZone>(at: &DateTime<Tz>) -> String
 where
@@ -520,6 +534,10 @@ mod tests {
         assert_eq!(format_message_time(&parse("2026-11-18T10:20:30+00:00"), &now), "11/18/2026, 7:20 PM");
         assert_eq!(format_message_time(&parse("2026-11-17T16:00:00+00:00"), &now), "11/18/2026, 1:00 AM");
         assert_eq!(format_short_time(&parse("2026-11-18T10:20:30+00:00")), "7:20 PM");
+        assert_eq!(
+            format_full_date_time_with_seconds(&parse("2026-11-18T10:20:30+00:00")),
+            "Wednesday, November 18, 2026 7:20:30 PM"
+        );
         assert_eq!(format_short_time(&parse("2026-11-17T16:00:00+00:00")), "1:00 AM");
     }
 

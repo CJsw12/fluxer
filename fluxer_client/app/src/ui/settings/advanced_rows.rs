@@ -129,6 +129,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let state = view.backend.state();
     let scroll_on_send = fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(&state.user_settings.raw);
     let show_favorites = fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw);
+    let developer_mode = state.user_settings.developer_mode();
     let unread_customization = state.current_user_id()
         .is_some_and(|id| prefs.unread_badge_customization_accounts.contains(&id));
     drop(state);
@@ -651,13 +652,18 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-developer",
             title: "Developer",
             rows: vec![
-                // TODO(backlog): Write `developer_mode` through the user settings PATCH (F3-2).
                 AdvRow::switch(
                     "client-developer-mode",
                     "Developer mode",
                     "Enable developer mode",
-                    false,
-                    |_, _, _, _| {},
+                    developer_mode,
+                    |view, checked, _, cx| {
+                        view.backend.update_user_settings(fluxer_client_core::rest::UserSettingsPatch {
+                            developer_mode: Some(checked),
+                            ..Default::default()
+                        });
+                        cx.notify();
+                    },
                 ),
                 AdvRow::switch(
                     "voice-native-audio-engine",

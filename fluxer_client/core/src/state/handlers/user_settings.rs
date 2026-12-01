@@ -33,6 +33,11 @@ impl UserSettings {
         self.raw.get("animate_emoji").and_then(Value::as_bool)
     }
 
+    /// `developer_mode` (Advanced -> Developer mode): unlocks Debug message and similar items.
+    pub fn developer_mode(&self) -> bool {
+        self.raw.get("developer_mode").and_then(Value::as_bool).unwrap_or(false)
+    }
+
     pub fn gif_auto_play(&self) -> Option<bool> {
         self.raw.get("gif_auto_play").and_then(Value::as_bool)
     }

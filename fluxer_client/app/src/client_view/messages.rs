@@ -573,6 +573,7 @@ impl ClientView {
             MessageAction::CopyText | MessageAction::CopyId => {
                 message_actions::copy_to_clipboard(action, target, cx);
             }
+            MessageAction::DebugMessage => self.open_message_debug_modal(channel_id, message_id, cx),
             MessageAction::SuppressEmbeds => {
                 self.backend.toggle_suppress_embeds(channel_id, message_id);
             }

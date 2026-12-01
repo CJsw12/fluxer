@@ -41,6 +41,8 @@ pub enum MessageAction {
     DeleteNow,
     CopyText,
     CopyId,
+    /// Developer mode only: shows the message record in a modal (`handleDebugMessage`).
+    DebugMessage,
     /// Clear every reaction after the confirm dialog (`Remove all reactions`, MANAGE_MESSAGES).
     RemoveAllReactions,
     /// Toggle SUPPRESS_EMBEDS (`MessageCommands.toggleSuppressEmbeds`).
@@ -142,6 +144,8 @@ pub struct ActionTarget {
     pub can_create_thread: bool,
     /// Manage Messages in a guild channel and the message has reactions (`Remove all reactions`).
     pub can_remove_all_reactions: bool,
+    /// Developer mode is on: the menu offers Debug message.
+    pub developer_mode: bool,
 }
 
 impl ActionTarget {
@@ -180,6 +184,7 @@ impl ActionTarget {
             bookmarked: state.is_message_saved(message.id),
             can_create_thread: !in_dm,
             can_remove_all_reactions: !in_dm && manage && message.reactions.iter().any(|r| r.count > 0),
+            developer_mode: state.user_settings.developer_mode(),
         }
     }
 }
@@ -254,7 +259,11 @@ pub fn menu_groups(target: &ActionTarget) -> Vec<Vec<MenuItem>> {
         danger.push(A::Delete);
     }
     let to_items = |v: Vec<MessageAction>| v.into_iter().map(MenuItem::Action).collect::<Vec<_>>();
-    [reactions, to_items(translate), to_items(interact), to_items(utility), to_items(danger), vec![MenuItem::Action(A::CopyId)]]
+    let mut ids = vec![MenuItem::Action(A::CopyId)];
+    if target.developer_mode {
+        ids.push(MenuItem::Action(A::DebugMessage));
+    }
+    [reactions, to_items(translate), to_items(interact), to_items(utility), to_items(danger), ids]
         .into_iter()
         .filter(|g| !g.is_empty())
         .collect()
@@ -426,6 +435,7 @@ pub fn tooltip(action: MessageAction, target: &ActionTarget) -> String {
         MessageAction::RemoveAllReactions => l10n::tr("Remove all reactions"),
         MessageAction::CopyText => l10n::tr("Copy text"),
         MessageAction::CopyId => l10n::tr("Copy message ID"),
+        MessageAction::DebugMessage => l10n::tr("Debug message"),
         MessageAction::More => l10n::tr("More"),
         MessageAction::Forward => l10n::tr("Forward"),
         MessageAction::CreateThread => l10n::tr("Create thread"),
@@ -452,6 +462,8 @@ pub fn icon(action: MessageAction, target: &ActionTarget) -> AppIcon {
         MessageAction::Retry => AppIcon::ArrowClockwise,
         MessageAction::CopyText => AppIcon::Copy,
         MessageAction::CopyId => AppIcon::Snowflake,
+        // TODO(backlog): official `BugIcon` (fill) is not in the icon set yet; `Code` stands in.
+        MessageAction::DebugMessage => AppIcon::Code,
         MessageAction::Delete | MessageAction::DeleteNow => AppIcon::Trash,
         MessageAction::RemoveAllReactions => AppIcon::X,
         MessageAction::More => AppIcon::DotsThreeBold,
@@ -499,6 +511,7 @@ pub fn menu_icon_flx(action: MessageAction) -> &'static str {
         MessageAction::RemoveAllReactions => "ui.action-menu.context-menu-icons.remove-all-reactions-icon.x-icon",
         MessageAction::Delete | MessageAction::DeleteNow => "ui.action-menu.context-menu-icons.delete-icon.trash-icon",
         MessageAction::CopyId => "ui.action-menu.context-menu-icons.copy-id-icon.snowflake-icon",
+        MessageAction::DebugMessage => "ui.action-menu.context-menu-icons.debug-message-icon.bug-icon",
         MessageAction::React | MessageAction::Retry | MessageAction::More => "ui.action-menu.context-menu-icons.icon",
     }
 }
@@ -726,11 +739,23 @@ mod tests {
             bookmarked: false,
             can_create_thread: true,
             can_remove_all_reactions: false,
+            developer_mode: false,
         }
     }
 
     fn menu_actions(t: &ActionTarget) -> Vec<Vec<MenuItem>> {
         menu_groups(t)
+    }
+
+    #[test]
+    fn debug_message_is_offered_only_in_developer_mode_after_copy_id() {
+        use MessageAction::*;
+        let plain = target(false, false, true, "hi");
+        assert!(!menu_groups(&plain).into_iter().flatten().any(|i| i == MenuItem::Action(DebugMessage)));
+        let dev = ActionTarget { developer_mode: true, ..plain };
+        let last = menu_groups(&dev).pop().expect("id group");
+        assert_eq!(last, vec![MenuItem::Action(CopyId), MenuItem::Action(DebugMessage)]);
+        assert_eq!(tooltip(DebugMessage, &dev), "Debug message");
     }
 
     #[test]

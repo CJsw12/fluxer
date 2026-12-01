@@ -266,6 +266,8 @@ pub struct MessageRow {
     pub time: SharedString,
     /// Short time-of-day (`7:20 PM` / `19:20`) shown on hover for grouped messages.
     pub short_time: SharedString,
+    /// Full weekday, date and time with seconds for the timestamp tooltip.
+    pub full_time: SharedString,
     /// Set for system message types; rendered as icon + text + time.
     pub system: Option<SystemRow>,
     /// Date separator shown above this row ("Wednesday, November 18, 2026"):
@@ -797,6 +799,7 @@ impl RowContext<'_> {
         }
         let time = at.map(|at| format_message_time(at, now)).unwrap_or_default();
         let short_time = at.map(format_short_time).unwrap_or_default();
+        let full_time = at.map(crate::format::format_full_date_time_with_seconds).unwrap_or_default();
         let author = self.user_name(&m.author);
         let mentioned = m.mentions.first().map(|u| self.user_name(u));
         let system = system_text(m, &author, mentioned.as_deref())
@@ -882,6 +885,7 @@ impl RowContext<'_> {
             default_avatar: default_avatar_index(m.author.id),
             time: time.into(),
             short_time: short_time.into(),
+            full_time: full_time.into(),
             system,
             day_divider: None,
             new_divider: false,

@@ -144,6 +144,17 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
             .child(div().flex_1().flex().flex_col().justify_end().child(banner))
             .into_any_element();
     }
+    // Prefetch uncached message invite embeds outside the scroller's layout callback.
+    {
+        let rows_ref = view.rows.borrow();
+        for row in rows_ref.iter() {
+            for invite in &row.invite_embeds {
+                if matches!(invite.status, crate::view_model::InviteEmbedStatus::Pending) {
+                    view.backend.ensure_invite_embed_fetched(invite.code.to_string());
+                }
+            }
+        }
+    }
     let rows = view.rows.clone();
     let row_groups = view.row_groups.clone();
     let leave = handle.clone();

@@ -1,12 +1,43 @@
 //! Social & community actions on [`Backend`]: friend requests, accept/remove,
 //! block/unblock, guild invites, and leaving communities.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
 use fluxer_client_core::Dispatch;
 use fluxer_client_core::rest::{CreateGuildRequest, CreateInviteRequest, DiscoveryGuildQuery, RestError, parse_user_tag};
 use fluxer_client_core::state::Snowflake;
 use serde_json::{Value, json};
 
 use super::{Backend, UiEvent, lock};
+
+/// Cached state for an inline message invite embed (`InviteEmbed.tsx`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InviteEmbedCacheEntry {
+    Loading,
+    Loaded(InvitePreview),
+    Invalid(String),
+}
+
+fn invite_embed_cache() -> &'static Mutex<HashMap<String, InviteEmbedCacheEntry>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, InviteEmbedCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Reads the cached invite embed state for `code` without triggering network I/O.
+pub fn cached_invite_embed(code: &str) -> Option<InviteEmbedCacheEntry> {
+    lock(invite_embed_cache()).get(code).cloned()
+}
+
+/// Stores an invite embed state in the cache.
+pub fn set_cached_invite_embed(code: String, entry: InviteEmbedCacheEntry) {
+    lock(invite_embed_cache()).insert(code, entry);
+}
+
+#[cfg(test)]
+pub fn clear_invite_embed_cache() {
+    lock(invite_embed_cache()).clear();
+}
 
 /// Metadata returned by `POST /channels/{channel_id}/invites`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,9 +54,13 @@ pub struct InvitePreview {
     pub code: String,
     pub guild_name: String,
     pub guild_id: Option<Snowflake>,
+    pub guild_icon: Option<String>,
+    pub channel_id: Option<Snowflake>,
     pub channel_name: Option<String>,
     pub member_count: Option<u64>,
     pub presence_count: Option<u64>,
+    pub invites_disabled: bool,
+    pub is_group_dm: bool,
 }
 
 /// Destination returned by `POST /invites/{code}` for either a guild invite
@@ -111,10 +146,91 @@ pub fn extract_invite_code(raw: &str) -> Option<String> {
     Some(code.to_owned())
 }
 
+/// Extracts unique Fluxer invite codes from invite URLs inside a message body.
+/// Recognizes `fluxer://invite/<code>`, `https://fluxer.gg/<code>`, and
+/// `https?://<host>/(invite|i)/<code>` links (capped at 5 per message).
+pub fn extract_invite_codes_from_message(content: &str) -> Vec<String> {
+    let mut codes = Vec::new();
+    for raw_token in content.split_whitespace() {
+        let token = raw_token.trim_matches(|c: char| {
+            matches!(c, '<' | '>' | '(' | ')' | '[' | ']' | '"' | '\'' | ',' | '.' | '!' | '?' | ';' | ':')
+        });
+        let lower = token.to_ascii_lowercase();
+        let candidate = if let Some(rest) = token.strip_prefix("fluxer://").or_else(|| {
+            lower.starts_with("fluxer://").then(|| &token["fluxer://".len()..])
+        }) {
+            let without_q = rest.split(['?', '#']).next().unwrap_or_default();
+            let mut parts = without_q.split('/').filter(|s| !s.is_empty());
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(prefix), Some(code), None) if prefix.eq_ignore_ascii_case("invite") => Some(code),
+                _ => None,
+            }
+        } else if lower.starts_with("https://") || lower.starts_with("http://") {
+            let without_scheme = token.split_once("://").map_or("", |(_, rest)| rest);
+            let without_q = without_scheme.split(['?', '#']).next().unwrap_or_default();
+            let Some((host, path)) = without_q.split_once('/') else {
+                continue;
+            };
+            let host_lower = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
+            let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+            if host_lower == "fluxer.gg" || host_lower.ends_with(".fluxer.gg") {
+                if segments.len() == 1 {
+                    Some(segments[0])
+                } else if segments.len() == 2 && matches!(segments[0].to_ascii_lowercase().as_str(), "invite" | "i") {
+                    Some(segments[1])
+                } else {
+                    None
+                }
+            } else if segments.len() == 2 && matches!(segments[0].to_ascii_lowercase().as_str(), "invite" | "i") {
+                Some(segments[1])
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let Some(code) = candidate else {
+            continue;
+        };
+        if code.is_empty()
+            || code.len() > 64
+            || matches!(code.to_ascii_lowercase().as_str(), "invite" | "i")
+            || !code.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        {
+            continue;
+        }
+        if !codes.iter().any(|existing: &String| existing == code) {
+            codes.push(code.to_owned());
+            if codes.len() >= 5 {
+                break;
+            }
+        }
+    }
+    codes
+}
+
 pub fn parse_invite_preview(code: &str, value: &Value) -> InvitePreview {
     let guild = value.get("guild");
     let guild_id = guild
         .and_then(|g| g.get("id"))
+        .and_then(Value::as_str)
+        .and_then(Snowflake::parse);
+    let guild_icon = guild
+        .and_then(|g| g.get("icon"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let invites_disabled = guild
+        .and_then(|g| g.get("features"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| arr.iter().any(|f| f.as_str() == Some("INVITES_DISABLED")))
+        || value
+            .get("invites_disabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let channel_id = value
+        .get("channel")
+        .and_then(|c| c.get("id"))
         .and_then(Value::as_str)
         .and_then(Snowflake::parse);
     let raw_channel_name = value
@@ -143,9 +259,13 @@ pub fn parse_invite_preview(code: &str, value: &Value) -> InvitePreview {
         code: code.to_owned(),
         guild_name,
         guild_id,
+        guild_icon,
+        channel_id,
         channel_name,
         member_count,
         presence_count,
+        invites_disabled,
+        is_group_dm: guild_id.is_none(),
     }
 }
 
@@ -318,7 +438,33 @@ impl Backend {
                 .await
                 .map(|val| parse_invite_preview(&code, &val))
                 .map_err(|err| err.to_string());
+            match &result {
+                Ok(preview) => set_cached_invite_embed(code.clone(), InviteEmbedCacheEntry::Loaded(preview.clone())),
+                Err(err) => set_cached_invite_embed(code.clone(), InviteEmbedCacheEntry::Invalid(err.clone())),
+            }
             let _ = events.send(UiEvent::InvitePreviewLoaded { code, result });
+        });
+    }
+
+    /// Fetches `GET /invites/{code}` once per code for inline message invite cards,
+    /// storing the result in the invite embed cache and notifying the UI via `StateChanged`.
+    pub fn ensure_invite_embed_fetched(&self, code: String) {
+        {
+            let mut cache = lock(invite_embed_cache());
+            if cache.contains_key(&code) {
+                return;
+            }
+            cache.insert(code.clone(), InviteEmbedCacheEntry::Loading);
+        }
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let entry = match rest.get_invite(&code).await {
+                Ok(val) => InviteEmbedCacheEntry::Loaded(parse_invite_preview(&code, &val)),
+                Err(err) => InviteEmbedCacheEntry::Invalid(err.to_string()),
+            };
+            set_cached_invite_embed(code, entry);
+            let _ = events.send(UiEvent::StateChanged);
         });
     }
 
@@ -643,9 +789,13 @@ mod tests {
                 code: "port-invite".to_owned(),
                 guild_name: "Rust Testers".to_owned(),
                 guild_id: Some(Snowflake(99)),
+                guild_icon: None,
+                channel_id: Some(Snowflake(101)),
                 channel_name: Some("welcome".to_owned()),
                 member_count: Some(42),
                 presence_count: Some(7),
+                invites_disabled: false,
+                is_group_dm: false,
             }
         );
 
@@ -662,10 +812,27 @@ mod tests {
                 code: "dm-invite".to_owned(),
                 guild_name: "Weekend Crew".to_owned(),
                 guild_id: None,
+                guild_icon: None,
+                channel_id: Some(Snowflake(505)),
                 channel_name: None,
                 member_count: Some(5),
                 presence_count: None,
+                invites_disabled: false,
+                is_group_dm: true,
             }
         );
+    }
+
+    #[test]
+    fn extract_invite_codes_from_message_parses_urls_only() {
+        assert_eq!(
+            extract_invite_codes_from_message("join https://fluxer.gg/abc123 and https://example.com/invite/xyz_9!"),
+            vec!["abc123".to_owned(), "xyz_9".to_owned()]
+        );
+        assert_eq!(
+            extract_invite_codes_from_message("fluxer://invite/local-1 https://fluxer.gg/local-1"),
+            vec!["local-1".to_owned()]
+        );
+        assert!(extract_invite_codes_from_message("plain words without links").is_empty());
     }
 }

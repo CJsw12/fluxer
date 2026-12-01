@@ -218,6 +218,33 @@ pub struct SystemRow {
     pub bold: Vec<std::ops::Range<usize>>,
 }
 
+/// Cached invite card status attached to a message row (`InviteEmbed.tsx`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InviteEmbedStatus {
+    Pending,
+    Loading,
+    Invalid,
+    Loaded {
+        guild_name: SharedString,
+        guild_id: Option<Snowflake>,
+        guild_icon_url: Option<SharedString>,
+        channel_id: Option<Snowflake>,
+        channel_name: Option<SharedString>,
+        member_count: Option<u64>,
+        presence_count: Option<u64>,
+        already_joined: bool,
+        invites_disabled: bool,
+        is_group_dm: bool,
+    },
+}
+
+/// An inline invite card extracted from a message URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteEmbedRow {
+    pub code: SharedString,
+    pub status: InviteEmbedStatus,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MessageRow {
     pub id: Snowflake,
@@ -266,6 +293,8 @@ pub struct MessageRow {
     pub image_expiry: Option<SharedString>,
     /// Embeds to draw (empty when embeds are off or suppressed).
     pub embeds: Vec<EmbedView>,
+    /// Inline invite cards parsed from invite URLs in the message body.
+    pub invite_embeds: Vec<InviteEmbedRow>,
     pub state: MessageState,
     /// "Uploading… N%" for a pending message with files (set by the view
     /// from upload progress events, not by the view model).
@@ -770,6 +799,49 @@ impl RowContext<'_> {
                             .and_then(|gid| self.state.members.get(&gid)?.get(&me))
                             .is_some_and(|member| m.mention_roles.iter().any(|rid| member.roles.contains(rid))))
             });
+        let invite_embeds = if show_embeds {
+            crate::backend::extract_invite_codes_from_message(&m.content)
+                .into_iter()
+                .map(|code| {
+                    let status = match crate::backend::cached_invite_embed(&code) {
+                        None => InviteEmbedStatus::Pending,
+                        Some(crate::backend::InviteEmbedCacheEntry::Loading) => InviteEmbedStatus::Loading,
+                        Some(crate::backend::InviteEmbedCacheEntry::Invalid(_)) => InviteEmbedStatus::Invalid,
+                        Some(crate::backend::InviteEmbedCacheEntry::Loaded(preview)) => {
+                            let local_guild = preview.guild_id.and_then(|gid| self.state.guilds.get(&gid));
+                            let already_joined = local_guild.is_some()
+                                || (preview.is_group_dm
+                                    && preview
+                                        .channel_id
+                                        .is_some_and(|cid| self.state.channels.contains_key(&cid)));
+                            let icon_hash = local_guild
+                                .and_then(|g| g.icon.as_deref())
+                                .or(preview.guild_icon.as_deref());
+                            let guild_icon_url = preview
+                                .guild_id
+                                .and_then(|gid| self.media.and_then(|media| guild_icon_url(media, gid, icon_hash)))
+                                .map(Into::into);
+                            let invites_disabled = preview.invites_disabled;
+                            InviteEmbedStatus::Loaded {
+                                guild_name: preview.guild_name.into(),
+                                guild_id: preview.guild_id,
+                                guild_icon_url,
+                                channel_id: preview.channel_id,
+                                channel_name: preview.channel_name.map(Into::into),
+                                member_count: preview.member_count,
+                                presence_count: preview.presence_count,
+                                already_joined,
+                                invites_disabled,
+                                is_group_dm: preview.is_group_dm,
+                            }
+                        }
+                    };
+                    InviteEmbedRow { code: code.into(), status }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         MessageRow {
             id: m.id,
             author_id: m.author.id,
@@ -807,6 +879,7 @@ impl RowContext<'_> {
             voice_messages,
             image_expiry: attachment_expiry_label(&m.attachments.iter().filter(|a| a.content_type.as_deref().is_some_and(|t| t.starts_with("image/")) && a.url.is_some()).collect::<Vec<_>>()).map(Into::into),
             embeds,
+            invite_embeds,
             state: m.state,
             upload_percent: None,
             reply: reply_line(self.state, m, self.media),

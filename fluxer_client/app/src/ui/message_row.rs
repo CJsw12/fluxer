@@ -166,6 +166,297 @@ impl ClientView {
 
 /// `ExpiryFootnote.module.css .footnote`: inline-flex inside `.mosaicContainerWrapper`'s
 /// 24px line box, with 0.65rem tertiary text positioned 8px below the mosaic tiles.
+fn render_invite_embeds(
+    message_id: Snowflake,
+    invites: &[crate::view_model::InviteEmbedRow],
+    theme: &Theme,
+    view: &WeakEntity<ClientView>,
+) -> AnyElement {
+    use crate::view_model::{InviteEmbedStatus, Place};
+    let mut stack = div().flex().flex_col().gap_2();
+    for (ix, invite) in invites.iter().enumerate() {
+        let code = invite.code.clone();
+        let card_sel = format!("invite-embed-{}-{ix}", message_id.0);
+        let card = match &invite.status {
+            InviteEmbedStatus::Pending | InviteEmbedStatus::Loading => div()
+                .w(px(360.))
+                .max_w(px(360.))
+                .p(px(12.))
+                .rounded(px(12.))
+                .bg(theme.background_secondary)
+                .border_1()
+                .border_color(theme.border)
+                .flx("channel.invite-embed.invite-loading-state")
+                .debug_selector(move || card_sel.clone())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .child(div().size(px(48.)).flex_none().rounded(px(12.)).bg(theme.background_tertiary))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(theme.foreground).child(l10n::tr("Loading invite...")))
+                        .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(code)),
+                )
+                .into_any_element(),
+            InviteEmbedStatus::Invalid => div()
+                .w(px(360.))
+                .max_w(px(360.))
+                .p(px(12.))
+                .rounded(px(12.))
+                .bg(theme.background_secondary)
+                .border_1()
+                .border_color(theme.border)
+                .flx("channel.invite-embed.invite-not-found-error")
+                .debug_selector(move || card_sel.clone())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .size(px(48.))
+                        .flex_none()
+                        .rounded(px(12.))
+                        .bg(theme.background_tertiary)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_sm()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.muted_foreground)
+                        .child("!"),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.foreground)
+                                .child(l10n::tr("Invalid Invite")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("This invite may be expired, or you might not have permission to join.")),
+                        ),
+                )
+                .into_any_element(),
+            InviteEmbedStatus::Loaded {
+                guild_name,
+                guild_id,
+                guild_icon_url,
+                channel_id,
+                channel_name,
+                member_count,
+                presence_count,
+                already_joined,
+                invites_disabled,
+                is_group_dm,
+            } => {
+                let initials: String = guild_name
+                    .split_whitespace()
+                    .filter_map(|w| w.chars().next())
+                    .take(2)
+                    .collect();
+                let icon_slot = if let Some(url) = guild_icon_url {
+                    div()
+                        .size(px(48.))
+                        .flex_none()
+                        .rounded(if *is_group_dm { px(24.) } else { px(12.) })
+                        .overflow_hidden()
+                        .bg(theme.background_tertiary)
+                        .flx("channel.invite-embed.icon")
+                        .child(img(url.clone()).size(px(48.)).object_fit(ObjectFit::Cover))
+                        .into_any_element()
+                } else {
+                    div()
+                        .size(px(48.))
+                        .flex_none()
+                        .rounded(if *is_group_dm { px(24.) } else { px(12.) })
+                        .bg(theme.background_tertiary)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .flx("channel.invite-embed.icon")
+                        .child(if initials.is_empty() { "F".to_owned() } else { initials })
+                        .into_any_element()
+                };
+                let mut stats = div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(10.))
+                    .gap_y(px(4.))
+                    .flx("channel.invite-embed.stats");
+                if let Some(online) = presence_count.filter(|_| !*is_group_dm) {
+                    stats = stats.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .flx("channel.invite-embed.stat")
+                            .child(div().size(px(8.)).flex_none().rounded_full().bg(theme.status_online).flx("channel.invite-embed.stat-dot"))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .flx("channel.invite-embed.stat-text")
+                                    .child(format!("{online} Online")),
+                            ),
+                    );
+                }
+                if let Some(members) = member_count {
+                    let suffix = if *members == 1 { "Member" } else { "Members" };
+                    stats = stats.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .flx("channel.invite-embed.stat--2")
+                            .child(div().size(px(8.)).flex_none().rounded_full().bg(theme.muted_foreground).flx("channel.invite-embed.stat-dot--2"))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .flx("channel.invite-embed.stat-text--2")
+                                    .child(format!("{members} {suffix}")),
+                            ),
+                    );
+                }
+                let btn_id = SharedString::from(format!("invite-embed-btn-{}-{ix}", message_id.0));
+                let btn_sel = format!("invite-embed-action-{}-{ix}", message_id.0);
+                let action_btn = if *already_joined {
+                    let view_nav = view.clone();
+                    let target_guild = *guild_id;
+                    let target_channel = *channel_id;
+                    let disabled = *is_group_dm && target_channel.is_none();
+                    let mut btn = Button::new(btn_id)
+                        .secondary()
+                        .w_full()
+                        .disabled(disabled)
+                        .label(l10n::tr("Already joined"))
+                        .flx("channel.invite-embed.button.accept-invite");
+                    if !disabled {
+                        btn = btn.on_click(move |_, _, cx| {
+                            let _ = view_nav.update(cx, |v, cx| {
+                                if let Some(gid) = target_guild {
+                                    v.select_place(Place::Guild(gid), cx);
+                                    if let Some(cid) = target_channel {
+                                        v.select_channel(cid, cx);
+                                    }
+                                } else if let Some(cid) = target_channel {
+                                    v.select_place(Place::Home, cx);
+                                    v.select_channel(cid, cx);
+                                }
+                            });
+                        });
+                    }
+                    div().w_full().debug_selector(move || btn_sel.clone()).child(btn)
+                } else if *invites_disabled {
+                    div().w_full().debug_selector(move || btn_sel.clone()).child(
+                        Button::new(btn_id)
+                            .secondary()
+                            .w_full()
+                            .disabled(true)
+                            .label(l10n::tr("Invites disabled"))
+                            .flx("channel.invite-embed.button.accept-invite"),
+                    )
+                } else {
+                    let view_join = view.clone();
+                    let code_join = code.to_string();
+                    let label = if *is_group_dm {
+                        l10n::tr("Join Group")
+                    } else {
+                        l10n::tr("Join")
+                    };
+                    div().w_full().debug_selector(move || btn_sel.clone()).child(
+                        Button::new(btn_id)
+                            .primary()
+                            .w_full()
+                            .label(label)
+                            .flx("channel.invite-embed.button.accept-invite")
+                            .on_click(move |_, _, cx| {
+                                let _ = view_join.update(cx, |v, _| {
+                                    v.backend.accept_invite(code_join.clone());
+                                });
+                            }),
+                    )
+                };
+                let subtitle = channel_name.as_ref().map(|ch| {
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .truncate()
+                        .child(format!("#{ch}"))
+                });
+                div()
+                    .w(px(360.))
+                    .max_w(px(360.))
+                    .p(px(12.))
+                    .rounded(px(12.))
+                    .bg(theme.background_secondary)
+                    .border_1()
+                    .border_color(theme.border)
+                    .flx("channel.invite-embed.embed-card")
+                    .debug_selector(move || card_sel.clone())
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(12.))
+                            .child(icon_slot)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.foreground)
+                                            .truncate()
+                                            .flx("channel.invite-embed.title-text")
+                                            .child(guild_name.clone()),
+                                    )
+                                    .children(subtitle)
+                                    .child(stats),
+                            ),
+                    )
+                    .child(action_btn)
+                    .into_any_element()
+            }
+        };
+        stack = stack.child(card);
+    }
+    stack.into_any_element()
+}
+
 fn expiry_footnote(label: SharedString, theme: &Theme) -> AnyElement {
     div()
         .flex()
@@ -275,13 +566,18 @@ pub fn render(
     };
     let author_id = row.author_id;
     let compact = sizes.compact;
-    let (mask_names, mask_invites) = view
+    let (mask_names, mask_invites, hide_compact_avatars) = view
         .upgrade()
         .map(|v| {
-            let sm = &v.read(cx).prefs.data.streamer_mode;
-            (sm.should_hide_personal_information(), sm.should_hide_invite_links())
+            let prefs = &v.read(cx).prefs.data;
+            let sm = &prefs.streamer_mode;
+            (
+                sm.should_hide_personal_information(),
+                sm.should_hide_invite_links(),
+                prefs.hide_compact_avatars,
+            )
         })
-        .unwrap_or((false, false));
+        .unwrap_or((false, false, true));
     let mut content = div().flex().flex_col().flex_1().min_w_0();
     // The official wrapper holds the author line and the body.
     content = content
@@ -331,12 +627,42 @@ pub fn render(
                 )
         };
         let header = if compact {
+            let compact_avatar = (!hide_compact_avatars).then(|| {
+                let view_avatar = view.clone();
+                let avatar_sel = format!("msg-compact-avatar-{}", row.id.0);
+                div()
+                    .id(("msg-compact-avatar", row.id.0))
+                    .debug_selector(move || avatar_sel.clone())
+                    .flex_none()
+                    .cursor_pointer()
+                    .on_click(move |ev, window, cx| {
+                        if !ev.modifiers().shift {
+                            let pos = ev.position();
+                            let _ = view_avatar.update(cx, |v, cx| {
+                                v.open_profile(author_id, v.current_guild_id(), pos, window, cx);
+                            });
+                        }
+                    })
+                    .child(render_clickable_avatar_tagged(
+                        AvatarSpec {
+                            user_id: row.author_id,
+                            avatar_url: row.avatar_url.clone(),
+                            display_name: row.author.clone(),
+                            size: 16.,
+                            status: None,
+                            status_border_bg: None,
+                        },
+                        theme,
+                        &["channel.message-avatar.avatar", "ui.base-avatar.image"],
+                    ))
+            });
             div()
                 .flex()
                 .flex_row()
-                .items_baseline()
+                .items_center()
                 .gap_2()
                 .child(div().text_color(muted_fg).text_size(px(12.)).line_height(px(22.)).child(row.time.clone()))
+                .children(compact_avatar)
                 .child(author_btn)
                 .children(state_label.map(|(label, color)| render_state_label(label, color, view)))
         } else {
@@ -1067,6 +1393,10 @@ pub fn render(
     if !row.embeds.is_empty() {
         has_accessories = true;
         accessories = accessories.child(embed::render(row.id, &row.embeds, theme, scale, view, cx));
+    }
+    if !row.invite_embeds.is_empty() && !mask_invites {
+        has_accessories = true;
+        accessories = accessories.child(render_invite_embeds(row.id, &row.invite_embeds, theme, view));
     }
     let (channel_id, message_id) = (row.actions.channel_id, row.id);
     if !row.reactions.is_empty() {

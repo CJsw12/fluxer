@@ -234,7 +234,10 @@ pub use group_dm::GroupDmCall;
 pub use moderation::ModerationCall;
 #[cfg(test)]
 pub use social::SocialCall;
-pub use social::{AcceptedInvite, CreatedGuild, CreatedInvite, InviteAcceptError, InvitePreview, extract_invite_code};
+pub use social::{
+    AcceptedInvite, CreatedGuild, CreatedInvite, InviteAcceptError, InviteEmbedCacheEntry, InvitePreview,
+    cached_invite_embed, extract_invite_code, extract_invite_codes_from_message,
+};
 
 /// A logged-in session. Cloning shares the same connection and state.
 #[derive(Clone)]

@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
-use crate::notify::{Notification, NotifyFocus, notification_for};
+use crate::notify::{Notification, NotifyFocus, SpeechCandidate, notification_for};
 
 const REPLY_TARGET_RETRY_DELAY: Duration = Duration::from_secs(2);
 type ReplyTargetRequests = BTreeMap<(u64, Snowflake, Snowflake), Option<Instant>>;
@@ -47,6 +47,7 @@ pub enum UiEvent {
     DmOpened { channel_id: Snowflake },
     /// An incoming message should play a sound and maybe show a toast.
     Notify(Notification),
+    Narrate(SpeechCandidate),
     /// A toast was clicked: focus the window and open the channel.
     NotificationClicked { guild_id: Option<Snowflake>, channel_id: Snowflake },
     /// Upload progress of the pending message `nonce`, 0..=100.
@@ -1054,14 +1055,14 @@ pub(crate) fn apply_dispatch(
     dispatch: &fluxer_client_core::Dispatch,
     focus: &NotifyFocus,
     now_ms: i64,
-) -> (bool, Option<Notification>) {
+) -> (bool, Option<Notification>, Option<SpeechCandidate>) {
     let mut state = lock(state);
     let changed = !state.apply(dispatch).is_empty();
-    let notification = match dispatch.t.as_str() {
+    let (notification, speech) = match dispatch.t.as_str() {
         "MESSAGE_CREATE" => notification_for(&state, &dispatch.d, focus, now_ms),
-        _ => None,
+        _ => (None, None),
     };
-    (changed, notification)
+    (changed, notification, speech)
 }
 
 async fn pump_gateway(
@@ -1084,7 +1085,7 @@ async fn pump_gateway(
                 let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     apply_dispatch(&state, &dispatch, &focus, now_ms())
                 }));
-                let Ok((changed, notification)) = applied else {
+                let Ok((changed, notification, speech)) = applied else {
                     tracing::error!(event = %dispatch.t, seq = dispatch.s, "dispatch processing panicked");
                     if let Some(gateway) = &gateway {
                         gateway.report_dispatch_failure();
@@ -1098,6 +1099,11 @@ async fn pump_gateway(
                 voice::on_gateway_dispatch(&dispatch, &state, &voice, gateway.as_ref(), &runtime, &events);
                 if let Some(notification) = notification
                     && events.send(UiEvent::Notify(notification)).is_err()
+                {
+                    return;
+                }
+                if let Some(speech) = speech
+                    && events.send(UiEvent::Narrate(speech)).is_err()
                 {
                     return;
                 }

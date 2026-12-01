@@ -12,13 +12,17 @@ impl ClientView {
         }
         let Some(channel_id) = self.selected_channel else { return };
         let editing = matches!(self.composer_mode.mode(), ComposerMode::Editing(_));
-        let can_submit = {
+        let (can_submit, keep_attachments) = {
             let state = self.backend.state();
-            if editing {
+            let allowed = if editing {
                 state.can_view_channel(channel_id)
             } else {
                 self.can_send && state.can_send_messages(channel_id)
-            }
+            };
+            let keep_attachments = self.prefs.data.keep_attachments_on_empty_edit
+                && matches!(self.composer_mode.mode(), ComposerMode::Editing(target)
+                    if state.messages.message(target.channel_id, target.message_id).is_some_and(|m| !m.attachments.is_empty()));
+            (allowed, keep_attachments)
         };
         if !can_submit {
             return;
@@ -36,7 +40,7 @@ impl ClientView {
             self.submit_with_files(channel_id, text, window, cx);
             return;
         }
-        match self.composer_mode.submit(&text) {
+        match self.composer_mode.submit(&text, keep_attachments) {
             Submit::Nothing => {}
             Submit::Send { content } => {
                 if self.backend.send_message(channel_id, content) {

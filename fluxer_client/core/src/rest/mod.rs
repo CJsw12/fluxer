@@ -33,7 +33,7 @@ pub use api::{
 pub use api::{
     AckRequest, BanMemberRequest, ChannelOverride, ChannelTypingIndicatorMode, CreateGuildChannelRequest, CreateGuildRequest, CreateInviteRequest,
     CreateThreadFromMessageRequest, CustomStatus, DiscoveryCategory, DiscoveryCategoryCount,
-    DiscoveryGuild, DiscoveryGuildList, DiscoveryGuildQuery, DmMessagePreviewMode, EditMessageRequest, GroupDmPatch, GuildBanEntry,
+    DiscoveryGuild, DiscoveryGuildList, DiscoveryGuildQuery, DmMessagePreviewMode, EditMessageRequest, ExistingAttachment, GroupDmPatch, GuildBanEntry,
     GuildChannelPatch, GuildMemberPatch, GuildMemberSearchHit, GuildMemberSearchRequest,
     GuildMemberSearchResponse, MAX_GUILD_NAME_UTF16, MAX_MEMBER_SEARCH_LIMIT, MAX_MEMBER_SEARCH_ROLES,
     validate_create_guild_request, validate_member_search_request, GuildSettingsPatch, MAX_AUDIT_LOG_REASON_UTF16,

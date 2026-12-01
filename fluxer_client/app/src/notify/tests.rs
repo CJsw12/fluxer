@@ -7,7 +7,7 @@ use fluxer_client_core::state::{ClientState, NotificationKind, Snowflake};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::backend::apply_dispatch;
+use crate::backend::apply_dispatch as apply_with_speech;
 
 pub(crate) const GUILD: u64 = 1;
 pub(crate) const GENERAL: u64 = 11;
@@ -74,6 +74,35 @@ fn focus(focused: bool, viewing: Option<u64>) -> NotifyFocus {
     f.set_focused(focused);
     f.set_viewing(viewing.map(Snowflake));
     f
+}
+
+fn apply_dispatch(state: &Mutex<ClientState>, d: &Dispatch, focus: &NotifyFocus, now: i64) -> (bool, Option<Notification>) {
+    let (changed, toast, _) = apply_with_speech(state, d, focus, now);
+    (changed, toast)
+}
+
+#[test]
+fn incoming_speech_obeys_mode_and_explicit_command_setting() {
+    use TtsNotificationMode::{All, Current, Never};
+    let state = state();
+    let mut message = message_create(5100, GENERAL, ALICE, "hello");
+    let (_, _, speech) = apply_with_speech(&state, &message, &focus(false, Some(DM)), NOW);
+    let speech = speech.expect("other channel");
+    assert!(speech.should_play(All));
+    assert!(!speech.should_play(Current) && !speech.should_play(Never));
+
+    let (_, _, speech) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
+    assert!(speech.expect("viewed channel").should_play(Current));
+    message.d["tts"] = json!(true);
+    let (_, _, speech) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
+    assert!(speech.expect("explicit command").should_play(Never));
+
+    let mut locked = state.lock().expect("lock");
+    let patch = UserSettingsPatch::with_enable_tts_command(&locked.user_settings.raw, false).expect("patch");
+    locked.apply(&dispatch("USER_SETTINGS_UPDATE", serde_json::to_value(patch).expect("serialize")));
+    drop(locked);
+    let (_, _, speech) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
+    assert!(!speech.expect("plain message with command disabled").should_play(Never));
 }
 
 #[test]

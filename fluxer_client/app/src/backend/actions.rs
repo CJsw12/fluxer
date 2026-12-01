@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use fluxer_client_core::Dispatch;
 use fluxer_client_core::rest::{
-    EditMessageRequest, MessageReference, ReactionEmoji, RestError, SavedMessagesQuery, SendMessageRequest,
+    EditMessageRequest, ExistingAttachment, MessageReference, ReactionEmoji, RestError, SavedMessagesQuery, SendMessageRequest,
     TypingPlan, TypingThrottle,
 };
 use fluxer_client_core::state::{
@@ -209,22 +209,30 @@ impl Backend {
     /// the old content. Returns false when the message is not loaded or the
     /// content is unchanged (nothing sent).
     pub fn edit_message(&self, channel_id: Snowflake, message_id: Snowflake, content: String) -> bool {
-        let previous = {
+        let (previous, attachments) = {
             let mut state = self.state();
             let Some(message) = state.messages.message(channel_id, message_id) else { return false };
             if message.content == content || message.state != MessageState::Sent {
                 return false;
             }
+            let attachments = if content.is_empty() {
+                if message.attachments.is_empty() {
+                    return false;
+                }
+                Some(message.attachments.iter().map(|a| ExistingAttachment { id: a.id }).collect())
+            } else {
+                None
+            };
             let previous = message.content.clone();
             state.apply(&content_patch(channel_id, message_id, &content));
-            previous
+            (previous, attachments)
         };
         let _ = self.events.send(UiEvent::StateChanged);
         let rest = self.rest.clone();
         let state = self.state.clone();
         let events = self.events.clone();
         self.runtime.spawn(async move {
-            let edit = EditMessageRequest { content: Some(content), ..EditMessageRequest::default() };
+            let edit = EditMessageRequest { content: Some(content), attachments, ..EditMessageRequest::default() };
             let result = rest.edit_message(&channel_id.to_string(), &message_id.to_string(), &edit).await;
             match result {
                 Ok(body) if body.get("id").is_some() && body.get("channel_id").is_some() => {

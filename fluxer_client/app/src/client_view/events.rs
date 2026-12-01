@@ -68,6 +68,15 @@ impl ClientView {
                 }
                 UiEvent::DmOpened { channel_id } => self.open_channel(None, channel_id, cx),
                 UiEvent::Notify(notification) => self.notify(&notification, cx),
+                UiEvent::Narrate(speech) => {
+                    if !self.voice.effective_deafened() && speech.should_play(self.prefs.data.tts_notification_mode) {
+                        match self.tts.narrate(speech.message_id, speech.text, self.prefs.data.notification_volume) {
+                            Ok(true) => self.probe.record_narration(speech.message_id),
+                            Ok(false) => {}
+                            Err(err) => tracing::warn!(%err, "text-to-speech notification failed"),
+                        }
+                    }
+                }
                 UiEvent::NotificationClicked { guild_id, channel_id } => {
                     self.notification_clicked(guild_id, channel_id, cx);
                 }
@@ -841,6 +850,9 @@ impl ClientView {
         ) = {
             let state = self.backend.state();
             let joined_ready = self.pending_joined_guild.filter(|id| state.guilds.contains_key(id));
+            if !fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw) {
+                self.favorites_selected = false;
+            }
             let joined_channel_ready = self.pending_joined_channel.filter(|id| state.channels.contains_key(id));
             if state.user_settings.raw.is_object() {
                 if state.user_settings.raw.get("message_display_compact").is_some() {

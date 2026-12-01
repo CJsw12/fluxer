@@ -451,11 +451,11 @@ impl ComposerController {
     }
 
     /// Enter with `text` in the input.
-    pub fn submit(&mut self, text: &str) -> Submit {
+    pub fn submit(&mut self, text: &str, keep_attachments: bool) -> Submit {
         let content = text.trim();
         match &self.mode {
             ComposerMode::Editing(target) => {
-                if content.is_empty() {
+                if content.is_empty() && !keep_attachments {
                     return Submit::ConfirmDelete { channel_id: target.channel_id, message_id: target.message_id };
                 }
                 let (channel_id, message_id) = (target.channel_id, target.message_id);
@@ -683,12 +683,12 @@ mod tests {
     #[test]
     fn reply_mode_sends_a_reply_then_returns_to_normal() {
         let mut c = ComposerController::new();
-        assert_eq!(c.submit("  hi "), Submit::Send { content: "hi".to_owned() });
+        assert_eq!(c.submit("  hi ", false), Submit::Send { content: "hi".to_owned() });
         assert_eq!(c.start_reply(reply_target(true)), None);
         c.toggle_mention();
-        assert_eq!(c.submit("   "), Submit::Nothing, "empty reply keeps the mode");
+        assert_eq!(c.submit("   ", false), Submit::Nothing, "empty reply keeps the mode");
         assert!(matches!(c.mode(), ComposerMode::Replying(_)));
-        assert_eq!(c.submit("yo"), Submit::Reply { content: "yo".to_owned(), target: reply_target(false) });
+        assert_eq!(c.submit("yo", false), Submit::Reply { content: "yo".to_owned(), target: reply_target(false) });
         assert_eq!(c.mode(), &ComposerMode::Normal);
     }
 
@@ -709,15 +709,25 @@ mod tests {
         let mut c = ComposerController::new();
         c.start_edit(edit_target(), "draft");
         assert_eq!(
-            c.submit(""),
+            c.submit("", false),
             Submit::ConfirmDelete { channel_id: Snowflake(11), message_id: Snowflake(7) },
             "emptied edit asks to delete"
         );
         assert!(matches!(c.mode(), ComposerMode::Editing(_)));
-        assert_eq!(c.submit("old text "), Submit::EditUnchanged { restore: "draft".into() });
+        assert_eq!(c.submit("old text ", false), Submit::EditUnchanged { restore: "draft".into() });
+        c.start_edit(edit_target(), "draft");
+        assert_eq!(
+            c.submit(" ", true),
+            Submit::Edit {
+                channel_id: Snowflake(11),
+                message_id: Snowflake(7),
+                content: String::new(),
+                restore: "draft".into(),
+            },
+        );
         c.start_edit(edit_target(), "");
         assert_eq!(
-            c.submit("new text"),
+            c.submit("new text", false),
             Submit::Edit {
                 channel_id: Snowflake(11),
                 message_id: Snowflake(7),

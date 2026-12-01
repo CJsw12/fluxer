@@ -149,8 +149,8 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     } else {
         theme.foreground
     };
-    rail = rail
-        .child(rail_item(
+    if view.favorites_visible() {
+        rail = rail.child(rail_item(
             "favorites",
             fav_selected,
             fav_hovered,
@@ -197,6 +197,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 rail_tooltip::text(l10n::tr("Favorites"), theme, rail_tooltip::TOOLTIP_LEFT, "app.sidebar-nav.favorites-button.tooltip")
             }),
         ));
+    }
 
     let inline_dms_collapsed = fluxer_client_core::rest::UserSettingsPatch::inline_dms_collapsed(
         &view.backend.state().user_settings.raw,

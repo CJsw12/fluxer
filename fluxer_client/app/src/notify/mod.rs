@@ -14,6 +14,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use fluxer_client_core::rest::UserSettingsPatch;
 use fluxer_client_core::state::{ChannelKind, ClientState, Message, NotificationKind, Snowflake, should_notify};
 use serde_json::Value;
 
@@ -82,24 +83,80 @@ pub struct Notification {
 
 /// Decides on a `MESSAGE_CREATE` payload `d` that was just applied to
 /// `state`. `None`: no sound and no toast.
-pub fn notification_for(state: &ClientState, d: &Value, focus: &NotifyFocus, now_ms: i64) -> Option<Notification> {
+pub fn notification_for(
+    state: &ClientState,
+    d: &Value,
+    focus: &NotifyFocus,
+    now_ms: i64,
+) -> (Option<Notification>, Option<SpeechCandidate>) {
     let message: Message = match serde_json::from_value(d.clone()) {
         Ok(message) => message,
         Err(err) => {
             tracing::debug!(%err, "MESSAGE_CREATE did not parse for notifications");
-            return None;
+            return (None, None);
         }
     };
-    let kind = should_notify(state, &message, now_ms, focus.focused(), focus.viewing())?;
     let guild_id = state.channels.get(&message.channel_id).and_then(|c| c.guild_id);
-    Some(Notification {
+    let toast = should_notify(state, &message, now_ms, focus.focused(), focus.viewing()).map(|kind| Notification {
         kind,
         guild_id,
         channel_id: message.channel_id,
         message_id: message.id,
         title: toast_title(state, &message),
         body: toast_body(state, guild_id, &message),
-    })
+    });
+    let explicit_tts = d.get("tts").and_then(Value::as_bool) == Some(true);
+    let speech = speech_for(state, message, explicit_tts, focus.viewing(), now_ms);
+    (toast, speech)
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TtsNotificationMode {
+    All = 0,
+    Current = 1,
+    #[default]
+    Never = 2,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpeechCandidate {
+    pub message_id: Snowflake,
+    pub text: String,
+    viewing: bool,
+    explicit: bool,
+}
+
+impl SpeechCandidate {
+    pub fn should_play(&self, mode: TtsNotificationMode) -> bool {
+        self.explicit || mode == TtsNotificationMode::All || (self.viewing && mode == TtsNotificationMode::Current)
+    }
+}
+
+fn speech_for(
+    state: &ClientState,
+    message: Message,
+    requested_tts: bool,
+    viewing: Option<Snowflake>,
+    now_ms: i64,
+) -> Option<SpeechCandidate> {
+    let channel = state.channels.get(&message.channel_id)?;
+    let viewing = viewing == Some(channel.id);
+    let explicit = requested_tts && viewing && UserSettingsPatch::enable_tts_command(&state.user_settings.raw);
+    if (!explicit && state.current_user_id() == Some(message.author.id))
+        || state.is_blocked(message.author.id)
+        || !state.can_view_channel(channel.id)
+        || state.is_guild_muted(channel.guild_id, now_ms)
+        || state.is_channel_muted(channel.guild_id, channel.id, now_ms)
+        || channel.parent_id.is_some_and(|id| state.is_channel_muted(channel.guild_id, id, now_ms))
+    {
+        return None;
+    }
+    let text = if message.content.trim().is_empty() {
+        toast_body(state, channel.guild_id, &message)
+    } else {
+        message.content
+    };
+    Some(SpeechCandidate { message_id: message.id, text, viewing, explicit })
 }
 
 /// `author #channel (guild)` in guilds, `author (group)` in group DMs and

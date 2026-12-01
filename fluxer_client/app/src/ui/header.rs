@@ -117,6 +117,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     let is_personal_notes = is_dm && dm_peer.is_none() && !is_group_dm && view.selected_channel.is_some();
     let is_guild_channel = dm_peer.is_none() && !is_group_dm && !is_personal_notes;
     let is_mobile = false;
+    let favorites_visible = view.favorites_visible();
 
     div()
         .h(px(theme.sizes.header_height))
@@ -491,7 +492,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         }),
                         None,
                     ))
-                    .child({
+                    .when(favorites_visible, |d| d.child({
                         let channel_id = view.selected_channel;
                         let is_favorited = channel_id.is_some_and(|id| {
                             fluxer_client_core::rest::UserSettingsPatch::is_channel_favorite(
@@ -535,25 +536,23 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                 }
                             }),
                             Some(Box::new(cx.listener(
-                                |this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
+                                |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
                                     cx.stop_propagation();
-                                    // TODO(backlog): open FavoritesContextMenu (Hide favorites)
-                                    this.close_overlay(window, cx);
+                                    open_context_menu(SidebarMenuKind::HeaderFavorites, this, ev, cx);
                                 },
                             ))),
                         )
-                    })
-                    .when(is_mobile, |d| {
+                    }))
+                    .when(is_mobile && favorites_visible, |d| {
                         d.child(
                             div()
                                 .id("header-favorite-mobile-btn")
                                 .flx("channel.channel-header.icon-button-mobile.toggle-favorite")
                                 .on_mouse_down(
                                     MouseButton::Right,
-                                    cx.listener(|this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
+                                    cx.listener(|this, ev: &gpui_kit::MouseDownEvent, _, cx| {
                                         cx.stop_propagation();
-                                        // TODO(backlog): open FavoritesContextMenu (Hide favorites)
-                                        this.close_overlay(window, cx);
+                                        open_context_menu(SidebarMenuKind::HeaderFavorites, this, ev, cx);
                                     }),
                                 ),
                         )

@@ -128,6 +128,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let prefs = &view.prefs.data;
     let state = view.backend.state();
     let scroll_on_send = fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(&state.user_settings.raw);
+    let show_favorites = fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw);
     let unread_customization = state.current_user_id()
         .is_some_and(|id| prefs.unread_badge_customization_accounts.contains(&id));
     drop(state);
@@ -199,13 +200,12 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-appearance",
             title: "Appearance",
             rows: vec![
-                // TODO(backlog): Persist `accessibility.showFavorites` (synced_preferences, F3-2).
                 AdvRow::switch(
                     "appearance-enable-favorites",
                     "Enable favorites",
                     "Show favorites throughout the app",
-                    true,
-                    |_, _, _, _| {},
+                    show_favorites,
+                    |view, checked, _, cx| view.settings_show_favorites(checked, cx),
                 ),
                 // TODO(backlog): Neko is not implemented; persist `accessibility.keepNekoStill` with it (F3-2).
                 AdvRow::switch(
@@ -406,13 +406,15 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persist `AdvancedSettings.keepAttachmentsOnEmptyMessageEdit` (local).
                 AdvRow::switch(
                     "chat-settings-keep-attachments-on-empty-edit",
                     "Keep attachments when clearing an edit",
                     "When this is off, clearing the text of a message with attachments asks you to delete the message",
-                    false,
-                    |_, _, _, _| {},
+                    prefs.keep_attachments_on_empty_edit,
+                    |view, checked, _, cx| {
+                        view.prefs.set_keep_attachments_on_empty_edit(checked);
+                        cx.notify();
+                    },
                 ),
                 // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
                 AdvRow::configure(

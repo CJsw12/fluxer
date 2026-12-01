@@ -471,8 +471,6 @@ pub struct SettingsModal {
     pub notif_push_menu_open: bool,
     pub notif_all_sounds_expanded: bool,
     pub notif_per_sound_expanded: bool,
-    pub notif_tts_enabled: bool,
-    pub notif_tts_mode: u8,
     pub lang_dropdown_open: bool,
     /// Element id of the compact combobox whose option list is expanded (`settings_combobox_row`).
     pub open_select: Option<&'static str>,
@@ -490,6 +488,21 @@ pub struct SettingsModal {
 }
 
 impl ClientView {
+    pub(crate) fn favorites_visible(&self) -> bool {
+        fluxer_client_core::rest::UserSettingsPatch::show_favorites(&self.backend.state().user_settings.raw)
+    }
+
+    pub(crate) fn settings_show_favorites(&mut self, show: bool, cx: &mut Context<Self>) {
+        let patch = {
+            let state = self.backend.state();
+            fluxer_client_core::rest::UserSettingsPatch::with_show_favorites(&state.user_settings.raw, show)
+        };
+        if let Some(patch) = patch {
+            self.backend.update_user_settings(patch);
+            cx.notify();
+        }
+    }
+
     pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.autocomplete = None;
         if matches!(self.overlay, Overlay::Settings(_)) {
@@ -581,8 +594,6 @@ impl ClientView {
             notif_push_menu_open: false,
             notif_all_sounds_expanded: false,
             notif_per_sound_expanded: false,
-            notif_tts_enabled: true,
-            notif_tts_mode: 2,
             lang_dropdown_open: false,
             open_select: None,
             advanced_modal: None,

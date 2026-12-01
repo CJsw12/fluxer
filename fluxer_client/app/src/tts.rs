@@ -141,6 +141,7 @@ pub fn parse_pcm_wav(bytes: &[u8]) -> Result<(u16, u32, Vec<f32>), String> {
 pub struct TtsPlayer {
     speaking: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
+    narrated: std::collections::VecDeque<fluxer_client_core::state::Snowflake>,
     #[cfg(test)]
     spoken_log: Arc<Mutex<Vec<String>>>,
 }
@@ -168,9 +169,29 @@ impl TtsPlayer {
     }
 
     pub fn speak(&self, raw_text: String) -> Result<(), String> {
+        self.start(raw_text, 100).map(|_| ())
+    }
+
+    pub fn narrate(
+        &mut self,
+        id: fluxer_client_core::state::Snowflake,
+        raw_text: String,
+        volume: u16,
+    ) -> Result<bool, String> {
+        if self.narrated.contains(&id) || !self.start(raw_text, volume)? {
+            return Ok(false);
+        }
+        if self.narrated.len() == 200 {
+            self.narrated.pop_front();
+        }
+        self.narrated.push_back(id);
+        Ok(true)
+    }
+
+    fn start(&self, raw_text: String, volume: u16) -> Result<bool, String> {
         let clean = format_tts_text(&raw_text);
-        if clean.is_empty() {
-            return Ok(());
+        if clean.is_empty() || volume == 0 {
+            return Ok(false);
         }
         let epoch = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         self.speaking.store(true, Ordering::Release);
@@ -182,7 +203,7 @@ impl TtsPlayer {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(clean);
-            Ok(())
+            Ok(true)
         }
 
         #[cfg(all(windows, not(test)))]
@@ -192,7 +213,7 @@ impl TtsPlayer {
             std::thread::Builder::new()
                 .name("fluxer-tts".to_owned())
                 .spawn(move || {
-                    if let Err(err) = play_windows_tts(&clean, epoch, &gen_ref) {
+                    if let Err(err) = play_windows_tts(&clean, f32::from(volume) / 100., epoch, &gen_ref) {
                         tracing::warn!(%err, "text-to-speech playback failed");
                     }
                     if gen_ref.load(Ordering::Acquire) == epoch {
@@ -205,7 +226,7 @@ impl TtsPlayer {
                     }
                     format!("Could not start text-to-speech thread: {err}")
                 })?;
-            Ok(())
+            Ok(true)
         }
 
         #[cfg(all(not(windows), not(test)))]
@@ -218,7 +239,7 @@ impl TtsPlayer {
 }
 
 #[cfg(all(windows, not(test)))]
-fn play_windows_tts(text: &str, my_gen: u64, gen_ref: &AtomicU64) -> Result<(), String> {
+fn play_windows_tts(text: &str, volume: f32, my_gen: u64, gen_ref: &AtomicU64) -> Result<(), String> {
     use std::num::NonZero;
     use std::time::Duration;
 
@@ -280,6 +301,7 @@ fn play_windows_tts(text: &str, my_gen: u64, gen_ref: &AtomicU64) -> Result<(), 
     let mut sink = DeviceSinkBuilder::open_default_sink().map_err(|e| format!("Audio output failed: {e}"))?;
     sink.log_on_drop(false);
     let player = Player::connect_new(sink.mixer());
+    player.set_volume(volume);
     player.append(SamplesBuffer::new(ch_nz, sr_nz, samples));
 
     while !player.empty() {

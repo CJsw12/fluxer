@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::check_snowflake;
 use crate::rest::client::{Auth, RestClient};
 use crate::rest::error::RestError;
+use crate::state::Snowflake;
 
 /// `GET /channels/{id}/messages` query (`MessageRequestSchemas.ts`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -64,6 +65,13 @@ pub struct EditMessageRequest {
     pub flags: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_mentions: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<ExistingAttachment>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExistingAttachment {
+    pub id: Snowflake,
 }
 
 /// `GET /channels/{c}/messages/pins` query (`ChannelPinsQuerySchema`).

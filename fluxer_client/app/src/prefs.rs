@@ -155,6 +155,7 @@ pub struct Prefs {
     pub sounds: bool,
     /// Master volume of notification and voice sounds in percent (0..=200).
     pub notification_volume: u16,
+    pub tts_notification_mode: crate::notify::TtsNotificationMode,
     /// Settings ids (`notify::Sound::setting_id` and the message sound ids) of sounds switched off.
     pub disabled_sounds: BTreeSet<String>,
     pub locale: String,
@@ -170,6 +171,7 @@ pub struct Prefs {
     pub dark_taskbar_badge: bool,
     /// Hide messages from blocked users completely instead of showing collapsed placeholders (`AdvancedSettings.hideBlockedMessages`).
     pub hide_blocked_messages: bool,
+    pub keep_attachments_on_empty_edit: bool,
     pub tray_icon_tone: crate::tray::TrayTone,
     /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
     pub update_feed_url: Option<String>,
@@ -228,6 +230,7 @@ impl Default for Prefs {
             notifications: true,
             sounds: true,
             notification_volume: DEFAULT_VOICE_VOLUME,
+            tts_notification_mode: Default::default(),
             disabled_sounds: BTreeSet::new(),
             locale: if cfg!(test) {
                 "en-US".to_owned()
@@ -244,6 +247,7 @@ impl Default for Prefs {
             colored_tray_icon: false,
             dark_taskbar_badge: false,
             hide_blocked_messages: false,
+            keep_attachments_on_empty_edit: false,
             tray_icon_tone: crate::tray::TrayTone::Auto,
             update_feed_url: None,
             font_size: DEFAULT_FONT_SIZE,
@@ -338,6 +342,11 @@ impl Prefs {
                 .and_then(|n| u16::try_from(n).ok())
                 .unwrap_or(default.notification_volume)
                 .clamp(MIN_VOICE_VOLUME, MAX_VOICE_VOLUME),
+            tts_notification_mode: match value.get("tts_notification_mode").and_then(Value::as_u64) {
+                Some(0) => crate::notify::TtsNotificationMode::All,
+                Some(1) => crate::notify::TtsNotificationMode::Current,
+                _ => crate::notify::TtsNotificationMode::Never,
+            },
             disabled_sounds: value
                 .get("disabled_sounds")
                 .and_then(Value::as_array)
@@ -375,6 +384,8 @@ impl Prefs {
                 .unwrap_or(default.dark_taskbar_badge),
             hide_blocked_messages: value.get("hide_blocked_messages").and_then(Value::as_bool)
                 .unwrap_or(default.hide_blocked_messages),
+            keep_attachments_on_empty_edit: value.get("keep_attachments_on_empty_edit")
+                .and_then(Value::as_bool).unwrap_or(false),
             tray_icon_tone: value.get("tray_icon_tone")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .unwrap_or_default(),
@@ -624,6 +635,7 @@ impl Prefs {
         map.insert("notifications".into(), json!(self.notifications));
         map.insert("sounds".into(), json!(self.sounds));
         map.insert("notification_volume".into(), json!(self.notification_volume.clamp(MIN_VOICE_VOLUME, MAX_VOICE_VOLUME)));
+        map.insert("tts_notification_mode".into(), json!(self.tts_notification_mode as u8));
         map.insert("disabled_sounds".into(), json!(self.disabled_sounds));
         map.insert("locale".into(), json!(self.locale));
         map.insert("autostart".into(), json!(self.autostart));
@@ -636,6 +648,7 @@ impl Prefs {
         map.insert("colored_tray_icon".into(), json!(self.colored_tray_icon));
         map.insert("dark_taskbar_badge".into(), json!(self.dark_taskbar_badge));
         map.insert("hide_blocked_messages".into(), json!(self.hide_blocked_messages));
+        map.insert("keep_attachments_on_empty_edit".into(), json!(self.keep_attachments_on_empty_edit));
         map.insert("tray_icon_tone".into(), json!(self.tray_icon_tone));
         if let Some(url) = &self.update_feed_url {
             map.insert("update_feed_url".into(), json!(url));
@@ -755,6 +768,11 @@ impl PrefsStore {
         self.persist();
     }
 
+    pub fn set_tts_notification_mode(&mut self, mode: crate::notify::TtsNotificationMode) {
+        self.data.tts_notification_mode = mode;
+        self.persist();
+    }
+
     pub fn set_sound_enabled(&mut self, id: &str, enabled: bool) {
         let changed = if enabled { self.data.disabled_sounds.remove(id) } else { self.data.disabled_sounds.insert(id.to_owned()) };
         if changed {
@@ -789,6 +807,11 @@ impl PrefsStore {
 
     pub fn set_hide_blocked_messages(&mut self, hide: bool) {
         self.data.hide_blocked_messages = hide;
+        self.persist();
+    }
+
+    pub fn set_keep_attachments_on_empty_edit(&mut self, keep: bool) {
+        self.data.keep_attachments_on_empty_edit = keep;
         self.persist();
     }
 
@@ -1243,6 +1266,7 @@ mod tests {
                 notifications: theme != ThemeKind::Light,
                 sounds: theme == ThemeKind::Black,
                 notification_volume: if theme == ThemeKind::Dark { 35 } else { 150 },
+                tts_notification_mode: crate::notify::TtsNotificationMode::All,
                 disabled_sounds: if theme == ThemeKind::Dark {
                     BTreeSet::from(["direct_message".to_owned(), "mute".to_owned()])
                 } else {
@@ -1259,6 +1283,7 @@ mod tests {
                 colored_tray_icon: theme == ThemeKind::Light,
                 dark_taskbar_badge: theme == ThemeKind::Dark,
                 hide_blocked_messages: theme == ThemeKind::Dark,
+                keep_attachments_on_empty_edit: theme == ThemeKind::Dark,
                 tray_icon_tone: match theme {
                     ThemeKind::Dark => crate::tray::TrayTone::White,
                     ThemeKind::Light => crate::tray::TrayTone::Black,
@@ -1392,11 +1417,13 @@ mod tests {
         store.set_notification_volume(900);
         assert_eq!(store.data.notification_volume, MAX_VOICE_VOLUME);
         store.set_notification_volume(35);
+        store.set_tts_notification_mode(crate::notify::TtsNotificationMode::Current);
         store.set_sound_enabled("mute", false);
         store.set_sound_enabled("user_join", false);
         store.set_sound_enabled("user_join", true);
         let loaded = PrefsStore::open(path);
         assert_eq!(loaded.data.notification_volume, 35);
+        assert_eq!(loaded.data.tts_notification_mode, crate::notify::TtsNotificationMode::Current);
         assert_eq!(loaded.data.disabled_sounds, BTreeSet::from(["mute".to_owned()]));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1530,6 +1557,7 @@ mod tests {
             "notifications",
             "sounds",
             "notification_volume",
+            "tts_notification_mode",
             "disabled_sounds",
             "locale",
             "autostart",
@@ -1588,6 +1616,7 @@ mod tests {
             "colored_tray_icon",
             "dark_taskbar_badge",
             "hide_blocked_messages",
+            "keep_attachments_on_empty_edit",
             "tray_icon_tone",
         ];
         assert_eq!(keys.len(), expected_keys.len());

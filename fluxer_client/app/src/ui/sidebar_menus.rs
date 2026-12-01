@@ -2,7 +2,7 @@
 //! user-area settings button (`FluxerButtonContextMenu.tsx`,
 //! `FavoritesGuildContextMenu.tsx`, `SettingsContextMenu.tsx`).
 
-use gpui_kit::component::Icon;
+use gpui_kit::component::{Icon, WindowExt as _, button::ButtonVariant};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
 };
@@ -24,6 +24,7 @@ pub(crate) enum SidebarMenuKind {
     AddGuild,
     Settings,
     Header(Snowflake),
+    HeaderFavorites,
     /// Right-click menu of the message textarea.
     Composer,
     /// Right-click menu of the channel list background (`ChannelListContextMenu`).
@@ -215,6 +216,37 @@ pub(crate) fn render_context_menu(
                     // TODO(backlog): Persist favorites mute state once favorites settings exist.
                     close_context_menu(view, cx);
                 }))),
+        SidebarMenuKind::HeaderFavorites => content
+            .flx("channel.channel-header.handle-favorite-context-menu.menu-group")
+            .child(
+                row(
+                    "header-menu-hide-favorites",
+                    "channel.channel-header.handle-favorite-context-menu.menu-item.close",
+                    l10n::tr("Hide favorites"),
+                )
+                .text_color(theme.danger)
+                .flex_row_reverse()
+                .justify_end()
+                .child(Icon::new(AppIcon::EyeSlash).size(px(16.)))
+                .on_click(cx.listener(|view, _, window, cx| {
+                    close_context_menu(view, cx);
+                    let weak = cx.entity().downgrade();
+                    window.open_alert_dialog(cx, move |alert, _, _| {
+                        let weak = weak.clone();
+                        alert.confirm()
+                            .title(l10n::tr("Hide favorites"))
+                            .description(l10n::tr(
+                                "Your favorites will be kept. To show them again, go to Settings, Advanced, Appearance, and turn on Enable favorites.",
+                            ))
+                            .ok_text(l10n::tr("Hide favorites"))
+                            .ok_variant(ButtonVariant::Danger)
+                            .on_ok(move |_, _, cx| {
+                                let _ = weak.update(cx, |view, cx| view.settings_show_favorites(false, cx));
+                                true
+                            })
+                    });
+                })),
+            ),
         SidebarMenuKind::Header(channel_id) => {
             let (guild_id, actions) = {
                 let state = view.backend.state();

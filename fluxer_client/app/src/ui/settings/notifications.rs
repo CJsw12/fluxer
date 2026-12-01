@@ -403,22 +403,22 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
     let push_timeout_mins = state.user_settings.raw.get("afk_timeout")
         .and_then(serde_json::Value::as_u64).unwrap_or(600) / 60;
     let mention_pref = state.current_user.as_ref().and_then(|user| user.mention_flags).unwrap_or_default();
+    use crate::notify::TtsNotificationMode;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    let tts_enabled = UserSettingsPatch::enable_tts_command(&state.user_settings.raw);
+    let tts_mode = view.prefs.data.tts_notification_mode;
     drop(state);
     let (
         push_menu_open,
         master_volume,
         all_sounds_expanded,
         per_sound_expanded,
-        tts_enabled,
-        tts_mode,
     ) = match &view.overlay {
         Overlay::Settings(modal) => (
             modal.notif_push_menu_open,
             view.prefs.data.notification_volume,
             modal.notif_all_sounds_expanded,
             modal.notif_per_sound_expanded,
-            modal.notif_tts_enabled,
-            modal.notif_tts_mode,
         ),
         _ => return div().into_any_element(),
     };
@@ -1055,9 +1055,12 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                 false,
                 theme,
                 |this, checked, _, cx| {
-                    if let Overlay::Settings(modal) = &mut this.overlay {
-                        modal.notif_tts_enabled = *checked;
-                        // TODO(backlog): sync enableTTSCommand via AccessibilityCommands.update
+                    let patch = {
+                        let state = this.backend.state();
+                        UserSettingsPatch::with_enable_tts_command(&state.user_settings.raw, *checked)
+                    };
+                    if let Some(patch) = patch {
+                        this.backend.update_user_settings(patch);
                         cx.notify();
                     }
                 },
@@ -1164,14 +1167,11 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                             "settings-tts-every",
                             "Every channel",
                             "Let every incoming message be spoken, regardless of which channel is open.",
-                            tts_mode == 0,
+                            tts_mode == TtsNotificationMode::All,
                             theme,
                             |this, _, _, cx| {
-                                if let Overlay::Settings(modal) = &mut this.overlay {
-                                    modal.notif_tts_mode = 0;
-                                    // TODO(backlog): sync TTSNotificationMode
-                                    cx.notify();
-                                }
+                                this.prefs.set_tts_notification_mode(TtsNotificationMode::All);
+                                cx.notify();
                             },
                             cx,
                         ))
@@ -1179,14 +1179,11 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                             "settings-tts-active",
                             "Active channel only",
                             "Narrates only the channel you're viewing. Narration follows you between channels.",
-                            tts_mode == 1,
+                            tts_mode == TtsNotificationMode::Current,
                             theme,
                             |this, _, _, cx| {
-                                if let Overlay::Settings(modal) = &mut this.overlay {
-                                    modal.notif_tts_mode = 1;
-                                    // TODO(backlog): sync TTSNotificationMode
-                                    cx.notify();
-                                }
+                                this.prefs.set_tts_notification_mode(TtsNotificationMode::Current);
+                                cx.notify();
                             },
                             cx,
                         ))
@@ -1194,14 +1191,12 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                             "settings-tts-never",
                             "Never automatically",
                             "Remain silent unless someone runs /tts in the channel you're viewing.",
-                            tts_mode == 2,
+                            tts_mode == TtsNotificationMode::Never,
                             theme,
                             |this, _, _, cx| {
-                                if let Overlay::Settings(modal) = &mut this.overlay {
-                                    modal.notif_tts_mode = 2;
-                                    // TODO(backlog): sync TTSNotificationMode
-                                    cx.notify();
-                                }
+                                this.prefs.set_tts_notification_mode(TtsNotificationMode::Never);
+                                this.tts.stop();
+                                cx.notify();
                             },
                             cx,
                         )),

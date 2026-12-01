@@ -209,6 +209,8 @@ fn preference_patch(snapshot: &[u8], group: u64, message: &[u8]) -> Option<UserS
 
 const ACCESSIBILITY: u64 = 1;
 const ALWAYS_UNDERLINE_LINKS: u64 = 2;
+const SHOW_FAVORITES: u64 = 46;
+const ENABLE_TTS_COMMAND: u64 = 49;
 const CHANNEL_TYPING_INDICATOR_MODE: u64 = 32;
 const DM_MESSAGE_PREVIEW_MODE: u64 = 48;
 const SHOW_FADED_UNREAD_ON_MUTED_CHANNELS: u64 = 51;
@@ -350,6 +352,22 @@ impl UserSettingsPatch {
 
     pub fn with_always_underline_links(raw: &Value, enabled: bool) -> Option<Self> {
         write_varint_pref(raw, ACCESSIBILITY, ALWAYS_UNDERLINE_LINKS, u64::from(enabled))
+    }
+
+    pub fn enable_tts_command(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, ENABLE_TTS_COMMAND).map_or(true, |v| v != 0)
+    }
+
+    pub fn with_enable_tts_command(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, ENABLE_TTS_COMMAND, u64::from(enabled))
+    }
+
+    pub fn show_favorites(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, SHOW_FAVORITES).map_or(true, |v| v != 0)
+    }
+
+    pub fn with_show_favorites(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, SHOW_FAVORITES, u64::from(enabled))
     }
 
     pub fn dim_strikethrough_text(raw: &Value) -> bool {
@@ -595,6 +613,13 @@ mod tests {
         let favorite_raw = raw(favorite.synced_preferences.unwrap());
         assert!(UserSettingsPatch::is_channel_favorite(&favorite_raw, "42"));
         assert!(!UserSettingsPatch::scroll_on_send(&favorite_raw));
+        assert!(UserSettingsPatch::show_favorites(&favorite_raw));
+        assert!(UserSettingsPatch::enable_tts_command(&favorite_raw));
+        let hidden = raw(UserSettingsPatch::with_show_favorites(&favorite_raw, false).unwrap().synced_preferences.unwrap());
+        let hidden = raw(UserSettingsPatch::with_enable_tts_command(&hidden, false).unwrap().synced_preferences.unwrap());
+        assert!(!UserSettingsPatch::show_favorites(&hidden));
+        assert!(!UserSettingsPatch::enable_tts_command(&hidden));
+        assert!(UserSettingsPatch::is_channel_favorite(&hidden, "42"));
         let removed = UserSettingsPatch::toggle_channel_favorite(&favorite_raw, "42", "@me").unwrap();
         assert!(!UserSettingsPatch::is_channel_favorite(&raw(removed.synced_preferences.unwrap()), "42"));
         assert!(UserSettingsPatch::with_scroll_on_send(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), false).is_none());

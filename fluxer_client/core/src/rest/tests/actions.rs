@@ -21,6 +21,17 @@ fn rate_limited_60s() -> Resp {
         .header("X-RateLimit-Reset-After", "60")
 }
 
+#[test]
+fn empty_edit_serializes_existing_attachment_ids_as_strings() {
+    let edit = EditMessageRequest {
+        content: Some(String::new()),
+        attachments: Some(vec![ExistingAttachment { id: crate::state::Snowflake(123) }]),
+        ..EditMessageRequest::default()
+    };
+    assert_eq!(serde_json::to_value(edit).unwrap(), json!({"content": "", "attachments": [{"id": "123"}]}));
+    assert_eq!(serde_json::to_value(EditMessageRequest::default()).unwrap(), json!({}));
+}
+
 // --------------------------------------------------------- message actions
 
 #[tokio::test]

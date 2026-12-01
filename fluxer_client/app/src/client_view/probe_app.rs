@@ -25,11 +25,20 @@ pub(crate) struct ProbeLog {
     pub(crate) gateway_reconnects: u32,
     pub(crate) gateway_readies: u32,
     pub(crate) notifications: VecDeque<Value>,
+    tts_notifications: u64,
+    last_tts_message_id: Option<Snowflake>,
     danger_rest: Option<tokio::sync::oneshot::Receiver<Result<Value, fluxer_client_core::rest::RestError>>>,
     notification_rest: Option<tokio::sync::oneshot::Receiver<Result<Value, fluxer_client_core::rest::RestError>>>,
 }
 
 impl ProbeLog {
+    pub(crate) fn record_narration(&mut self, id: Snowflake) {
+        if crate::parity_probe::enabled() {
+            self.tts_notifications += 1;
+            self.last_tts_message_id = Some(id);
+        }
+    }
+
     pub(crate) fn record_gateway(&mut self, status: &GatewayStatus) {
         match status {
             GatewayStatus::Ready => self.gateway_readies += 1,
@@ -665,6 +674,8 @@ impl ClientView {
                 "dm_message_preview_mode": fluxer_client_core::rest::UserSettingsPatch::dm_message_preview_mode(raw).as_str(),
                 "always_underline_links": fluxer_client_core::rest::UserSettingsPatch::always_underline_links(raw),
                 "dim_strikethrough_text": fluxer_client_core::rest::UserSettingsPatch::dim_strikethrough_text(raw),
+                "enable_tts_command": fluxer_client_core::rest::UserSettingsPatch::enable_tts_command(raw),
+                "show_favorites": fluxer_client_core::rest::UserSettingsPatch::show_favorites(raw),
                 "hide_blocked_messages": self.prefs.data.hide_blocked_messages,
                 "unread_badge_customization": state.current_user_id()
                     .is_some_and(|id| self.prefs.data.unread_badge_customization_accounts.contains(&id)),
@@ -747,6 +758,12 @@ impl ClientView {
             "screen_share_audio": self.voice.screen_share_audio,
             "reconnect_attempt": self.voice.reconnect_attempt,
         });
+        let tts_info = json!({
+            "notifications": self.probe.tts_notifications,
+            "last_message_id": self.probe.last_tts_message_id.map(|id| id.to_string()),
+            "speaking": self.tts.is_speaking(),
+            "mode": self.prefs.data.tts_notification_mode as u8,
+        });
         let voice_info = json!({
             "state": format!("{:?}", self.voice.state),
             "channel_id": self.voice.channel_id.map(|c| c.0.to_string()),
@@ -827,6 +844,7 @@ impl ClientView {
             "overlay": overlay_name(&self.overlay),
             "overlay_info": overlay_info(&self.overlay, cx),
         });
+        out["tts"] = tts_info;
         out["incoming_call"] = json!(incoming_call_info);
         out["voice_message"] = json!({
             "modal": match self.voice_message_modal.as_ref().map(|m| &m.phase) {

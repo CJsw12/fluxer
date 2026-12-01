@@ -56,7 +56,7 @@ pub use settings::{
     UserSettingsPatch,
 };
 pub(in crate::rest) use messages::message_body;
-pub use messages::{EditMessageRequest, MessageQuery, MessageReference, PinsQuery, SendMessageRequest};
+pub use messages::{EditMessageRequest, ExistingAttachment, MessageQuery, MessageReference, PinsQuery, SendMessageRequest};
 pub use reactions::{ReactionEmoji, ReactionUsersQuery, encode_uri_component};
 pub use read_states::AckRequest;
 pub use saved_messages::SavedMessagesQuery;

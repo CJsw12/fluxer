@@ -1,8 +1,12 @@
-//! Community invite join (`Overlay::JoinGuild`) and leave confirmation
+//! Community add (`Overlay::AddGuild`), create (`Overlay::CreateGuild`),
+//! invite join (`Overlay::JoinGuild`), and leave confirmation
 //! (`Overlay::LeaveGuild`) modals.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use fluxer_client_core::rest::MAX_GUILD_NAME_UTF16;
 use fluxer_client_core::state::Snowflake;
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::{
@@ -13,12 +17,28 @@ use gpui_kit::{
 use crate::backend::{InvitePreview, extract_invite_code};
 use crate::client_view::ClientView;
 use crate::css_generated::modal as modal_css;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
 use crate::ui::{l10n, overlay};
 
+pub const ADD_CONTEXT: &str = "AddGuildModal";
+pub const CREATE_CONTEXT: &str = "CreateGuildModal";
 pub const JOIN_CONTEXT: &str = "JoinGuildModal";
 pub const LEAVE_CONTEXT: &str = "LeaveGuildModal";
+
+static CREATE_GUILD_SEQ: AtomicU64 = AtomicU64::new(1);
+
+pub struct AddGuildModal {
+    pub focus: FocusHandle,
+}
+
+pub struct CreateGuildModal {
+    pub name_input: Entity<InputState>,
+    pub submitting_seq: Option<u64>,
+    pub error: Option<String>,
+    pub _subscription: Subscription,
+}
 
 pub struct JoinGuildModal {
     pub input: Entity<InputState>,
@@ -42,6 +62,71 @@ impl ClientView {
         let state = self.backend.state();
         let me = state.current_user_id();
         me.is_some() && state.guilds.get(&guild_id).and_then(|g| g.owner_id) == me
+    }
+
+    pub(crate) fn open_add_guild(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prepare_overlay_replace(cx);
+        self.autocomplete = None;
+        let focus = cx.focus_handle();
+        self.overlay = Overlay::AddGuild(AddGuildModal { focus: focus.clone() });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_create_guild(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prepare_overlay_replace(cx);
+        self.autocomplete = None;
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Community name")));
+        let subscription = cx.subscribe_in(&name_input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| match ev {
+            InputEvent::PressEnter { shift: false, .. } => this.submit_create_guild(cx),
+            InputEvent::Change => {
+                if let Overlay::CreateGuild(modal) = &mut this.overlay {
+                    modal.error = None;
+                    cx.notify();
+                }
+            }
+            _ => {}
+        });
+        self.overlay = Overlay::CreateGuild(CreateGuildModal {
+            name_input: name_input.clone(),
+            submitting_seq: None,
+            error: None,
+            _subscription: subscription,
+        });
+        let focus = name_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn submit_create_guild(&mut self, cx: &mut Context<Self>) {
+        let name = {
+            let Overlay::CreateGuild(modal) = &self.overlay else { return };
+            if modal.submitting_seq.is_some() {
+                return;
+            }
+            modal.name_input.read(cx).value().trim().to_owned()
+        };
+        if name.is_empty() {
+            if let Overlay::CreateGuild(modal) = &mut self.overlay {
+                modal.error = Some(l10n::tr("Enter a community name."));
+                cx.notify();
+            }
+            return;
+        }
+        if name.encode_utf16().count() > MAX_GUILD_NAME_UTF16 {
+            if let Overlay::CreateGuild(modal) = &mut self.overlay {
+                modal.error = Some(l10n::tr("Community name must be 100 characters or fewer."));
+                cx.notify();
+            }
+            return;
+        }
+        let seq = CREATE_GUILD_SEQ.fetch_add(1, Ordering::Relaxed);
+        if let Overlay::CreateGuild(modal) = &mut self.overlay {
+            modal.submitting_seq = Some(seq);
+            modal.error = None;
+        }
+        self.backend.create_guild(seq, name, None);
+        cx.notify();
     }
 
     pub(crate) fn open_join_guild(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -175,6 +260,214 @@ impl ClientView {
         self.close_overlay(window, cx);
         self.backend.leave_guild(guild_id);
     }
+}
+
+pub fn render_add(modal: &AddGuildModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let action_card = |id: &'static str, debug_id: &'static str, tag: &'static str, title: String| {
+        div()
+            .id(id)
+            .debug_selector(move || debug_id.to_owned())
+            .w_full()
+            .px_3()
+            .py_3()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .hover(|s| s.bg(theme.control_hover_bg))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_between()
+            .flx(tag)
+            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(theme.foreground).child(title))
+            .child(div().text_sm().text_color(theme.muted_foreground).child("›"))
+    };
+
+    let content = div()
+        .id("add-guild-modal")
+        .key_context(ADD_CONTEXT)
+        .track_focus(&modal.focus)
+        .p(px(modal_css::LAYOUT_PADDING))
+        .flex()
+        .flex_col()
+        .gap_3()
+        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+            cx.stop_propagation();
+            this.close_overlay(window, cx);
+        }))
+        .child(div().text_lg().font_weight(FontWeight::BOLD).child(l10n::tr("Add a community")))
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(l10n::tr("Create a new community or join an existing one.")),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    action_card(
+                        "add-guild-landing-create",
+                        "add-guild-landing-create",
+                        "guild.add-guild-modal.landing-view.action-button.view-change",
+                        l10n::tr("Create a community"),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.open_create_guild(window, cx))),
+                )
+                .child(
+                    action_card(
+                        "add-guild-landing-join",
+                        "add-guild-landing-join",
+                        "guild.add-guild-modal.landing-view.action-button.view-change--2",
+                        l10n::tr("Join a community"),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.open_join_guild(window, cx))),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
+                .child(
+                    Button::new("add-guild-cancel")
+                        .ghost()
+                        .small()
+                        .label(l10n::tr("Cancel"))
+                        .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+                ),
+        );
+
+    let view = cx.weak_entity();
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
+        let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
+    })
+}
+
+pub fn render_create(modal: &CreateGuildModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let submitting = modal.submitting_seq.is_some();
+    let trimmed_empty = modal.name_input.read(cx).value().trim().is_empty();
+    let content = div()
+        .id("create-guild-modal")
+        .key_context(CREATE_CONTEXT)
+        .p(px(modal_css::LAYOUT_PADDING))
+        .flex()
+        .flex_col()
+        .gap_3()
+        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+            cx.stop_propagation();
+            this.close_overlay(window, cx);
+        }))
+        .child(div().text_lg().font_weight(FontWeight::BOLD).child(l10n::tr("Create a community")))
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(l10n::tr("Create a community for you and your friends to chat.")),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("Community icon")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flx("guild.add-guild-modal.guild-create-form.button.icon-upload")
+                                .child(
+                                    Button::new("create-guild-icon-upload")
+                                        .ghost()
+                                        .small()
+                                        .disabled(true)
+                                        .label(l10n::tr("Upload icon")),
+                                ),
+                        )
+                        // TODO(backlog): Community icon upload & crop modal (`handle-icon-upload.asset-crop-modal`).
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Optional")),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("Community name")),
+                )
+                .child(
+                    div()
+                        .flx("guild.add-guild-modal.guild-create-form.input.text")
+                        .child(Input::new(&modal.name_input)),
+                ),
+        )
+        .when_some(modal.error.clone(), |d, err| {
+            d.child(div().text_xs().text_color(theme.danger).child(err))
+        })
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_between()
+                .items_center()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
+                .child(
+                    div()
+                        .flx("guild.add-guild-modal.guild-create-form.button.back")
+                        .child(
+                            Button::new("create-guild-back")
+                                .ghost()
+                                .small()
+                                .label(l10n::tr("Back"))
+                                .on_click(cx.listener(|this, _, window, cx| this.open_add_guild(window, cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "create-guild-submit".to_owned())
+                        .flx("guild.add-guild-modal.guild-create-form.button.submit")
+                        .child(
+                            Button::new("create-guild-submit")
+                                .primary()
+                                .small()
+                                .disabled(submitting || trimmed_empty)
+                                .label(if submitting {
+                                    l10n::tr("Creating…")
+                                } else {
+                                    l10n::tr("Create a community")
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| this.submit_create_guild(cx))),
+                        ),
+                ),
+        );
+
+    let view = cx.weak_entity();
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
+        let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
+    })
 }
 
 pub fn render_join(modal: &JoinGuildModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {

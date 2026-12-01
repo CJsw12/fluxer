@@ -156,9 +156,9 @@ pub(crate) fn render_context_menu(
         SidebarMenuKind::AddGuild => content
             .flx("app.sidebar-nav.add-guild-button.menu-group")
             .child(row("add-guild-create", "app.sidebar-nav.add-guild-button.menu-item.create-guild", l10n::tr("Create a community"))
-                .on_click(cx.listener(|view, _, _, cx| {
-                    // TODO(backlog): Open the create-community modal once the guild creation API exists.
+                .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
+                    view.open_create_guild(window, cx);
                 })))
             .child(row("add-guild-join", "app.sidebar-nav.add-guild-button.menu-item.join-guild", l10n::tr("Join a community"))
                 .on_click(cx.listener(|view, _, window, cx| {

@@ -109,7 +109,16 @@ fn add_guild_menu_opens_existing_join_dialog(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(add.center(), MouseButton::Right, Modifiers::default());
     cx.run_until_parked();
     draw(cx);
-    assert!(cx.debug_bounds("add-guild-create").is_some());
+    let create = cx.debug_bounds("add-guild-create").expect("create menu item");
+    cx.simulate_click(create.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| matches!(view.overlay, crate::ui::overlay::Overlay::CreateGuild(_))));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    draw(cx);
+    cx.simulate_mouse_down(add.center(), MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
     let join = cx.debug_bounds("add-guild-join").expect("join menu item");
     cx.simulate_click(join.center(), Modifiers::default());
     cx.run_until_parked();

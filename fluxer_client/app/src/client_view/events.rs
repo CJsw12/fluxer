@@ -172,6 +172,54 @@ impl ClientView {
                         }
                     }
                 }
+                UiEvent::GuildCreated { seq, result } => {
+                    let is_current = matches!(
+                        &self.overlay,
+                        Overlay::CreateGuild(modal) if modal.submitting_seq == Some(seq)
+                    );
+                    if !is_current {
+                        continue;
+                    }
+                    match result {
+                        Ok(created) => {
+                            self.overlay = Overlay::None;
+                            let composer = self.composer.clone();
+                            let handle = self.window_handle;
+                            cx.defer(move |cx| {
+                                let _ = handle.update(cx, |_, window, cx| {
+                                    let focus = composer.read(cx).focus_handle(cx);
+                                    window.focus(&focus, cx);
+                                });
+                            });
+                            self.pending_joined_channel = None;
+                            let (has_guild, has_sys_ch) = {
+                                let state = self.backend.state();
+                                (
+                                    state.guilds.contains_key(&created.guild_id),
+                                    created.system_channel_id.is_some_and(|ch| state.channels.contains_key(&ch)),
+                                )
+                            };
+                            if has_guild {
+                                self.pending_joined_guild = None;
+                                if let Some(ch) = created.system_channel_id.filter(|_| has_sys_ch) {
+                                    self.open_channel(Some(created.guild_id), ch, cx);
+                                } else {
+                                    self.select_place(Place::Guild(created.guild_id), cx);
+                                }
+                            } else {
+                                self.pending_joined_guild = Some(created.guild_id);
+                            }
+                        }
+                        Err(err) => {
+                            if let Overlay::CreateGuild(modal) = &mut self.overlay {
+                                modal.submitting_seq = None;
+                                modal.error = Some(err);
+                            } else {
+                                self.error = Some(err.into());
+                            }
+                        }
+                    }
+                }
                 UiEvent::GuildLeft { guild_id, error } => {
                     if let Some(err) = error {
                         self.error = Some(err.into());

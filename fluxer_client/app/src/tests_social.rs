@@ -453,12 +453,17 @@ fn join_guild_shortcut_preview_accept_and_guild_create(cx: &mut TestAppContext) 
         assert_eq!(v.selected_channel, Some(GUILD_JOINED_CH));
     });
 
-    // Rail "+" button opens JoinGuild and group DM invite opens channel on CHANNEL_CREATE
+    // Rail "+" button opens AddGuild landing modal -> "Join a community" opens JoinGuild
     view.update(cx, |v, cx| v.select_place(Place::Home, cx));
     cx.run_until_parked();
     draw(cx);
     let plus_btn = cx.debug_bounds("join-guild").expect("join-guild rail button drawn").center();
     cx.simulate_click(plus_btn, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::AddGuild(_))));
+    let join_card = cx.debug_bounds("add-guild-landing-join").expect("landing join button drawn").center();
+    cx.simulate_click(join_card, Modifiers::default());
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::JoinGuild(_))));
     cx.simulate_input("gdm-code");
@@ -573,5 +578,97 @@ fn leave_guild_non_owner_vs_owner(cx: &mut TestAppContext) {
     view.update_in(cx, |v, window, cx| v.open_leave_guild(GUILD_OWNER, window, cx));
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+    drop(rt);
+}
+
+#[gpui_kit::test]
+fn create_guild_modal_submits_navigates_on_guild_create_and_shows_errors(cx: &mut TestAppContext) {
+    use crate::backend::CreatedGuild;
+
+    let (rt, backend, view, cx) = open_social_fixture(cx);
+    draw(cx);
+    let plus_btn = cx.debug_bounds("join-guild").expect("join-guild rail button").center();
+    cx.simulate_click(plus_btn, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::AddGuild(_))));
+
+    let create_card = cx.debug_bounds("add-guild-landing-create").expect("landing create button").center();
+    cx.simulate_click(create_card, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::CreateGuild(_))));
+
+    // Error path (e.g. UNCLAIMED_ACCOUNT_CANNOT_CREATE_GUILDS) keeps modal open with message
+    let input = view.read_with(cx, |v, _| {
+        let Overlay::CreateGuild(m) = &v.overlay else { panic!("create modal missing") };
+        m.name_input.clone()
+    });
+    input.update_in(cx, |s, window, cx| s.set_value("core32-test guild", window, cx));
+    view.update(cx, |v, cx| v.submit_create_guild(cx));
+    cx.run_until_parked();
+    let seq1 = view.read_with(cx, |v, _| {
+        let Overlay::CreateGuild(m) = &v.overlay else { panic!("create modal missing") };
+        m.submitting_seq.expect("submitting seq")
+    });
+    assert_eq!(
+        *lock_sent(&backend.sent_social),
+        vec![SocialCall::CreateGuild { name: "core32-test guild".into(), icon: None }]
+    );
+
+    view.update(cx, |v, cx| {
+        v.handle_events(
+            vec![UiEvent::GuildCreated {
+                seq: seq1,
+                result: Err("Claim your account before creating a community.".into()),
+            }],
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let Overlay::CreateGuild(m) = &v.overlay else { panic!("modal should stay open on error") };
+        assert!(m.submitting_seq.is_none());
+        assert_eq!(m.error.as_deref(), Some("Claim your account before creating a community."));
+    });
+
+    // Retry succeeds and GUILD_CREATE transitions into the new community
+    view.update(cx, |v, cx| v.submit_create_guild(cx));
+    cx.run_until_parked();
+    let seq2 = view.read_with(cx, |v, _| {
+        let Overlay::CreateGuild(m) = &v.overlay else { panic!("create modal missing") };
+        m.submitting_seq.expect("submitting seq 2")
+    });
+    let new_guild = Snowflake(9001);
+    let new_channel = Snowflake(9002);
+    view.update(cx, |v, cx| {
+        v.handle_events(
+            vec![UiEvent::GuildCreated {
+                seq: seq2,
+                result: Ok(CreatedGuild { guild_id: new_guild, system_channel_id: Some(new_channel) }),
+            }],
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+    assert_eq!(view.read_with(cx, |v, _| v.pending_joined_guild), Some(new_guild));
+
+    backend.state().apply(&Dispatch {
+        t: "GUILD_CREATE".to_owned(),
+        s: 10,
+        d: json!({
+            "id": new_guild.to_string(),
+            "name": "core32-test guild",
+            "owner_id": "10",
+            "channels": [{ "id": new_channel.to_string(), "type": 0, "name": "general", "guild_id": new_guild.to_string() }]
+        }),
+    });
+    view.update(cx, |v, cx| {
+        v.handle_events(vec![UiEvent::GuildAvailable { guild_id: new_guild }, UiEvent::StateChanged], cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.place), Place::Guild(new_guild));
+    assert_eq!(view.read_with(cx, |v, _| v.pending_joined_guild), None);
     drop(rt);
 }

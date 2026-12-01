@@ -2,7 +2,7 @@
 //! block/unblock, guild invites, and leaving communities.
 
 use fluxer_client_core::Dispatch;
-use fluxer_client_core::rest::{CreateInviteRequest, DiscoveryGuildQuery, parse_user_tag};
+use fluxer_client_core::rest::{CreateGuildRequest, CreateInviteRequest, DiscoveryGuildQuery, RestError, parse_user_tag};
 use fluxer_client_core::state::Snowflake;
 use serde_json::{Value, json};
 
@@ -36,6 +36,13 @@ pub struct AcceptedInvite {
     pub channel_id: Option<Snowflake>,
 }
 
+/// Destination returned by `POST /guilds` when creating a community.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreatedGuild {
+    pub guild_id: Snowflake,
+    pub system_channel_id: Option<Snowflake>,
+}
+
 #[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SocialCall {
@@ -46,7 +53,18 @@ pub enum SocialCall {
     BlockUser(Snowflake),
     FetchInvite(String),
     AcceptInvite(String),
+    CreateGuild { name: String, icon: Option<String> },
     LeaveGuild(Snowflake),
+}
+
+pub(crate) fn format_create_guild_error(err: &RestError) -> String {
+    match err {
+        RestError::Api(api) if api.code == "UNCLAIMED_ACCOUNT_CANNOT_CREATE_GUILDS" => {
+            "Claim your account before creating a community.".to_owned()
+        }
+        RestError::Api(api) if !api.message.trim().is_empty() => api.message.clone(),
+        _ => err.to_string(),
+    }
 }
 
 fn extract_path_code(path: &str) -> Option<&str> {
@@ -312,6 +330,31 @@ impl Backend {
                 })
                 .map_err(|err| err.to_string());
             let _ = events.send(UiEvent::InviteAccepted { code, result });
+        });
+    }
+
+    pub fn create_guild(&self, seq: u64, name: String, icon: Option<String>) {
+        #[cfg(test)]
+        super::lock_sent(&self.sent_social).push(SocialCall::CreateGuild {
+            name: name.clone(),
+            icon: icon.clone(),
+        });
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = match rest.create_guild(&CreateGuildRequest { name, icon }).await {
+                Ok(val) => {
+                    let guild_id = val.get("id").and_then(Value::as_str).and_then(Snowflake::parse);
+                    let system_channel_id =
+                        val.get("system_channel_id").and_then(Value::as_str).and_then(Snowflake::parse);
+                    match guild_id {
+                        Some(guild_id) => Ok(CreatedGuild { guild_id, system_channel_id }),
+                        None => Err("Server returned a community without an ID.".to_owned()),
+                    }
+                }
+                Err(err) => Err(format_create_guild_error(&err)),
+            };
+            let _ = events.send(UiEvent::GuildCreated { seq, result });
         });
     }
 

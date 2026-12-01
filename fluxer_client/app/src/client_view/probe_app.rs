@@ -243,6 +243,7 @@ impl ClientView {
                     return json!({"ok": true});
                 }
                 let input = match (&self.overlay, field) {
+                    (Overlay::CreateGuild(m), "name") => Some(m.name_input.clone()),
                     (Overlay::CreateChannel(m), "name") => Some(m.name_input.clone()),
                     (Overlay::EditChannel(m), "name") => Some(m.name_input.clone()),
                     (Overlay::EditChannel(m), "topic") => m.topic_input.clone(),
@@ -274,6 +275,7 @@ impl ClientView {
             }
             "modal_submit" => {
                 match self.overlay {
+                    Overlay::CreateGuild(_) => self.submit_create_guild(cx),
                     Overlay::CreateChannel(_) => self.submit_create_channel(window, cx),
                     Overlay::EditChannel(_) => self.submit_edit_channel(cx),
                     _ => return json!({"ok": false, "error": "no submittable modal open"}),
@@ -733,6 +735,11 @@ fn overlay_info(overlay: &Overlay, cx: &Context<ClientView>) -> Value {
             "loading": m.loading,
             "error": m.error,
         }),
+        Overlay::CreateGuild(m) => json!({
+            "submitting": m.submitting_seq.is_some(),
+            "error": m.error,
+            "name": m.name_input.read(cx).value().to_string(),
+        }),
         Overlay::JoinGuild(m) => json!({
             "loading": m.loading,
             "error": m.error,
@@ -781,6 +788,8 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::Profile(_) => "Profile",
         O::Settings(_) => "Settings",
         O::AccountSwitcher(_) => "AccountSwitcher",
+        O::AddGuild(_) => "AddGuild",
+        O::CreateGuild(_) => "CreateGuild",
         O::JoinGuild(_) => "JoinGuild",
         O::LeaveGuild(_) => "LeaveGuild",
         O::CreateGroupDm(_) => "CreateGroupDm",

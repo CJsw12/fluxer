@@ -368,7 +368,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.set_rail_hover(RailHoverTarget::Join, *hovered, cx);
             }))
-            .on_click(cx.listener(|this, _, window, cx| this.open_join_guild(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.open_add_guild(window, cx)))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, ev: &gpui_kit::MouseDownEvent, _, cx| {

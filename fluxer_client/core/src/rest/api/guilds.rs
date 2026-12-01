@@ -16,6 +16,8 @@ use crate::rest::client::{Auth, RestClient};
 use crate::rest::error::RestError;
 use crate::state::{User, parse_timestamp_ms};
 
+/// `GuildCreateRequest.name` max length (`GuildCreateShared.tsx` `maxLength: 100`).
+pub const MAX_GUILD_NAME_UTF16: usize = 100;
 /// `AUDIT_LOG_REASON_MAX_LENGTH` (`ChannelValidators.ts:118`).
 pub const MAX_AUDIT_LOG_REASON_UTF16: usize = 512;
 /// `GuildMemberUpdateRequest.nick` max length (`GuildRequestSchemas.ts:135`).
@@ -248,6 +250,22 @@ pub fn validate_member_patch(patch: &GuildMemberPatch) -> Result<(), RestError> 
     Ok(())
 }
 
+/// Request body for `POST /guilds` (`GuildCommands.ts`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CreateGuildRequest {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+pub fn validate_create_guild_request(req: &CreateGuildRequest) -> Result<(), RestError> {
+    let trimmed = req.name.trim();
+    if trimmed.is_empty() || trimmed.encode_utf16().count() > MAX_GUILD_NAME_UTF16 {
+        return Err(RestError::InvalidArgument("name"));
+    }
+    Ok(())
+}
+
 /// `GET /guilds/{g}/members` query (`GuildMemberListQuery`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MemberQuery {
@@ -258,6 +276,17 @@ pub struct MemberQuery {
 }
 
 impl RestClient {
+    /// `POST /guilds` → newly created guild JSON (`GuildResponse`).
+    pub async fn create_guild(&self, req: &CreateGuildRequest) -> Result<Value, RestError> {
+        validate_create_guild_request(req)?;
+        let body = CreateGuildRequest {
+            name: req.name.trim().to_owned(),
+            icon: req.icon.clone(),
+        };
+        let body = serde_json::to_value(&body).map_err(|e| RestError::Decode(e.to_string()))?;
+        self.request(Method::POST, "/guilds", &[], Some(&body), Auth::Required).await
+    }
+
     /// `GET /guilds/{g}/members` → `GuildMemberResponse[]`, paged with an `after` user ID cursor.
     pub async fn list_guild_members(&self, guild_id: &str, query: &MemberQuery) -> Result<Value, RestError> {
         check_snowflake(guild_id, "guild_id")?;

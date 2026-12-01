@@ -782,6 +782,8 @@ impl ClientView {
                 | Overlay::EmojiPicker(_)
                 | Overlay::ChannelPopout(_)
                 | Overlay::AccountSwitcher(_)
+                | Overlay::AddGuild(_)
+                | Overlay::CreateGuild(_)
                 | Overlay::JoinGuild(_)
                 | Overlay::LeaveGuild(_)
                 | Overlay::CreateGroupDm(_)

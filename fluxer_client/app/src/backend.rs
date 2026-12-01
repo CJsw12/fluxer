@@ -67,6 +67,8 @@ pub enum UiEvent {
     InvitePreviewLoaded { code: String, result: Result<InvitePreview, String> },
     /// `POST /invites/{code}` accept finished; `Ok(AcceptedInvite)`.
     InviteAccepted { code: String, result: Result<AcceptedInvite, String> },
+    /// `POST /guilds` community creation finished; `Ok(CreatedGuild)`.
+    GuildCreated { seq: u64, result: Result<CreatedGuild, String> },
     /// `DELETE /users/@me/guilds/{id}` finished.
     GuildLeft { guild_id: Snowflake, error: Option<String> },
     /// `POST /search/messages` finished for client request `seq`.
@@ -210,7 +212,7 @@ pub use group_dm::GroupDmCall;
 pub use moderation::ModerationCall;
 #[cfg(test)]
 pub use social::SocialCall;
-pub use social::{AcceptedInvite, CreatedInvite, InvitePreview, extract_invite_code};
+pub use social::{AcceptedInvite, CreatedGuild, CreatedInvite, InvitePreview, extract_invite_code};
 
 /// A logged-in session. Cloning shares the same connection and state.
 #[derive(Clone)]

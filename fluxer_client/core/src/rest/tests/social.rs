@@ -1005,3 +1005,50 @@ async fn member_role_assignment_uses_put_and_delete_and_rejects_everyone() {
         ]
     );
 }
+
+#[tokio::test]
+async fn create_guild_serializes_name_and_optional_icon_and_validates_bounds() {
+    use crate::rest::{CreateGuildRequest, MAX_GUILD_NAME_UTF16};
+
+    let fixture = Fixture::start(|req, _| match (req.method.as_str(), req.target.as_str()) {
+        ("POST", "/api/v1/guilds") => Resp::json(201, json!({
+            "id": "9001",
+            "name": "My Community",
+            "system_channel_id": "9002"
+        })),
+        _ => Resp::empty(404),
+    })
+    .await;
+    let client = authed(&fixture).await;
+
+    let res = client
+        .create_guild(&CreateGuildRequest { name: "  My Community  ".into(), icon: None })
+        .await
+        .unwrap();
+    assert_eq!(res["id"], "9001");
+
+    let with_icon = client
+        .create_guild(&CreateGuildRequest {
+            name: "With Icon".into(),
+            icon: Some("data:image/png;base64,AA==".into()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(with_icon["system_channel_id"], "9002");
+
+    assert!(matches!(
+        client.create_guild(&CreateGuildRequest { name: "   ".into(), icon: None }).await,
+        Err(RestError::InvalidArgument("name"))
+    ));
+    assert!(matches!(
+        client
+            .create_guild(&CreateGuildRequest { name: "a".repeat(MAX_GUILD_NAME_UTF16 + 1), icon: None })
+            .await,
+        Err(RestError::InvalidArgument("name"))
+    ));
+
+    let reqs = fixture.requests();
+    assert_eq!(lines(&fixture), vec![l("POST", "/api/v1/guilds".into()), l("POST", "/api/v1/guilds".into())]);
+    assert_eq!(reqs[0].json(), json!({ "name": "My Community" }));
+    assert_eq!(reqs[1].json(), json!({ "name": "With Icon", "icon": "data:image/png;base64,AA==" }));
+}

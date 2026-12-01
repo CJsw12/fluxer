@@ -22,7 +22,7 @@ use crate::ui::emoji_picker::EmojiPicker;
 use crate::ui::explore::DiscoveryPreviewModal;
 use crate::ui::forward_modal::ForwardMessageModal;
 use crate::ui::group_dm::{CreateGroupDmModal, LeaveGroupDmModal};
-use crate::ui::guild_modal::{JoinGuildModal, LeaveGuildModal};
+use crate::ui::guild_modal::{AddGuildModal, CreateGuildModal, JoinGuildModal, LeaveGuildModal};
 use crate::ui::guild_settings_modals::{
     DeleteMyGuildMessagesModal, GuildNotificationsModal, GuildPrivacyModal, GuildProfileModal,
     PurgePersonalNotesModal,
@@ -47,6 +47,8 @@ pub enum Overlay {
     Profile(ProfilePopout),
     Settings(SettingsModal),
     AccountSwitcher(AccountSwitcherModal),
+    AddGuild(AddGuildModal),
+    CreateGuild(CreateGuildModal),
     JoinGuild(JoinGuildModal),
     LeaveGuild(LeaveGuildModal),
     CreateGroupDm(CreateGroupDmModal),

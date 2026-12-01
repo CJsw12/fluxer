@@ -113,6 +113,8 @@ impl ClientView {
             Overlay::Profile(pop) => Some(ui::profile_popout::render(pop, theme, cx)),
             Overlay::Settings(modal) => Some(ui::settings::render(self, modal, theme, cx)),
             Overlay::AccountSwitcher(modal) => Some(ui::account_switcher::render(self, modal, theme, cx)),
+            Overlay::AddGuild(modal) => Some(ui::guild_modal::render_add(modal, theme, cx)),
+            Overlay::CreateGuild(modal) => Some(ui::guild_modal::render_create(modal, theme, cx)),
             Overlay::JoinGuild(modal) => Some(ui::guild_modal::render_join(modal, theme, cx)),
             Overlay::LeaveGuild(modal) => Some(ui::guild_modal::render_leave(modal, theme, cx)),
             Overlay::CreateGroupDm(modal) => {

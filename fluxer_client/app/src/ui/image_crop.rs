@@ -47,6 +47,7 @@ pub enum CropShape {
 pub enum CropTarget {
     CreateGuildIcon,
     UserAvatar,
+    RoleIcon,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,6 +83,20 @@ impl CropConfig {
             min_width: 256,
             min_height: 256,
             max_bytes: MAX_ASSET_BYTES,
+        }
+    }
+
+    /// Official `role_icon` policy (`AssetFormatPolicy.ts`: 32..=1024 px, 256 KiB).
+    /// Caps output at 256×256 so cropped PNGs stay well under the 256 KiB ceiling.
+    pub const fn role_icon() -> Self {
+        Self {
+            shape: CropShape::Rect,
+            aspect_ratio: 1.0,
+            max_width: 256,
+            max_height: 256,
+            min_width: 32,
+            min_height: 32,
+            max_bytes: 256 * 1024,
         }
     }
 }
@@ -240,6 +255,16 @@ fn looks_like_gif(bytes: &[u8], filename: Option<&str>) -> bool {
     bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
 }
 
+fn format_max_bytes(max_bytes: usize) -> String {
+    if max_bytes < 1024 * 1024 {
+        let kb = (max_bytes as f64 / 1024.0).round() as u64;
+        format!("{kb} KB")
+    } else {
+        let mb = (max_bytes as f64 / (1024.0 * 1024.0)).round() as u64;
+        format!("{mb} MB")
+    }
+}
+
 /// Validates file size and format (rejecting >max_bytes, SVG, GIF/animated) and decodes static image bytes.
 pub fn validate_and_decode_image(
     bytes: &[u8],
@@ -250,8 +275,8 @@ pub fn validate_and_decode_image(
         return Err(l10n::tr("Invalid image. Try another file."));
     }
     if bytes.len() > max_bytes {
-        let max_mb = (max_bytes as f64 / (1024.0 * 1024.0)).round() as u64;
-        return Err(format!("Image file is too large. Please choose a file smaller than {max_mb} MB."));
+        let limit = format_max_bytes(max_bytes);
+        return Err(format!("Image file is too large. Please choose a file smaller than {limit}."));
     }
     if looks_like_svg(bytes, filename) {
         return Err(l10n::tr("SVG images are not supported."));
@@ -299,9 +324,9 @@ pub fn crop_to_png_data_url(
     let (width, height) = output.dimensions();
     let png_bytes = encode_png(&output)?;
     if png_bytes.len() > config.max_bytes {
-        let max_mb = (config.max_bytes as f64 / (1024.0 * 1024.0)).round() as u64;
+        let limit = format_max_bytes(config.max_bytes);
         return Err(format!(
-            "Cropped image is too large. Choose a smaller area or a smaller file (max {max_mb} MB)."
+            "Cropped image is too large. Choose a smaller area or a smaller file (max {limit})."
         ));
     }
     let data_url = png_to_data_url(&png_bytes);
@@ -319,9 +344,9 @@ pub fn skip_crop_to_png_data_url(source: &DynamicImage, config: &CropConfig) -> 
     let (width, height) = output.dimensions();
     let png_bytes = encode_png(&output)?;
     if png_bytes.len() > config.max_bytes {
-        let max_mb = (config.max_bytes as f64 / (1024.0 * 1024.0)).round() as u64;
+        let limit = format_max_bytes(config.max_bytes);
         return Err(format!(
-            "Cropped image is too large. Choose a smaller area or a smaller file (max {max_mb} MB)."
+            "Cropped image is too large. Choose a smaller area or a smaller file (max {limit})."
         ));
     }
     let data_url = png_to_data_url(&png_bytes);
@@ -340,12 +365,15 @@ impl ClientView {
         let config = match target {
             CropTarget::CreateGuildIcon => CropConfig::guild_icon(),
             CropTarget::UserAvatar => CropConfig::avatar(),
+            CropTarget::RoleIcon => CropConfig::role_icon(),
         };
         let data_flx = match target {
             CropTarget::CreateGuildIcon => "guild.add-guild-modal.handle-icon-upload.asset-crop-modal",
             CropTarget::UserAvatar => "user.my-profile-tab.avatar-uploader.asset-crop-modal",
+            CropTarget::RoleIcon => "guild.guild-tabs.guild-roles-tab.role-icon-field.handle-file.asset-crop-modal",
         };
-        let decoded = load_image_from_path(path, config.max_bytes)?;
+        let source_limit = config.max_bytes.max(MAX_ASSET_BYTES);
+        let decoded = load_image_from_path(path, source_limit)?;
         let focus = cx.focus_handle();
         let crop_modal = ImageCropModal {
             target,
@@ -427,6 +455,11 @@ impl ClientView {
                     CropTarget::UserAvatar => {
                         self.apply_cropped_user_avatar(asset.data_url, cx);
                     }
+                    CropTarget::RoleIcon => {
+                        if let Overlay::Access(modal) = &mut self.overlay {
+                            modal.apply_cropped_role_icon(asset.data_url, asset.preview);
+                        }
+                    }
                 }
                 if let Overlay::CreateGuild(m) = &self.overlay {
                     let focus = m.name_input.read(cx).focus_handle(cx);
@@ -469,6 +502,14 @@ pub fn render(modal: &ImageCropModal, theme: &Theme, cx: &mut Context<ClientView
                 modal.config.min_width, modal.config.min_height
             ),
             l10n::tr("Save avatar"),
+        ),
+        CropTarget::RoleIcon => (
+            l10n::tr("Crop role icon"),
+            format!(
+                "Drag to reposition your role icon and use the scroll wheel or pinch to zoom. The recommended minimum size is {}×{} pixels.",
+                modal.config.min_width, modal.config.min_height
+            ),
+            l10n::tr("Save icon"),
         ),
     };
 

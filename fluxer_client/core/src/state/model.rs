@@ -92,6 +92,10 @@ pub struct Role {
     pub hoist: bool,
     #[serde(default, deserialize_with = "null_default")]
     pub mentionable: bool,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub unicode_emoji: Option<String>,
 }
 
 /// Channel permission overwrite. `kind` 0 = role, 1 = member.

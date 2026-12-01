@@ -447,7 +447,11 @@ impl ClientView {
                     }
                 }
                 UiEvent::GuildMembersSearched { seq, guild_id, result } => {
-                    self.finish_member_search(seq, guild_id, result, cx);
+                    if matches!(self.overlay, Overlay::Access(_)) {
+                        self.finish_access_member_search(seq, guild_id, result, cx);
+                    } else {
+                        self.finish_member_search(seq, guild_id, result, cx);
+                    }
                 }
                 UiEvent::GuildBansLoaded { seq, guild_id, result } => {
                     let Overlay::GuildBans(modal) = &mut self.overlay else {

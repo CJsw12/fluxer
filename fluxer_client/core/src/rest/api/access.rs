@@ -38,9 +38,32 @@ impl RestClient {
     }
 
     pub async fn create_guild_role(&self, guild: Snowflake, name: &str) -> Result<Role, RestError> {
+        self.create_guild_role_with_options(guild, name, None, None, None).await
+    }
+
+    pub async fn create_guild_role_with_options(
+        &self,
+        guild: Snowflake,
+        name: &str,
+        color: Option<u32>,
+        permissions: Option<u64>,
+        icon_source_role_id: Option<Snowflake>,
+    ) -> Result<Role, RestError> {
         validate_role_name(name)?;
+        if color.is_some_and(|c| c > 0xFF_FF_FF) {
+            return Err(RestError::InvalidArgument("color"));
+        }
         let path = format!("/guilds/{guild}/roles");
-        let body = json!({ "name": name.trim() });
+        let mut body = json!({ "name": name.trim() });
+        if let Some(color) = color {
+            body["color"] = json!(color);
+        }
+        if let Some(permissions) = permissions {
+            body["permissions"] = json!(permissions.to_string());
+        }
+        if let Some(source_id) = icon_source_role_id {
+            body["icon_source_role_id"] = json!(source_id);
+        }
         let response = self
             .request(Method::POST, &path, &[], Some(&body), Auth::Required)
             .await?;
@@ -53,11 +76,25 @@ impl RestClient {
         role: Snowflake,
         patch: &RolePatch,
     ) -> Result<Role, RestError> {
+        self.update_guild_role_with_icon(guild, role, patch, None, None).await
+    }
+
+    pub async fn update_guild_role_with_icon(
+        &self,
+        guild: Snowflake,
+        role: Snowflake,
+        patch: &RolePatch,
+        icon: Option<Option<&str>>,
+        unicode_emoji: Option<Option<&str>>,
+    ) -> Result<Role, RestError> {
         if let Some(name) = &patch.name {
             validate_role_name(name)?;
         }
         if patch.color.is_some_and(|color| color > 0xFF_FF_FF) {
             return Err(RestError::InvalidArgument("color"));
+        }
+        if icon.is_some_and(|v| v.is_some()) && unicode_emoji.is_some_and(|v| v.is_some()) {
+            return Err(RestError::InvalidArgument("icon"));
         }
         let mut body = serde_json::to_value(patch).map_err(|error| RestError::Decode(error.to_string()))?;
         if let Some(name) = &patch.name {
@@ -65,6 +102,18 @@ impl RestClient {
         }
         if let Some(permissions) = patch.permissions {
             body["permissions"] = json!(permissions.to_string());
+        }
+        if let Some(icon) = icon {
+            body["icon"] = match icon {
+                Some(data_url) => json!(data_url),
+                None => Value::Null,
+            };
+        }
+        if let Some(unicode_emoji) = unicode_emoji {
+            body["unicode_emoji"] = match unicode_emoji {
+                Some(emoji) => json!(emoji),
+                None => Value::Null,
+            };
         }
         let path = format!("/guilds/{guild}/roles/{role}");
         let response = self

@@ -508,6 +508,8 @@ mod tests {
             permissions: 0,
             hoist: false,
             mentionable: false,
+            icon: None,
+            unicode_emoji: None,
         }
     }
 

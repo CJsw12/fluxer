@@ -184,6 +184,8 @@ fn guild(owner: Option<u64>, roles: &[(u64, u64)]) -> Guild {
                         permissions,
                         hoist: false,
                         mentionable: false,
+                        icon: None,
+                        unicode_emoji: None,
                     },
                 )
             })

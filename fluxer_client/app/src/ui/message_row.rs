@@ -1423,6 +1423,10 @@ pub fn render(
             },
         ));
     }
+    if let Some(chip) = &row.thread_chip {
+        has_accessories = true;
+        accessories = accessories.child(render_thread_chip(chip, theme, view));
+    }
     let accessories_el = has_accessories.then(|| {
         div()
             .w_full()
@@ -1656,6 +1660,75 @@ pub enum RowBar {
     Actions,
     /// The quick reactions opened by the action bar's React.
     QuickReactions,
+}
+
+/// Clickable thread chip rendered below a message's reactions (`MessageThreadChip.tsx`).
+#[inline(never)]
+fn render_thread_chip(
+    chip: &crate::view_model::ThreadChipSummary,
+    theme: &Theme,
+    view: &WeakEntity<ClientView>,
+) -> AnyElement {
+    let thread_id = chip.thread_id;
+    let view_click = view.clone();
+    let count_label: SharedString = if chip.message_count == 1 {
+        l10n::tr("1 message").into()
+    } else {
+        l10n::tr_args("{count} messages", &[("count", &chip.message_count.to_string())]).into()
+    };
+    div()
+        .id(("message-thread-chip", thread_id.0))
+        .debug_selector(move || format!("message-thread-chip-{}", thread_id.0))
+        .max_w(px(480.))
+        .mt(px(4.))
+        .px(px(12.))
+        .py(px(8.))
+        .rounded(px(8.))
+        .bg(theme.background_secondary)
+        .hover(|s| s.bg(theme.hover_bg))
+        .cursor_pointer()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .flx("threads.message-thread-chip.chip")
+        .on_click(move |_, window, cx| {
+            let _ = view_click.update(cx, |v, cx| v.open_thread_panel(thread_id, window, cx));
+        })
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .child(Icon::new(AppIcon::Chats).size(px(14.)).text_color(theme.brand))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(chip.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.brand)
+                        .child(count_label),
+                )
+                .child(Icon::new(AppIcon::CaretRight).size(px(12.)).text_color(theme.muted_foreground)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .text_color(theme.muted_foreground)
+                .child(chip.preview.clone()),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

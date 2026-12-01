@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::{id_field, is_newer, parse};
 use crate::state::client::{ClientState, StateChange};
 use crate::state::ids::Snowflake;
-use crate::state::model::{Channel, ChannelKind, User, overlay};
+use crate::state::model::{Channel, ChannelKind, ThreadMember, User, overlay};
 
 impl ClientState {
     pub(in crate::state) fn apply_channel_create(&mut self, d: &Value, out: &mut Vec<StateChange>) {
@@ -151,5 +151,69 @@ impl ClientState {
             channel.last_message_id = Some(last);
             out.push(StateChange::ReadStateChanged { channel_id });
         }
+    }
+
+    /// `THREAD_LIST_SYNC`: upserts active threads and attaches current user's thread member entries.
+    pub(in crate::state) fn apply_thread_list_sync(&mut self, d: &Value, out: &mut Vec<StateChange>) {
+        let Some(guild_id) = id_field(d, "guild_id") else { return };
+        if !self.guilds.contains_key(&guild_id) {
+            return;
+        }
+        for raw in d.get("threads").and_then(Value::as_array).into_iter().flatten() {
+            let Some(mut channel) = parse::<Channel>(raw, "THREAD_LIST_SYNC.thread") else { continue };
+            if channel.guild_id.is_none() {
+                channel.guild_id = Some(guild_id);
+            }
+            let channel_id = channel.id;
+            self.channels.insert(channel_id, channel);
+            out.push(StateChange::ChannelUpserted { channel_id, guild_id: Some(guild_id) });
+        }
+        for raw in d.get("members").and_then(Value::as_array).into_iter().flatten() {
+            let Some(member) = parse::<ThreadMember>(raw, "THREAD_LIST_SYNC.member") else { continue };
+            let Some(thread_id) = member.id else { continue };
+            if let Some(ch) = self.channels.get_mut(&thread_id) {
+                ch.member = Some(member);
+                out.push(StateChange::ChannelUpserted { channel_id: thread_id, guild_id: ch.guild_id });
+            }
+        }
+    }
+
+    /// `THREAD_MEMBER_UPDATE`: updates current user's membership/mute settings on a thread.
+    pub(in crate::state) fn apply_thread_member_update(&mut self, d: &Value, out: &mut Vec<StateChange>) {
+        let Some(member) = parse::<ThreadMember>(d, "THREAD_MEMBER_UPDATE") else { return };
+        let Some(thread_id) = member.id else { return };
+        let me = self.current_user_id();
+        if member.user_id.is_some() && me.is_some() && member.user_id != me {
+            return;
+        }
+        if let Some(ch) = self.channels.get_mut(&thread_id) {
+            ch.member = Some(member);
+            out.push(StateChange::ChannelUpserted { channel_id: thread_id, guild_id: ch.guild_id });
+        }
+    }
+
+    /// `THREAD_MEMBERS_UPDATE`: updates thread member_count and current user's membership.
+    pub(in crate::state) fn apply_thread_members_update(&mut self, d: &Value, out: &mut Vec<StateChange>) {
+        let Some(thread_id) = id_field(d, "id") else { return };
+        let me = self.current_user_id();
+        let Some(ch) = self.channels.get_mut(&thread_id) else { return };
+        if let Some(count) = d.get("member_count").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()) {
+            ch.member_count = Some(count);
+        }
+        if let Some(me_id) = me {
+            for raw in d.get("added_members").and_then(Value::as_array).into_iter().flatten() {
+                if let Some(member) = parse::<ThreadMember>(raw, "THREAD_MEMBERS_UPDATE.added")
+                    && member.user_id == Some(me_id)
+                {
+                    ch.member = Some(member);
+                }
+            }
+            for raw in d.get("removed_member_ids").and_then(Value::as_array).into_iter().flatten() {
+                if raw.as_str().and_then(Snowflake::parse) == Some(me_id) {
+                    ch.member = None;
+                }
+            }
+        }
+        out.push(StateChange::ChannelUpserted { channel_id: thread_id, guild_id: ch.guild_id });
     }
 }

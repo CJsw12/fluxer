@@ -617,7 +617,10 @@ fn create_thread_modal_validates_submits_and_selects_new_thread(cx: &mut TestApp
         v.handle_events(vec![UiEvent::ThreadCreated { seq, result: Ok(thread_id) }], cx);
     });
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None) && v.selected_channel == Some(thread_id)));
+    assert!(view.read_with(cx, |v, _| {
+        matches!(v.overlay, Overlay::None)
+            && v.thread_panel.as_ref().map(|p| p.thread_id) == Some(thread_id)
+    }));
     drop(rt);
 }
 

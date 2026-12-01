@@ -57,11 +57,26 @@ pub enum SearchScopeChoice {
 pub struct ParsedQuery {
     pub content: Option<String>,
     pub has: Vec<MessageContentType>,
+    pub exclude_has: Vec<MessageContentType>,
     pub pinned: Option<bool>,
     /// `from:name[,name]` raw user names (resolved against the guild member cache).
     pub from: Vec<String>,
+    /// `-from:name[,name]` excluded authors.
+    pub exclude_from: Vec<String>,
     /// `in:name[,name]` raw channel names (`#` optional, resolved against the guild channels).
     pub in_channels: Vec<String>,
+    /// `-in:name[,name]` excluded channels.
+    pub exclude_in_channels: Vec<String>,
+    /// `mentions:name[,name]` mentioned users.
+    pub mentions: Vec<String>,
+    /// `-mentions:name[,name]` excluded mentions.
+    pub exclude_mentions: Vec<String>,
+    /// `mentions:everyone` or `mentions:here`.
+    pub mention_everyone: Option<bool>,
+    /// Lower bound snowflake (`after:`, `during:`, `on:`, `afterid:`).
+    pub min_id: Option<String>,
+    /// Upper bound snowflake (`before:`, `during:`, `on:`, `beforeid:`).
+    pub max_id: Option<String>,
 }
 
 fn parse_has_kind(token: &str) -> Option<MessageContentType> {
@@ -84,9 +99,17 @@ fn parse_has_kind(token: &str) -> Option<MessageContentType> {
 pub fn parse_search_query(raw: &str) -> ParsedQuery {
     let mut terms = Vec::new();
     let mut has = Vec::new();
+    let mut exclude_has = Vec::new();
     let mut pinned = None;
     let mut from = Vec::new();
+    let mut exclude_from = Vec::new();
     let mut in_channels = Vec::new();
+    let mut exclude_in_channels = Vec::new();
+    let mut mentions = Vec::new();
+    let mut exclude_mentions = Vec::new();
+    let mut mention_everyone = None;
+    let mut min_id = None;
+    let mut max_id = None;
     for token in raw.split_whitespace() {
         let lower = token.to_ascii_lowercase();
         let value_of = |prefix: &str| {
@@ -102,8 +125,30 @@ pub fn parse_search_query(raw: &str) -> ParsedQuery {
             from.extend(names);
             continue;
         }
+        if let Some(names) = value_of("-from:") {
+            exclude_from.extend(names);
+            continue;
+        }
         if let Some(names) = value_of("in:") {
             in_channels.extend(names);
+            continue;
+        }
+        if let Some(names) = value_of("-in:") {
+            exclude_in_channels.extend(names);
+            continue;
+        }
+        if let Some(names) = value_of("mentions:") {
+            for n in names {
+                if n == "everyone" || n == "here" {
+                    mention_everyone = Some(true);
+                } else {
+                    mentions.push(n);
+                }
+            }
+            continue;
+        }
+        if let Some(names) = value_of("-mentions:") {
+            exclude_mentions.extend(names);
             continue;
         }
         if let Some(kind_str) = lower.strip_prefix("has:")
@@ -112,6 +157,47 @@ pub fn parse_search_query(raw: &str) -> ParsedQuery {
             if !has.contains(&kind) && has.len() < MAX_HAS_TOKENS {
                 has.push(kind);
             }
+            continue;
+        }
+        if let Some(kind_str) = lower.strip_prefix("-has:")
+            && let Some(kind) = parse_has_kind(kind_str)
+        {
+            if !exclude_has.contains(&kind) && exclude_has.len() < MAX_HAS_TOKENS {
+                exclude_has.push(kind);
+            }
+            continue;
+        }
+        if let Some(date) = lower.strip_prefix("before:")
+            && let Some((start, _)) = fluxer_client_core::rest::date_to_snowflake_range(date)
+        {
+            max_id = Some(start);
+            continue;
+        }
+        if let Some(date) = lower.strip_prefix("after:")
+            && let Some((_, end)) = fluxer_client_core::rest::date_to_snowflake_range(date)
+        {
+            min_id = Some(end);
+            continue;
+        }
+        if let Some(date) = lower.strip_prefix("during:").or_else(|| lower.strip_prefix("on:"))
+            && let Some((start, end)) = fluxer_client_core::rest::date_to_snowflake_range(date)
+        {
+            min_id = Some(start);
+            max_id = Some(end);
+            continue;
+        }
+        if let Some(id) = lower.strip_prefix("beforeid:")
+            && !id.is_empty()
+            && id.bytes().all(|b| b.is_ascii_digit())
+        {
+            max_id = Some(id.to_owned());
+            continue;
+        }
+        if let Some(id) = lower.strip_prefix("afterid:")
+            && !id.is_empty()
+            && id.bytes().all(|b| b.is_ascii_digit())
+        {
+            min_id = Some(id.to_owned());
             continue;
         }
         match lower.as_str() {
@@ -125,7 +211,21 @@ pub fn parse_search_query(raw: &str) -> ParsedQuery {
         }
     }
     let content = (!terms.is_empty()).then(|| terms.join(" "));
-    ParsedQuery { content, has, pinned, from, in_channels }
+    ParsedQuery {
+        content,
+        has,
+        exclude_has,
+        pinned,
+        from,
+        exclude_from,
+        in_channels,
+        exclude_in_channels,
+        mentions,
+        exclude_mentions,
+        mention_everyone,
+        min_id,
+        max_id,
+    }
 }
 
 /// `tryResolveUser` / `tryResolveChannel`: names that match nothing are dropped like the official parser does.
@@ -211,6 +311,7 @@ pub struct SearchPanelState {
     pub last_request: Option<MessageSearchRequest>,
     pub request_seq: u64,
     pub has_searched: bool,
+    pub show_autocomplete: bool,
     pub scroll: ScrollHandle,
     pub _subscription: Subscription,
 }
@@ -418,10 +519,16 @@ impl ClientView {
                         return;
                     }
                     this.search_submit(cx);
+                } else if matches!(ev, InputEvent::Change) {
+                    if let Some(panel) = &mut this.search {
+                        panel.show_autocomplete = true;
+                        cx.notify();
+                    }
                 }
             });
         let focus = input.read(cx).focus_handle(cx);
         let request_seq = self.search_seq;
+        self.thread_panel = None;
         self.search = Some(SearchPanelState {
             input,
             scope: default_scope,
@@ -438,6 +545,7 @@ impl ClientView {
             last_request: None,
             request_seq,
             has_searched: false,
+            show_autocomplete: true,
             scroll: ScrollHandle::new(),
             _subscription: subscription,
         });
@@ -500,9 +608,17 @@ impl ClientView {
         let parsed = parse_search_query(&raw);
         if parsed.content.is_none()
             && parsed.has.is_empty()
+            && parsed.exclude_has.is_empty()
             && parsed.pinned.is_none()
             && parsed.from.is_empty()
+            && parsed.exclude_from.is_empty()
             && parsed.in_channels.is_empty()
+            && parsed.exclude_in_channels.is_empty()
+            && parsed.mentions.is_empty()
+            && parsed.exclude_mentions.is_empty()
+            && parsed.mention_everyone.is_none()
+            && parsed.min_id.is_none()
+            && parsed.max_id.is_none()
         {
             let seq = self.next_search_seq();
             if let Some(panel) = &mut self.search {
@@ -543,9 +659,21 @@ impl ClientView {
             }
             SearchScopeChoice::All => (MessageSearchScope::All, None),
         };
-        let (author_ids, filter_channels) = {
+        let (
+            author_ids,
+            filter_channels,
+            exclude_author_ids,
+            exclude_channels,
+            mention_ids,
+            exclude_mention_ids,
+        ) = {
             let state = self.backend.state();
-            resolve_search_names(&state, context_guild_id, &parsed.from, &parsed.in_channels)
+            let (a, c) = resolve_search_names(&state, context_guild_id, &parsed.from, &parsed.in_channels);
+            let (ea, ec) =
+                resolve_search_names(&state, context_guild_id, &parsed.exclude_from, &parsed.exclude_in_channels);
+            let (m, _) = resolve_search_names(&state, context_guild_id, &parsed.mentions, &[]);
+            let (em, _) = resolve_search_names(&state, context_guild_id, &parsed.exclude_mentions, &[]);
+            (a, c, ea, ec, m, em)
         };
         let channel_id = if filter_channels.is_empty() { channel_id } else { Some(filter_channels) };
         let request = MessageSearchRequest {
@@ -554,10 +682,18 @@ impl ClientView {
             cursor: None,
             content: parsed.content,
             channel_id,
+            exclude_channel_id: (!exclude_channels.is_empty()).then_some(exclude_channels),
             channel_ids: None,
             author_id: (!author_ids.is_empty()).then_some(author_ids),
+            exclude_author_id: (!exclude_author_ids.is_empty()).then_some(exclude_author_ids),
+            mentions: (!mention_ids.is_empty()).then_some(mention_ids),
+            exclude_mentions: (!exclude_mention_ids.is_empty()).then_some(exclude_mention_ids),
+            mention_everyone: parsed.mention_everyone,
+            min_id: parsed.min_id,
+            max_id: parsed.max_id,
             pinned: parsed.pinned,
             has: (!parsed.has.is_empty()).then_some(parsed.has),
+            exclude_has: (!parsed.exclude_has.is_empty()).then_some(parsed.exclude_has),
             sort_by: Some(sort_by),
             sort_order: Some(MessageSearchSortOrder::Desc),
             include_nsfw: None,
@@ -573,6 +709,7 @@ impl ClientView {
             panel.has_more = false;
             panel.error = None;
             panel.has_searched = true;
+            panel.show_autocomplete = false;
             panel.hits.clear();
             panel.total = 0;
             panel.page = 1;
@@ -1079,6 +1216,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &Window, cx: &mut Contex
                                 .on_click(cx.listener(|v, _, _, cx| v.search_submit(cx))),
                         ),
                 )
+                .children(crate::ui::search_autocomplete::render(view, panel, theme, cx))
                 .child(div().flex().flex_col().gap_1().child(scope_row).child(sort_row)),
         )
         .child(body)

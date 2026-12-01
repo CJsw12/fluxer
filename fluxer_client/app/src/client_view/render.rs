@@ -212,6 +212,7 @@ impl ClientView {
             Overlay::ScreenSharePicker(modal) => Some(ui::screen_share_modal::render(self, modal, theme, window, cx)),
             Overlay::ImageCrop(modal) => Some(ui::image_crop::render(modal, theme, cx)),
             Overlay::ReactionsModal(modal) => Some(ui::reactions_modal::render(self, modal, theme, cx)),
+            Overlay::ReportMessage(modal) => Some(ui::report_modal::render(self, modal, theme, cx)),
             Overlay::None => None,
         }
     }

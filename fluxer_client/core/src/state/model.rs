@@ -412,6 +412,52 @@ pub struct Channel {
     /// Pinned RTC region id, `None` = automatic (`GUILD_VOICE` only).
     #[serde(default)]
     pub rtc_region: Option<String>,
+    /// Approximate message count in a thread channel (`ChannelSchemas.ts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_count: Option<u32>,
+    /// Approximate member count in a thread channel (`ChannelSchemas.ts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_count: Option<u32>,
+    /// Thread archive/lock metadata (`ThreadMetadata`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_metadata: Option<ThreadMetadata>,
+    /// Current user's membership in this thread (`ThreadMember`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<ThreadMember>,
+}
+
+/// Thread archive/lock metadata (`ThreadMetadataSchema`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadMetadata {
+    #[serde(default, deserialize_with = "null_default")]
+    pub archived: bool,
+    #[serde(default, deserialize_with = "null_default")]
+    pub auto_archive_duration: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_timestamp: Option<String>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invitable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create_timestamp: Option<String>,
+}
+
+/// Thread membership entry (`ThreadMemberSchema`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ThreadMember {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Snowflake>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<Snowflake>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join_timestamp: Option<String>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub flags: u32,
+    #[serde(default, deserialize_with = "null_default")]
+    pub muted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mute_config: Option<serde_json::Value>,
 }
 
 /// Guild member (`GuildMemberSchemas.ts`), subset.

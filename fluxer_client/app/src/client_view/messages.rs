@@ -612,6 +612,9 @@ impl ClientView {
                 }
                 cx.notify();
             }
+            MessageAction::Report => {
+                self.open_report_modal(channel_id, message_id, window, cx);
+            }
         }
     }
 

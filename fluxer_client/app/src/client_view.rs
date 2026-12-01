@@ -325,6 +325,8 @@ pub struct ClientView {
     pub(crate) sent_files: BTreeMap<Snowflake, (Snowflake, Vec<ui::attachments::PendingAttachment>)>,
     /// Right-hand message search drawer (Ctrl+F).
     pub(crate) search: Option<ui::search_panel::SearchPanelState>,
+    /// Right-hand split thread panel (`ThreadSidePanel.tsx`).
+    pub(crate) thread_panel: Option<ui::thread_panel::ThreadPanelState>,
     /// Monotonic counter shared across open/close of the search panel so stale
     /// responses from an earlier panel never apply to a reopened panel.
     pub(crate) search_seq: u64,
@@ -736,6 +738,7 @@ impl ClientView {
             uploads: BTreeMap::new(),
             sent_files: BTreeMap::new(),
             search: None,
+            thread_panel: None,
             search_seq: 0,
             pending_jump: None,
             highlighted_message: None,
@@ -1023,6 +1026,7 @@ impl ClientView {
                 | Overlay::ScreenSharePicker(_)
                 | Overlay::ImageCrop(_)
                 | Overlay::ReactionsModal(_)
+                | Overlay::ReportMessage(_)
         );
         if matches!(self.overlay, Overlay::MediaViewer(_)) {
             self.stop_video_playback(cx);
@@ -1204,7 +1208,9 @@ impl Render for ClientView {
         }
         crate::format::set_time_24h(self.prefs.data.time_format_24h);
         let theme = Theme::current(cx);
-        let mut right_panel = if self.search.is_some() {
+        let mut right_panel = if self.thread_panel.is_some() {
+            Some(ui::thread_panel::render(self, &theme, window, cx))
+        } else if self.search.is_some() {
             Some(ui::search_panel::render(self, &theme, window, cx))
         } else if self.shows_member_list() {
             Some(ui::member_list::render(self, &theme, cx))

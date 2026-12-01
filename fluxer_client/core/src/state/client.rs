@@ -218,6 +218,9 @@ impl ClientState {
             }
             "CHANNEL_UPDATE_BULK" => self.apply_channel_update_bulk(d, out_ref),
             "CHANNEL_DELETE" | "THREAD_DELETE" => self.apply_channel_delete(d, out_ref),
+            "THREAD_LIST_SYNC" => self.apply_thread_list_sync(d, out_ref),
+            "THREAD_MEMBER_UPDATE" => self.apply_thread_member_update(d, out_ref),
+            "THREAD_MEMBERS_UPDATE" => self.apply_thread_members_update(d, out_ref),
             "CHANNEL_RECIPIENT_ADD" => self.apply_channel_recipient_add(d, out_ref),
             "CHANNEL_RECIPIENT_REMOVE" => self.apply_channel_recipient_remove(d, out_ref),
             "USER_PINNED_DMS_UPDATE" => {
@@ -321,6 +324,37 @@ impl ClientState {
             }
         }
         nodes
+    }
+
+    /// Active (non-archived) threads belonging to `parent_id`, sorted by most recent activity
+    /// (`last_message_id` desc, fallback `id` desc).
+    pub fn threads_for_parent(&self, parent_id: Snowflake) -> Vec<&Channel> {
+        let mut list: Vec<&Channel> = self
+            .channels
+            .values()
+            .filter(|c| {
+                c.kind.is_thread()
+                    && c.parent_id == Some(parent_id)
+                    && !c.thread_metadata.as_ref().is_some_and(|m| m.archived)
+                    && self.can_view_channel(c.id)
+            })
+            .collect();
+        list.sort_by(|a, b| {
+            let ka = a.last_message_id.unwrap_or(a.id);
+            let kb = b.last_message_id.unwrap_or(b.id);
+            kb.cmp(&ka).then(b.id.cmp(&a.id))
+        });
+        list
+    }
+
+    /// Thread spawned from `message_id` inside `channel_id`, if present (`ChannelThreads.getThread`).
+    pub fn thread_for_message(&self, message_id: Snowflake, channel_id: Snowflake) -> Option<&Channel> {
+        let ch = self.channels.get(&message_id)?;
+        if ch.kind.is_thread() && ch.parent_id == Some(channel_id) {
+            Some(ch)
+        } else {
+            None
+        }
     }
 
     /// Pinned private channels in server order, followed by newest activity first.

@@ -116,6 +116,19 @@ pub struct ChannelItem {
     pub dm_preview: Option<SharedString>,
     /// Voice participant cap; 0 = unlimited.
     pub user_limit: u32,
+    /// True when this row is a sidebar thread nested beneath a parent text channel.
+    pub is_thread: bool,
+    /// True when this is the last thread under its parent channel (stops the vertical spine).
+    pub is_last_thread: bool,
+}
+
+/// Thread summary shown as a clickable chip beneath a message (`MessageThreadChip.tsx`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadChipSummary {
+    pub thread_id: Snowflake,
+    pub name: SharedString,
+    pub message_count: u32,
+    pub preview: SharedString,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -314,6 +327,8 @@ pub struct MessageRow {
     pub reply: Option<ReplyLine>,
     /// Reaction pills under the body.
     pub reactions: Vec<ReactionPill>,
+    /// Thread summary chip under reactions (`MessageThreadChip.tsx`).
+    pub thread_chip: Option<ThreadChipSummary>,
     /// What the hover action bar offers for this message.
     pub actions: ActionTarget,
 }
@@ -437,8 +452,10 @@ pub fn channel_items_with_active(
             for node in state.channel_tree(guild_id) {
                 if !hide_muted {
                     items.push(channel_item(state, &node.channel, false, now_ms, media));
+                    push_sidebar_threads(state, &node.channel, now_ms, media, &mut items);
                     for child in &node.children {
                         items.push(channel_item(state, child, true, now_ms, media));
+                        push_sidebar_threads(state, child, now_ms, media, &mut items);
                     }
                     continue;
                 }
@@ -542,7 +559,58 @@ fn channel_item(
         dm_status,
         dm_preview,
         user_limit: channel.user_limit.unwrap_or(0),
+        is_thread: channel.kind.is_thread(),
+        is_last_thread: false,
     }
+}
+
+fn push_sidebar_threads(
+    state: &ClientState,
+    parent: &Channel,
+    now_ms: i64,
+    media: Option<&str>,
+    items: &mut Vec<ChannelItem>,
+) {
+    if !parent.kind.is_text_based() || parent.kind.is_thread() {
+        return;
+    }
+    let threads = state.threads_for_parent(parent.id);
+    let len = threads.len();
+    for (idx, t) in threads.into_iter().enumerate() {
+        let mut item = channel_item(state, t, true, now_ms, media);
+        item.is_thread = true;
+        item.is_last_thread = idx + 1 == len;
+        items.push(item);
+    }
+}
+
+fn thread_chip_for_message(
+    state: &ClientState,
+    message_id: Snowflake,
+    channel_id: Snowflake,
+) -> Option<ThreadChipSummary> {
+    let thread = state.thread_for_message(message_id, channel_id)?;
+    let name: SharedString = thread
+        .name
+        .clone()
+        .unwrap_or_else(|| l10n::tr("Thread").to_owned())
+        .into();
+    let cached_window = state.messages.window(thread.id);
+    let cached_count = cached_window.map_or(0, |w| w.messages.len() as u32);
+    let message_count = thread.message_count.unwrap_or(0).max(cached_count);
+    let preview: SharedString = if let Some(last) = cached_window.and_then(|w| w.messages.last()) {
+        let author = thread
+            .guild_id
+            .and_then(|g| state.members.get(&g)?.get(&last.author.id))
+            .and_then(|m| m.nick.as_deref())
+            .unwrap_or_else(|| last.author.display_name());
+        format!("{author}: {}", last.content).into()
+    } else if message_count == 0 {
+        l10n::tr("No recent messages").into()
+    } else {
+        l10n::tr_args("{count} messages", &[("count", &message_count.to_string())]).into()
+    };
+    Some(ThreadChipSummary { thread_id: thread.id, name, message_count, preview })
 }
 
 fn group_dm_status(statuses: impl IntoIterator<Item = Status>) -> Option<Status> {
@@ -916,6 +984,7 @@ impl RowContext<'_> {
             upload_percent: None,
             reply: reply_line(self.state, m, self.media),
             reactions: reaction_pills(&m.reactions, self.media),
+            thread_chip: thread_chip_for_message(self.state, m.id, m.channel_id),
             actions: ActionTarget::of(self.state, m),
         }
     }

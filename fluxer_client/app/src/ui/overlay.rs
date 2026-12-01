@@ -79,6 +79,7 @@ pub enum Overlay {
     ScreenSharePicker(ScreenSharePickerModal),
     ImageCrop(ImageCropModal),
     ReactionsModal(crate::ui::reactions_modal::ReactionsModal),
+    ReportMessage(crate::ui::report_modal::ReportMessageModal),
 }
 
 impl Overlay {
@@ -141,7 +142,7 @@ pub fn modal(
         .flex_col()
         .items_center()
         .pt(px(96.))
-        .bg(theme.modal_backdrop)
+        .bg(theme.dialog_overlay)
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
         .child(panel)
@@ -179,7 +180,7 @@ pub fn modal_sized(
         .flex_col()
         .items_center()
         .pt(px(96.))
-        .bg(theme.modal_backdrop)
+        .bg(theme.dialog_overlay)
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
         .child(panel)
@@ -216,7 +217,7 @@ pub fn modal_centered(
         .flex_col()
         .items_center()
         .justify_center()
-        .bg(theme.modal_backdrop)
+        .bg(theme.dialog_overlay)
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
         .child(panel)
@@ -257,7 +258,7 @@ pub fn modal_centered_box(
         .flex_col()
         .items_center()
         .justify_center()
-        .bg(theme.modal_backdrop)
+        .bg(theme.dialog_overlay)
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
         .child(panel)

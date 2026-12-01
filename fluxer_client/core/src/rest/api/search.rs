@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::check_snowflake;
 use crate::rest::client::{Auth, RestClient};
 use crate::rest::error::RestError;
-use crate::state::{Channel, Message};
+use crate::state::{Channel, Message, Snowflake};
 
 const MAX_CONTENT_CHARS: usize = 1024;
 const MAX_HITS_PER_PAGE: u16 = 25;
@@ -77,13 +77,29 @@ pub struct MessageSearchRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub exclude_channel_id: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author_id: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub exclude_author_id: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exclude_mentions: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mention_everyone: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub has: Option<Vec<MessageContentType>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exclude_has: Option<Vec<MessageContentType>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_by: Option<MessageSearchSortBy>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -154,16 +170,39 @@ pub fn validate_search_request(req: &MessageSearchRequest) -> Result<(), RestErr
     if let Some(ids) = &req.channel_id {
         check_snowflake_list(ids, MAX_CHANNEL_IDS, "channel_id")?;
     }
+    if let Some(ids) = &req.exclude_channel_id {
+        check_snowflake_list(ids, MAX_CHANNEL_IDS, "exclude_channel_id")?;
+    }
     if let Some(ids) = &req.channel_ids {
         check_snowflake_list(ids, MAX_CHANNEL_IDS, "channel_ids")?;
     }
     if let Some(ids) = &req.author_id {
         check_snowflake_list(ids, MAX_AUTHOR_IDS, "author_id")?;
     }
+    if let Some(ids) = &req.exclude_author_id {
+        check_snowflake_list(ids, MAX_AUTHOR_IDS, "exclude_author_id")?;
+    }
+    if let Some(ids) = &req.mentions {
+        check_snowflake_list(ids, MAX_AUTHOR_IDS, "mentions")?;
+    }
+    if let Some(ids) = &req.exclude_mentions {
+        check_snowflake_list(ids, MAX_AUTHOR_IDS, "exclude_mentions")?;
+    }
+    if let Some(id) = &req.min_id {
+        check_snowflake(id, "min_id")?;
+    }
+    if let Some(id) = &req.max_id {
+        check_snowflake(id, "max_id")?;
+    }
     if let Some(has) = &req.has
         && has.len() > MAX_HAS_FILTERS
     {
         return Err(RestError::InvalidArgument("has"));
+    }
+    if let Some(has) = &req.exclude_has
+        && has.len() > MAX_HAS_FILTERS
+    {
+        return Err(RestError::InvalidArgument("exclude_has"));
     }
     if let Some(id) = &req.context_channel_id {
         check_snowflake(id, "context_channel_id")?;
@@ -241,6 +280,75 @@ fn decode_channels(raw: Option<&Value>, label: &'static str) -> Vec<Channel> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Converts a calendar date filter (`YYYY-MM-DD`, `YYYY-MM`, or `YYYY`) into
+/// an inclusive UTC `[min_id, max_id]` snowflake string pair (`SearchQueryParser.ts:836-861`).
+pub fn date_to_snowflake_range(input: &str) -> Option<(String, String)> {
+    let trimmed = input.trim();
+    let parts: Vec<&str> = trimmed.split('-').collect();
+    let (year, month_start, day_start, month_end, day_end) = match parts.as_slice() {
+        [y] if y.len() == 4 => {
+            let y: i32 = y.parse().ok()?;
+            (y, 1u32, 1u32, 12u32, 31u32)
+        }
+        [y, m] if y.len() == 4 => {
+            let y: i32 = y.parse().ok()?;
+            let m: u32 = m.parse().ok()?;
+            if !(1..=12).contains(&m) {
+                return None;
+            }
+            (y, m, 1, m, days_in_month(y, m))
+        }
+        [y, m, d] if y.len() == 4 => {
+            let y: i32 = y.parse().ok()?;
+            let m: u32 = m.parse().ok()?;
+            let d: u32 = d.parse().ok()?;
+            if !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
+                return None;
+            }
+            (y, m, d, m, d)
+        }
+        _ => return None,
+    };
+    let start_ms = ymd_to_unix_ms(year, month_start, day_start)?;
+    let end_ms = ymd_to_unix_ms(year, month_end, day_end)?.saturating_add(86_399_999);
+    Some((
+        Snowflake::from_unix_ms(start_ms).to_string(),
+        Snowflake::from_unix_ms(end_ms).to_string(),
+    ))
+}
+
+fn is_leap_year(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if is_leap_year(year) { 29 } else { 28 },
+        _ => 30,
+    }
+}
+
+/// Howard Hinnant's civil-from-days inverse: UTC midnight in Unix ms.
+fn ymd_to_unix_ms(year: i32, month: u32, day: u32) -> Option<u64> {
+    if !(2015..=2100).contains(&year) {
+        return None;
+    }
+    let y = i64::from(year) - if month <= 2 { 1 } else { 0 };
+    let era = y.div_euclid(400);
+    let yoe = (y - era * 400) as u64;
+    let m = u64::from(month);
+    let d = u64::from(day);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe as i64 - 719_468;
+    if days < 0 {
+        return None;
+    }
+    Some((days as u64).saturating_mul(86_400_000))
 }
 
 impl RestClient {

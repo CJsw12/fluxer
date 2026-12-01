@@ -657,8 +657,15 @@ impl ClientView {
                         match result {
                             Ok(thread_id) => {
                                 self.overlay = Overlay::None;
-                                self.focus_composer_later(cx);
-                                self.select_channel(thread_id, cx);
+                                let handle = self.window_handle;
+                                let weak = cx.weak_entity();
+                                cx.defer(move |cx| {
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        let _ = weak.update(cx, |this, cx| {
+                                            this.open_thread_panel(thread_id, window, cx);
+                                        });
+                                    });
+                                });
                             }
                             Err(err) => {
                                 if let Overlay::CreateThread(modal) = &mut self.overlay {
@@ -668,6 +675,27 @@ impl ClientView {
                             }
                         }
                     }
+                }
+                UiEvent::ThreadMembersLoaded { seq, thread_id, result } => {
+                    self.apply_thread_members_loaded(seq, thread_id, result);
+                }
+                UiEvent::ThreadSettingsUpdated { thread_id: _, muted, error } => {
+                    if let Some(err) = error {
+                        self.show_error_toast(err, cx);
+                    } else {
+                        let msg = if muted {
+                            crate::ui::l10n::tr("Thread muted")
+                        } else {
+                            crate::ui::l10n::tr("Thread unmuted")
+                        };
+                        self.show_toast(msg, cx);
+                    }
+                }
+                UiEvent::ReportFlowLoaded { seq, result } => {
+                    self.apply_report_flow_loaded(seq, result);
+                }
+                UiEvent::ReportSubmitted { seq, error } => {
+                    self.apply_report_submitted(seq, error, cx);
                 }
                 UiEvent::InviteCreated { seq, channel_id, result } => {
                     if let Overlay::InviteMembers(modal) = &mut self.overlay

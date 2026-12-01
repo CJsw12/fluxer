@@ -1,12 +1,13 @@
 //! Thread endpoints (`ThreadController.ts`, `ThreadCommands.ts`).
 
 use reqwest::Method;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::check_snowflake;
 use crate::rest::client::{Auth, RestClient};
 use crate::rest::error::RestError;
+use crate::state::{Channel, ThreadMember};
 
 /// `THREAD_NAME_MAX_LENGTH` in `ThreadConstants.ts`.
 pub const MAX_THREAD_NAME_UTF16: usize = 100;
@@ -20,6 +21,28 @@ pub struct CreateThreadFromMessageRequest {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_archive_duration: Option<u32>,
+}
+
+/// `PATCH /channels/{thread_id}/thread-members/@me/settings` body (`ThreadCommands.ts`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ThreadMemberSettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flags: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mute_config: Option<Option<Value>>,
+}
+
+/// Decoded thread list response (`GET /channels/{c}/threads`, archived threads).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct ThreadListResponse {
+    #[serde(default)]
+    pub threads: Vec<Channel>,
+    #[serde(default)]
+    pub members: Vec<ThreadMember>,
+    #[serde(default)]
+    pub has_more: bool,
 }
 
 /// Validates and trims a thread name (`1..=100` UTF-16 units).
@@ -55,6 +78,51 @@ impl RestClient {
         .map_err(|e| RestError::Decode(e.to_string()))?;
         let path = format!("/channels/{channel_id}/messages/{message_id}/threads");
         self.request(Method::POST, &path, &[], Some(&body), Auth::Required)
+            .await
+    }
+
+    /// `GET /channels/{channel_id}/threads` -> active threads in a channel.
+    pub async fn get_channel_threads(&self, channel_id: &str) -> Result<ThreadListResponse, RestError> {
+        check_snowflake(channel_id, "channel_id")?;
+        let path = format!("/channels/{channel_id}/threads");
+        let val = self.request(Method::GET, &path, &[], None, Auth::Required).await?;
+        serde_json::from_value(val).map_err(|e| RestError::Decode(e.to_string()))
+    }
+
+    /// `GET /channels/{thread_id}/thread-members` -> thread members list.
+    pub async fn get_thread_members(&self, thread_id: &str) -> Result<Vec<ThreadMember>, RestError> {
+        check_snowflake(thread_id, "thread_id")?;
+        let path = format!("/channels/{thread_id}/thread-members");
+        let val = self.request(Method::GET, &path, &[], None, Auth::Required).await?;
+        serde_json::from_value(val).map_err(|e| RestError::Decode(e.to_string()))
+    }
+
+    /// `PUT /channels/{thread_id}/thread-members/@me` -> join thread.
+    pub async fn join_thread(&self, thread_id: &str) -> Result<(), RestError> {
+        check_snowflake(thread_id, "thread_id")?;
+        let path = format!("/channels/{thread_id}/thread-members/@me");
+        let _ = self.request(Method::PUT, &path, &[], None, Auth::Required).await?;
+        Ok(())
+    }
+
+    /// `DELETE /channels/{thread_id}/thread-members/@me` -> leave thread.
+    pub async fn leave_thread(&self, thread_id: &str) -> Result<(), RestError> {
+        check_snowflake(thread_id, "thread_id")?;
+        let path = format!("/channels/{thread_id}/thread-members/@me");
+        let _ = self.request(Method::DELETE, &path, &[], None, Auth::Required).await?;
+        Ok(())
+    }
+
+    /// `PATCH /channels/{thread_id}/thread-members/@me/settings` -> update mute/notification settings.
+    pub async fn update_thread_member_settings(
+        &self,
+        thread_id: &str,
+        patch: &ThreadMemberSettingsPatch,
+    ) -> Result<Value, RestError> {
+        check_snowflake(thread_id, "thread_id")?;
+        let body = serde_json::to_value(patch).map_err(|e| RestError::Decode(e.to_string()))?;
+        let path = format!("/channels/{thread_id}/thread-members/@me/settings");
+        self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required)
             .await
     }
 }

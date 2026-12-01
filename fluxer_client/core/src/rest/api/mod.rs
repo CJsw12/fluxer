@@ -19,6 +19,7 @@ mod notes;
 mod reactions;
 mod read_states;
 mod relationships;
+mod reports;
 mod saved_messages;
 mod search;
 mod settings;
@@ -73,16 +74,22 @@ pub use messages::{
 };
 pub use reactions::{ReactionEmoji, ReactionUsersPage, ReactionUsersQuery, encode_uri_component};
 pub use read_states::AckRequest;
+pub use reports::{
+    MAX_REPORT_REVISION_LEN, MAX_REPORT_STEPS, ReportFlowOption, ReportFlowResponse, ReportFlowScreen,
+    ReportFlowSubmissionRequest, validate_report_submission,
+};
 pub use saved_messages::SavedMessagesQuery;
 pub use threads::{
-    CreateThreadFromMessageRequest, MAX_THREAD_NAME_UTF16, THREAD_AUTO_ARCHIVE_DURATIONS, validate_thread_name,
+    CreateThreadFromMessageRequest, MAX_THREAD_NAME_UTF16, THREAD_AUTO_ARCHIVE_DURATIONS, ThreadListResponse,
+    ThreadMemberSettingsPatch, validate_thread_name,
 };
 pub use typing::{
     TYPING_IMMEDIATE_SEND_IDLE, TYPING_SEND_DELAY, TYPING_THROTTLE, TypingCooldown, TypingPlan, TypingThrottle,
 };
 pub use search::{
     MessageContentType, MessageSearchOutcome, MessageSearchPage, MessageSearchRequest, MessageSearchScope,
-    MessageSearchSortBy, MessageSearchSortOrder, parse_message_search_response, validate_search_request,
+    MessageSearchSortBy, MessageSearchSortOrder, date_to_snowflake_range, parse_message_search_response,
+    validate_search_request,
 };
 pub use users::ProfileQuery;
 

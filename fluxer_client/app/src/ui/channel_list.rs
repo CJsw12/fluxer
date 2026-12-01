@@ -1197,6 +1197,96 @@ fn is_unread_badge_suppressed(view: &ClientView, c: &ChannelItem) -> bool {
     matches!(level, Some(NO_MESSAGES | ONLY_MENTIONS))
 }
 
+/// Sidebar thread row nested under its parent channel (`SidebarThreadList.tsx`,
+/// `SidebarThreadList.module.css`).
+#[inline(never)]
+fn render_sidebar_thread(
+    view: &ClientView,
+    c: &ChannelItem,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let thread_id = c.id;
+    let selected = view.selected_channel == Some(thread_id)
+        || view.thread_panel.as_ref().is_some_and(|p| p.thread_id == thread_id);
+    let unread = c.unread.unread && !c.muted;
+    let text_color = if selected || unread {
+        theme.foreground
+    } else if c.muted {
+        theme.text_tertiary_muted
+    } else {
+        theme.muted_foreground
+    };
+    let spine_color = theme.muted_foreground.opacity(0.35);
+
+    div()
+        .id(("sidebar-thread-row", thread_id.0))
+        .debug_selector(move || format!("sidebar-thread-{}", thread_id.0))
+        .relative()
+        .w_full()
+        .h(px(30.))
+        .pl(px(28.))
+        .pr(px(8.))
+        .flex()
+        .flex_row()
+        .items_center()
+        .flx("threads.sidebar-thread-list.row")
+        // Vertical spine continuation
+        .child(
+            div()
+                .absolute()
+                .left(px(22.))
+                .top_0()
+                .w(px(2.))
+                .h(if c.is_last_thread { px(16.) } else { px(30.) })
+                .bg(spine_color),
+        )
+        // Horizontal L-bend reach to the thread item
+        .child(
+            div()
+                .absolute()
+                .left(px(22.))
+                .top(px(14.))
+                .w(px(8.))
+                .h(px(2.))
+                .bg(spine_color),
+        )
+        .child(
+            div()
+                .id(("sidebar-thread-btn", thread_id.0))
+                .flex_1()
+                .min_w_0()
+                .h(px(28.))
+                .pl(px(6.))
+                .pr(px(6.))
+                .rounded(px(6.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .cursor_pointer()
+                .when(selected, |d| d.bg(theme.hover_bg))
+                .hover(|s| s.bg(theme.hover_bg).text_color(theme.foreground))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.close_thread_panel(cx);
+                    this.select_channel(thread_id, cx);
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .font_weight(if selected || unread { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                        .text_color(text_color)
+                        .child(c.name.clone()),
+                )
+                .when(c.unread.mention_count > 0, |d| d.child(crate::ui::badge(c.unread.mention_count, theme))),
+        )
+        .into_any_element()
+}
+
 fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mut gpui_kit::Window, cx: &mut Context<ClientView>) -> AnyElement {
     let (muted_fg, fg) = (theme.text_tertiary_muted, theme.foreground);
     let row_group: SharedString = format!("channel-row-{}", c.id.0).into();
@@ -1218,6 +1308,9 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         }
         _ => None,
     };
+    if c.is_thread {
+        return render_sidebar_thread(view, c, theme, cx);
+    }
     if c.is_category {
         let cat_id = c.id;
         let collapsed = match view.place {

@@ -194,6 +194,17 @@ impl ClientView {
                     cx.notify();
                     return json!({"ok": true, "target": "picker"});
                 }
+                if let Overlay::CreateThread(modal) = &self.overlay {
+                    let input = modal.name_input.clone();
+                    input.update(cx, |s, cx| s.set_value(text, window, cx));
+                    cx.notify();
+                    return json!({"ok": true, "target": "create_thread"});
+                }
+                if let Some(input) = self.thread_panel.as_ref().map(|p| p.composer.clone()) {
+                    input.update(cx, |s, cx| s.set_value(text, window, cx));
+                    cx.notify();
+                    return json!({"ok": true, "target": "thread_composer"});
+                }
                 if let Some(input) = self.search.as_ref().map(|p| p.input.clone()) {
                     input.update(cx, |s, cx| s.set_value(text, window, cx));
                     cx.notify();
@@ -1134,6 +1145,7 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::GuildBans(_) => "GuildBans",
         O::GuildMembers(_) => "GuildMembers",
         O::ReactionsModal(_) => "ReactionsModal",
+        O::ReportMessage(_) => "ReportMessage",
         O::GuildInvites(_) => "GuildInvites",
         O::GuildOverview(_) => "GuildOverview",
         O::Access(_) => "Access",

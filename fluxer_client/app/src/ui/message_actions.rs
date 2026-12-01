@@ -59,6 +59,7 @@ pub enum MessageAction {
     MarkUnread,
     CopyLink,
     Speak,
+    Report,
 }
 
 /// Built-in translation URL templates (`Translation.ts:11-47`).
@@ -258,12 +259,13 @@ pub fn menu_groups(target: &ActionTarget) -> Vec<Vec<MenuItem>> {
     if target.can_delete {
         danger.push(A::Delete);
     }
+    let report: Vec<MessageAction> = if !target.own { vec![A::Report] } else { Vec::new() };
     let to_items = |v: Vec<MessageAction>| v.into_iter().map(MenuItem::Action).collect::<Vec<_>>();
     let mut ids = vec![MenuItem::Action(A::CopyId)];
     if target.developer_mode {
         ids.push(MenuItem::Action(A::DebugMessage));
     }
-    [reactions, to_items(translate), to_items(interact), to_items(utility), to_items(danger), ids]
+    [reactions, to_items(translate), to_items(interact), to_items(utility), to_items(danger), to_items(report), ids]
         .into_iter()
         .filter(|g| !g.is_empty())
         .collect()
@@ -447,6 +449,7 @@ pub fn tooltip(action: MessageAction, target: &ActionTarget) -> String {
         MessageAction::MarkUnread => l10n::tr("Mark as unread"),
         MessageAction::CopyLink => l10n::tr("Copy message link"),
         MessageAction::Speak => l10n::tr("Speak message"),
+        MessageAction::Report => l10n::tr("Report message"),
     }
 }
 
@@ -475,6 +478,7 @@ pub fn icon(action: MessageAction, target: &ActionTarget) -> AppIcon {
         MessageAction::MarkUnread => AppIcon::EnvelopeOpen,
         MessageAction::CopyLink => AppIcon::LinkBold,
         MessageAction::Speak => AppIcon::SpeakerHigh,
+        MessageAction::Report => AppIcon::WarningCircle,
     }
 }
 
@@ -509,6 +513,7 @@ pub fn menu_icon_flx(action: MessageAction) -> &'static str {
         MessageAction::Speak => "ui.action-menu.context-menu-icons.speak-message-icon.speaker-high-icon",
         MessageAction::SuppressEmbeds => "ui.action-menu.context-menu-icons.suppress-embeds-icon.eye-slash-icon",
         MessageAction::RemoveAllReactions => "ui.action-menu.context-menu-icons.remove-all-reactions-icon.x-icon",
+        MessageAction::Report => "ui.action-menu.context-menu-icons.report-message-icon.warning-circle-icon",
         MessageAction::Delete | MessageAction::DeleteNow => "ui.action-menu.context-menu-icons.delete-icon.trash-icon",
         MessageAction::CopyId => "ui.action-menu.context-menu-icons.copy-id-icon.snowflake-icon",
         MessageAction::DebugMessage => "ui.action-menu.context-menu-icons.debug-message-icon.bug-icon",
@@ -797,7 +802,8 @@ mod tests {
             groups[3],
             vec![Action(CopyText), Action(Pin), Action(Bookmark), Action(MarkUnread), Action(CopyLink), Action(Speak), Action(SuppressEmbeds)]
         );
-        assert_eq!(groups.len(), 5, "no delete group");
+        assert_eq!(groups[4], vec![Action(Report)], "report group for others' messages");
+        assert_eq!(groups.len(), 6, "no delete group, with report group");
         assert!(menu_actions(&target(true, true, false, "hi")).is_empty(), "unsent messages have no menu");
         // No text: no Translate, Copy Text or Speak.
         let empty = menu_actions(&target(false, true, true, ""));

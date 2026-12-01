@@ -157,6 +157,25 @@ pub enum UiEvent {
     MessageForwarded { seq: u64, target_channels: Vec<Snowflake>, error: Option<String> },
     /// `POST /channels/{c}/messages/{m}/threads` finished.
     ThreadCreated { seq: u64, result: Result<Snowflake, String> },
+    /// `GET /channels/{t}/thread-members` finished.
+    ThreadMembersLoaded {
+        seq: u64,
+        thread_id: Snowflake,
+        result: Result<Vec<fluxer_client_core::state::ThreadMember>, String>,
+    },
+    /// `PATCH /channels/{t}/thread-members/@me/settings` finished.
+    ThreadSettingsUpdated {
+        thread_id: Snowflake,
+        muted: bool,
+        error: Option<String>,
+    },
+    /// `GET /reports/flows/{target_type}` finished.
+    ReportFlowLoaded {
+        seq: u64,
+        result: Result<fluxer_client_core::rest::ReportFlowResponse, String>,
+    },
+    /// `POST /reports/flows/{target_type}/submissions` finished.
+    ReportSubmitted { seq: u64, error: Option<String> },
     /// `POST /channels/{c}/invites` finished.
     InviteCreated { seq: u64, channel_id: Snowflake, result: Result<CreatedInvite, String> },
     /// `GET /guilds/{g}/invites` finished.

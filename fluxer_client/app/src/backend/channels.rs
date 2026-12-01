@@ -191,6 +191,74 @@ impl Backend {
         });
     }
 
+    pub fn load_thread_members(&self, seq: u64, thread_id: Snowflake) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .get_thread_members(&thread_id.to_string())
+                .await
+                .map_err(|e| e.to_string());
+            let _ = events.send(UiEvent::ThreadMembersLoaded { seq, thread_id, result });
+        });
+    }
+
+    pub fn update_thread_member_settings(&self, thread_id: Snowflake, muted: bool) {
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let patch = fluxer_client_core::rest::ThreadMemberSettingsPatch {
+                flags: None,
+                muted: Some(muted),
+                mute_config: Some(None),
+            };
+            let error = match rest.update_thread_member_settings(&thread_id.to_string(), &patch).await {
+                Ok(_) => {
+                    if let Some(ch) = lock(&state).channels.get_mut(&thread_id) {
+                        if let Some(m) = ch.member.as_mut() {
+                            m.muted = muted;
+                        } else {
+                            ch.member = Some(fluxer_client_core::state::ThreadMember {
+                                id: Some(thread_id),
+                                user_id: None,
+                                muted,
+                                ..Default::default()
+                            });
+                        }
+                    }
+                    let _ = events.send(UiEvent::StateChanged);
+                    None
+                }
+                Err(e) => Some(e.to_string()),
+            };
+            let _ = events.send(UiEvent::ThreadSettingsUpdated { thread_id, muted, error });
+        });
+    }
+
+    pub fn load_report_flow(&self, seq: u64, target_type: &'static str) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest.get_report_flow(target_type).await.map_err(|e| e.to_string());
+            let _ = events.send(UiEvent::ReportFlowLoaded { seq, result });
+        });
+    }
+
+    pub fn submit_report(
+        &self,
+        seq: u64,
+        target_type: &'static str,
+        req: fluxer_client_core::rest::ReportFlowSubmissionRequest,
+    ) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let error = rest.submit_report(target_type, &req).await.err().map(|e| e.to_string());
+            let _ = events.send(UiEvent::ReportSubmitted { seq, error });
+        });
+    }
+
     pub fn move_channel_and_sync(
         &self,
         seq: u64,

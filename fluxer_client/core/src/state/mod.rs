@@ -55,8 +55,8 @@ pub use messages::{
     TRUNCATED_MESSAGE_VIEW_SIZE,
 };
 pub use model::{
-    Channel, ChannelKind, Guild, Member, Message, MessageState, PermissionOverwrite, ReadState, Role, User,
-    VOICE_BITRATE_MAX_STANDARD, parse_timestamp_ms,
+    Channel, ChannelKind, Guild, Member, Message, MessageState, PermissionOverwrite, ReadState, Role, ThreadMember,
+    ThreadMetadata, User, VOICE_BITRATE_MAX_STANDARD, parse_timestamp_ms,
 };
 pub use notify::{NotificationKind, effective_notification_level, should_notify};
 pub use visibility::{user_can_view_channel, user_channel_permissions};

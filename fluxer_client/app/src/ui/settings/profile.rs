@@ -1,7 +1,79 @@
-use super::*;
+use std::path::Path;
+
+use gpui_kit::PathPromptOptions;
 use gpui_kit::component::tooltip::Tooltip;
 
-pub(super) fn render_profile_tab(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+use super::*;
+use crate::ui::image_crop::CropTarget;
+
+impl ClientView {
+    pub(crate) fn pick_user_avatar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.overlay, Overlay::Settings(_)) {
+            return;
+        }
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(l10n::tr("Change avatar").into()),
+        });
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let paths = match picked.await {
+                Ok(Ok(Some(paths))) => paths,
+                Ok(Ok(None)) | Err(_) => return,
+                Ok(Err(err)) => {
+                    tracing::warn!(%err, "avatar file picker failed");
+                    return;
+                }
+            };
+            let Some(path) = paths.into_iter().next() else { return };
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |view, cx| {
+                    let _ = view.open_user_avatar_from_path(&path, window, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn open_user_avatar_from_path(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let res = self.open_image_crop_from_path(path, CropTarget::UserAvatar, window, cx);
+        if let Err(err) = &res {
+            if let Overlay::Settings(modal) = &mut self.overlay {
+                modal.avatar_error = Some(err.clone().into());
+                cx.notify();
+            }
+        }
+        res
+    }
+
+    pub(crate) fn remove_user_avatar(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::Settings(modal) = &mut self.overlay {
+            if modal.avatar_saving {
+                return;
+            }
+            modal.avatar_saving = true;
+            modal.avatar_error = None;
+        }
+        self.backend.update_avatar(None);
+        cx.notify();
+    }
+}
+
+pub(super) fn render_profile_tab(
+    view: &ClientView,
+    modal: &SettingsModal,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let has_avatar = view.user.as_ref().is_some_and(|u| u.avatar_url.is_some());
+    let avatar_busy = modal.avatar_saving;
     let (avatar_el, display_name, user_id_str, banner_rgb, banner_url) = match &view.user {
         Some(user) => {
             let card = crate::profile::build_profile_card(&view.backend.state(), view.backend.media(), user.id, None, None);
@@ -141,6 +213,68 @@ pub(super) fn render_profile_tab(view: &ClientView, theme: &Theme, cx: &mut Cont
                                                         .disabled(true),
                                                 ),
                                         )),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1p5()
+                                        .flx("user.my-profile-tab.avatar-uploader.div--2")
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(theme.muted_foreground)
+                                                .flx("user.my-profile-tab.avatar-uploader.label--2")
+                                                .child(l10n::tr("Avatar")),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_2()
+                                                .flx("user.my-profile-tab.avatar-uploader.button-group--2")
+                                                .child(
+                                                    div()
+                                                        .flx("user.my-profile-tab.avatar-uploader.button.avatar-upload--2")
+                                                        .child(
+                                                            Button::new("settings-profile-avatar-change")
+                                                                .primary()
+                                                                .small()
+                                                                .disabled(avatar_busy || view.user.is_none())
+                                                                .label(l10n::tr("Change avatar"))
+                                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                                    this.pick_user_avatar(window, cx);
+                                                                })),
+                                                        ),
+                                                )
+                                                .when(has_avatar, |d| {
+                                                    d.child(
+                                                        div()
+                                                            .flx("user.my-profile-tab.avatar-uploader.button.avatar-clear")
+                                                            .child(
+                                                                Button::new("settings-profile-avatar-remove")
+                                                                    .ghost()
+                                                                    .small()
+                                                                    .disabled(avatar_busy)
+                                                                    .label(l10n::tr("Remove avatar"))
+                                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                                        this.remove_user_avatar(cx);
+                                                                    })),
+                                                            ),
+                                                    )
+                                                }),
+                                        )
+                                        .when_some(modal.avatar_error.clone(), |d, err| {
+                                            d.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.danger)
+                                                    .flx("user.my-profile-tab.avatar-uploader.error-message--2")
+                                                    .child(err),
+                                            )
+                                        }),
                                 )
                                 .child(
                                     div()

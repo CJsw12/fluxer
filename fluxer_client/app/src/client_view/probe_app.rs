@@ -113,6 +113,7 @@ impl ClientView {
                 let mut state = self.probe_state(args, cx);
                 // Alert dialogs (delete / pin confirm) live in the gpui-kit Root, outside `Overlay`.
                 state["dialog_open"] = json!(window.has_active_dialog(cx));
+                state["user_avatar_url"] = json!(self.user.as_ref().and_then(|u| u.avatar_url.as_ref().map(|s| s.to_string())));
                 state
             }
             "caches" => {
@@ -290,9 +291,7 @@ impl ClientView {
                 let path = PathBuf::from(path_str);
                 let result = match self.overlay {
                     Overlay::CreateGuild(_) => self.open_create_guild_icon_from_path(&path, window, cx),
-                    Overlay::Settings(_) => {
-                        self.open_image_crop_from_path(&path, crate::ui::image_crop::CropTarget::UserAvatar, window, cx)
-                    }
+                    Overlay::Settings(_) => self.open_user_avatar_from_path(&path, window, cx),
                     _ => Err("neither CreateGuild nor Settings modal is open".to_owned()),
                 };
                 match result {
@@ -794,6 +793,11 @@ fn overlay_info(overlay: &Overlay, cx: &Context<ClientView>) -> Value {
             "name": m.name_input.read(cx).value().to_string(),
             "icon_preview": m.icon_preview.is_some(),
             "has_icon_data": m.icon_data_url.is_some(),
+        }),
+        Overlay::Settings(m) => json!({
+            "active_tab": format!("{:?}", m.active_tab),
+            "avatar_saving": m.avatar_saving,
+            "avatar_error": m.avatar_error.as_ref().map(|s| s.to_string()),
         }),
         Overlay::ImageCrop(m) => json!({
             "target": format!("{:?}", m.target),

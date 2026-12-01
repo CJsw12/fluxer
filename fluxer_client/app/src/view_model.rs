@@ -687,7 +687,10 @@ impl RowContext<'_> {
             author_id: m.author.id,
             initials: initials(&author).into(),
             author: author.into(),
-            avatar_url: self.media.and_then(|media| avatar_url(media, &m.author)).map(Into::into),
+            avatar_url: self
+                .media
+                .and_then(|media| avatar_url(media, self.state.users.get(&m.author.id).unwrap_or(&m.author)))
+                .map(Into::into),
             default_avatar: default_avatar_index(m.author.id),
             time: time.into(),
             short_time: short_time.into(),

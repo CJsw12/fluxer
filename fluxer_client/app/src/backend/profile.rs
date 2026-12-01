@@ -28,6 +28,27 @@ impl Backend {
         });
     }
 
+    /// `PATCH /users/@me` with `{ "avatar": data_url | null }`.
+    pub fn update_avatar(&self, avatar: Option<String>) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        let state = self.state.clone();
+        self.runtime.spawn(async move {
+            match rest.update_avatar(avatar.as_deref()).await {
+                Ok(user) => {
+                    lock(&state).apply(&fluxer_client_core::Dispatch { t: "USER_UPDATE".into(), s: 0, d: user });
+                    let _ = events.send(UiEvent::AvatarUpdated { error: None });
+                    let _ = events.send(UiEvent::StateChanged);
+                }
+                Err(error) => {
+                    let _ = events.send(UiEvent::AvatarUpdated {
+                        error: Some(format!("Could not update avatar: {error}")),
+                    });
+                }
+            }
+        });
+    }
+
     /// `GET /users/{id}/profile`: loads the global and optional guild-member
     /// profile; result arrives as `UiEvent::ProfileLoaded`.
     pub fn request_profile(&self, user_id: Snowflake, guild_id: Option<Snowflake>) {

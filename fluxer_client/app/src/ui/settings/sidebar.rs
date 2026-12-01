@@ -9,7 +9,7 @@ pub(super) fn render_tab_body(
 ) -> AnyElement {
     set_section_anchors(tab, &modal.section_anchors);
     match tab {
-        SettingsTab::Profile => render_profile_tab(view, theme, cx),
+        SettingsTab::Profile => render_profile_tab(view, modal, theme, cx),
         SettingsTab::Account => render_account_tab(view, modal, theme, cx),
         SettingsTab::PrivacySafety => render_privacy_tab(view, modal, theme, cx),
         SettingsTab::Connections => render_connections_tab(modal, theme, cx),

@@ -438,8 +438,13 @@ impl ClientView {
             }
         }
     }
-    pub(crate) fn apply_cropped_user_avatar(&mut self, _data_url: String, _cx: &mut Context<Self>) {
-        // Wired to PATCH /users/@me in bundle B.
+    pub(crate) fn apply_cropped_user_avatar(&mut self, data_url: String, cx: &mut Context<Self>) {
+        if let Overlay::Settings(modal) = &mut self.overlay {
+            modal.avatar_saving = true;
+            modal.avatar_error = None;
+        }
+        self.backend.update_avatar(Some(data_url));
+        cx.notify();
     }
 }
 

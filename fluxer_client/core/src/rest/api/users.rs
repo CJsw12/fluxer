@@ -38,6 +38,12 @@ impl RestClient {
         self.request(Method::PATCH, "/users/@me", &[], Some(&body), Auth::Required).await
     }
 
+    /// `PATCH /users/@me` with `{ "avatar": "<data_url>" | null }`.
+    pub async fn update_avatar(&self, avatar: Option<&str>) -> Result<Value, RestError> {
+        let body = build_avatar_patch_body(avatar)?;
+        self.request(Method::PATCH, "/users/@me", &[], Some(&body), Auth::Required).await
+    }
+
     /// `GET /users/{id}/profile` → `UserProfileFullResponse`. `user_id` is a
     /// snowflake or `@me`.
     pub async fn get_user_profile(&self, user_id: &str, query: &ProfileQuery) -> Result<Value, RestError> {
@@ -66,5 +72,29 @@ impl RestClient {
         check_snowflake(recipient_id, "recipient_id")?;
         let body = json!({ "recipient_id": recipient_id });
         self.request(Method::POST, "/users/@me/channels", &[], Some(&body), Auth::Required).await
+    }
+}
+
+/// Validates and constructs the JSON body for `PATCH /users/@me` avatar updates.
+pub fn build_avatar_patch_body(avatar: Option<&str>) -> Result<Value, RestError> {
+    if let Some(data_url) = avatar {
+        super::guilds::validate_image_data_url(data_url, "avatar")?;
+    }
+    Ok(json!({ "avatar": avatar }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn avatar_patch_body_validates_data_url_and_serializes_null() {
+        let valid = "data:image/png;base64,iVBORw0KGgo=";
+        assert_eq!(build_avatar_patch_body(Some(valid)).unwrap(), json!({ "avatar": valid }));
+        assert_eq!(build_avatar_patch_body(None).unwrap(), json!({ "avatar": null }));
+        assert!(matches!(
+            build_avatar_patch_body(Some("https://example.com/a.png")),
+            Err(RestError::InvalidArgument("avatar"))
+        ));
     }
 }

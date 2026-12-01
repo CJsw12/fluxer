@@ -84,6 +84,18 @@ impl ClientView {
                         self.sync_profile_note_from_state(user_id);
                     }
                 }
+                UiEvent::AvatarUpdated { error } => {
+                    if error.is_none() {
+                        self.profile_cache = Default::default();
+                    }
+                    if let Overlay::Settings(modal) = &mut self.overlay {
+                        modal.avatar_saving = false;
+                        modal.avatar_error = error.clone().map(SharedString::from);
+                    }
+                    if let Some(error) = error {
+                        self.error = Some(error.into());
+                    }
+                }
                 UiEvent::FriendRequestSent { input, error } => {
                     self.friends_status = Some(match error {
                         Some(err) => Err(err),

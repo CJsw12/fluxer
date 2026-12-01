@@ -99,6 +99,7 @@ impl ClientView {
     /// PiP is not disabled for screen shares.
     pub(crate) fn pip_visible(&self, show_voice_stage: bool) -> bool {
         !show_voice_stage
+            && self.call_popout.is_none()
             && self.voice.watched_video_track.as_ref().is_some_and(|track| {
                 self.voice_screen_share_pip_enabled || track.source != VoiceTrackSource::ScreenShare
             })

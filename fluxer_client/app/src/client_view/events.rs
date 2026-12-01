@@ -20,6 +20,7 @@ impl ClientView {
                         }
                     }
                     self.set_voice(next);
+                    self.sync_call_popout(cx);
                     self.flush_dm_video_notice(cx);
                     self.sync_watched_video_frame();
                     self.sync_incoming_call();

@@ -1255,3 +1255,55 @@ fn watched_stream_floats_as_pip_outside_the_call_view(cx: &mut TestAppContext) {
     draw(vcx);
     assert!(vcx.debug_bounds("pip-overlay").is_none());
 }
+
+#[gpui_kit::test]
+fn call_popout_opens_overlays_the_call_view_and_closes_with_the_call(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    let perms = (bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK).to_string();
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-popout",
+            "user": { "id": ME.to_string(), "username": "me", "global_name": "Me" },
+            "users": [],
+            "guilds": [{
+                "id": GUILD.to_string(),
+                "properties": { "name": "Popout Guild", "owner_id": OWNER.to_string() },
+                "roles": [{ "id": GUILD.to_string(), "name": "@everyone", "permissions": perms, "position": 0 }],
+                "members": [{ "user": { "id": ME.to_string(), "username": "me" }, "roles": [] }],
+                "channels": [
+                    { "id": "11", "guild_id": GUILD.to_string(), "type": 0, "name": "general", "position": 0 },
+                    { "id": VOICE_OPEN.to_string(), "guild_id": GUILD.to_string(), "type": 2, "name": "Lounge", "position": 1 }
+                ]
+            }]
+        }),
+    });
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let _room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    assert!(vcx.debug_bounds("voice-stage-popout-btn").is_some(), "Pop out call button on the call view");
+    assert!(vcx.debug_bounds("voice-popped-out-overlay").is_none());
+
+    view.update(vcx, |v, cx| v.open_call_popout(cx));
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(
+        view.read_with(vcx, |v, _| v.call_popout.as_ref().is_some_and(|p| p.window.is_some())),
+        "pop-out window opened"
+    );
+    assert!(vcx.debug_bounds("voice-popped-out-overlay").is_some(), "original call view shows Popped out overlay");
+    assert!(vcx.debug_bounds("voice-popped-out-focus").is_some());
+
+    // "Pop back in" closes the window and removes the overlay.
+    view.update(vcx, |v, cx| v.close_call_popout(cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("voice-popped-out-overlay").is_none());
+
+    // Leaving the call closes a connection-bound pop-out.
+    view.update(vcx, |v, cx| v.open_call_popout(cx));
+    vcx.run_until_parked();
+    assert!(view.read_with(vcx, |v, _| v.call_popout.is_some()));
+    view.update(vcx, |v, cx| v.leave_voice_channel(cx));
+    assert!(view.read_with(vcx, |v, _| v.call_popout.is_none()), "pop-out closes on disconnect");
+}

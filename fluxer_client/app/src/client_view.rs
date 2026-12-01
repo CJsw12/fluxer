@@ -454,6 +454,8 @@ pub struct ClientView {
     pub(crate) _mic_meter_task: Option<Task<()>>,
     /// Active inline voice settings/details popout (`VoiceControlBar.tsx` / `VoiceConnectionStatusInner.tsx`).
     pub(crate) voice_popout: Option<VoicePopoutKind>,
+    /// Open call pop-out window (`ui/call_popout.rs`).
+    pub(crate) call_popout: Option<crate::ui::call_popout::CallPopoutHandle>,
     /// Enumerated OS audio input/output devices for the settings modal.
     pub(crate) audio_devices: crate::audio_devices::AudioDeviceLists,
     /// Server-side entrance sound library and scope overrides.
@@ -805,6 +807,7 @@ impl ClientView {
             mic_meter: None,
             _mic_meter_task: None,
             voice_popout: None,
+            call_popout: None,
             audio_devices: crate::audio_devices::AudioDeviceLists::default(),
             entrance_sound_library: fluxer_client_core::rest::EntranceSoundLibrary::default(),
             entrance_sound_scope_tab: fluxer_client_core::rest::EntranceSoundScope::Global,

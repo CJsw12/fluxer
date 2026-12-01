@@ -931,8 +931,169 @@ fn render_corner_controls(
         .into_any_element()
 }
 
+/// Pop out button of `VoiceCallCornerControls.tsx` (`Pop out call`), left of the fullscreen toggle.
+#[inline(never)]
+fn render_popout_button(is_split_view: bool, visible: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let label = l10n::tr("Pop out call");
+    let corner_top = if is_split_view { 12. } else { theme.sizes.header_height + 12. };
+    div()
+        .id("voice-stage-popout-btn")
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .tooltip({
+            let tip = label.clone();
+            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .debug_selector(|| "voice-stage-popout-btn".to_owned())
+        .absolute()
+        .top(px(corner_top))
+        .right(px(56.))
+        .size(px(36.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(theme.vc_separator_bg)
+        .bg(theme.vc_surface_bg)
+        .opacity(if visible { 1.0 } else { 0.0 })
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|s| s.border_color(theme.vc_corner_hover_border))
+        .on_click(cx.listener(|this, _, _, cx| this.open_call_popout(cx)))
+        .flx("voice.voice-call-view.voice-call-corner-controls.popout-button")
+        .child(Icon::new(AppIcon::ArrowSquareOut).with_size(px(18.)).text_color(theme.vc_control_fg))
+        .into_any_element()
+}
+
+/// "Stay on top" pin of the pop-out window (`PopoutTitlebar.tsx`), top right of the call view.
+#[inline(never)]
+fn render_pin_button(pinned: bool, visible: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let label = if pinned { l10n::tr("Remove from top") } else { l10n::tr("Stay on top") };
+    div()
+        .id("voice-popout-pin-btn")
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .tooltip({
+            let tip = label.clone();
+            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .debug_selector(|| "voice-popout-pin-btn".to_owned())
+        .absolute()
+        .top(px(12.))
+        .right(px(12.))
+        .size(px(36.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(if pinned { theme.vc_corner_hover_border } else { theme.vc_separator_bg })
+        .bg(theme.vc_surface_bg)
+        .opacity(if visible { 1.0 } else { 0.0 })
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|s| s.border_color(theme.vc_corner_hover_border))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_call_popout_on_top(cx)))
+        .flx("voice.popout-titlebar.always-on-top-button")
+        .child(Icon::new(AppIcon::PushPin).with_size(px(18.)).text_color(theme.vc_control_fg))
+        .into_any_element()
+}
+
+/// `PoppedOutOverlay.tsx` for the call: covers the original call view while its pop-out window is open.
+#[inline(never)]
+fn render_popped_out_overlay(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let back_label = l10n::tr("Pop back in");
+    div()
+        .id("voice-popped-out-overlay")
+        .debug_selector(|| "voice-popped-out-overlay".to_owned())
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .bg(theme.vc_surface_bg)
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .flx("voice.popped-out-overlay.root")
+        .child(Icon::new(AppIcon::ArrowSquareOut).with_size(px(32.)).text_color(theme.vc_control_fg))
+        .child(
+            div()
+                .text_size(px(15.))
+                .text_color(theme.vc_control_fg)
+                .child(l10n::tr("Call is popped out")),
+        )
+        .child(
+            div()
+                .id("voice-popped-out-focus")
+                .role(Role::Button)
+                .debug_selector(|| "voice-popped-out-focus".to_owned())
+                .px_4()
+                .h(px(36.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(theme.vc_separator_bg)
+                .bg(theme.vc_surface_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.border_color(theme.vc_corner_hover_border))
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.vc_control_fg)
+                .on_click(cx.listener(|this, _, _, cx| this.focus_call_popout(cx)))
+                .flx("voice.popped-out-overlay.focus-button")
+                .child(l10n::tr("Focus window")),
+        )
+        .child(
+            div()
+                .id("voice-popped-out-close")
+                .role(Role::Button)
+                .aria_label(back_label.clone())
+                .tooltip({
+                    let tip = back_label.clone();
+                    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .debug_selector(|| "voice-popped-out-close".to_owned())
+                .absolute()
+                .top(px(12.))
+                .right(px(12.))
+                .size(px(36.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(theme.vc_separator_bg)
+                .bg(theme.vc_surface_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.border_color(theme.vc_corner_hover_border))
+                .on_click(cx.listener(|this, _, _, cx| this.close_call_popout(cx)))
+                .flx("voice.popped-out-overlay.pop-back-in-button")
+                .child(Icon::new(AppIcon::X).with_size(px(18.)).text_color(theme.vc_control_fg)),
+        )
+        .into_any_element()
+}
+
 /// Renders the central Voice/Video Call Stage (`CompactVoiceCallView` / `VoiceCallView`).
 pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Context<ClientView>) -> AnyElement {
+    render_stage(view, theme, split_height, false, cx)
+}
+
+/// The same call view inside the pop-out window (`inPopout`): no header, split handle, fullscreen
+/// or pop-out buttons.
+pub fn render_popout(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    render_stage(view, theme, 0., true, cx)
+}
+
+fn render_stage(
+    view: &ClientView,
+    theme: &Theme,
+    split_height: f32,
+    in_popout: bool,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     let Some(channel_id) = view.voice.channel_id else {
         return div().into_any_element();
     };
@@ -958,7 +1119,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
     let main_track = watched_track.clone().filter(|_| !local_focus && !view.voice_stream_grid);
     let has_main = main_track.is_some() || local_focus;
     let hud_visible = view.voice_hud_visible();
-    let fullscreen = view.voice_call_fullscreen;
+    let fullscreen = view.voice_call_fullscreen && !in_popout;
     let has_renderable_media = watched_track.is_some()
         || view.stream_ended.is_some()
         || view.voice.self_video
@@ -1803,7 +1964,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
                 .child(control_pill),
         );
 
-    let is_split_view = !view.voice_stage_expanded && !fullscreen && view.selected_channel.is_some();
+    let is_split_view = !in_popout && !view.voice_stage_expanded && !fullscreen && view.selected_channel.is_some();
     let pill_opacity = if matches!(
         view.active_resize,
         Some(crate::client_view::ActiveResize::VoiceCallHeight { .. })
@@ -1815,17 +1976,24 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         0.35
     };
 
-    let corner_controls = render_corner_controls(is_split_view, fullscreen, hud_visible || !has_main, theme, cx);
+    let corner_visible = hud_visible || !has_main;
+    let corner_controls = (!in_popout).then(|| render_corner_controls(is_split_view, fullscreen, corner_visible, theme, cx));
+    let popout_button = (!in_popout).then(|| render_popout_button(is_split_view, corner_visible, theme, cx));
+    let pin_button = in_popout.then(|| {
+        render_pin_button(view.call_popout.as_ref().is_some_and(|p| p.always_on_top), corner_visible, theme, cx)
+    });
+    let popped_out_overlay = (!in_popout && view.call_popout.is_some()).then(|| render_popped_out_overlay(theme, cx));
 
     let stage = div()
-        .id("voice-stage")
-        .track_focus(&view.voice_tile_focus)
-        .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-            if this.voice_tile_target.is_some() && matches!(ev.keystroke.key.as_str(), "enter" | "space") {
-                cx.stop_propagation();
-                this.activate_stage_tile(cx);
-            }
-        }))
+        .id(if in_popout { "voice-popout-stage" } else { "voice-stage" })
+        .when(!in_popout, |d| {
+            d.track_focus(&view.voice_tile_focus).on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                if this.voice_tile_target.is_some() && matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                    cx.stop_propagation();
+                    this.activate_stage_tile(cx);
+                }
+            }))
+        })
         .on_mouse_move(cx.listener(|this, _, _, cx| this.note_voice_pointer_activity(cx)))
         .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
             if !*hovered {
@@ -1844,11 +2012,14 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         .min_w_0()
         .bg(rgb(0x000000))
         .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.section.voice-root-pointer-activity")
-        .when(!is_split_view, |d| d.child(header))
+        .when(!is_split_view && !in_popout, |d| d.child(header))
         .child(stage_body)
         .child(controls)
-        .child(corner_controls)
+        .children(corner_controls)
+        .children(popout_button)
+        .children(pin_button)
         .children(focus_toggles)
+        .children(popped_out_overlay)
         .when(is_split_view, |d| {
             d.child(
                 div()

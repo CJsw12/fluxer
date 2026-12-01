@@ -6,6 +6,7 @@ pub mod alert_center;
 pub mod account_switcher;
 pub mod avatar;
 pub mod pip_overlay;
+pub mod call_popout;
 pub mod channel_list;
 pub mod channel_modal;
 pub mod connection_notice;

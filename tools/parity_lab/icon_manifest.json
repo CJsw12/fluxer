@@ -1084,7 +1084,7 @@
   {
    "rust_icon": "Waveform",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 442,
+   "line": 485,
    "rust_asset": "fluxer_client/app/assets/icons/waveform.svg",
    "kind": "phosphor",
    "phosphor": "fill/waveform-fill.svg",
@@ -1099,7 +1099,7 @@
   {
    "rust_icon": "X",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 521,
+   "line": 564,
    "rust_asset": "fluxer_client/app/assets/icons/x.svg",
    "kind": "phosphor",
    "phosphor": "bold/x-bold.svg",
@@ -1114,7 +1114,7 @@
   {
    "rust_icon": "PhoneX",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 523,
+   "line": 566,
    "rust_asset": "fluxer_client/app/assets/icons/phone-x.svg",
    "kind": "phosphor",
    "phosphor": "fill/phone-x-fill.svg",
@@ -1129,7 +1129,7 @@
   {
    "rust_icon": "CameraSlash",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 767,
+   "line": 832,
    "rust_asset": "fluxer_client/app/assets/icons/camera-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/camera-slash-fill.svg",
@@ -1144,7 +1144,7 @@
   {
    "rust_icon": "MonitorPlay",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 811,
+   "line": 881,
    "rust_asset": "fluxer_client/app/assets/icons/monitor-play.svg",
    "kind": "phosphor",
    "phosphor": "fill/monitor-play-fill.svg",
@@ -1367,7 +1367,7 @@
   {
    "rust_icon": "MicrophoneSlash",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 410,
+   "line": 430,
    "rust_asset": "fluxer_client/app/assets/icons/microphone-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/microphone-slash-fill.svg",
@@ -1382,7 +1382,7 @@
   {
    "rust_icon": "SpeakerSlash",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 431,
+   "line": 451,
    "rust_asset": "fluxer_client/app/assets/icons/speaker-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/speaker-slash-fill.svg",
@@ -1397,7 +1397,7 @@
   {
    "rust_icon": "CaretDown",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 566,
+   "line": 586,
    "rust_asset": "fluxer_client/app/assets/icons/caret-down.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-down-bold.svg",
@@ -1412,7 +1412,7 @@
   {
    "rust_icon": "SpeakerHigh",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 682,
+   "line": 805,
    "rust_asset": "fluxer_client/app/assets/icons/speaker-high.svg",
    "kind": "phosphor",
    "phosphor": "fill/speaker-high-fill.svg",
@@ -1427,7 +1427,7 @@
   {
    "rust_icon": "MicrophoneSlash",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 986,
+   "line": 1109,
    "rust_asset": "fluxer_client/app/assets/icons/microphone-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/microphone-slash-fill.svg",
@@ -1442,7 +1442,7 @@
   {
    "rust_icon": "Microphone",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 988,
+   "line": 1111,
    "rust_asset": "fluxer_client/app/assets/icons/microphone.svg",
    "kind": "phosphor",
    "phosphor": "fill/microphone-fill.svg",
@@ -1457,7 +1457,7 @@
   {
    "rust_icon": "SpeakerSlash",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 1013,
+   "line": 1136,
    "rust_asset": "fluxer_client/app/assets/icons/speaker-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/speaker-slash-fill.svg",
@@ -1472,7 +1472,7 @@
   {
    "rust_icon": "SpeakerHigh",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 1015,
+   "line": 1138,
    "rust_asset": "fluxer_client/app/assets/icons/speaker-high.svg",
    "kind": "phosphor",
    "phosphor": "fill/speaker-high-fill.svg",
@@ -1487,7 +1487,7 @@
   {
    "rust_icon": "CameraSlash",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 1039,
+   "line": 1165,
    "rust_asset": "fluxer_client/app/assets/icons/camera-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/camera-slash-fill.svg",
@@ -1502,7 +1502,7 @@
   {
    "rust_icon": "MonitorPlay",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 879,
+   "line": 1002,
    "rust_asset": "fluxer_client/app/assets/icons/monitor-play.svg",
    "kind": "phosphor",
    "phosphor": "fill/monitor-play-fill.svg",
@@ -1517,7 +1517,7 @@
   {
    "rust_icon": "DotsThreeBold",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 1080,
+   "line": 1213,
    "rust_asset": "fluxer_client/app/assets/icons/dots-three-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/dots-three-bold.svg",
@@ -1532,7 +1532,7 @@
   {
    "rust_icon": "PhoneX",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 1099,
+   "line": 1232,
    "rust_asset": "fluxer_client/app/assets/icons/phone-x.svg",
    "kind": "phosphor",
    "phosphor": "fill/phone-x-fill.svg",
@@ -1547,7 +1547,7 @@
   {
    "rust_icon": "EyeSlash",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 1110,
+   "line": 1243,
    "rust_asset": "fluxer_client/app/assets/icons/eye-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/eye-slash-fill.svg",
@@ -1907,7 +1907,7 @@
   {
    "rust_icon": "Shield",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 624,
+   "line": 667,
    "rust_asset": "fluxer_client/app/assets/icons/shield.svg",
    "kind": "phosphor",
    "phosphor": "fill/shield-fill.svg",
@@ -3527,7 +3527,7 @@
   {
    "rust_icon": "MonitorPlay",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 1060,
+   "line": 1193,
    "rust_asset": "fluxer_client/app/assets/icons/monitor-play.svg",
    "kind": "phosphor",
    "phosphor": "fill/monitor-play-fill.svg",
@@ -3542,7 +3542,7 @@
   {
    "rust_icon": "ChatTeardropFill",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 1548,
+   "line": 1682,
    "rust_asset": "fluxer_client/app/assets/icons/chat-teardrop-fill.svg",
    "kind": "phosphor",
    "phosphor": "fill/chat-teardrop-fill.svg",
@@ -3647,7 +3647,7 @@
   {
    "rust_icon": "Monitor",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 441,
+   "line": 461,
    "rust_asset": "fluxer_client/app/assets/icons/monitor.svg",
    "kind": "phosphor",
    "phosphor": "fill/monitor-fill.svg",
@@ -3677,7 +3677,7 @@
   {
    "rust_icon": "ArrowClockwise",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 480,
+   "line": 523,
    "rust_asset": "fluxer_client/app/assets/icons/arrow-clockwise.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrow-clockwise-bold.svg",
@@ -3722,7 +3722,7 @@
   {
    "rust_icon": "Users",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 914,
+   "line": 1037,
    "rust_asset": "fluxer_client/app/assets/icons/users.svg",
    "kind": "phosphor",
    "phosphor": "fill/users-fill.svg",
@@ -3737,7 +3737,7 @@
   {
    "rust_icon": "CaretDown",
    "file": "fluxer_client/app/src/ui/voice_stage.rs",
-   "line": 916,
+   "line": 1039,
    "rust_asset": "fluxer_client/app/assets/icons/caret-down.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-down-bold.svg",
@@ -4326,6 +4326,36 @@
    "rust_asset": "fluxer_client/app/assets/icons/phone.svg",
    "kind": "phosphor",
    "phosphor": "fill/phone-fill.svg",
+   "status": "unverified",
+   "official_component": null,
+   "official_icon": null,
+   "weight": null,
+   "size": null,
+   "source_file": null,
+   "reason": "new call site, not yet matched to official harvest"
+  },
+  {
+   "rust_icon": "VideoCameraFill",
+   "file": "fluxer_client/app/src/ui/voice_panel.rs",
+   "line": 830,
+   "rust_asset": "fluxer_client/app/assets/icons/video-camera.svg",
+   "kind": "phosphor",
+   "phosphor": "fill/video-camera-fill.svg",
+   "status": "unverified",
+   "official_component": null,
+   "official_icon": null,
+   "weight": null,
+   "size": null,
+   "source_file": null,
+   "reason": "new call site, not yet matched to official harvest"
+  },
+  {
+   "rust_icon": "VideoCameraFill",
+   "file": "fluxer_client/app/src/ui/voice_stage.rs",
+   "line": 1163,
+   "rust_asset": "fluxer_client/app/assets/icons/video-camera.svg",
+   "kind": "phosphor",
+   "phosphor": "fill/video-camera-fill.svg",
    "status": "unverified",
    "official_component": null,
    "official_icon": null,

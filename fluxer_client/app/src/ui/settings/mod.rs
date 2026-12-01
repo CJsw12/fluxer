@@ -1110,8 +1110,12 @@ impl ClientView {
                 cx.notify();
             }
             SettingsEffect::ToggleMicTest => self.toggle_mic_test(cx),
+            SettingsEffect::CameraDeviceChanged(device) => {
+                self.select_camera_device(device, cx);
+            }
             SettingsEffect::CameraResolutionChanged(res) => {
                 self.prefs.set_camera_resolution(&res);
+                self.restart_active_camera(cx);
                 cx.notify();
             }
             SettingsEffect::MirrorCameraChanged(mirror) => {

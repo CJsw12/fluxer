@@ -607,6 +607,7 @@ impl ClientView {
         let voice_stream_info = json!({
             "guild_id": self.voice.guild_id.map(|g| g.0.to_string()),
             "connection_id": self.voice.connection_id,
+            "self_video": self.voice.self_video,
             "self_stream": self.voice.self_stream,
             "screen_share_audio": self.voice.screen_share_audio,
             "reconnect_attempt": self.voice.reconnect_attempt,
@@ -617,6 +618,8 @@ impl ClientView {
             "stream": voice_stream_info,
             "self_mute": self.voice.self_mute,
             "self_deaf": self.voice.self_deaf,
+            "self_video": self.voice.self_video,
+            "camera_devices": self.voice.camera_devices,
             "playback_muted_users": self.voice.playback_muted_users.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
             "user_volumes": self.voice.user_volumes.iter().map(|(u, v)| (u.0.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
             "ptt": json!({"mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held}),

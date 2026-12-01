@@ -30,6 +30,9 @@ impl ClientView {
             self.user_area_popout_open = false;
             self.guild_header_popout_open = false;
             self.refresh_audio_devices(cx);
+            if kind == VoicePopoutKind::Camera {
+                self.backend.request_camera_devices();
+            }
         }
         cx.notify();
     }
@@ -48,6 +51,7 @@ impl ClientView {
     pub(crate) fn open_voice_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.voice_popout = None;
         self.user_area_popout_open = false;
+        self.backend.request_camera_devices();
         if !matches!(self.overlay, Overlay::Settings(_)) {
             self.open_settings(window, cx);
         }
@@ -542,6 +546,138 @@ impl ClientView {
             _ => None,
         };
         if let Some((_, previous)) = std::mem::replace(&mut self.local_screen_preview, next) {
+            cx.drop_image(previous, Some(window));
+        }
+    }
+
+    pub(crate) fn camera_options_from_prefs(&self) -> crate::backend::voice::CameraOptions {
+        let (width, height) = match self.prefs.data.camera_resolution.as_str() {
+            "480p" => (Some(640), Some(480)),
+            "1080p" => (Some(1920), Some(1080)),
+            _ => (Some(1280), Some(720)),
+        };
+        crate::backend::voice::CameraOptions {
+            device_id: self.prefs.data.camera_device.clone(),
+            width,
+            height,
+            fps: Some(30),
+            codec: Some(self.prefs.data.video_codec.clone()),
+            max_bitrate: None,
+        }
+    }
+
+    pub(crate) fn toggle_voice_camera(&mut self, cx: &mut Context<Self>) {
+        let opts = self.camera_options_from_prefs();
+        match self.backend.toggle_camera(opts) {
+            Ok(_) => self.error = None,
+            Err(err) => self.error = Some(l10n::tr(err).into()),
+        }
+        self.set_voice(self.backend.voice_snapshot());
+        cx.notify();
+    }
+
+    pub(crate) fn restart_active_camera(&mut self, cx: &mut Context<Self>) {
+        if self.voice.self_video {
+            let opts = self.camera_options_from_prefs();
+            match self.backend.start_camera(opts) {
+                Ok(()) => self.error = None,
+                Err(err) => self.error = Some(l10n::tr(err).into()),
+            }
+            self.set_voice(self.backend.voice_snapshot());
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn select_camera_device(&mut self, device_id: Option<String>, cx: &mut Context<Self>) {
+        self.prefs.set_camera_device(device_id.clone());
+        if self.voice.self_video {
+            self.restart_active_camera(cx);
+        } else if self.backend.is_camera_preview_running() {
+            let _ = self.backend.start_camera_preview(device_id);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_standalone_camera_preview(&mut self, cx: &mut Context<Self>) {
+        if self.backend.is_camera_preview_running() {
+            self.backend.stop_camera_preview();
+            self.standalone_camera_preview = None;
+        } else if let Err(err) = self.backend.start_camera_preview(self.prefs.data.camera_device.clone()) {
+            self.error = Some(err.into());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn sync_local_camera_preview(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mirror = self.prefs.data.mirror_camera;
+        let to_image = |mut frame: fluxer_client_core::voice::DecodedVideoFrame| {
+            if mirror && frame.width > 1 && frame.height > 0 {
+                let w = frame.width as usize;
+                let h = frame.height as usize;
+                if frame.data.len() >= w * h * 4 {
+                    for y in 0..h {
+                        let row = &mut frame.data[y * w * 4..(y + 1) * w * 4];
+                        for x in 0..(w / 2) {
+                            let a = x * 4;
+                            let b = (w - 1 - x) * 4;
+                            for c in 0..4 {
+                                row.swap(a + c, b + c);
+                            }
+                        }
+                    }
+                }
+            }
+            ui::video_viewer::decoded_frame_to_render_image(&frame)
+        };
+
+        let next = match self.backend.take_local_camera_preview() {
+            Some((request, _))
+                if !window.is_window_active()
+                    && self
+                        .local_camera_preview
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == request) =>
+            {
+                self.local_camera_preview.clone()
+            }
+            Some((request, Some(frame))) => to_image(frame).map(|img| (request, img)),
+            Some((request, None))
+                if self
+                    .local_camera_preview
+                    .as_ref()
+                    .is_some_and(|(id, _)| *id == request) =>
+            {
+                self.local_camera_preview.clone()
+            }
+            _ => None,
+        };
+        if let Some((_, previous)) = std::mem::replace(&mut self.local_camera_preview, next) {
+            let still_used = self
+                .local_camera_preview
+                .as_ref()
+                .is_some_and(|(_, cur)| Arc::ptr_eq(&previous, cur));
+            if !still_used {
+                cx.drop_image(previous, Some(window));
+            }
+        }
+
+        if !matches!(self.overlay, Overlay::Settings(_)) && self.backend.is_camera_preview_running() {
+            self.backend.stop_camera_preview();
+        }
+        if let Some(frame) = self.backend.take_standalone_camera_preview() {
+            let next_standalone = to_image(frame);
+            if let Some(previous) =
+                std::mem::replace(&mut self.standalone_camera_preview, next_standalone)
+            {
+                cx.drop_image(previous, Some(window));
+            }
+        } else if !self.backend.is_camera_preview_running()
+            && let Some(previous) = self.standalone_camera_preview.take()
+        {
             cx.drop_image(previous, Some(window));
         }
     }

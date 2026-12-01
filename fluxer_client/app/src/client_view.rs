@@ -67,6 +67,7 @@ pub enum Connection {
 pub(crate) enum VoicePopoutKind {
     Input,
     Output,
+    Camera,
     Stream,
     Details,
 }
@@ -389,6 +390,8 @@ pub struct ClientView {
     /// Generation sequence of the last decoded frame converted for display.
     pub(crate) watched_video_frame_seq: u64,
     pub(crate) local_screen_preview: Option<(u64, std::sync::Arc<gpui_kit::RenderImage>)>,
+    pub(crate) local_camera_preview: Option<(u64, std::sync::Arc<gpui_kit::RenderImage>)>,
+    pub(crate) standalone_camera_preview: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     /// Latest decoded remote video frame `(width, height, RenderImage)`.
     pub(crate) watched_video_frame: Option<(u32, u32, Arc<RenderImage>)>,
     /// Recent frame arrival timestamps (2s sliding window) for live FPS calculation.
@@ -674,6 +677,8 @@ impl ClientView {
             watched_video_track_sid: None,
             watched_video_frame_seq: 0,
             local_screen_preview: None,
+            local_camera_preview: None,
+            standalone_camera_preview: None,
             watched_video_frame: None,
             watched_video_frame_times: std::collections::VecDeque::new(),
             watched_video_fps: 0,
@@ -973,6 +978,7 @@ impl Render for ClientView {
             self.overlay_parent = None;
         }
         self.sync_local_screen_preview(window, cx);
+        self.sync_local_camera_preview(window, cx);
         let title = self.title_text();
         if title != self.window_title {
             window.set_window_title(&title);

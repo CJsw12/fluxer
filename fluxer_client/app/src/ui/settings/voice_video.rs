@@ -8,9 +8,176 @@ use gpui_kit::component::{
     searchable_list::SearchableVec,
     select::{Select, SelectEvent, SelectState},
 };
-use gpui_kit::{App, FocusHandle, IntoElement, RenderOnce, WeakEntity};
+use gpui_kit::{App, FocusHandle, ImageSource, IntoElement, ObjectFit, RenderOnce, WeakEntity, img};
 
 use crate::css_generated::slider as slider_css;
+
+#[inline(never)]
+fn render_camera_device_and_preview(
+    view: &ClientView,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let cam_devices = view.voice.camera_devices.clone();
+    let selected_cam_device = view.prefs.data.camera_device.clone();
+    let cam_preview_running = view.voice.self_video || view.backend.is_camera_preview_running();
+    let cam_preview_error = view.backend.camera_preview_error();
+    let cam_preview_image = if view.voice.self_video {
+        view.local_camera_preview.as_ref().map(|(_, img)| img.clone())
+    } else {
+        view.standalone_camera_preview.clone()
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(l10n::tr("Camera")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Select the camera used for video calls.")),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            Button::new("settings-camera-refresh")
+                                .ghost()
+                                .small()
+                                .label(l10n::tr("Refresh"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.backend.request_camera_devices();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "settings-camera-preview-btn".to_owned())
+                                .child(
+                                    Button::new("settings-camera-preview-btn")
+                                        .small()
+                                        .label(if cam_preview_running {
+                                            l10n::tr("Stop preview")
+                                        } else {
+                                            l10n::tr("Preview camera")
+                                        })
+                                        .when(cam_preview_running, |b| b.danger())
+                                        .when(!cam_preview_running, |b| b.primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if !this.voice.self_video {
+                                                this.toggle_standalone_camera_preview(cx);
+                                            }
+                                        })),
+                                ),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_1()
+                .child({
+                    let selected = selected_cam_device.is_none();
+                    let mut btn = Button::new("settings-camera-dev-default")
+                        .small()
+                        .label(l10n::tr("Default"));
+                    btn = if selected { btn.primary() } else { btn.ghost() };
+                    btn.on_click(cx.listener(|this, _, window, cx| {
+                        this.apply_settings_effect(
+                            SettingsEffect::CameraDeviceChanged(None),
+                            window,
+                            cx,
+                        );
+                    }))
+                })
+                .children(cam_devices.into_iter().enumerate().map(|(idx, dev)| {
+                    let selected = selected_cam_device.as_deref() == Some(dev.id.as_str());
+                    let dev_id = dev.id.clone();
+                    let mut btn = Button::new(SharedString::from(format!("settings-camera-dev-{idx}")))
+                        .small()
+                        .label(dev.name);
+                    btn = if selected { btn.primary() } else { btn.ghost() };
+                    btn.on_click(cx.listener(move |this, _, window, cx| {
+                        this.apply_settings_effect(
+                            SettingsEffect::CameraDeviceChanged(Some(dev_id.clone())),
+                            window,
+                            cx,
+                        );
+                    }))
+                })),
+        )
+        .child(
+            div()
+                .w(px(320.))
+                .h(px(180.))
+                .rounded(px(8.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(settings_border(theme))
+                .flx("voice.camera-preview-modal.camera-preview-modal-content.video-preview")
+                .bg(theme.background)
+                .flex()
+                .items_center()
+                .justify_center()
+                .when_some(cam_preview_image, |d, frame| {
+                    d.child(
+                        img(ImageSource::Render(frame))
+                            .object_fit(ObjectFit::Cover)
+                            .size_full(),
+                    )
+                })
+                .when(!cam_preview_running && cam_preview_error.is_none(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(l10n::tr("Camera preview")),
+                    )
+                })
+                .when(
+                    cam_preview_running
+                        && view.local_camera_preview.is_none()
+                        && view.standalone_camera_preview.is_none(),
+                    |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Starting camera preview...")),
+                        )
+                    },
+                )
+                .when_some(cam_preview_error, |d, err| {
+                    d.child(div().px_3().text_xs().text_color(theme.danger).child(err))
+                }),
+        )
+        .into_any_element()
+}
 
 fn voice_section(title: String, is_first: bool, content: AnyElement, theme: &Theme) -> AnyElement {
     div()
@@ -1419,7 +1586,8 @@ pub(super) fn render_voice_tab(
         .bg(theme.background_secondary)
         .flex()
         .flex_col()
-        .gap(px(3.))
+        .gap(px(8.))
+        .child(render_camera_device_and_preview(view, theme, cx))
                         .child(
                             div()
                                 .flex()

@@ -287,6 +287,12 @@ fn render_participant_tile(
     let mut pill_bg: Hsla = rgb(0x000000).into();
     pill_bg.a = 0.55;
 
+    let local_cam_frame = if participant.is_self && view.voice.self_video {
+        view.local_camera_preview.as_ref().map(|(_, frame)| frame.clone())
+    } else {
+        None
+    };
+
     let mut tile = div()
         .id(("voice-stage-tile", uid.0))
         .debug_selector(move || format!("voice-stage-tile-{}", uid.0))
@@ -295,6 +301,7 @@ fn render_participant_tile(
         .w(px(tile_w))
         .h(px(tile_h))
         .rounded(px(12.))
+        .overflow_hidden()
         .border_2()
         .border_color(border_color)
         .flx_text("voice.voice-stage.participant-speaking", speaking_meta)
@@ -304,18 +311,31 @@ fn render_participant_tile(
         .items_center()
         .justify_center()
         .gap_2()
-        .p_3()
-        .child(render_avatar(
-            AvatarSpec {
-                user_id: uid,
-                avatar_url: participant.avatar_url.clone(),
-                display_name: participant.display_name.clone(),
-                size: avatar_size,
-                status: None,
-                status_border_bg: None,
-            },
-            theme,
-        ))
+        .when(local_cam_frame.is_none(), |d| {
+            d.p_3().child(render_avatar(
+                AvatarSpec {
+                    user_id: uid,
+                    avatar_url: participant.avatar_url.clone(),
+                    display_name: participant.display_name.clone(),
+                    size: avatar_size,
+                    status: None,
+                    status_border_bg: None,
+                },
+                theme,
+            ))
+        })
+        .when_some(local_cam_frame, |d, frame| {
+            d.child(
+                div()
+                    .size_full()
+                    .flx("voice.voice-participant-tile.media-node.video-track")
+                    .child(
+                        img(ImageSource::Render(frame))
+                            .object_fit(ObjectFit::Cover)
+                            .size_full(),
+                    ),
+            )
+        })
         .when(participant.streaming && !participant.is_self, |d| {
             d.child(
                 div()
@@ -609,6 +629,108 @@ fn single_control_button(
         .into_any_element()
 }
 
+#[inline(never)]
+fn render_camera_popout(
+    view: &ClientView,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let selected_cam = view.prefs.data.camera_device.clone();
+    let mirror_cam = view.prefs.data.mirror_camera;
+    let devices = view.voice.camera_devices.clone();
+    div()
+        .id("voice-control-popout")
+        .on_mouse_up_out(MouseButton::Left, cx.listener(ClientView::dismiss_voice_popout_outside))
+        .debug_selector(|| "voice-control-popout".to_owned())
+        .w(px(300.))
+        .p_3()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(theme.border)
+        .flx("voice.voice-control-bar.render-camera-settings-menu.voice-camera-settings-menu")
+        .bg(theme.background_secondary)
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(div().text_xs().font_weight(FontWeight::BOLD).child(l10n::tr("Camera")))
+                .child(
+                    Button::new("voice-camera-popout-refresh")
+                        .ghost()
+                        .xsmall()
+                        .label(l10n::tr("Refresh"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.backend.request_camera_devices();
+                            cx.notify();
+                        })),
+                ),
+        )
+        .child(
+            Button::new("voice-camera-popout-default")
+                .xsmall()
+                .w_full()
+                .label(if selected_cam.is_none() {
+                    format!("✓ {}", l10n::tr("Default camera"))
+                } else {
+                    l10n::tr("Default camera")
+                })
+                .ghost()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.select_camera_device(None, cx);
+                })),
+        )
+        .children(devices.into_iter().enumerate().map(|(idx, dev)| {
+            let is_sel = selected_cam.as_deref() == Some(dev.id.as_str());
+            let dev_id = dev.id.clone();
+            let label = if is_sel {
+                format!("✓ {}", dev.name)
+            } else {
+                dev.name
+            };
+            let mut btn = Button::new(SharedString::from(format!("voice-camera-popout-dev-{idx}")))
+                .xsmall()
+                .w_full()
+                .label(label);
+            btn = if is_sel { btn.primary() } else { btn.ghost() };
+            btn.on_click(cx.listener(move |this, _, _, cx| {
+                this.select_camera_device(Some(dev_id.clone()), cx);
+            }))
+        }))
+        .child(
+            Button::new("voice-camera-popout-mirror")
+                .ghost()
+                .xsmall()
+                .w_full()
+                .label(if mirror_cam {
+                    format!("✓ {}", l10n::tr("Mirror camera"))
+                } else {
+                    l10n::tr("Mirror camera")
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.apply_settings_effect(
+                        crate::settings_model::SettingsEffect::MirrorCameraChanged(!mirror_cam),
+                        window,
+                        cx,
+                    );
+                })),
+        )
+        .child(
+            Button::new("voice-camera-popout-settings")
+                .ghost()
+                .xsmall()
+                .w_full()
+                .label(l10n::tr("Video settings"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_voice_settings(window, cx);
+                })),
+        )
+}
+
 /// Renders the central Voice/Video Call Stage (`CompactVoiceCallView` / `VoiceCallView`).
 pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Context<ClientView>) -> AnyElement {
     let Some(channel_id) = view.voice.channel_id else {
@@ -632,6 +754,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
     let watched_track = view.voice.watched_video_track.clone();
     let watched_sid = watched_track.as_ref().map(|t| t.track_sid.as_str());
     let has_renderable_media = watched_track.is_some()
+        || view.voice.self_video
         || participants.iter().any(|p| p.streaming || p.watch_track.is_some())
         || !view.voice.published_tracks.is_empty();
 
@@ -1036,20 +1159,30 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
             "voice.voice-control-bar.voice-control-bar-inner.button-container--2",
             "voice.voice-control-bar.voice-control-bar-inner.button.undefined--3",
             "voice.voice-control-bar.voice-control-bar-inner.settings-button.camera-settings-click",
-            AppIcon::CameraSlash,
-            l10n::tr("Turn on camera"),
+            if view.voice.self_video {
+                AppIcon::VideoCameraFill
+            } else {
+                AppIcon::CameraSlash
+            },
+            if view.voice.self_video {
+                l10n::tr("Turn off camera")
+            } else {
+                l10n::tr("Turn on camera")
+            },
             l10n::tr("Camera settings"),
             false,
-            false,
+            view.voice.self_video,
             !is_connected,
             false,
             theme,
-            cx.listener(|this, _, window, cx| this.open_voice_settings(window, cx)),
-            cx.listener(|this, _, window, cx| {
+            cx.listener(|this, _, _, cx| this.toggle_voice_camera(cx)),
+            cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
-                this.open_voice_settings(window, cx);
+                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Camera, cx);
             }),
-            cx.listener(|this, _, window, cx| this.open_voice_settings(window, cx)),
+            cx.listener(|this, _, _, cx| {
+                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Camera, cx);
+            }),
         ))
         .child(split_control_group(
             "voice-stage-share-btn",
@@ -1307,6 +1440,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
                     ),
             )
         }
+        Some(crate::client_view::VoicePopoutKind::Camera) => Some(render_camera_popout(view, theme, cx)),
         Some(crate::client_view::VoicePopoutKind::Stream) => {
             let audio_lbl = if view.voice.screen_share_audio {
                 l10n::tr("System Audio: On")

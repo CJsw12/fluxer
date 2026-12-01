@@ -189,6 +189,7 @@ pub struct Prefs {
     pub voice_vad_auto_threshold: bool,
     pub voice_vad_threshold: u8,
     pub voice_ptt_release_delay_ms: u16,
+    pub camera_device: Option<String>,
     pub camera_resolution: String,
     pub mirror_camera: bool,
     pub streaming_mode: String,
@@ -260,6 +261,7 @@ impl Default for Prefs {
             voice_vad_auto_threshold: true,
             voice_vad_threshold: 50,
             voice_ptt_release_delay_ms: 250,
+            camera_device: None,
             camera_resolution: "720p".to_owned(),
             mirror_camera: false,
             streaming_mode: "screenshare".to_owned(),
@@ -459,6 +461,9 @@ impl Prefs {
                 .and_then(|n| u16::try_from(n).ok())
                 .unwrap_or(default.voice_ptt_release_delay_ms)
                 .clamp(20, 2000),
+            camera_device: normalize_device_name(
+                value.get("camera_device").and_then(Value::as_str),
+            ),
             camera_resolution: value
                 .get("camera_resolution")
                 .and_then(Value::as_str)
@@ -647,6 +652,7 @@ impl Prefs {
         map.insert("voice_participants".into(), json!(self.voice_participants));
         map.insert("voice_vad_threshold".into(), json!(self.voice_vad_threshold.clamp(0, 100)));
         map.insert("voice_ptt_release_delay_ms".into(), json!(self.voice_ptt_release_delay_ms.clamp(20, 2000)));
+        map.insert("camera_device".into(), json!(normalize_device_name(self.camera_device.as_deref())));
         map.insert("camera_resolution".into(), json!(self.camera_resolution));
         map.insert("mirror_camera".into(), json!(self.mirror_camera));
         map.insert("streaming_mode".into(), json!(self.streaming_mode));
@@ -914,6 +920,11 @@ impl PrefsStore {
     pub fn set_voice_ptt_release_delay_ms(&mut self, delay_ms: u16) {
         self.data.voice_ptt_release_delay_ms = delay_ms.clamp(20, 2000);
         self.persist();
+    }
+
+    pub fn set_camera_device(&mut self, device: Option<String>) {
+        self.data.camera_device = normalize_device_name(device.as_deref());
+        let _ = self.save();
     }
 
     pub fn set_camera_resolution(&mut self, res: &str) {
@@ -1275,6 +1286,11 @@ mod tests {
                 voice_vad_auto_threshold: theme != ThemeKind::Black,
                 voice_vad_threshold: if theme == ThemeKind::Light { 35 } else { 50 },
                 voice_ptt_release_delay_ms: if theme == ThemeKind::Darker { 500 } else { 250 },
+                camera_device: if theme == ThemeKind::Light {
+                    Some("Test Camera".to_owned())
+                } else {
+                    None
+                },
                 camera_resolution: if theme == ThemeKind::Black {
                     "1080p".to_owned()
                 } else {
@@ -1524,6 +1540,7 @@ mod tests {
             "voice_participants",
             "voice_vad_threshold",
             "voice_ptt_release_delay_ms",
+            "camera_device",
             "camera_resolution",
             "mirror_camera",
             "streaming_mode",

@@ -121,28 +121,69 @@ pub(crate) fn render_context_menu(
                     view.voice_show_connection_id = !view.voice_show_connection_id;
                     close_context_menu(view, cx);
                 }))),
-        VoiceMenuKind::Camera => content
-            .flx("voice.voice-connection-status.open-camera-settings-menu.voice-camera-settings-menu")
-            .child(row("voice-camera-device", "voice.voice-settings-menus.voice-camera-settings-menu.voice-camera-device-submenu", "Camera", None)
-                .on_click(cx.listener(|view, _, _, cx| {
-                    // TODO(backlog): Select an actual capture device when camera publishing is supported.
-                    close_context_menu(view, cx);
-                })))
-            .child(row("voice-mirror-camera", "voice.voice-settings-menus.voice-camera-settings-menu.checkbox-item.mirror-camera", "Mirror camera", Some(view.prefs.data.mirror_camera))
+        VoiceMenuKind::Camera => {
+            let selected_cam = view.prefs.data.camera_device.clone();
+            let devices = view.voice.camera_devices.clone();
+            let mut m = content
+                .flx("voice.voice-connection-status.open-camera-settings-menu.voice-camera-settings-menu")
+                .child(
+                    row(
+                        "voice-camera-device-default",
+                        "voice.voice-settings-menus.voice-camera-settings-menu.voice-camera-device-submenu",
+                        "Default camera",
+                        Some(selected_cam.is_none()),
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.select_camera_device(None, cx);
+                    })),
+                );
+            for (idx, dev) in devices.into_iter().enumerate() {
+                let is_sel = selected_cam.as_deref() == Some(dev.id.as_str());
+                let dev_id = dev.id.clone();
+                let dev_name = dev.name.clone();
+                m = m.child(
+                    div()
+                        .id(("voice-camera-device-item", idx))
+                        .px(px(8.))
+                        .py(px(6.))
+                        .rounded(px(4.))
+                        .text_size(px(13.))
+                        .text_color(theme.foreground)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(theme.control_hover_bg))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().flex_1().truncate().child(dev_name))
+                        .when(is_sel, |d| d.child(div().text_color(theme.accent).child("✓")))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.select_camera_device(Some(dev_id.clone()), cx);
+                        })),
+                );
+            }
+            m.child(row("voice-mirror-camera", "voice.voice-settings-menus.voice-camera-settings-menu.checkbox-item.mirror-camera", "Mirror camera", Some(view.prefs.data.mirror_camera))
                 .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
                     view.apply_settings_effect(SettingsEffect::MirrorCameraChanged(!view.prefs.data.mirror_camera), window, cx);
                 })))
             .child(row("voice-preview-camera", "voice.voice-settings-menus.voice-camera-settings-menu.menu-item.close", "Preview camera", None)
-                .on_click(cx.listener(|view, _, _, cx| {
-                    // TODO(backlog): Display a preview once the camera capture path is available.
+                .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
+                    view.open_voice_settings(window, cx);
+                    if !view.voice.self_video && !view.backend.is_camera_preview_running() {
+                        view.toggle_standalone_camera_preview(cx);
+                    }
                 })))
             .child(row("voice-camera-video-settings", "voice.voice-settings-menus.voice-camera-settings-menu.menu-item.close--2", "Video settings", None)
                 .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
                     view.open_voice_settings(window, cx);
-                }))),
+                })))
+        }
         VoiceMenuKind::ScreenShare => content
             .flx("voice.voice-connection-status.open-screen-share-menu.active-screen-share-menu")
             .child(row("voice-share-stop", "voice.active-screen-share-menu.stop", "Stop streaming", None)
@@ -309,10 +350,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         .and_then(|id| view.voice_guild_name(view.voice.guild_id, id));
     let is_connected = view.voice.state == VoiceConnectionState::Connected;
     let is_failed = matches!(view.voice.state, VoiceConnectionState::Failed(_));
-    let camera_label = if is_connected {
-        l10n::tr("Turn on camera")
-    } else {
+    let camera_label = if !is_connected {
         l10n::tr("Waiting for connection...")
+    } else if view.voice.self_video {
+        l10n::tr("Turn off camera")
+    } else {
+        l10n::tr("Turn on camera")
     };
     let share_label = if !is_connected {
         l10n::tr("Waiting for connection...")
@@ -748,25 +791,52 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                         .flex_1()
                                         .h(px(32.))
                                         .rounded(px(6.))
-                                        .bg(theme.subtle_fill)
+                                        .when(view.voice.self_video, |b| b.border_1().border_color(share_active_border))
+                                        .bg(if view.voice.self_video {
+                                            share_active_bg
+                                        } else {
+                                            theme.subtle_fill
+                                        })
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .when(!is_connected, |b| b.opacity(0.5))
                                         .when(is_connected, |b| {
                                             b.cursor_pointer()
-                                                .hover(|s| s.bg(theme.control_hover_bg))
-                                                .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::Camera, cx))
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.open_voice_settings(window, cx);
+                                                .hover(|s| {
+                                                    s.bg(if view.voice.self_video {
+                                                        share_active_bg
+                                                    } else {
+                                                        theme.control_hover_bg
+                                                    })
+                                                })
+                                                .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.backend.request_camera_devices();
+                                                    this.voice_context_menu = Some(VoiceContextMenu {
+                                                        kind: VoiceMenuKind::Camera,
+                                                        anchor: event.position,
+                                                    });
+                                                    cx.notify();
+                                                }))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.toggle_voice_camera(cx);
                                                 }))
                                         })
                                         .flx("voice.voice-connection-status.local-participant-controls.media-button.undefined")
                                         .flx("voice.voice-connection-status.local-participant-controls.tooltip")
                                         .child(
-                                            Icon::new(AppIcon::CameraSlash)
-                                                .with_size(px(20.))
-                                                .text_color(theme.muted_foreground),
+                                            Icon::new(if view.voice.self_video {
+                                                AppIcon::VideoCameraFill
+                                            } else {
+                                                AppIcon::CameraSlash
+                                            })
+                                            .with_size(px(20.))
+                                            .text_color(if view.voice.self_video {
+                                                theme.status_online
+                                            } else {
+                                                theme.muted_foreground
+                                            }),
                                         ),
                                 )
                                 .child(

@@ -819,15 +819,15 @@ fn voice_control_bar_tooltips_and_right_click_context_menus(cx: &mut TestAppCont
     });
     assert!(vcx.debug_bounds("voice-control-popout").is_some());
 
-    // 4. Right-click camera opens Voice & Video settings overlay.
+    // 4. Right-click camera opens Camera settings popout.
     let cam_pos = vcx.debug_bounds("voice-stage-camera-btn").unwrap().center();
     vcx.simulate_mouse_down(cam_pos, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
     view.read_with(vcx, |v, _| {
-        assert_eq!(v.voice_popout, None);
-        assert!(matches!(v.overlay, crate::ui::overlay::Overlay::Settings(_)));
+        assert_eq!(v.voice_popout, Some(crate::client_view::VoicePopoutKind::Camera));
     });
+    assert!(vcx.debug_bounds("voice-control-popout").is_some());
 }
 
 #[gpui_kit::test]

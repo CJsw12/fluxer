@@ -111,6 +111,7 @@ pub enum SettingsEffect {
     VoiceUserVolumeChanged(u16),
     VoicePttReleaseDelayChanged(u16),
     ToggleMicTest,
+    CameraDeviceChanged(Option<String>),
     CameraResolutionChanged(String),
     MirrorCameraChanged(bool),
     StreamingModeChanged(String),

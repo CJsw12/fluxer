@@ -233,10 +233,6 @@ impl ClientView {
         // TODO(backlog): soundboard popout is not implemented yet.
     }
 
-    pub(crate) fn toggle_voice_camera(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): local camera capture/publish is not implemented in voice_worker yet.
-    }
-
     pub(crate) fn switch_voice_channel(&mut self, _cx: &mut Context<Self>) {
         // TODO(backlog): voice channel switcher shortcut is not implemented yet.
     }

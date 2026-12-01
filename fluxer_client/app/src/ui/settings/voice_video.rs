@@ -1566,9 +1566,11 @@ pub(super) fn render_voice_tab(
             )
             .child(
                 Switch::new("settings-show-connection-ids")
-                    .checked(false)
-                    .on_change(cx.listener(|_, _: &bool, _, _| {
-                        // TODO(backlog): wire show_voice_connection_id preference
+                    .checked(view.voice_show_connection_id)
+                    .on_change(cx.listener(|view, checked: &bool, _, cx| {
+                        view.voice_show_connection_id = *checked;
+                        view.prefs.set_show_voice_connection_id(*checked);
+                        cx.notify();
                     })),
             )
             .into_any_element(),

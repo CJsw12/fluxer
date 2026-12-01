@@ -7,7 +7,7 @@
 //! gets a [`Notification`] and [`Notifier`] shows the toast and plays the
 //! sound through the [`Toaster`] / [`SoundPlayer`] seams (tests use fakes).
 //!
-//! Not ported: streamer mode, "a modal is open", the mature-content gate,
+//! Not ported: "a modal is open", the mature-content gate,
 //! per-sound toggles, clearing shown toasts on focus/select/ack (notify-rust
 //! has no remove API on Windows), notification avatars.
 
@@ -413,6 +413,10 @@ pub struct Notifier {
     pub enabled: bool,
     /// Separate settings switch gating notification sounds.
     pub sounds_enabled: bool,
+    /// Streamer mode gate suppressing app sound effects (`shouldDisableSounds`).
+    pub streamer_disable_sounds: bool,
+    /// Streamer mode gate suppressing desktop notification toasts (`shouldDisableNotifications`).
+    pub streamer_disable_notifications: bool,
     /// Settings ids (`Sound::setting_id`) of sounds switched off individually.
     pub disabled_sounds: std::collections::HashSet<String>,
     /// Sound requests handed to the player and the newest one (measurement probe counter).
@@ -425,12 +429,33 @@ pub struct Notifier {
 
 impl Notifier {
     pub fn new(toaster: Box<dyn Toaster>, sounds: Box<dyn SoundPlayer>) -> Self {
-        Self { toaster, sounds, enabled: true, sounds_enabled: true, disabled_sounds: std::collections::HashSet::new(), sounds_requested: 0, last_sound: None, ringing: false, voice_gate: voice_sounds::CooldownGate::default(), recent: VecDeque::new() }
+        Self {
+            toaster,
+            sounds,
+            enabled: true,
+            sounds_enabled: true,
+            streamer_disable_sounds: false,
+            streamer_disable_notifications: false,
+            disabled_sounds: std::collections::HashSet::new(),
+            sounds_requested: 0,
+            last_sound: None,
+            ringing: false,
+            voice_gate: voice_sounds::CooldownGate::default(),
+            recent: VecDeque::new(),
+        }
+    }
+
+    pub fn sync_streamer_mode(&mut self, streamer: &crate::prefs::StreamerModePrefs) {
+        self.streamer_disable_sounds = streamer.should_disable_sounds();
+        self.streamer_disable_notifications = streamer.should_disable_notifications();
+        if self.streamer_disable_sounds {
+            self.stop_incoming_ring();
+        }
     }
 
     /// Starts looping the incoming-call ringtone unless sounds or `incoming_ring` are disabled.
     pub fn start_incoming_ring(&mut self) -> bool {
-        if !self.sounds_enabled || self.disabled_sounds.contains("incoming_ring") {
+        if !self.sounds_enabled || self.streamer_disable_sounds || self.disabled_sounds.contains("incoming_ring") {
             self.stop_incoming_ring();
             return false;
         }
@@ -481,6 +506,7 @@ impl Notifier {
     /// cooldown group played too recently (toasts and the bell toggle do not apply).
     pub fn play_voice(&mut self, sound: Sound, now: std::time::Instant) -> bool {
         if !self.sounds_enabled
+            || self.streamer_disable_sounds
             || sound.setting_id().is_some_and(|id| self.disabled_sounds.contains(id))
             || !self.voice_gate.allow(sound, now)
         {
@@ -495,8 +521,9 @@ impl Notifier {
         if !self.enabled || self.recent.contains(&n.message_id) {
             return Outcome::Nothing;
         }
+        let allow_sounds = self.sounds_enabled && !self.streamer_disable_sounds;
         if n.kind == NotificationKind::SameChannelSound
-            && (!self.sounds_enabled || self.disabled_sounds.contains("same_channel_message"))
+            && (!allow_sounds || self.disabled_sounds.contains("same_channel_message"))
         {
             return Outcome::Nothing;
         }
@@ -513,8 +540,12 @@ impl Notifier {
         } else {
             ("message", Sound::Message)
         };
-        if self.sounds_enabled && !self.disabled_sounds.contains(message_sound) {
+        let played_sound = allow_sounds && !self.disabled_sounds.contains(message_sound);
+        if played_sound {
             self.play(sound_kind);
+        }
+        if self.streamer_disable_notifications {
+            return if played_sound { Outcome::SoundOnly } else { Outcome::Nothing };
         }
         self.toaster.show(Toast {
             guild_id: n.guild_id,

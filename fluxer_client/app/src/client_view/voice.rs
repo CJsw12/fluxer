@@ -296,12 +296,13 @@ impl ClientView {
         }
         self.prepare_overlay_replace(cx);
         self.backend.request_screen_sources();
-        let modal = ui::screen_share_modal::ScreenSharePickerModal::from_prefs_mode(
+        let mut modal = ui::screen_share_modal::ScreenSharePickerModal::from_prefs_mode(
             &self.prefs.data.streaming_mode,
             &self.prefs.data.video_resolution,
             self.prefs.data.video_fps,
             &self.prefs.data.video_codec,
         );
+        modal.include_preview = !self.prefs.data.disable_stream_previews;
         self.overlay = Overlay::ScreenSharePicker(modal);
         cx.notify();
     }

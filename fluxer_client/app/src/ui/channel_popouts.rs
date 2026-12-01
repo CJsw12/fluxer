@@ -1396,14 +1396,22 @@ fn render_mute_submenu(
         .into_any_element()
 }
 
-fn channel_notification_state(state: &ClientState, channel_id: Snowflake) -> (bool, u8, i8) {
+fn channel_notification_state(state: &ClientState, channel_id: Snowflake) -> (bool, Option<String>, u8, i8) {
     let guild_id = state.channels.get(&channel_id).and_then(|c| c.guild_id);
     let now_ms = i64::try_from(crate::accounts::now_ms()).unwrap_or(i64::MAX);
     let muted = state.is_channel_muted(guild_id, channel_id, now_ms);
-    let override_level = state
+    let channel_override = state
         .guild_settings
         .get(&guild_id)
-        .and_then(|s| s.channel_overrides.get(&channel_id))
+        .and_then(|s| s.channel_overrides.get(&channel_id));
+    let mute_end_time = if muted {
+        channel_override
+            .and_then(|o| o.mute_config.as_ref())
+            .and_then(|m| m.end_time.clone())
+    } else {
+        None
+    };
+    let override_level = channel_override
         .and_then(|o| o.message_notifications)
         .and_then(|n| u8::try_from(n).ok())
         .filter(|&v| v <= 3)
@@ -1412,7 +1420,23 @@ fn channel_notification_state(state: &ClientState, channel_id: Snowflake) -> (bo
         .and_then(|g| state.guilds.get(&g))
         .map(|g| g.effective_message_notifications())
         .unwrap_or(message_notifications::ALL_MESSAGES);
-    (muted, override_level, guild_default)
+    (muted, mute_end_time, override_level, guild_default)
+}
+
+fn format_mute_expiry(end_time: &str, time_format_24h: bool) -> Option<String> {
+    let end = chrono::DateTime::parse_from_rfc3339(end_time).ok()?.with_timezone(&chrono::Local);
+    let now = chrono::Local::now();
+    if end <= now {
+        return None;
+    }
+    let fmt = if end.date_naive() == now.date_naive() {
+        if time_format_24h { "%H:%M" } else { "%I:%M %p" }
+    } else if time_format_24h {
+        "%b %d, %H:%M"
+    } else {
+        "%b %d, %I:%M %p"
+    };
+    Some(format!("{} {}", l10n::tr("Muted until"), end.format(fmt)))
 }
 
 fn render_notification_settings(
@@ -1422,10 +1446,13 @@ fn render_notification_settings(
     hover_bg: gpui_kit::Hsla,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let (muted, level, guild_default) = {
+    let (muted, mute_end_time, level, guild_default) = {
         let state = view.backend.state();
         channel_notification_state(&state, channel_id)
     };
+    let mute_expiry = mute_end_time
+        .as_deref()
+        .and_then(|end| format_mute_expiry(end, view.prefs.data.time_format_24h));
     let default_sub = if guild_default == message_notifications::ONLY_MENTIONS {
         l10n::tr("Only mentions")
     } else {
@@ -1517,15 +1544,28 @@ fn render_notification_settings(
             div()
                 .flex_1()
                 .min_w_0()
-                .h(px(18.))
-                .text_size(px(13.))
-                .text_color(theme.foreground)
+                .flex()
+                .flex_col()
                 .flx("ui.action-menu.context-menu.sub-menu.item-label-container")
-                .flx("ui.action-menu.context-menu.sub-menu.item-label-text")
-                .child(mute_label),
+                .child(
+                    div()
+                        .h(px(18.))
+                        .text_size(px(13.))
+                        .text_color(theme.foreground)
+                        .flx("ui.action-menu.context-menu.sub-menu.item-label-text")
+                        .child(mute_label),
+                )
+                .children(mute_expiry.map(|expiry| {
+                    div()
+                        .h(px(17.))
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(theme.muted_foreground)
+                        .debug_selector(|| "notif-popout-mute-expiry".to_owned())
+                        .child(expiry)
+                })),
         );
     let mute_row = if muted {
-        // Muted: the row unmutes (TODO(backlog): official shows the mute expiry under the label).
         mute_trigger
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_channel_mute(cx);

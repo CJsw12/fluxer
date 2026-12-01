@@ -119,6 +119,7 @@ pub(crate) fn render_context_menu(
             .child(row("voice-show-connection-id", "voice.voice-connection-status.handle-voice-connection-status-context-menu.checkbox-item--2", "Show connection ID", Some(view.voice_show_connection_id))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.voice_show_connection_id = !view.voice_show_connection_id;
+                    view.prefs.set_show_voice_connection_id(view.voice_show_connection_id);
                     close_context_menu(view, cx);
                 }))),
         VoiceMenuKind::Camera => {
@@ -271,6 +272,7 @@ pub(crate) fn render_context_menu(
             .child(row("voice-pip-enable", "voice.pi-p-overlay.context-menu.enable-screen-share-pip.menu-item", "Enable screen share picture-in-picture popouts", None)
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.voice_screen_share_pip_enabled = true;
+                    view.prefs.set_disable_screen_share_pip_popout(false);
                     close_context_menu(view, cx);
                 }))),
         VoiceMenuKind::ConfirmDisableScreenSharePopouts => {
@@ -288,6 +290,7 @@ pub(crate) fn render_context_menu(
                     .child(Button::new("voice-pip-confirm").primary().label(l10n::tr("Disable popouts"))
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.voice_screen_share_pip_enabled = false;
+                            view.prefs.set_disable_screen_share_pip_popout(true);
                             close_context_menu(view, cx);
                             view.open_voice_stage(cx);
                         }))));

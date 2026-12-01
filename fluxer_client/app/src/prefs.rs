@@ -148,6 +148,62 @@ fn deserialize_participant_mutes<'de, D: serde::Deserializer<'de>>(input: D) -> 
     Ok(value.as_array().into_iter().flatten().filter_map(|id| Snowflake::deserialize(id).ok()).collect())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct StreamerModePrefs {
+    pub manual_enabled: bool,
+    pub auto_enable: bool,
+    pub hide_personal_information: bool,
+    pub hide_invite_links: bool,
+    pub disable_sounds: bool,
+    pub disable_notifications: bool,
+}
+
+impl Default for StreamerModePrefs {
+    fn default() -> Self {
+        Self {
+            manual_enabled: false,
+            auto_enable: true,
+            hide_personal_information: true,
+            hide_invite_links: true,
+            disable_sounds: true,
+            disable_notifications: true,
+        }
+    }
+}
+
+impl StreamerModePrefs {
+    /// Effective streamer mode state (OBS/XSplit auto-detection IPC is parked).
+    pub fn is_enabled(&self) -> bool {
+        self.manual_enabled
+    }
+
+    pub fn should_hide_personal_information(&self) -> bool {
+        self.is_enabled() && self.hide_personal_information
+    }
+
+    pub fn should_hide_invite_links(&self) -> bool {
+        self.is_enabled() && self.hide_invite_links
+    }
+
+    pub fn should_disable_sounds(&self) -> bool {
+        self.is_enabled() && self.disable_sounds
+    }
+
+    pub fn should_disable_notifications(&self) -> bool {
+        self.is_enabled() && self.disable_notifications
+    }
+}
+
+/// Official `NicknameUtils.ts` `truncateStreamerModeName`: first grapheme/char + `…`.
+pub fn mask_streamer_name(name: &str) -> String {
+    let trimmed = name.trim();
+    match trimmed.chars().next() {
+        Some(first) => format!("{first}…"),
+        None => "…".to_owned(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: ThemeKind,
@@ -172,6 +228,11 @@ pub struct Prefs {
     /// Hide messages from blocked users completely instead of showing collapsed placeholders (`AdvancedSettings.hideBlockedMessages`).
     pub hide_blocked_messages: bool,
     pub keep_attachments_on_empty_edit: bool,
+    pub streamer_mode: StreamerModePrefs,
+    pub pause_own_screen_share_preview_on_unfocus: bool,
+    pub disable_screen_share_pip_popout: bool,
+    pub disable_stream_previews: bool,
+    pub show_voice_connection_id: bool,
     pub tray_icon_tone: crate::tray::TrayTone,
     /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
     pub update_feed_url: Option<String>,
@@ -248,6 +309,11 @@ impl Default for Prefs {
             dark_taskbar_badge: false,
             hide_blocked_messages: false,
             keep_attachments_on_empty_edit: false,
+            streamer_mode: StreamerModePrefs::default(),
+            pause_own_screen_share_preview_on_unfocus: true,
+            disable_screen_share_pip_popout: false,
+            disable_stream_previews: false,
+            show_voice_connection_id: true,
             tray_icon_tone: crate::tray::TrayTone::Auto,
             update_feed_url: None,
             font_size: DEFAULT_FONT_SIZE,
@@ -386,6 +452,26 @@ impl Prefs {
                 .unwrap_or(default.hide_blocked_messages),
             keep_attachments_on_empty_edit: value.get("keep_attachments_on_empty_edit")
                 .and_then(Value::as_bool).unwrap_or(false),
+            streamer_mode: value
+                .get("streamer_mode")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default(),
+            pause_own_screen_share_preview_on_unfocus: value
+                .get("pause_own_screen_share_preview_on_unfocus")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.pause_own_screen_share_preview_on_unfocus),
+            disable_screen_share_pip_popout: value
+                .get("disable_screen_share_pip_popout")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.disable_screen_share_pip_popout),
+            disable_stream_previews: value
+                .get("disable_stream_previews")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.disable_stream_previews),
+            show_voice_connection_id: value
+                .get("show_voice_connection_id")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.show_voice_connection_id),
             tray_icon_tone: value.get("tray_icon_tone")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .unwrap_or_default(),
@@ -649,6 +735,17 @@ impl Prefs {
         map.insert("dark_taskbar_badge".into(), json!(self.dark_taskbar_badge));
         map.insert("hide_blocked_messages".into(), json!(self.hide_blocked_messages));
         map.insert("keep_attachments_on_empty_edit".into(), json!(self.keep_attachments_on_empty_edit));
+        map.insert("streamer_mode".into(), json!(self.streamer_mode));
+        map.insert(
+            "pause_own_screen_share_preview_on_unfocus".into(),
+            json!(self.pause_own_screen_share_preview_on_unfocus),
+        );
+        map.insert(
+            "disable_screen_share_pip_popout".into(),
+            json!(self.disable_screen_share_pip_popout),
+        );
+        map.insert("disable_stream_previews".into(), json!(self.disable_stream_previews));
+        map.insert("show_voice_connection_id".into(), json!(self.show_voice_connection_id));
         map.insert("tray_icon_tone".into(), json!(self.tray_icon_tone));
         if let Some(url) = &self.update_feed_url {
             map.insert("update_feed_url".into(), json!(url));
@@ -812,6 +909,31 @@ impl PrefsStore {
 
     pub fn set_keep_attachments_on_empty_edit(&mut self, keep: bool) {
         self.data.keep_attachments_on_empty_edit = keep;
+        self.persist();
+    }
+
+    pub fn set_streamer_mode(&mut self, mode: StreamerModePrefs) {
+        self.data.streamer_mode = mode;
+        self.persist();
+    }
+
+    pub fn set_pause_own_screen_share_preview_on_unfocus(&mut self, pause: bool) {
+        self.data.pause_own_screen_share_preview_on_unfocus = pause;
+        self.persist();
+    }
+
+    pub fn set_disable_screen_share_pip_popout(&mut self, disable: bool) {
+        self.data.disable_screen_share_pip_popout = disable;
+        self.persist();
+    }
+
+    pub fn set_disable_stream_previews(&mut self, disable: bool) {
+        self.data.disable_stream_previews = disable;
+        self.persist();
+    }
+
+    pub fn set_show_voice_connection_id(&mut self, show: bool) {
+        self.data.show_voice_connection_id = show;
         self.persist();
     }
 
@@ -1284,6 +1406,18 @@ mod tests {
                 dark_taskbar_badge: theme == ThemeKind::Dark,
                 hide_blocked_messages: theme == ThemeKind::Dark,
                 keep_attachments_on_empty_edit: theme == ThemeKind::Dark,
+                streamer_mode: StreamerModePrefs {
+                    manual_enabled: theme == ThemeKind::Dark,
+                    auto_enable: theme != ThemeKind::Light,
+                    hide_personal_information: theme != ThemeKind::Darker,
+                    hide_invite_links: theme != ThemeKind::Black,
+                    disable_sounds: theme != ThemeKind::System,
+                    disable_notifications: theme == ThemeKind::Dark,
+                },
+                pause_own_screen_share_preview_on_unfocus: theme != ThemeKind::Light,
+                disable_screen_share_pip_popout: theme == ThemeKind::Dark,
+                disable_stream_previews: theme == ThemeKind::Darker,
+                show_voice_connection_id: theme == ThemeKind::Light,
                 tray_icon_tone: match theme {
                     ThemeKind::Dark => crate::tray::TrayTone::White,
                     ThemeKind::Light => crate::tray::TrayTone::Black,
@@ -1617,6 +1751,11 @@ mod tests {
             "dark_taskbar_badge",
             "hide_blocked_messages",
             "keep_attachments_on_empty_edit",
+            "streamer_mode",
+            "pause_own_screen_share_preview_on_unfocus",
+            "disable_screen_share_pip_popout",
+            "disable_stream_previews",
+            "show_voice_connection_id",
             "tray_icon_tone",
         ];
         assert_eq!(keys.len(), expected_keys.len());
@@ -1634,6 +1773,14 @@ mod tests {
         let mut old = Prefs::from_value(&json!({ "unread_badge_enabled": true }));
         assert!(old.unread_badge_customization_accounts.is_empty());
         assert!(old.category_collapse.is_empty());
+        assert_eq!(old.streamer_mode, StreamerModePrefs::default());
+        assert!(old.pause_own_screen_share_preview_on_unfocus);
+        assert!(!old.disable_screen_share_pip_popout);
+        assert!(!old.disable_stream_previews);
+        assert!(old.show_voice_connection_id);
+        assert_eq!(mask_streamer_name("tester2"), "t…");
+        assert_eq!(mask_streamer_name("  홍길동  "), "홍…");
+        assert_eq!(mask_streamer_name("   "), "…");
         old.unread_badge_customization_accounts.insert(Snowflake(42));
         old.category_collapse.insert(Snowflake(42), BTreeMap::from([(Snowflake(12), false)]));
         let restored = Prefs::from_value(&old.to_value());

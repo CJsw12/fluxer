@@ -257,3 +257,32 @@ fn message_sound_switches_gate_only_the_sound() {
     assert_eq!(super::sound_for_setting_id("stream_end"), Some(Sound::ScreenShareStop));
     assert_eq!(super::sound_for_setting_id("incoming_ring"), Some(Sound::IncomingRing));
 }
+
+#[test]
+fn streamer_mode_gates_sounds_and_toasts() {
+    let rec = Recorder::default();
+    let mut notifier = Notifier::new(Box::new(rec.clone()), Box::new(rec.clone()));
+    let mut sm = crate::prefs::StreamerModePrefs::default();
+    sm.manual_enabled = true;
+    notifier.sync_streamer_mode(&sm);
+
+    assert_eq!(notifier.handle(&notification(NotificationKind::Message, 10)), Outcome::Nothing);
+    assert_eq!(notifier.handle(&notification(NotificationKind::SameChannelSound, 11)), Outcome::Nothing);
+    assert!(!notifier.play_voice(Sound::UserJoin, std::time::Instant::now()));
+    assert!(!notifier.start_incoming_ring());
+    assert!(rec.toasts.borrow().is_empty());
+    assert!(rec.sounds.borrow().is_empty());
+
+    // Allowing sounds while keeping notifications paused plays sound only.
+    sm.disable_sounds = false;
+    notifier.sync_streamer_mode(&sm);
+    assert_eq!(notifier.handle(&notification(NotificationKind::Message, 12)), Outcome::SoundOnly);
+    assert!(rec.toasts.borrow().is_empty());
+    assert_eq!(*rec.sounds.borrow(), [Sound::Message]);
+
+    // Turning streamer mode off restores normal toasts and sounds.
+    sm.manual_enabled = false;
+    notifier.sync_streamer_mode(&sm);
+    assert_eq!(notifier.handle(&notification(NotificationKind::Message, 13)), Outcome::Toast);
+    assert_eq!(rec.toasts.borrow().len(), 1);
+}

@@ -307,10 +307,18 @@ impl ClientView {
                                         || track.source != crate::backend::voice::VoiceTrackSource::ScreenShare
                                 }), |d, track| {
                                     let label = ui::video_viewer::participant_display_name(self, track);
+                                    let pause_own_preview = !self.window_active
+                                        && self.prefs.data.pause_own_screen_share_preview_on_unfocus
+                                        && track.source == crate::backend::voice::VoiceTrackSource::ScreenShare
+                                        && self.user.as_ref().is_some_and(|u| {
+                                            crate::backend::voice::parse_participant_user_id(&track.participant_identity)
+                                                == Some(u.id)
+                                        });
+                                    let frame = if pause_own_preview { None } else { self.watched_video_frame.clone() };
                                     d.child(ui::video_viewer::render(
                                         track,
                                         label,
-                                        self.watched_video_frame.clone(),
+                                        frame,
                                         theme,
                                         cx,
                                     ))

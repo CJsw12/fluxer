@@ -961,10 +961,17 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
 
     if let Some(track) = &watched_track {
         let label = video_viewer::participant_display_name(view, track);
+        let pause_own_preview = !view.window_active
+            && view.prefs.data.pause_own_screen_share_preview_on_unfocus
+            && track.source == VoiceTrackSource::ScreenShare
+            && view.user.as_ref().is_some_and(|u| {
+                crate::backend::voice::parse_participant_user_id(&track.participant_identity) == Some(u.id)
+            });
+        let frame = if pause_own_preview { None } else { view.watched_video_frame.clone() };
         stage_body = stage_body.child(video_viewer::render_stage(
             track,
             label,
-            view.watched_video_frame.clone(),
+            frame,
             Some(view.watched_video_fps),
             view.voice_screen_share_pip_enabled,
             theme,

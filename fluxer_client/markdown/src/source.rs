@@ -39,6 +39,26 @@ pub enum InlineObject {
 pub struct WriteOptions {
     pub always_underline_links: bool,
     pub dim_strikethrough: bool,
+    pub mask_invite_links: bool,
+}
+
+fn is_invite_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    let without_scheme = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or(&lower);
+    let without_www = without_scheme.strip_prefix("www.").unwrap_or(without_scheme);
+    if let Some(rest) = without_www
+        .strip_prefix("fluxer.gg/")
+        .or_else(|| without_www.strip_prefix("discord.gg/"))
+    {
+        return !rest.trim_matches('/').is_empty();
+    }
+    if let Some((_, after)) = without_www.split_once("/invite/") {
+        return !after.trim_matches('/').is_empty();
+    }
+    false
 }
 
 /// One `TextView`: top-level subtext gets its own, drawn small and muted.
@@ -249,6 +269,11 @@ impl Writer<'_> {
                     s.style.link.as_ref().is_some_and(|l| l.id == link.id)
                         && !s.style.spoiler.is_some_and(|id| !(self.revealed)(id))
                 });
+                if self.options.mask_invite_links && is_invite_url(&link.url) {
+                    escape_text("Invite link masked while sharing", &mut out);
+                    i = end;
+                    continue;
+                }
                 let mut text = String::new();
                 for span in &spans[i..end] {
                     self.styled(span, mode, true, &mut text);
@@ -647,7 +672,7 @@ mod accessibility_tests {
             &doc,
             &|_| false,
             "#00000000",
-            WriteOptions { always_underline_links: true, dim_strikethrough: true },
+            WriteOptions { always_underline_links: true, dim_strikethrough: true, mask_invite_links: false },
         );
         assert!(a11y_out.segments[0].source.contains("[<u>docs</u>](<https://example.com>)"));
         assert!(!a11y_out.segments[0].source.contains("<s>"));

@@ -249,13 +249,14 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     let visible = view.member_visible.clone();
     let weak = cx.entity().downgrade();
     let guild_id = view.member_target.map(|(g, _)| g);
+    let mask_names = view.prefs.data.streamer_mode.should_hide_personal_information();
     let list = uniform_list("member-list", count, move |range, _window, cx| {
         report_visible(&visible, &weak, range.clone(), count, cx);
         let panel = panel.borrow();
         range
             .map(|ix| {
                 let row = if panel.loaded { u32::try_from(ix).ok().and_then(|i| panel.rows.get(&i)) } else { None };
-                render_row(ix, row, guild_id, &weak, &theme)
+                render_row(ix, row, guild_id, mask_names, &weak, &theme)
                     .children(crate::parity_probe::scroll_anchor(
                         "channel.member-list-container.member-list-container", ix,
                     ))
@@ -327,6 +328,7 @@ fn render_row(
     ix: usize,
     row: Option<&MemberRowView>,
     guild_id: Option<Snowflake>,
+    mask_names: bool,
     view: &WeakEntity<ClientView>,
     theme: &Theme,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
@@ -418,21 +420,28 @@ fn render_row(
                             .gap_1()
                             .flx("channel.member-list-item.name-container")
                             .child(
-                                div()
-                                    .id(("member-name", user_id.0))
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(16.))
-                                    .line_height(px(20.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(m.color.unwrap_or(theme.text_chat))
-                                    .flx_text("channel.member-list-item.name", m.name.to_string())
-                                    .flx("channel.member-list-item.name-tooltip")
-                                    .tooltip({
-                                        let name = m.name.clone();
-                                        move |window, cx| Tooltip::new(name.clone()).build(window, cx)
-                                    })
-                                    .child(m.name.clone()),
+                                {
+                                    let display_name: SharedString = if mask_names {
+                                        crate::prefs::mask_streamer_name(m.name.as_ref()).into()
+                                    } else {
+                                        m.name.clone()
+                                    };
+                                    div()
+                                        .id(("member-name", user_id.0))
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(16.))
+                                        .line_height(px(20.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(m.color.unwrap_or(theme.text_chat))
+                                        .flx_text("channel.member-list-item.name", display_name.to_string())
+                                        .flx("channel.member-list-item.name-tooltip")
+                                        .tooltip({
+                                            let name = display_name.clone();
+                                            move |window, cx| Tooltip::new(name.clone()).build(window, cx)
+                                        })
+                                        .child(display_name)
+                                },
                             )
                             .when(m.is_owner, |d| {
                                 d.child(

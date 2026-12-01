@@ -230,6 +230,9 @@ impl ClientView {
     }
 
     pub(crate) fn copy_invite_link(&mut self, cx: &mut Context<Self>) {
+        if self.prefs.data.streamer_mode.should_hide_invite_links() {
+            return;
+        }
         let Some(url) = ({
             let Overlay::InviteMembers(modal) = &mut self.overlay else { return };
             let Some(inv) = modal.invite.as_ref() else { return };
@@ -587,8 +590,10 @@ pub fn render(
             }
         }
 
+        let hide_invites = view.prefs.data.streamer_mode.should_hide_invite_links();
         let invite_url_text: SharedString = match (&modal.invite, modal.loading) {
             (_, true) => l10n::tr("Generating invite link…").into(),
+            (Some(_), false) if hide_invites => l10n::tr("Link hidden while sharing").into(),
             (Some(inv), false) => view.backend.invite_url(&inv.code).into(),
             (None, false) => l10n::tr("Unavailable").into(),
         };
@@ -653,7 +658,7 @@ pub fn render(
                                     Button::new("invite-copy-btn")
                                         .primary()
                                         .small()
-                                        .disabled(modal.invite.is_none() || modal.loading)
+                                        .disabled(modal.invite.is_none() || modal.loading || hide_invites)
                                         .label(copy_label)
                                         .on_click(cx.listener(|this, _, _, cx| this.copy_invite_link(cx))),
                                 ),

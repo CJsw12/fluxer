@@ -736,7 +736,10 @@ impl ClientView {
     pub(crate) fn apply_prefs(&mut self, prefs: PrefsStore, window: &mut Window, cx: &mut Context<Self>) {
         self.notifier.enabled = prefs.data.notifications;
         self.notifier.sounds_enabled = prefs.data.sounds;
+        self.notifier.sync_streamer_mode(&prefs.data.streamer_mode);
         self.notifier.disabled_sounds = prefs.data.disabled_sounds.iter().cloned().collect();
+        self.voice_show_connection_id = prefs.data.show_voice_connection_id;
+        self.voice_screen_share_pip_enabled = !prefs.data.disable_screen_share_pip_popout;
         if let Some(dir) = prefs.dir() {
             crate::notify::custom_sounds::set_base_dir(dir.to_path_buf());
             self.custom_sounds = crate::notify::custom_sounds::list_custom_sounds(dir);

@@ -237,3 +237,20 @@ fn top_level_subtext_is_its_own_segment() {
     let segments: Vec<(bool, &str)> = lowered.segments.iter().map(|s| (s.subtext, s.source.as_str())).collect();
     assert_eq!(segments, [(false, "before"), (true, "small <em>print</em>"), (false, "after")]);
 }
+
+#[test]
+fn masks_invite_links_when_enabled() {
+    let opts = crate::source::WriteOptions {
+        mask_invite_links: true,
+        ..Default::default()
+    };
+    let masked = crate::source::write_with_options(
+        &doc("join https://fluxer.gg/abc123 and https://example.com/docs"),
+        &|_| false,
+        MARK,
+        opts,
+    );
+    assert!(masked.segments[0].source.contains("Invite link masked while sharing"));
+    assert!(!masked.segments[0].source.contains("fluxer.gg/abc123"));
+    assert!(masked.segments[0].source.contains("https://example.com/docs"));
+}

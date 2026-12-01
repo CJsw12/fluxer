@@ -78,6 +78,8 @@ pub struct MarkdownStyle {
     pub always_underline_links: bool,
     /// Dim struck-through text in chat (`dimStrikethroughText`).
     pub dim_strikethrough_text: bool,
+    /// Mask community invite links in message bodies (Streamer Mode).
+    pub mask_invite_links: bool,
 }
 
 impl Default for MarkdownStyle {
@@ -101,6 +103,7 @@ impl Default for MarkdownStyle {
             strikethrough_dim: hsla(220. / 360., 0.05, 0.6, 1.),
             always_underline_links: false,
             dim_strikethrough_text: true,
+            mask_invite_links: false,
         }
     }
 }
@@ -190,6 +193,7 @@ impl RenderOnce for MessageMarkdown {
             let options = WriteOptions {
                 always_underline_links: self.style.always_underline_links,
                 dim_strikethrough: self.style.dim_strikethrough_text,
+                mask_invite_links: self.style.mask_invite_links,
             };
             if cached.as_ref().is_none_or(|entry| {
                 !entry.document.ptr_eq(&document)

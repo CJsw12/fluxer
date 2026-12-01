@@ -185,6 +185,13 @@ pub fn render(
     };
     let author_id = row.author_id;
     let compact = sizes.compact;
+    let (mask_names, mask_invites) = view
+        .upgrade()
+        .map(|v| {
+            let sm = &v.read(cx).prefs.data.streamer_mode;
+            (sm.should_hide_personal_information(), sm.should_hide_invite_links())
+        })
+        .unwrap_or((false, false));
     let mut content = div().flex().flex_col().flex_1().min_w_0();
     // The official wrapper holds the author line and the body.
     content = content
@@ -192,6 +199,11 @@ pub fn render(
         .flx("channel.user-message.message-content--2");
     if compact || row.group_start {
         let view_author = view.clone();
+        let author_display: SharedString = if mask_names {
+            crate::prefs::mask_streamer_name(row.author.as_ref()).into()
+        } else {
+            row.author.clone()
+        };
         let author_btn = div()
             .id(("msg-author", row.id.0))
             .cursor_pointer()
@@ -207,10 +219,10 @@ pub fn render(
                     });
                 }
             })
-            .flx_text("channel.user-message.message-author-name", row.author.to_string())
+            .flx_text("channel.user-message.message-author-name", author_display.to_string())
             .flx("channel.user-message.message-author-part--2")
             .flx("channel.message-username.context-menu-underline.key-down")
-            .child(row.author.clone());
+            .child(author_display);
         // Official `TimestampWithTooltip`: a 22px container holding a 16px `<time>`.
         let time_el = |time: SharedString| {
             div()
@@ -265,13 +277,14 @@ pub fn render(
     }
     if let Some(document) = &row.document {
         let view_link = view.clone();
-        let md_style = view
+        let mut md_style = view
             .upgrade()
             .map(|v| {
                 let state = v.read(cx).backend.state();
                 markdown_style_for(theme, &state.user_settings.raw)
             })
             .unwrap_or_else(|| markdown_style(theme));
+        md_style.mask_invite_links = mask_invites;
         let mut body = MessageMarkdown::new(("msg", row.id.0), document.clone())
             .style(md_style)
             .on_link_click(move |url, window, cx| {

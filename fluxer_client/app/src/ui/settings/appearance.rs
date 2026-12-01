@@ -826,6 +826,7 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
         ))
         .into_any_element();
 
+    let streamer = view.prefs.data.streamer_mode.clone();
     let streamer_mode_content = div()
         .w_full()
         .h(px(380.8))
@@ -836,10 +837,14 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-streamer-manual",
             "Turn on streaming privacy",
             Some("Mask private details before sharing your screen or stream."),
-            false,
+            streamer.manual_enabled,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist streamer mode manual toggle
+            |view, checked, _, cx| {
+                let mut next = view.prefs.data.streamer_mode.clone();
+                next.manual_enabled = *checked;
+                view.prefs.set_streamer_mode(next);
+                view.notifier.sync_streamer_mode(&view.prefs.data.streamer_mode);
+                cx.notify();
             },
             cx,
         ))
@@ -847,10 +852,14 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-streamer-auto",
             "Turn on automatically when OBS or XSplit is detected",
             None,
-            false,
+            streamer.auto_enable,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist streamer mode auto-enable toggle
+            |view, checked, _, cx| {
+                // Auto-detection IPC is parked; persist preference for future detection.
+                let mut next = view.prefs.data.streamer_mode.clone();
+                next.auto_enable = *checked;
+                view.prefs.set_streamer_mode(next);
+                cx.notify();
             },
             cx,
         ))
@@ -866,10 +875,13 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-streamer-hide-personal",
             "Mask private account details like email, linked accounts, and notes",
             None,
-            true,
+            streamer.hide_personal_information,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist streamer mode hide personal info
+            |view, checked, _, cx| {
+                let mut next = view.prefs.data.streamer_mode.clone();
+                next.hide_personal_information = *checked;
+                view.prefs.set_streamer_mode(next);
+                cx.notify();
             },
             cx,
         ))
@@ -877,10 +889,13 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-streamer-hide-invites",
             "Mask community invite links",
             None,
-            true,
+            streamer.hide_invite_links,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist streamer mode hide invites
+            |view, checked, _, cx| {
+                let mut next = view.prefs.data.streamer_mode.clone();
+                next.hide_invite_links = *checked;
+                view.prefs.set_streamer_mode(next);
+                cx.notify();
             },
             cx,
         ))
@@ -888,10 +903,14 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-streamer-disable-sounds",
             "Mute app sound effects",
             None,
-            true,
+            streamer.disable_sounds,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist streamer mode disable sounds
+            |view, checked, _, cx| {
+                let mut next = view.prefs.data.streamer_mode.clone();
+                next.disable_sounds = *checked;
+                view.prefs.set_streamer_mode(next);
+                view.notifier.sync_streamer_mode(&view.prefs.data.streamer_mode);
+                cx.notify();
             },
             cx,
         ))
@@ -899,10 +918,14 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-streamer-disable-notifications",
             "Pause notifications",
             None,
-            true,
+            streamer.disable_notifications,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist streamer mode disable notifications
+            |view, checked, _, cx| {
+                let mut next = view.prefs.data.streamer_mode.clone();
+                next.disable_notifications = *checked;
+                view.prefs.set_streamer_mode(next);
+                view.notifier.sync_streamer_mode(&view.prefs.data.streamer_mode);
+                cx.notify();
             },
             cx,
         ))

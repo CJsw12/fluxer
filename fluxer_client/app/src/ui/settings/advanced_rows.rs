@@ -146,26 +146,33 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "Screen share preview behavior",
                     "Preview, popout, and stream thumbnail behavior",
                     AdvControl::SwitchGroup(vec![
-                        // TODO(backlog): Persist `pauseOwnScreenSharePreviewOnUnfocus` (local voice setting).
                         GroupItem {
                             id: "advanced-pause-screen-share-preview",
                             label: "Pause my screen share preview in the background",
-                            checked: true,
-                            on_toggle: |_, _, _, _| {},
+                            checked: prefs.pause_own_screen_share_preview_on_unfocus,
+                            on_toggle: |view, checked, _, cx| {
+                                view.prefs.set_pause_own_screen_share_preview_on_unfocus(checked);
+                                cx.notify();
+                            },
                         },
-                        // TODO(backlog): Persist `disablePictureInPicturePopoutScreenShare` (local voice setting).
                         GroupItem {
                             id: "advanced-disable-screen-share-popout",
                             label: "Disable picture-in-picture popout for screen shares",
-                            checked: false,
-                            on_toggle: |_, _, _, _| {},
+                            checked: prefs.disable_screen_share_pip_popout,
+                            on_toggle: |view, checked, _, cx| {
+                                view.prefs.set_disable_screen_share_pip_popout(checked);
+                                view.voice_screen_share_pip_enabled = !checked;
+                                cx.notify();
+                            },
                         },
-                        // TODO(backlog): Persist `privacy.disableStreamPreviews` (synced_preferences, F3-2).
                         GroupItem {
                             id: "advanced-hide-stream-preview-thumbnail",
                             label: "Hide my stream preview thumbnail",
-                            checked: false,
-                            on_toggle: |_, _, _, _| {},
+                            checked: prefs.disable_stream_previews,
+                            on_toggle: |view, checked, _, cx| {
+                                view.prefs.set_disable_stream_previews(checked);
+                                cx.notify();
+                            },
                         },
                     ]),
                 ),

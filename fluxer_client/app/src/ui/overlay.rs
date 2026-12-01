@@ -27,6 +27,7 @@ use crate::ui::guild_settings_modals::{
     DeleteMyGuildMessagesModal, GuildNotificationsModal, GuildPrivacyModal, GuildProfileModal,
     PurgePersonalNotesModal,
 };
+use crate::ui::image_crop::ImageCropModal;
 use crate::ui::invite_modal::InviteMembersModal;
 use crate::ui::link_warning::LinkWarningModal;
 use crate::ui::media_viewer::MediaViewerModal;
@@ -72,6 +73,7 @@ pub enum Overlay {
     PurgePersonalNotes(PurgePersonalNotesModal),
     DiscoveryPreview(Box<DiscoveryPreviewModal>),
     ScreenSharePicker(ScreenSharePickerModal),
+    ImageCrop(ImageCropModal),
 }
 
 impl Overlay {

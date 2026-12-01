@@ -278,8 +278,48 @@ impl ClientView {
                     Overlay::CreateGuild(_) => self.submit_create_guild(cx),
                     Overlay::CreateChannel(_) => self.submit_create_channel(window, cx),
                     Overlay::EditChannel(_) => self.submit_edit_channel(cx),
+                    Overlay::ImageCrop(_) => self.finish_image_crop(false, window, cx),
                     _ => return json!({"ok": false, "error": "no submittable modal open"}),
                 }
+                json!({"ok": true})
+            }
+            "modal_set_icon" => {
+                let Some(path_str) = args.get("path").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "path missing"});
+                };
+                let path = PathBuf::from(path_str);
+                let result = match self.overlay {
+                    Overlay::CreateGuild(_) => self.open_create_guild_icon_from_path(&path, window, cx),
+                    Overlay::Settings(_) => {
+                        self.open_image_crop_from_path(&path, crate::ui::image_crop::CropTarget::UserAvatar, window, cx)
+                    }
+                    _ => Err("neither CreateGuild nor Settings modal is open".to_owned()),
+                };
+                match result {
+                    Ok(()) => json!({"ok": true}),
+                    Err(err) => json!({"ok": false, "error": err}),
+                }
+            }
+            "crop_adjust" => {
+                if !matches!(self.overlay, Overlay::ImageCrop(_)) {
+                    return json!({"ok": false, "error": "image crop modal not open"});
+                }
+                if let Some(z) = args.get("zoom").and_then(Value::as_f64) {
+                    self.set_crop_zoom(z as f32, cx);
+                }
+                if let Overlay::ImageCrop(m) = &mut self.overlay {
+                    if let Some(dx) = args.get("offset_x").and_then(Value::as_f64) {
+                        m.params.offset_x = dx as f32;
+                    }
+                    if let Some(dy) = args.get("offset_y").and_then(Value::as_f64) {
+                        m.params.offset_y = dy as f32;
+                    }
+                    m.clamp_offsets();
+                }
+                if args.get("rotate").and_then(Value::as_bool).unwrap_or(false) {
+                    self.rotate_crop_clockwise(cx);
+                }
+                cx.notify();
                 json!({"ok": true})
             }
             "window_minimize" => {
@@ -752,6 +792,17 @@ fn overlay_info(overlay: &Overlay, cx: &Context<ClientView>) -> Value {
             "submitting": m.submitting_seq.is_some(),
             "error": m.error,
             "name": m.name_input.read(cx).value().to_string(),
+            "icon_preview": m.icon_preview.is_some(),
+            "has_icon_data": m.icon_data_url.is_some(),
+        }),
+        Overlay::ImageCrop(m) => json!({
+            "target": format!("{:?}", m.target),
+            "data_flx": m.data_flx,
+            "zoom": m.params.zoom,
+            "offset_x": m.params.offset_x,
+            "offset_y": m.params.offset_y,
+            "rotation_quarters": m.params.rotation_quarters,
+            "error": m.error,
         }),
         Overlay::JoinGuild(m) => json!({
             "loading": m.loading,
@@ -826,5 +877,6 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::PurgePersonalNotes(_) => "PurgePersonalNotes",
         O::DiscoveryPreview(_) => "DiscoveryPreview",
         O::ScreenSharePicker(_) => "ScreenSharePicker",
+        O::ImageCrop(_) => "ImageCrop",
     }
 }

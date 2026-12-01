@@ -250,6 +250,25 @@ pub fn validate_member_patch(patch: &GuildMemberPatch) -> Result<(), RestError> 
     Ok(())
 }
 
+/// Max base64 data URL length for a 10 MiB image (~13.4 MiB base64 + header).
+const MAX_IMAGE_DATA_URL_BYTES: usize = 15 * 1024 * 1024;
+
+pub(crate) fn validate_image_data_url(data_url: &str, field: &'static str) -> Result<(), RestError> {
+    if data_url.len() > MAX_IMAGE_DATA_URL_BYTES {
+        return Err(RestError::InvalidArgument(field));
+    }
+    let Some(rest) = data_url.strip_prefix("data:image/") else {
+        return Err(RestError::InvalidArgument(field));
+    };
+    let Some((mime, payload)) = rest.split_once(";base64,") else {
+        return Err(RestError::InvalidArgument(field));
+    };
+    if mime.is_empty() || payload.is_empty() {
+        return Err(RestError::InvalidArgument(field));
+    }
+    Ok(())
+}
+
 /// Request body for `POST /guilds` (`GuildCommands.ts`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CreateGuildRequest {
@@ -258,10 +277,39 @@ pub struct CreateGuildRequest {
     pub icon: Option<String>,
 }
 
+/// Partial update body for `PATCH /guilds/{guild_id}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct GuildPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// `Some(Some(data_url))` sets the icon; `Some(None)` clears it (`"icon": null`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Option<String>>,
+}
+
 pub fn validate_create_guild_request(req: &CreateGuildRequest) -> Result<(), RestError> {
     let trimmed = req.name.trim();
     if trimmed.is_empty() || trimmed.encode_utf16().count() > MAX_GUILD_NAME_UTF16 {
         return Err(RestError::InvalidArgument("name"));
+    }
+    if let Some(icon) = &req.icon {
+        validate_image_data_url(icon, "icon")?;
+    }
+    Ok(())
+}
+
+pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
+    if patch.name.is_none() && patch.icon.is_none() {
+        return Err(RestError::InvalidArgument("patch"));
+    }
+    if let Some(name) = &patch.name {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.encode_utf16().count() > MAX_GUILD_NAME_UTF16 {
+            return Err(RestError::InvalidArgument("name"));
+        }
+    }
+    if let Some(Some(icon)) = &patch.icon {
+        validate_image_data_url(icon, "icon")?;
     }
     Ok(())
 }
@@ -285,6 +333,19 @@ impl RestClient {
         };
         let body = serde_json::to_value(&body).map_err(|e| RestError::Decode(e.to_string()))?;
         self.request(Method::POST, "/guilds", &[], Some(&body), Auth::Required).await
+    }
+
+    /// `PATCH /guilds/{guild_id}` → updated `GuildResponse`.
+    pub async fn update_guild(&self, guild_id: &str, patch: &GuildPatch) -> Result<Value, RestError> {
+        check_snowflake(guild_id, "guild_id")?;
+        validate_guild_patch(patch)?;
+        let body = GuildPatch {
+            name: patch.name.as_deref().map(|s| s.trim().to_owned()),
+            icon: patch.icon.clone(),
+        };
+        let body = serde_json::to_value(&body).map_err(|e| RestError::Decode(e.to_string()))?;
+        let path = format!("/guilds/{guild_id}");
+        self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await
     }
 
     /// `GET /guilds/{g}/members` → `GuildMemberResponse[]`, paged with an `after` user ID cursor.
@@ -566,5 +627,23 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(serde_json::to_value(&clear_timeout).unwrap(), json!({ "communication_disabled_until": null }));
+    }
+
+    #[test]
+    fn validates_guild_icon_data_url_and_patch_body() {
+        let valid_icon = "data:image/png;base64,iVBORw0KGgo=".to_owned();
+        let req = CreateGuildRequest { name: "Test".into(), icon: Some(valid_icon.clone()) };
+        assert!(validate_create_guild_request(&req).is_ok());
+
+        let bad_req = CreateGuildRequest { name: "Test".into(), icon: Some("https://example.com/a.png".into()) };
+        assert!(matches!(validate_create_guild_request(&bad_req), Err(RestError::InvalidArgument("icon"))));
+
+        let set_icon = GuildPatch { icon: Some(Some(valid_icon.clone())), ..Default::default() };
+        assert!(validate_guild_patch(&set_icon).is_ok());
+        assert_eq!(serde_json::to_value(&set_icon).unwrap(), json!({ "icon": valid_icon }));
+
+        let clear_icon = GuildPatch { icon: Some(None), ..Default::default() };
+        assert!(validate_guild_patch(&clear_icon).is_ok());
+        assert_eq!(serde_json::to_value(&clear_icon).unwrap(), json!({ "icon": null }));
     }
 }

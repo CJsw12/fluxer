@@ -2,6 +2,8 @@
 //! invite join (`Overlay::JoinGuild`), and leave confirmation
 //! (`Overlay::LeaveGuild`) modals.
 
+use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use fluxer_client_core::rest::MAX_GUILD_NAME_UTF16;
@@ -10,8 +12,8 @@ use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight, Image, ObjectFit,
+    PathPromptOptions, SharedString, Subscription, Window, div, img, prelude::*, px,
 };
 
 use crate::backend::{InvitePreview, extract_invite_code};
@@ -19,6 +21,7 @@ use crate::client_view::ClientView;
 use crate::css_generated::modal as modal_css;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
+use crate::ui::image_crop::CropTarget;
 use crate::ui::overlay::Overlay;
 use crate::ui::{l10n, overlay};
 
@@ -35,6 +38,8 @@ pub struct AddGuildModal {
 
 pub struct CreateGuildModal {
     pub name_input: Entity<InputState>,
+    pub icon_data_url: Option<String>,
+    pub icon_preview: Option<Arc<Image>>,
     pub submitting_seq: Option<u64>,
     pub error: Option<String>,
     pub _subscription: Subscription,
@@ -89,6 +94,8 @@ impl ClientView {
         });
         self.overlay = Overlay::CreateGuild(CreateGuildModal {
             name_input: name_input.clone(),
+            icon_data_url: None,
+            icon_preview: None,
             submitting_seq: None,
             error: None,
             _subscription: subscription,
@@ -98,13 +105,68 @@ impl ClientView {
         cx.notify();
     }
 
+    pub(crate) fn pick_create_guild_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.overlay, Overlay::CreateGuild(_)) {
+            return;
+        }
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(l10n::tr("Upload icon").into()),
+        });
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let paths = match picked.await {
+                Ok(Ok(Some(paths))) => paths,
+                Ok(Ok(None)) | Err(_) => return,
+                Ok(Err(err)) => {
+                    tracing::warn!(%err, "guild icon file picker failed");
+                    return;
+                }
+            };
+            let Some(path) = paths.into_iter().next() else { return };
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |view, cx| {
+                    let _ = view.open_create_guild_icon_from_path(&path, window, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn open_create_guild_icon_from_path(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let res = self.open_image_crop_from_path(path, CropTarget::CreateGuildIcon, window, cx);
+        if let Err(err) = &res {
+            if let Overlay::CreateGuild(modal) = &mut self.overlay {
+                modal.error = Some(err.clone());
+                cx.notify();
+            }
+        }
+        res
+    }
+
+    pub(crate) fn clear_create_guild_icon(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::CreateGuild(modal) = &mut self.overlay {
+            modal.icon_data_url = None;
+            modal.icon_preview = None;
+            modal.error = None;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn submit_create_guild(&mut self, cx: &mut Context<Self>) {
-        let name = {
+        let (name, icon) = {
             let Overlay::CreateGuild(modal) = &self.overlay else { return };
             if modal.submitting_seq.is_some() {
                 return;
             }
-            modal.name_input.read(cx).value().trim().to_owned()
+            (modal.name_input.read(cx).value().trim().to_owned(), modal.icon_data_url.clone())
         };
         if name.is_empty() {
             if let Overlay::CreateGuild(modal) = &mut self.overlay {
@@ -125,7 +187,7 @@ impl ClientView {
             modal.submitting_seq = Some(seq);
             modal.error = None;
         }
-        self.backend.create_guild(seq, name, None);
+        self.backend.create_guild(seq, name, icon);
         cx.notify();
     }
 
@@ -350,7 +412,40 @@ pub fn render_add(modal: &AddGuildModal, theme: &Theme, cx: &mut Context<ClientV
 
 pub fn render_create(modal: &CreateGuildModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let submitting = modal.submitting_seq.is_some();
-    let trimmed_empty = modal.name_input.read(cx).value().trim().is_empty();
+    let name_val = modal.name_input.read(cx).value().trim().to_owned();
+    let trimmed_empty = name_val.is_empty();
+    let has_icon = modal.icon_preview.is_some();
+    let acronym: String = name_val
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(3)
+        .collect();
+    let icon_preview_el = match &modal.icon_preview {
+        Some(preview) => div()
+            .size(px(64.))
+            .rounded_full()
+            .overflow_hidden()
+            .border_1()
+            .border_color(theme.border)
+            .flx("guild.add-guild-modal.guild-create-form.icon-image")
+            .child(img(preview.clone()).size(px(64.)).object_fit(ObjectFit::Cover))
+            .into_any_element(),
+        None => div()
+            .size(px(64.))
+            .rounded_full()
+            .bg(theme.background_tertiary)
+            .border_1()
+            .border_color(theme.border)
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_base()
+            .font_weight(FontWeight::BOLD)
+            .text_color(theme.muted_foreground)
+            .flx("guild.add-guild-modal.guild-create-form.icon-placeholder")
+            .child(acronym)
+            .into_any_element(),
+    };
     let content = div()
         .id("create-guild-modal")
         .key_context(CREATE_CONTEXT)
@@ -385,24 +480,48 @@ pub fn render_create(modal: &CreateGuildModal, theme: &Theme, cx: &mut Context<C
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap_3()
+                        .flx("guild.add-guild-modal.guild-create-form.icon-preview")
+                        .child(icon_preview_el)
                         .child(
                             div()
-                                .flx("guild.add-guild-modal.guild-create-form.button.icon-upload")
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .child(
-                                    Button::new("create-guild-icon-upload")
-                                        .ghost()
-                                        .small()
-                                        .disabled(true)
-                                        .label(l10n::tr("Upload icon")),
-                                ),
-                        )
-                        // TODO(backlog): Community icon upload & crop modal (`handle-icon-upload.asset-crop-modal`).
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(l10n::tr("Optional")),
+                                    div()
+                                        .flx("guild.add-guild-modal.guild-create-form.button.icon-upload")
+                                        .child(
+                                            Button::new("create-guild-icon-upload")
+                                                .ghost()
+                                                .small()
+                                                .disabled(submitting)
+                                                .label(if has_icon {
+                                                    l10n::tr("Change icon")
+                                                } else {
+                                                    l10n::tr("Upload icon")
+                                                })
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.pick_create_guild_icon(window, cx);
+                                                })),
+                                        ),
+                                )
+                                .when(has_icon, |d| {
+                                    d.child(
+                                        div()
+                                            .flx("guild.add-guild-modal.guild-create-form.button.clear-icon")
+                                            .child(
+                                                Button::new("create-guild-icon-clear")
+                                                    .ghost()
+                                                    .small()
+                                                    .disabled(submitting)
+                                                    .label(l10n::tr("Remove icon"))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.clear_create_guild_icon(cx);
+                                                    })),
+                                            ),
+                                    )
+                                }),
                         ),
                 ),
         )

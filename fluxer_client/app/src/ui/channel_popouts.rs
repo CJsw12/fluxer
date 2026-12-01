@@ -212,6 +212,7 @@ impl ClientView {
                 &self.overlay,
                 Overlay::Profile(_)
                     | Overlay::MemberModeration(_)
+                    | Overlay::ImageCrop(_)
                     | Overlay::ChannelPopout(ChannelPopout { kind: ChannelPopoutKind::MemberContextMenu { .. }, .. })
             )
     }

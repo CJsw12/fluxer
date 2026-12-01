@@ -784,8 +784,12 @@ impl ClientView {
             return;
         }
         self.prepare_overlay_replace(cx);
-        // A moderation modal opened from the member menu over the Members modal returns to it.
-        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_)) { self.overlay_parent.take() } else { None };
+        // A moderation modal or image crop modal opened over a parent modal returns to it.
+        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_) | Overlay::ImageCrop(_)) {
+            self.overlay_parent.take()
+        } else {
+            None
+        };
         self.overlay_parent = None;
         let restore_composer = matches!(
             self.overlay,
@@ -817,6 +821,7 @@ impl ClientView {
                 | Overlay::PurgePersonalNotes(_)
                 | Overlay::DiscoveryPreview(_)
                 | Overlay::ScreenSharePicker(_)
+                | Overlay::ImageCrop(_)
         );
         self.overlay = Overlay::None;
         if let Some(parent) = parent_modal {

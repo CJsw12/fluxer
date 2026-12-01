@@ -50,19 +50,37 @@ pub struct Entry {
     pub ancestors: Vec<u64>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioControls {
+    pub mic_label: String,
+    pub mic_muted: bool,
+    pub speaker_label: String,
+    pub speaker_deafened: bool,
+}
+
 #[derive(Default)]
 struct Registry {
     building: Vec<Entry>,
     last: Vec<Entry>,
+    building_audio: Option<AudioControls>,
+    last_audio: Option<AudioControls>,
 }
 
 impl Registry {
     fn begin_frame(&mut self) {
         self.last = std::mem::take(&mut self.building);
+        if self.building_audio.is_some() {
+            self.last_audio = self.building_audio.take();
+        }
     }
 }
 
-static REGISTRY: Mutex<Registry> = Mutex::new(Registry { building: Vec::new(), last: Vec::new() });
+static REGISTRY: Mutex<Registry> = Mutex::new(Registry {
+    building: Vec::new(),
+    last: Vec::new(),
+    building_audio: None,
+    last_audio: None,
+});
 
 thread_local! {
     /// Prepaint scopes of tagged `Div`s currently being prepainted (GPUI
@@ -141,6 +159,30 @@ fn record(flx: &str, bounds: Bounds<Pixels>, clip: Bounds<Pixels>, text: Option<
             ancestors,
         });
     }
+}
+
+/// Records the current user-area microphone/speaker control state for release-safe
+/// probe inspection (AccessKit's `debug_a11y_tree_json` is debug-only).
+pub fn record_audio_controls(mic_label: &str, mic_muted: bool, speaker_label: &str, speaker_deafened: bool) {
+    if !enabled() {
+        return;
+    }
+    if let Ok(mut reg) = REGISTRY.lock() {
+        reg.building_audio = Some(AudioControls {
+            mic_label: mic_label.to_owned(),
+            mic_muted,
+            speaker_label: speaker_label.to_owned(),
+            speaker_deafened,
+        });
+    }
+}
+
+/// Latest recorded audio control state.
+pub fn audio_snapshot() -> Option<AudioControls> {
+    REGISTRY
+        .lock()
+        .ok()
+        .and_then(|r| r.building_audio.clone().or_else(|| r.last_audio.clone()))
 }
 
 /// Entries of the latest completed frame.
@@ -734,12 +776,21 @@ pub fn execute(req: ProbeRequest, window: &mut Window, cx: &mut App, reply: Send
                 .debug_a11y_tree_json()
                 .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                 .unwrap_or(Value::Null);
+            let audio = audio_snapshot().map_or(Value::Null, |a| {
+                json!({
+                    "mic_label": a.mic_label,
+                    "mic_muted": a.mic_muted,
+                    "speaker_label": a.speaker_label,
+                    "speaker_deafened": a.speaker_deafened,
+                })
+            });
             let out = json!({
                 "ok": true,
                 "viewport": viewport_json(window),
                 "scale": window.scale_factor(),
                 "elements": elements,
                 "a11y": a11y,
+                "audio": audio,
             });
             let _ = reply.send(out.to_string());
         }

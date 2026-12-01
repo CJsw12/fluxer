@@ -444,8 +444,13 @@ def _evaluate_rust_inspect(inspect: dict) -> tuple[list, str | None, str | None,
         ),
         None,
     )
-    a11y_dump = json.dumps(inspect.get("a11y") or {}, ensure_ascii=False)
-    mic_ok = "Mute microphone" in a11y_dump
+    audio = inspect.get("audio")
+    if isinstance(audio, dict) and isinstance(audio.get("mic_muted"), bool):
+        mic_label = audio.get("mic_label")
+        mic_ok = (not audio["mic_muted"]) and (mic_label in (None, "Mute microphone"))
+    else:
+        a11y_dump = json.dumps(inspect.get("a11y") or {}, ensure_ascii=False)
+        mic_ok = "Mute microphone" in a11y_dump
     return elements, status, header, mic_ok
 
 
@@ -553,7 +558,11 @@ def _poll_rust_precheck(
         if not header:
             fails.append("no member-list-group-header text starting with 'Online' and containing '2'")
         if not mic_ok:
-            fails.append("rust mic not on ('Mute microphone' missing from a11y)")
+            audio = inspect.get("audio")
+            if isinstance(audio, dict) and isinstance(audio.get("mic_muted"), bool):
+                fails.append(f"rust mic not on (probe audio mic_muted={audio['mic_muted']!r}, label={audio.get('mic_label')!r})")
+            else:
+                fails.append("rust mic not on ('Mute microphone' missing from a11y)")
     return inspect, fails, attempts
 
 
@@ -606,11 +615,12 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
     cfg = parity_env.load_config(lane=lane) if lane else None
     route = parity_env.route_url(cfg.markdown_route) if cfg else f"fluxer://channels/{PRECHECK_GUILD}/{PRECHECK_CHANNEL}"
 
+    ipc_path = cfg.ipc_path if cfg else None
     inspect, fails, attempts = _poll_rust_precheck(
-        lambda: rust_probe.send("probe_inspect", timeout=2.0, ipc_path=cfg.ipc_path if cfg else None),
-        lambda: wake_a11y_for_precheck(rust_probe.wake_a11y),
-        rust_probe.deep_link,
-        lambda: rust_probe.send("probe_key", keystroke="escape"),
+        lambda: rust_probe.send("probe_inspect", timeout=2.0, ipc_path=ipc_path),
+        lambda: wake_a11y_for_precheck(lambda: rust_probe.wake_a11y(ipc_path=ipc_path)),
+        lambda url: rust_probe.deep_link(url, ipc_path=ipc_path),
+        lambda: rust_probe.send("probe_key", ipc_path=ipc_path, keystroke="escape"),
         route=route,
     )
     if attempts > 1:
@@ -623,7 +633,11 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
         if header:
             lines.append(f"rust: member-list-group-header {header!r} OK")
         if mic_ok:
-            lines.append("rust: 'Mute microphone' present in a11y OK (mic on)")
+            audio = inspect.get("audio")
+            if isinstance(audio, dict) and isinstance(audio.get("mic_muted"), bool):
+                lines.append(f"rust: probe audio OK ({audio.get('mic_label') or 'mic on'})")
+            else:
+                lines.append("rust: 'Mute microphone' present in a11y OK (mic on)")
 
     port = cfg.official_cdp_port if cfg else _lanes.get_lane().cdp_port
     code, text, timed_out = capture(["node", str(HERE / "mic_state.mjs"), "--attach", str(port)], 30)
@@ -1305,6 +1319,20 @@ def selftest() -> None:
         monotonic_fn=lambda: clock[0],
     )
     assert timeout_attempts == 3 and len(timeout_fails) == 2, (timeout_attempts, timeout_fails)
+
+    # _evaluate_rust_inspect: release-safe probe audio field works when a11y is None
+    release_ok = {
+        "ok": True,
+        "elements": [
+            {"flx": "app.user-area.user-area-inner.user-status", "text": "Online"},
+            {"flx": "channel.member-list-group-header", "text": "Online—2"},
+        ],
+        "a11y": None,
+        "audio": {"mic_label": "Mute microphone", "mic_muted": False, "speaker_label": "Deafen yourself", "speaker_deafened": False},
+    }
+    assert _evaluate_rust_inspect(release_ok)[3] is True
+    release_muted = {**release_ok, "audio": {"mic_label": "Unmute microphone", "mic_muted": True}}
+    assert _evaluate_rust_inspect(release_muted)[3] is False
 
     # wake_a11y_for_precheck: local success skips orca; hidden desktop falls back to orca
     orca_calls: list[tuple[list[str], int]] = []

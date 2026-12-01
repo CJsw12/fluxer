@@ -195,6 +195,8 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         l10n::tr("Deafen yourself")
     };
 
+    crate::parity_probe::record_audio_controls(&mic_label, effective_muted, &speaker_label, effective_deafened);
+
 
     // Only roll the status line on hover when a custom status is active; swapping
     // "Online" for the username exceeds the 150px phantom-hover guard (174px).

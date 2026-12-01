@@ -1065,6 +1065,10 @@ impl ClientView {
             SettingsEffect::FontSizeChanged(size) => self.settings_set_font_size(size, cx),
             SettingsEffect::ZoomChanged(zoom) => self.settings_set_zoom(zoom, cx),
             SettingsEffect::CompactChanged(compact) => self.settings_set_compact(compact, cx),
+            SettingsEffect::HideCompactAvatarsChanged(hide) => {
+                self.prefs.set_hide_compact_avatars(hide);
+                cx.notify();
+            }
             SettingsEffect::VoiceInputDeviceChanged(device) => self.settings_set_voice_input_device(device, cx),
             SettingsEffect::VoiceOutputDeviceChanged(device) => self.settings_set_voice_output_device(device, cx),
             SettingsEffect::VoiceInputVolumeChanged(volume) => self.settings_set_voice_input_volume(volume, cx),

@@ -260,6 +260,8 @@ pub struct Prefs {
     pub font_size: u8,
     pub ui_zoom: u16,
     pub compact: bool,
+    /// Official `Accessibility.showUserAvatarsInCompactMode` (inverted): true hides avatars in compact mode.
+    pub hide_compact_avatars: bool,
     pub trusted_domains: Vec<String>,
     pub voice_input_device: Option<String>,
     pub voice_output_device: Option<String>,
@@ -353,6 +355,7 @@ impl Default for Prefs {
             font_size: DEFAULT_FONT_SIZE,
             ui_zoom: DEFAULT_UI_ZOOM,
             compact: false,
+            hide_compact_avatars: true,
             trusted_domains: Vec::new(),
             voice_input_device: None,
             voice_output_device: None,
@@ -575,6 +578,10 @@ impl Prefs {
                 .get("compact")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.compact),
+            hide_compact_avatars: value
+                .get("hide_compact_avatars")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.hide_compact_avatars),
             trusted_domains,
             voice_input_device: normalize_device_name(
                 value.get("voice_input_device").and_then(Value::as_str),
@@ -873,6 +880,7 @@ impl Prefs {
         map.insert("font_size".into(), json!(self.font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)));
         map.insert("ui_zoom".into(), json!(self.ui_zoom.clamp(MIN_UI_ZOOM, MAX_UI_ZOOM)));
         map.insert("compact".into(), json!(self.compact));
+        map.insert("hide_compact_avatars".into(), json!(self.hide_compact_avatars));
         map.insert("trusted_domains".into(), json!(self.trusted_domains));
         map.insert("voice_input_device".into(), json!(normalize_device_name(self.voice_input_device.as_deref())));
         map.insert("voice_output_device".into(), json!(normalize_device_name(self.voice_output_device.as_deref())));
@@ -1129,6 +1137,11 @@ impl PrefsStore {
 
     pub fn set_compact(&mut self, compact: bool) {
         self.data.compact = compact;
+        self.persist();
+    }
+
+    pub fn set_hide_compact_avatars(&mut self, hide: bool) {
+        self.data.hide_compact_avatars = hide;
         self.persist();
     }
 
@@ -1649,6 +1662,7 @@ mod tests {
                 font_size: if theme == ThemeKind::Light { 16 } else { 14 },
                 ui_zoom: if theme == ThemeKind::Black { 120 } else { 100 },
                 compact: theme == ThemeKind::Darker,
+                hide_compact_avatars: theme != ThemeKind::Light,
                 trusted_domains: if theme == ThemeKind::System {
                     vec!["example.org".to_owned()]
                 } else {
@@ -1952,6 +1966,7 @@ mod tests {
             "font_size",
             "ui_zoom",
             "compact",
+            "hide_compact_avatars",
             "trusted_domains",
             "custom_keybinds",
             "disable_builtin_keybinds",

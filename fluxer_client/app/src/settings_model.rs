@@ -90,6 +90,7 @@ pub enum SettingsEffect {
     FontSizeChanged(u8),
     ZoomChanged(u16),
     CompactChanged(bool),
+    HideCompactAvatarsChanged(bool),
     VoiceInputDeviceChanged(Option<String>),
     VoiceOutputDeviceChanged(Option<String>),
     VoiceInputVolumeChanged(u16),

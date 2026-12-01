@@ -11,7 +11,28 @@ pub(super) fn render_appearance_preview(view: &ClientView, theme: &Theme) -> Any
         .map(|user| user.name.clone())
         .unwrap_or_else(|| SharedString::new_static("Fluxer User"));
 
+    let show_compact_avatar = !view.prefs.data.hide_compact_avatars;
     let preview_body = if display.compact {
+        let compact_avatar = || {
+            show_compact_avatar.then(|| match &view.user {
+                Some(user) => render_avatar(
+                    AvatarSpec {
+                        user_id: user.id,
+                        avatar_url: user.avatar_url.clone(),
+                        display_name: user.name.clone(),
+                        size: 16.,
+                        status: None,
+                        status_border_bg: None,
+                    },
+                    theme,
+                ),
+                None => div()
+                    .size(px(16.))
+                    .rounded_full()
+                    .bg(theme.muted)
+                    .into_any_element(),
+            })
+        };
         div()
             .flex()
             .flex_col()
@@ -20,9 +41,10 @@ pub(super) fn render_appearance_preview(view: &ClientView, theme: &Theme) -> Any
                 div()
                     .flex()
                     .flex_row()
-                    .items_baseline()
+                    .items_center()
                     .gap_2()
                     .child(div().text_xs().text_color(theme.muted_foreground).child("12:00"))
+                    .children(compact_avatar())
                     .child(div().text_size(msg_size).font_weight(FontWeight::SEMIBOLD).child(user_name.clone()))
                     .child(div().text_size(msg_size).child(l10n::tr("This is how messages appear"))),
             )
@@ -30,9 +52,10 @@ pub(super) fn render_appearance_preview(view: &ClientView, theme: &Theme) -> Any
                 div()
                     .flex()
                     .flex_row()
-                    .items_baseline()
+                    .items_center()
                     .gap_2()
                     .child(div().text_xs().text_color(theme.muted_foreground).child("12:00"))
+                    .children(compact_avatar())
                     .child(div().text_size(msg_size).font_weight(FontWeight::SEMIBOLD).child(user_name))
                     .child(div().text_size(msg_size).child(l10n::tr("With different display modes available"))),
             )
@@ -596,7 +619,8 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
                     .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(l10n::tr(label)))
                     .child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr(desc))),
             )
-    });
+    })
+    .collect::<Vec<_>>();
 
     let font_fraction = {
         let idx = FONT_SIZE_OPTIONS
@@ -699,14 +723,32 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
                 ),
         );
 
+    let compact_avatar_toggle = display.compact.then(|| {
+        div()
+            .pt_1()
+            .flx("user.appearance-tab.messages-tab.messages-tab-content.switch-wrapper")
+            .child(appearance_switch_row(
+                "settings-hide-compact-avatars",
+                "Hide user avatars",
+                None,
+                view.prefs.data.hide_compact_avatars,
+                theme,
+                |this, checked, window, cx| {
+                    this.apply_settings_effect(SettingsEffect::HideCompactAvatarsChanged(*checked), window, cx);
+                },
+                cx,
+            ))
+    });
+
     let messages_content = div()
         .w_full()
-        .h(px(331.19))
+        .when(!display.compact, |d| d.h(px(331.19)))
         .flex()
         .flex_col()
         .gap_4()
         .child(font_slider)
         .child(div().flex().flex_col().gap_1p5().children(density_cards))
+        .children(compact_avatar_toggle)
         .into_any_element();
 
     let (typing_mode, show_faded_muted_unread) = {

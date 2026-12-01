@@ -337,6 +337,7 @@ impl ClientView {
         }
         self.prepare_overlay_replace(cx);
         self.backend.request_screen_sources();
+        self.backend.request_camera_devices();
         let mut modal = ui::screen_share_modal::ScreenSharePickerModal::from_prefs_mode(
             &self.prefs.data.streaming_mode,
             &self.prefs.data.video_resolution,
@@ -361,9 +362,46 @@ impl ClientView {
                 ui::screen_share_modal::ScreenShareTab::Devices => "device".to_owned(),
             };
             modal.selected_source_id = None;
+            modal.selected_device_id = None;
             modal.menu = None;
+        } else {
+            return;
+        }
+        if tab == ui::screen_share_modal::ScreenShareTab::Devices {
+            // Refresh the camera list every time the Devices tab opens (official `autoRefresh`).
+            self.backend.request_camera_devices();
+        }
+        cx.notify();
+    }
+
+    /// Devices tab card click: only selects the device; the footer `Stream` button starts it.
+    pub(crate) fn select_screen_share_device(&mut self, device_id: String, cx: &mut Context<Self>) {
+        if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
+            modal.selected_device_id = Some(device_id);
             cx.notify();
         }
+    }
+
+    /// Footer `Stream` on the Devices tab: publishes the selected camera / capture device through
+    /// the camera path (`SetCamera`) instead of a screen capture.
+    pub(crate) fn start_camera_from_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Overlay::ScreenSharePicker(modal) = &self.overlay else { return };
+        let Some(device_id) = modal.selected_device_id.clone() else { return };
+        if !self.voice.camera_devices.iter().any(|d| d.id == device_id) {
+            return;
+        }
+        let mut opts = self.camera_options_from_prefs();
+        opts.device_id = Some(device_id);
+        match self.backend.start_camera(opts) {
+            Ok(()) => {
+                self.error = None;
+                self.voice_stage_open = true;
+                self.close_overlay(window, cx);
+            }
+            Err(err) => self.error = Some(l10n::tr(err).into()),
+        }
+        self.set_voice(self.backend.voice_snapshot());
+        cx.notify();
     }
 
     pub(crate) fn select_screen_share_source(

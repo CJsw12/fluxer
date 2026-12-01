@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use super::l10n;
-use crate::backend::voice::{ScreenShareOptions, ScreenSourceInfo};
+use crate::backend::voice::{CameraDeviceInfo, ScreenShareOptions, ScreenSourceInfo};
 use crate::client_view::ClientView;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
@@ -62,6 +62,8 @@ pub struct ScreenSharePickerModal {
     pub tab: ScreenShareTab,
     pub selected_source_id: Option<u64>,
     pub selected_source_kind: String,
+    /// Camera / capture device picked on the Devices tab (official `selectedDeviceId`).
+    pub selected_device_id: Option<String>,
     pub mode: StreamMode,
     pub resolution: String,
     pub fps: u32,
@@ -94,6 +96,7 @@ impl ScreenSharePickerModal {
             tab: ScreenShareTab::Applications,
             selected_source_id: None,
             selected_source_kind: "window".to_owned(),
+            selected_device_id: None,
             mode: StreamMode::from_pref(mode),
             resolution: norm_res,
             fps: norm_fps,
@@ -184,12 +187,26 @@ pub fn sources_for_tab(all: &[ScreenSourceInfo], tab: ScreenShareTab) -> Vec<Scr
     let want_kind = match tab {
         ScreenShareTab::Screens => "screen",
         ScreenShareTab::Applications => "window",
-        // TODO(backlog): camera / capture-card devices need a voice_worker device enumeration.
+        // Devices come from the worker's camera enumeration; see `device_sources`.
         ScreenShareTab::Devices => return Vec::new(),
     };
     all.iter()
         .filter(|s| s.kind.eq_ignore_ascii_case(want_kind))
         .cloned()
+        .collect()
+}
+
+/// Devices tab cards: one per enumerated camera / capture device, `id` is the list index.
+pub fn device_sources(devices: &[CameraDeviceInfo]) -> Vec<ScreenSourceInfo> {
+    devices
+        .iter()
+        .enumerate()
+        .map(|(idx, device)| ScreenSourceInfo {
+            id: idx as u64,
+            kind: "device".to_owned(),
+            title: device.name.clone(),
+            display_id: 0,
+        })
         .collect()
 }
 
@@ -606,7 +623,12 @@ pub fn render(
     let card_w = (panel_w - 2. - 2. * pad - gap) / 2.;
     let preview_h = (card_w * 9. / 16.).round();
 
-    let sources = sources_for_tab(&view.voice.screen_sources, modal.tab);
+    let is_devices_tab = modal.tab == ScreenShareTab::Devices;
+    let sources = if is_devices_tab {
+        device_sources(&view.voice.camera_devices)
+    } else {
+        sources_for_tab(&view.voice.screen_sources, modal.tab)
+    };
 
     let tabs = [
         (ScreenShareTab::Applications, "screen-share-tab-applications", "Applications", AppIcon::AppWindowFill),
@@ -695,7 +717,47 @@ pub fn render(
         .gap(px(gap))
         .flx("voice.screen-share-picker-modal.grid");
 
-    if sources.is_empty() {
+    if sources.is_empty() && is_devices_tab {
+        // `PickerEmptyState`: icon + heading + description, centered in the grid.
+        grid = grid.child(
+            div()
+                .min_h_full()
+                .p(px(32.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(12.))
+                .text_center()
+                .flx("voice.screen-share-picker-modal.state--3")
+                .child(
+                    div()
+                        .size(px(42.))
+                        .flex_none()
+                        .flx("voice.screen-share-picker-modal.state-icon--2")
+                        .child(Icon::new(AppIcon::VideoCameraFill).with_size(px(42.)).text_color(theme.text_secondary)),
+                )
+                .child(
+                    div()
+                        .max_w(px(512.))
+                        .text_size(px(20.))
+                        .line_height(px(24.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.foreground)
+                        .flx("voice.screen-share-picker-modal.state-heading--2")
+                        .child(l10n::tr("No capture devices found")),
+                )
+                .child(
+                    div()
+                        .max_w(px(512.))
+                        .text_size(px(14.))
+                        .line_height(px(20.3))
+                        .text_color(theme.text_secondary)
+                        .flx("voice.screen-share-picker-modal.state-title--3")
+                        .child(l10n::tr("Connect a camera or virtual capture device, then try again.")),
+                ),
+        );
+    } else if sources.is_empty() {
         let text = match modal.tab {
             ScreenShareTab::Applications => "No capturable application windows found",
             ScreenShareTab::Screens => "No capturable screens found",
@@ -720,14 +782,18 @@ pub fn render(
                 let src_kind = src.kind.clone();
                 let title = source_title(src);
                 let is_screen = src.kind.eq_ignore_ascii_case("screen");
+                let device_id = is_devices_tab
+                    .then(|| view.voice.camera_devices.get(src_id as usize).map(|d| d.id.clone()))
+                    .flatten();
+                let device_selected = device_id.is_some() && device_id == modal.selected_device_id;
                 let group = SharedString::from(format!("screen-share-card-{idx}"));
                 let thumbnail = view
                     .voice
                     .screen_source_thumbnails
                     .get(&(src_kind.clone(), src_id))
                     .cloned();
-                let idle_border = white_alpha(0.14);
-                let hover_border = white_alpha(0.26);
+                let idle_border = if device_selected { theme.brand_button_border } else { white_alpha(0.14) };
+                let hover_border = if device_selected { theme.brand_button_border } else { white_alpha(0.26) };
                 let preview = div()
                     .relative()
                     .w_full()
@@ -737,7 +803,7 @@ pub fn render(
                     .group_hover(group.clone(), move |s| s.border_color(hover_border))
                     .bg(Hsla::black())
                     .rounded(px(12.))
-                    .p(px(4.))
+                    .p(px(if is_devices_tab { 0. } else { 4. }))
                     .overflow_hidden()
                     .flx("voice.screen-share-picker-modal.preview")
                     .child(
@@ -775,7 +841,7 @@ pub fn render(
                                     .font_weight(FontWeight::BOLD)
                                     .shadow_md()
                                     .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-preview.preview-action")
-                                    .child(l10n::tr("Share screen")),
+                                    .child(l10n::tr(if is_devices_tab { "Select device" } else { "Share screen" })),
                             ),
                     );
                 let body = div()
@@ -798,7 +864,13 @@ pub fn render(
                                     .size(px(20.))
                                     .flx("voice.screen-share-picker-modal.card-source-icon-image")
                                     .child(
-                                        Icon::new(if is_screen { AppIcon::DesktopFill } else { AppIcon::AppWindowFill })
+                                        Icon::new(if is_devices_tab {
+                                            AppIcon::VideoCameraFill
+                                        } else if is_screen {
+                                            AppIcon::DesktopFill
+                                        } else {
+                                            AppIcon::AppWindowFill
+                                        })
                                             .with_size(px(20.))
                                             .text_color(theme.text_secondary),
                                     ),
@@ -829,7 +901,11 @@ pub fn render(
                         .cursor_pointer()
                         .flx_text("voice.screen-share-picker-modal.card.button", title)
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.start_screen_share_from_picker(src_id, src_kind.clone(), window, cx);
+                            if let Some(device_id) = device_id.clone() {
+                                this.select_screen_share_device(device_id, cx);
+                            } else {
+                                this.start_screen_share_from_picker(src_id, src_kind.clone(), window, cx);
+                            }
                         }))
                         .child(preview)
                         .child(body),
@@ -904,20 +980,33 @@ pub fn render(
                 )
                 .child(details_row),
         )
-        .children((modal.tab == ScreenShareTab::Devices).then(|| {
-            // TODO(backlog): streaming a camera / capture device needs voice_worker device capture.
+        .children(is_devices_tab.then(|| {
+            let can_stream = modal
+                .selected_device_id
+                .as_ref()
+                .is_some_and(|id| view.voice.camera_devices.iter().any(|d| &d.id == id));
             div()
+                .id("screen-share-stream-device-btn")
+                .debug_selector(|| "screen-share-stream-device-btn".to_owned())
+                .role(Role::Button)
+                .aria_label(l10n::tr("Stream"))
                 .h(px(36.))
+                .min_w(px(128.))
                 .px(px(12.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(8.))
                 .bg(theme.brand)
-                .opacity(0.5)
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(Hsla::white())
+                .flx("voice.screen-share-picker-modal.button.stream-device")
+                .when(!can_stream, |d| d.opacity(0.5))
+                .when(can_stream, |d| {
+                    d.cursor_pointer()
+                        .on_click(cx.listener(|this, _, window, cx| this.start_camera_from_picker(window, cx)))
+                })
                 .child(l10n::tr("Stream"))
         }))
         .child(
@@ -1006,4 +1095,23 @@ pub fn render(
         })
         .child(panel)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod device_tab_tests {
+    use super::*;
+
+    #[test]
+    fn device_sources_index_cameras_in_list_order() {
+        let devices = vec![
+            CameraDeviceInfo { id: "cam-a".to_owned(), name: "Camera A".to_owned() },
+            CameraDeviceInfo { id: "cam-b".to_owned(), name: "Capture Card".to_owned() },
+        ];
+        let sources = device_sources(&devices);
+        assert_eq!(sources.len(), 2);
+        assert_eq!((sources[1].id, sources[1].kind.as_str(), sources[1].title.as_str()), (1, "device", "Capture Card"));
+        assert!(device_sources(&[]).is_empty());
+        // The Devices tab never leaks screen/window sources.
+        assert!(sources_for_tab(&sources, ScreenShareTab::Devices).is_empty());
+    }
 }

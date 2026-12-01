@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 633,
+    "tests_passed": 639,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -121,6 +121,10 @@
     "core45_47": {
       "commit": "aba201454",
       "note": "core45(e31e37f95): publish_github_release.ps1 인자 스플래팅·스테이징 루트 보강. core46(7a5486783): 화면 공유 포커스/그리드 전환·전체 화면·떠 있는 PiP·Stream ended·음성 패널 불필요 버튼 제거. core47(ed40354c9·4deb742a6·08210a9f1·aba201454): 길드/DM 사이드바·채널 헤더 하단 구분선 공식 user_area_divider 정렬, 사이드바 LIVE 더블클릭 미접속 자동 입장·시청·포커스, 스트림 우클릭 메뉴(Watch/Stop·Focus·Stream volume·Mute playback·Disable video locally·Copy stats JSON·Show non-video·내 화면/카메라 숨기기), 화질/시청자 pill, 다중 스트림 시청·원격 카메라 자동 재생(voice_worker 다중 트랙 구독), env.py/cdp_rest.mjs/probe_api.py 다계정 REST 지원(tester3 /auth/login CAPTCHA로 그룹 DM 실기 보류)."
+    },
+    "core49": {
+      "commit": "0bcc4a924",
+      "note": "메시지 인벤토리 묶음 1·2·3(18/19 시나리오, 34번은 core48 소유 channel_popouts.rs 충돌 방지로 보류): Shift+Enter 줄바꿈 분리, 글자 수 카운터·2000자 제한, 슬로우모드 카운트다운·전송 차단, 429 레이트리밋 토스트 안내, Ctrl+B/I/U/Shift+S 마크다운 서식, 맞춤법 설정 메뉴, 내장 슬래시 명령 자동완성·인자 바·확장, @everyone/@here 대량 멘션 확인 배너, 메시지 행 더블클릭(편집/답장), 유저·채널 멘션 클릭, 코드 블록 복사 버튼·키보드 선택 복사, 상단 새 메시지 N개 바, 로드 실패 재시도 바, 스팸 메시지 묶음, 키보드 모드 ↑/↓ 포커스 이동. 헤드리스 테스트 1007건(core 330 + markdown 38 + app 639) 통과."
     }
   },
   "areas": [

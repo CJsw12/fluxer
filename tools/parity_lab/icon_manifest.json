@@ -3,7 +3,7 @@
   {
    "rust_icon": "Hash",
    "file": "fluxer_client/app/src/ui/access.rs",
-   "line": 1558,
+   "line": 1542,
    "rust_asset": "fluxer_client/app/assets/icons/hash.svg",
    "kind": "phosphor",
    "phosphor": "bold/hash-bold.svg",
@@ -18,7 +18,7 @@
   {
    "rust_icon": "SlidersHorizontal",
    "file": "fluxer_client/app/src/ui/access.rs",
-   "line": 1576,
+   "line": 1560,
    "rust_asset": "fluxer_client/app/assets/icons/sliders-horizontal.svg",
    "kind": "phosphor",
    "phosphor": "bold/sliders-horizontal-bold.svg",
@@ -33,7 +33,7 @@
   {
    "rust_icon": "SlidersHorizontal",
    "file": "fluxer_client/app/src/ui/access.rs",
-   "line": 1600,
+   "line": 1584,
    "rust_asset": "fluxer_client/app/assets/icons/sliders-horizontal.svg",
    "kind": "phosphor",
    "phosphor": "bold/sliders-horizontal-bold.svg",
@@ -48,7 +48,7 @@
   {
    "rust_icon": "Prohibit",
    "file": "fluxer_client/app/src/ui/access.rs",
-   "line": 1625,
+   "line": 1609,
    "rust_asset": "fluxer_client/app/assets/icons/prohibit.svg",
    "kind": "phosphor",
    "phosphor": "bold/prohibit-bold.svg",
@@ -4367,7 +4367,7 @@
   {
    "rust_icon": "ArrowClockwise",
    "file": "fluxer_client/app/src/ui/image_crop.rs",
-   "line": 663,
+   "line": 734,
    "rust_asset": "fluxer_client/app/assets/icons/arrow-clockwise.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrow-clockwise-bold.svg",
@@ -4787,7 +4787,7 @@
   {
    "rust_icon": "Gear",
    "file": "fluxer_client/app/src/ui/guild_overview_tab.rs",
-   "line": 389,
+   "line": 467,
    "rust_asset": "fluxer_client/app/assets/icons/gear.svg",
    "kind": "phosphor",
    "phosphor": "fill/gear-fill.svg",
@@ -4802,7 +4802,7 @@
   {
    "rust_icon": "Gear",
    "file": "fluxer_client/app/src/ui/guild_overview_tab.rs",
-   "line": 470,
+   "line": 639,
    "rust_asset": "fluxer_client/app/assets/icons/gear.svg",
    "kind": "phosphor",
    "phosphor": "fill/gear-fill.svg",
@@ -4817,7 +4817,7 @@
   {
    "rust_icon": "SlidersHorizontal",
    "file": "fluxer_client/app/src/ui/guild_overview_tab.rs",
-   "line": 491,
+   "line": 660,
    "rust_asset": "fluxer_client/app/assets/icons/sliders-horizontal.svg",
    "kind": "phosphor",
    "phosphor": "bold/sliders-horizontal-bold.svg",
@@ -4832,7 +4832,7 @@
   {
    "rust_icon": "Prohibit",
    "file": "fluxer_client/app/src/ui/guild_overview_tab.rs",
-   "line": 513,
+   "line": 682,
    "rust_asset": "fluxer_client/app/assets/icons/prohibit.svg",
    "kind": "phosphor",
    "phosphor": "bold/prohibit-bold.svg",
@@ -4847,7 +4847,7 @@
   {
    "rust_icon": "CaretDown",
    "file": "fluxer_client/app/src/ui/guild_overview_tab.rs",
-   "line": 907,
+   "line": 1182,
    "rust_asset": "fluxer_client/app/assets/icons/caret-down.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-down-bold.svg",
@@ -4862,7 +4862,7 @@
   {
    "rust_icon": "CaretRight",
    "file": "fluxer_client/app/src/ui/guild_overview_tab.rs",
-   "line": 909,
+   "line": 1184,
    "rust_asset": "fluxer_client/app/assets/icons/caret-right.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-right-bold.svg",
@@ -4877,7 +4877,7 @@
   {
    "rust_icon": "CrownFill",
    "file": "fluxer_client/app/src/ui/guild_overview_tab.rs",
-   "line": 1162,
+   "line": 1437,
    "rust_asset": "fluxer_client/app/assets/icons/crown-fill.svg",
    "kind": "phosphor",
    "phosphor": "fill/crown-fill.svg",

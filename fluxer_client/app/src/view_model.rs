@@ -349,6 +349,20 @@ pub fn guild_banner_url(media: &str, guild_id: Snowflake, banner: Option<&str>) 
     ))
 }
 
+/// Guild invite splash URL (`getGuildSplashURL`, webp size 512).
+pub fn guild_splash_url(media: &str, guild_id: Snowflake, splash: Option<&str>) -> Option<String> {
+    let hash = splash.filter(|h| !h.is_empty())?;
+    let hash = hash.strip_prefix("a_").unwrap_or(hash);
+    Some(format!("{}/splashes/{guild_id}/{hash}.webp?size=512", media.trim_end_matches('/')))
+}
+
+/// Guild chat embed splash URL (`getGuildEmbedSplashURL`, webp size 512).
+pub fn guild_embed_splash_url(media: &str, guild_id: Snowflake, splash: Option<&str>) -> Option<String> {
+    let hash = splash.filter(|h| !h.is_empty())?;
+    let hash = hash.strip_prefix("a_").unwrap_or(hash);
+    Some(format!("{}/embed-splashes/{guild_id}/{hash}.webp?size=512", media.trim_end_matches('/')))
+}
+
 #[allow(dead_code)]
 pub fn guild_items(state: &ClientState) -> Vec<GuildItem> {
     guild_items_with_media(state, None)

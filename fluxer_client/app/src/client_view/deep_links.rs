@@ -291,6 +291,8 @@ impl ClientView {
                     self.open_guild_bans(window, cx);
                 } else if *tab == "members" {
                     self.open_guild_members(window, cx);
+                } else if *tab == "overview" {
+                    self.open_guild_overview(g, window, cx);
                 } else {
                     self.open_access(ui::access::Scope::Guild(g), window, cx);
                 }

@@ -305,6 +305,7 @@ impl ClientView {
                     Overlay::CreateChannel(_) => self.submit_create_channel(window, cx),
                     Overlay::EditChannel(_) => self.submit_edit_channel(cx),
                     Overlay::ImageCrop(_) => self.finish_image_crop(false, window, cx),
+                    Overlay::GuildOverview(_) => self.submit_guild_overview(cx),
                     _ => return json!({"ok": false, "error": "no submittable modal open"}),
                 }
                 json!({"ok": true})
@@ -317,12 +318,34 @@ impl ClientView {
                 let result = match self.overlay {
                     Overlay::CreateGuild(_) => self.open_create_guild_icon_from_path(&path, window, cx),
                     Overlay::Settings(_) => self.open_user_avatar_from_path(&path, window, cx),
-                    _ => Err("neither CreateGuild nor Settings modal is open".to_owned()),
+                    Overlay::GuildOverview(_) => {
+                        let target = match args.get("target").and_then(Value::as_str) {
+                            Some("banner") => crate::ui::image_crop::CropTarget::GuildBanner,
+                            Some("splash") => crate::ui::image_crop::CropTarget::GuildSplash,
+                            Some("embed_splash") => crate::ui::image_crop::CropTarget::GuildEmbedSplash,
+                            _ => crate::ui::image_crop::CropTarget::CreateGuildIcon,
+                        };
+                        self.open_image_crop_from_path(&path, target, window, cx)
+                    }
+                    _ => Err("neither CreateGuild, Settings nor GuildOverview modal is open".to_owned()),
                 };
                 match result {
                     Ok(()) => json!({"ok": true}),
                     Err(err) => json!({"ok": false, "error": err}),
                 }
+            }
+            "overview_asset_remove" => {
+                let target = match args.get("target").and_then(Value::as_str) {
+                    Some("banner") => crate::ui::image_crop::CropTarget::GuildBanner,
+                    Some("splash") => crate::ui::image_crop::CropTarget::GuildSplash,
+                    Some("embed_splash") => crate::ui::image_crop::CropTarget::GuildEmbedSplash,
+                    _ => return json!({"ok": false, "error": "target must be banner|splash|embed_splash"}),
+                };
+                if !matches!(self.overlay, Overlay::GuildOverview(_)) {
+                    return json!({"ok": false, "error": "guild overview not open"});
+                }
+                self.remove_guild_overview_asset(target, cx);
+                json!({"ok": true})
             }
             "crop_adjust" => {
                 if !matches!(self.overlay, Overlay::ImageCrop(_)) {
@@ -978,6 +1001,15 @@ fn overlay_info(overlay: &Overlay, cx: &Context<ClientView>) -> Value {
             "active_tab": format!("{:?}", m.active_tab),
             "avatar_saving": m.avatar_saving,
             "avatar_error": m.avatar_error.as_ref().map(|s| s.to_string()),
+        }),
+        Overlay::GuildOverview(m) => json!({
+            "saving": m.saving_seq.is_some(),
+            "saved_notice": m.saved_notice,
+            "error": m.error,
+            "pending_banner": m.pending_banner.as_ref().map(|v| v.is_some()),
+            "pending_splash": m.pending_splash.as_ref().map(|v| v.is_some()),
+            "pending_embed_splash": m.pending_embed_splash.as_ref().map(|v| v.is_some()),
+            "detached_banner": m.detached_banner,
         }),
         Overlay::ImageCrop(m) => json!({
             "target": format!("{:?}", m.target),

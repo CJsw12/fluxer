@@ -46,6 +46,16 @@ pub struct GuildOverviewModal {
     /// `None` = unchanged, `Some(Some(data_url))` = new icon, `Some(None)` = remove icon.
     pub pending_icon: Option<Option<String>>,
     pub icon_preview: Option<Arc<Image>>,
+    /// Same draft semantics as `pending_icon` for the community banner (`BANNER` feature, scenario 44).
+    pub pending_banner: Option<Option<String>>,
+    pub banner_preview: Option<Arc<Image>>,
+    /// Invite background (`splash`, `INVITE_SPLASH` feature).
+    pub pending_splash: Option<Option<String>>,
+    pub splash_preview: Option<Arc<Image>>,
+    /// Chat embed background (`embed_splash`, `INVITE_SPLASH` feature).
+    pub pending_embed_splash: Option<Option<String>>,
+    pub embed_splash_preview: Option<Arc<Image>>,
+    pub detached_banner: bool,
     pub system_channel_id: Option<Snowflake>,
     pub suppress_join_notifications: bool,
     pub afk_channel_id: Option<Snowflake>,
@@ -69,6 +79,16 @@ pub struct GuildOverviewModal {
 }
 
 impl GuildOverviewModal {
+    /// Drops the pending banner/splash/embed-splash drafts (after save or reset).
+    pub fn clear_wide_asset_drafts(&mut self) {
+        self.pending_banner = None;
+        self.banner_preview = None;
+        self.pending_splash = None;
+        self.splash_preview = None;
+        self.pending_embed_splash = None;
+        self.embed_splash_preview = None;
+    }
+
     /// Builds a dirty-only [`GuildPatch`] comparing draft values against `guild`.
     pub fn build_patch(&self, guild: &Guild, cx: &App) -> Option<GuildPatch> {
         let mut patch = GuildPatch::default();
@@ -78,6 +98,15 @@ impl GuildOverviewModal {
         }
         if let Some(icon) = &self.pending_icon {
             patch.icon = Some(icon.clone());
+        }
+        if let Some(banner) = &self.pending_banner {
+            patch.banner = Some(banner.clone());
+        }
+        if let Some(splash) = &self.pending_splash {
+            patch.splash = Some(splash.clone());
+        }
+        if let Some(embed_splash) = &self.pending_embed_splash {
+            patch.embed_splash = Some(embed_splash.clone());
         }
         if self.system_channel_id != guild.system_channel_id {
             patch.system_channel_id = Some(self.system_channel_id.map(|id| id.to_string()));
@@ -104,19 +133,26 @@ impl GuildOverviewModal {
         }
         if self.flexible_channel_names != guild.text_channel_flexible_names
             || self.hide_owner_crown != guild.hide_owner_crown
+            || self.detached_banner != guild.detached_banner
         {
             let mut features = guild.toggleable_features();
-            features.retain(|f| f != "TEXT_CHANNEL_FLEXIBLE_NAMES" && f != "HIDE_OWNER_CROWN");
+            features.retain(|f| f != "TEXT_CHANNEL_FLEXIBLE_NAMES" && f != "HIDE_OWNER_CROWN" && f != "DETACHED_BANNER");
             if self.flexible_channel_names {
                 features.push("TEXT_CHANNEL_FLEXIBLE_NAMES".to_owned());
             }
             if self.hide_owner_crown {
                 features.push("HIDE_OWNER_CROWN".to_owned());
             }
+            if self.detached_banner {
+                features.push("DETACHED_BANNER".to_owned());
+            }
             patch.features = Some(features);
         }
         let has_any = patch.name.is_some()
             || patch.icon.is_some()
+            || patch.banner.is_some()
+            || patch.splash.is_some()
+            || patch.embed_splash.is_some()
             || patch.system_channel_id.is_some()
             || patch.system_channel_flags.is_some()
             || patch.afk_channel_id.is_some()
@@ -175,6 +211,13 @@ impl ClientView {
             name_input,
             pending_icon: None,
             icon_preview: None,
+            pending_banner: None,
+            banner_preview: None,
+            pending_splash: None,
+            splash_preview: None,
+            pending_embed_splash: None,
+            embed_splash_preview: None,
+            detached_banner: guild_snapshot.detached_banner,
             system_channel_id: guild_snapshot.system_channel_id,
             suppress_join_notifications: suppress,
             afk_channel_id: guild_snapshot.afk_channel_id,
@@ -202,14 +245,24 @@ impl ClientView {
     }
 
     pub(crate) fn pick_guild_overview_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_guild_overview_asset(CropTarget::CreateGuildIcon, window, cx);
+    }
+
+    /// Opens the file picker, then the crop modal for the given overview asset (icon, banner, splash, embed splash).
+    pub(crate) fn pick_guild_overview_asset(&mut self, target: CropTarget, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.overlay, Overlay::GuildOverview(_)) {
             return;
         }
+        let prompt = match target {
+            CropTarget::GuildBanner => "Upload banner",
+            CropTarget::GuildSplash | CropTarget::GuildEmbedSplash => "Upload background",
+            _ => "Upload icon",
+        };
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(l10n::tr("Upload icon").into()),
+            prompt: Some(l10n::tr(prompt).into()),
         });
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -224,7 +277,7 @@ impl ClientView {
             let Some(path) = paths.into_iter().next() else { return };
             let _ = window_handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |view, cx| {
-                    if let Err(err) = view.open_image_crop_from_path(&path, CropTarget::CreateGuildIcon, window, cx)
+                    if let Err(err) = view.open_image_crop_from_path(&path, target, window, cx)
                         && let Overlay::GuildOverview(modal) = &mut view.overlay
                     {
                         modal.error = Some(err);
@@ -234,6 +287,29 @@ impl ClientView {
             });
         })
         .detach();
+    }
+
+    /// Marks the banner/splash/embed-splash for removal on the next save.
+    pub(crate) fn remove_guild_overview_asset(&mut self, target: CropTarget, cx: &mut Context<Self>) {
+        let Overlay::GuildOverview(modal) = &mut self.overlay else { return };
+        match target {
+            CropTarget::GuildBanner => {
+                modal.pending_banner = Some(None);
+                modal.banner_preview = None;
+            }
+            CropTarget::GuildSplash => {
+                modal.pending_splash = Some(None);
+                modal.splash_preview = None;
+            }
+            CropTarget::GuildEmbedSplash => {
+                modal.pending_embed_splash = Some(None);
+                modal.embed_splash_preview = None;
+            }
+            _ => return,
+        }
+        modal.saved_notice = false;
+        modal.error = None;
+        cx.notify();
     }
 
     pub(crate) fn remove_guild_overview_icon(&mut self, cx: &mut Context<Self>) {
@@ -255,6 +331,8 @@ impl ClientView {
         if let Overlay::GuildOverview(modal) = &mut self.overlay {
             modal.pending_icon = None;
             modal.icon_preview = None;
+            modal.clear_wide_asset_drafts();
+            modal.detached_banner = guild.detached_banner;
             modal.system_channel_id = guild.system_channel_id;
             modal.suppress_join_notifications =
                 (guild.system_channel_flags & SUPPRESS_JOIN_NOTIFICATIONS_FLAG) != 0;
@@ -401,6 +479,97 @@ fn section_card(title: String, theme: &Theme) -> gpui_kit::Div {
         .flex_col()
         .gap_3()
         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(title))
+}
+
+/// One banner/splash upload field (`GuildBannerUploadField.tsx`): label, Upload + Remove buttons, 16:9 preview.
+struct WideAssetField {
+    target: CropTarget,
+    upload_id: &'static str,
+    remove_id: &'static str,
+    label: &'static str,
+    upload_label: &'static str,
+    placeholder: &'static str,
+    hint: Option<&'static str>,
+    pending: Option<Option<String>>,
+    preview: Option<Arc<Image>>,
+    existing_url: Option<String>,
+    has_existing: bool,
+}
+
+fn wide_asset_field(f: WideAssetField, saving: bool, theme: &Theme, cx: &mut Context<ClientView>) -> gpui_kit::Div {
+    let has_effective = match &f.pending {
+        Some(Some(_)) => true,
+        Some(None) => false,
+        None => f.has_existing,
+    };
+    let target = f.target;
+    let upload_id = f.upload_id;
+    let remove_id = f.remove_id;
+    let preview_body = if let Some(preview) = f.preview.clone() {
+        img(preview).w_full().h_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element()
+    } else if let (None, Some(url)) = (&f.pending, f.existing_url.clone()) {
+        img(url).w_full().h_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element()
+    } else {
+        div().text_xs().text_color(theme.muted_foreground).child(l10n::tr(f.placeholder)).into_any_element()
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(l10n::tr(f.label)),
+        )
+        .when_some(f.hint, |d, hint| d.child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr(hint))))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap_2()
+                .child(
+                    div().debug_selector(move || upload_id.to_owned()).child(
+                        Button::new(upload_id)
+                            .primary()
+                            .small()
+                            .disabled(saving)
+                            .label(l10n::tr(f.upload_label))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.pick_guild_overview_asset(target, window, cx);
+                            })),
+                    ),
+                )
+                .when(has_effective, |d| {
+                    d.child(
+                        div().debug_selector(move || remove_id.to_owned()).child(
+                            Button::new(remove_id)
+                                .ghost()
+                                .small()
+                                .disabled(saving)
+                                .label(l10n::tr("Remove"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.remove_guild_overview_asset(target, cx);
+                                })),
+                        ),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .w(px(288.))
+                .h(px(162.))
+                .rounded(px(8.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(preview_body),
+        )
 }
 
 pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
@@ -564,6 +733,109 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
             div().text_lg().font_weight(FontWeight::BOLD).text_color(theme.muted_foreground).child(initials).into_any_element()
         });
 
+    let (banner_url, splash_url, embed_splash_url) = match view.backend.media() {
+        Some(media) => (
+            crate::view_model::guild_banner_url(media, guild_id, guild.banner.as_deref()),
+            crate::view_model::guild_splash_url(media, guild_id, guild.splash.as_deref()),
+            crate::view_model::guild_embed_splash_url(media, guild_id, guild.embed_splash.as_deref()),
+        ),
+        None => (None, None, None),
+    };
+    let banner_field = guild.has_banner_feature.then(|| {
+        wide_asset_field(
+            WideAssetField {
+                target: CropTarget::GuildBanner,
+                upload_id: "guild-overview-upload-banner",
+                remove_id: "guild-overview-remove-banner",
+                label: "Banner",
+                upload_label: "Upload banner",
+                placeholder: "No community banner",
+                hint: None,
+                pending: modal.pending_banner.clone(),
+                preview: modal.banner_preview.clone(),
+                existing_url: banner_url,
+                has_existing: guild.banner.is_some(),
+            },
+            saving,
+            theme,
+            cx,
+        )
+    });
+    let splash_fields = guild.has_invite_splash_feature.then(|| {
+        let splash = wide_asset_field(
+            WideAssetField {
+                target: CropTarget::GuildSplash,
+                upload_id: "guild-overview-upload-splash",
+                remove_id: "guild-overview-remove-splash",
+                label: "Invite background",
+                upload_label: "Upload background",
+                placeholder: "No invite background",
+                hint: None,
+                pending: modal.pending_splash.clone(),
+                preview: modal.splash_preview.clone(),
+                existing_url: splash_url,
+                has_existing: guild.splash.is_some(),
+            },
+            saving,
+            theme,
+            cx,
+        );
+        let embed = wide_asset_field(
+            WideAssetField {
+                target: CropTarget::GuildEmbedSplash,
+                upload_id: "guild-overview-upload-embed-splash",
+                remove_id: "guild-overview-remove-embed-splash",
+                label: "Chat embed background",
+                upload_label: "Upload background",
+                placeholder: "No chat embed background",
+                hint: Some("Shown in invite embeds in chat."),
+                pending: modal.pending_embed_splash.clone(),
+                preview: modal.embed_splash_preview.clone(),
+                existing_url: embed_splash_url,
+                has_existing: guild.embed_splash.is_some(),
+            },
+            saving,
+            theme,
+            cx,
+        );
+        (splash, embed)
+    });
+    let detached_banner_row = guild.has_banner_feature.then(|| {
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(l10n::tr("Detached banner")))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(l10n::tr("Shows the banner in its own section below the community header.")),
+                    ),
+            )
+            .child(
+                div().debug_selector(|| "guild-overview-detached-banner".to_owned()).child(
+                    Switch::new("guild-overview-detached-banner")
+                        .checked(modal.detached_banner)
+                        .disabled(saving)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                m.detached_banner = *checked;
+                                m.saved_notice = false;
+                                cx.notify();
+                            }
+                        })),
+                ),
+            )
+    });
+
     let branding_section = section_card(l10n::tr("Community Profile"), theme)
         .child(
             div()
@@ -634,7 +906,10 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
                         .debug_selector(|| "guild-overview-name-input".to_owned())
                         .child(Input::new(&modal.name_input).small()),
                 ),
-        );
+        )
+        .when_some(detached_banner_row, |d, row| d.child(row))
+        .when_some(banner_field, |d, field| d.child(field))
+        .when_some(splash_fields, |d, (splash, embed)| d.child(splash).child(embed));
 
     // System channel + join notification suppression (scenario 45)
     let mut sys_row = div().flex().flex_row().flex_wrap().gap_1().child(

@@ -31,6 +31,9 @@ impl ClientState {
         let invites_disabled = props.has_feature("INVITES_DISABLED");
         let text_channel_flexible_names = props.has_feature("TEXT_CHANNEL_FLEXIBLE_NAMES");
         let hide_owner_crown = props.has_feature("HIDE_OWNER_CROWN");
+        let has_banner_feature = props.has_feature("BANNER");
+        let has_invite_splash_feature = props.has_feature("INVITE_SPLASH");
+        let detached_banner = props.has_feature("DETACHED_BANNER");
         let max_voice_bitrate = props.max_voice_bitrate();
         let guild = Guild {
             id,
@@ -40,6 +43,9 @@ impl ClientState {
             invites_disabled,
             text_channel_flexible_names,
             hide_owner_crown,
+            has_banner_feature,
+            has_invite_splash_feature,
+            detached_banner,
             system_channel_id: props.system_channel_id,
             system_channel_flags: props.system_channel_flags,
             afk_channel_id: props.afk_channel_id,
@@ -47,6 +53,9 @@ impl ClientState {
             max_voice_bitrate,
             name: props.name,
             icon: props.icon,
+            banner: props.banner,
+            splash: props.splash,
+            embed_splash: props.embed_splash,
             owner_id: props.owner_id,
             mfa_level: props.mfa_level,
             joined_at: g.get("joined_at").and_then(Value::as_str).map(str::to_owned),
@@ -166,6 +175,9 @@ impl ClientState {
         guild.invites_disabled = props.has_feature("INVITES_DISABLED");
         guild.text_channel_flexible_names = props.has_feature("TEXT_CHANNEL_FLEXIBLE_NAMES");
         guild.hide_owner_crown = props.has_feature("HIDE_OWNER_CROWN");
+        guild.has_banner_feature = props.has_feature("BANNER");
+        guild.has_invite_splash_feature = props.has_feature("INVITE_SPLASH");
+        guild.detached_banner = props.has_feature("DETACHED_BANNER");
         guild.system_channel_id = props.system_channel_id;
         guild.system_channel_flags = props.system_channel_flags;
         guild.afk_channel_id = props.afk_channel_id;
@@ -175,6 +187,9 @@ impl ClientState {
         guild.max_voice_bitrate = props.max_voice_bitrate();
         guild.name = props.name;
         guild.icon = props.icon;
+        guild.banner = props.banner;
+        guild.splash = props.splash;
+        guild.embed_splash = props.embed_splash;
         guild.owner_id = props.owner_id;
         if props.mfa_level.is_some() {
             guild.mfa_level = props.mfa_level;

@@ -35,6 +35,8 @@ pub const MAX_ASSET_BYTES: usize = 10 * 1024 * 1024;
 pub const MIN_ZOOM: f32 = 1.0;
 pub const MAX_ZOOM: f32 = 3.0;
 pub const CROP_VIEWPORT_PX: f32 = 280.0;
+/// Viewport width for wide (16:9) assets such as the community banner and splash images.
+pub const CROP_WIDE_VIEWPORT_W: f32 = 400.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
@@ -48,6 +50,9 @@ pub enum CropTarget {
     CreateGuildIcon,
     UserAvatar,
     RoleIcon,
+    GuildBanner,
+    GuildSplash,
+    GuildEmbedSplash,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,6 +88,28 @@ impl CropConfig {
             min_width: 256,
             min_height: 256,
             max_bytes: MAX_ASSET_BYTES,
+        }
+    }
+
+    /// Official `guild_banner`/`guild_splash` policy (`AssetCropModal.tsx`: 16:9, 960x540..2048x1152, 10 MiB).
+    pub const fn wide_banner() -> Self {
+        Self {
+            shape: CropShape::Rect,
+            aspect_ratio: 16.0 / 9.0,
+            max_width: 2048,
+            max_height: 1152,
+            min_width: 960,
+            min_height: 540,
+            max_bytes: MAX_ASSET_BYTES,
+        }
+    }
+
+    /// Crop viewport size in logical px `(width, height)` for this asset's aspect ratio.
+    pub fn viewport_size(&self) -> (f32, f32) {
+        if self.aspect_ratio > 1.01 {
+            (CROP_WIDE_VIEWPORT_W, CROP_WIDE_VIEWPORT_W / self.aspect_ratio)
+        } else {
+            (CROP_VIEWPORT_PX, CROP_VIEWPORT_PX)
         }
     }
 
@@ -164,7 +191,7 @@ impl ImageCropModal {
 
     pub fn clamp_offsets(&mut self) {
         let (rot_w, rot_h) = self.rotated_dimensions();
-        let (max_x, max_y) = max_pan_offsets(rot_w, rot_h, CROP_VIEWPORT_PX, self.params.zoom);
+        let (max_x, max_y) = max_pan_offsets(rot_w, rot_h, self.config.viewport_size(), self.params.zoom);
         self.params.offset_x = self.params.offset_x.clamp(-max_x, max_x);
         self.params.offset_y = self.params.offset_y.clamp(-max_y, max_y);
     }
@@ -185,31 +212,31 @@ pub fn rotated_dimensions(width: u32, height: u32, rotation_quarters: u8) -> (u3
     }
 }
 
-pub fn display_size_in_viewport(src_w: u32, src_h: u32, viewport: f32, zoom: f32) -> (f32, f32, f32) {
+pub fn display_size_in_viewport(src_w: u32, src_h: u32, viewport: (f32, f32), zoom: f32) -> (f32, f32, f32) {
     let w = src_w.max(1) as f32;
     let h = src_h.max(1) as f32;
-    let base_scale = viewport / w.min(h);
+    let base_scale = (viewport.0 / w).max(viewport.1 / h);
     let scale = base_scale * zoom.clamp(MIN_ZOOM, MAX_ZOOM);
     (w * scale, h * scale, scale)
 }
 
-pub fn max_pan_offsets(src_w: u32, src_h: u32, viewport: f32, zoom: f32) -> (f32, f32) {
+pub fn max_pan_offsets(src_w: u32, src_h: u32, viewport: (f32, f32), zoom: f32) -> (f32, f32) {
     let (disp_w, disp_h, _) = display_size_in_viewport(src_w, src_h, viewport, zoom);
-    (((disp_w - viewport) / 2.0).max(0.0), ((disp_h - viewport) / 2.0).max(0.0))
+    (((disp_w - viewport.0) / 2.0).max(0.0), ((disp_h - viewport.1) / 2.0).max(0.0))
 }
 
 /// Computes the source crop rectangle `(x, y, w, h)` in rotated-image pixel coordinates.
-pub fn compute_crop_rect(src_w: u32, src_h: u32, viewport: f32, params: &CropParams) -> (u32, u32, u32, u32) {
+pub fn compute_crop_rect(src_w: u32, src_h: u32, viewport: (f32, f32), params: &CropParams) -> (u32, u32, u32, u32) {
     let (rot_w, rot_h) = rotated_dimensions(src_w.max(1), src_h.max(1), params.rotation_quarters);
     let (disp_w, disp_h, scale) = display_size_in_viewport(rot_w, rot_h, viewport, params.zoom);
     let (max_x, max_y) = max_pan_offsets(rot_w, rot_h, viewport, params.zoom);
     let ox = params.offset_x.clamp(-max_x, max_x);
     let oy = params.offset_y.clamp(-max_y, max_y);
 
-    let crop_w = (viewport / scale).round().clamp(1.0, rot_w as f32) as u32;
-    let crop_h = (viewport / scale).round().clamp(1.0, rot_h as f32) as u32;
-    let raw_x = ((disp_w - viewport) / 2.0 - ox) / scale;
-    let raw_y = ((disp_h - viewport) / 2.0 - oy) / scale;
+    let crop_w = (viewport.0 / scale).round().clamp(1.0, rot_w as f32) as u32;
+    let crop_h = (viewport.1 / scale).round().clamp(1.0, rot_h as f32) as u32;
+    let raw_x = ((disp_w - viewport.0) / 2.0 - ox) / scale;
+    let raw_y = ((disp_h - viewport.1) / 2.0 - oy) / scale;
     let x = raw_x.round().clamp(0.0, rot_w.saturating_sub(crop_w) as f32) as u32;
     let y = raw_y.round().clamp(0.0, rot_h.saturating_sub(crop_h) as f32) as u32;
     (x, y, crop_w, crop_h)
@@ -309,7 +336,7 @@ pub fn load_image_from_path(path: &Path, max_bytes: usize) -> Result<DecodedCrop
 /// Crops, resizes (bounded by `config.max_width x config.max_height`), encodes as PNG, and builds a data URL.
 pub fn crop_to_png_data_url(
     source: &DynamicImage,
-    viewport: f32,
+    viewport: (f32, f32),
     params: &CropParams,
     config: &CropConfig,
 ) -> Result<CroppedAsset, String> {
@@ -366,11 +393,19 @@ impl ClientView {
             CropTarget::CreateGuildIcon => CropConfig::guild_icon(),
             CropTarget::UserAvatar => CropConfig::avatar(),
             CropTarget::RoleIcon => CropConfig::role_icon(),
+            CropTarget::GuildBanner | CropTarget::GuildSplash | CropTarget::GuildEmbedSplash => CropConfig::wide_banner(),
         };
         let data_flx = match target {
             CropTarget::CreateGuildIcon => "guild.add-guild-modal.handle-icon-upload.asset-crop-modal",
             CropTarget::UserAvatar => "user.my-profile-tab.avatar-uploader.asset-crop-modal",
             CropTarget::RoleIcon => "guild.guild-tabs.guild-roles-tab.role-icon-field.handle-file.asset-crop-modal",
+            CropTarget::GuildBanner => "guild.guild-tabs.guild-overview-tab.fields.guild-banner-upload-field.asset-crop-modal",
+            CropTarget::GuildSplash => {
+                "guild.guild-tabs.guild-overview-tab.fields.guild-invite-splash-upload-field.asset-crop-modal"
+            }
+            CropTarget::GuildEmbedSplash => {
+                "guild.guild-tabs.guild-overview-tab.fields.guild-embed-splash-upload-field.asset-crop-modal"
+            }
         };
         let source_limit = config.max_bytes.max(MAX_ASSET_BYTES);
         let decoded = load_image_from_path(path, source_limit)?;
@@ -432,7 +467,7 @@ impl ClientView {
             let res = if skip {
                 skip_crop_to_png_data_url(&modal.source, &modal.config)
             } else {
-                crop_to_png_data_url(&modal.source, CROP_VIEWPORT_PX, &modal.params, &modal.config)
+                crop_to_png_data_url(&modal.source, modal.config.viewport_size(), &modal.params, &modal.config)
             };
             (modal.target, res)
         };
@@ -458,6 +493,26 @@ impl ClientView {
                     CropTarget::RoleIcon => {
                         if let Overlay::Access(modal) = &mut self.overlay {
                             modal.apply_cropped_role_icon(asset.data_url, asset.preview);
+                        }
+                    }
+                    CropTarget::GuildBanner | CropTarget::GuildSplash | CropTarget::GuildEmbedSplash => {
+                        if let Overlay::GuildOverview(m) = &mut self.overlay {
+                            match target {
+                                CropTarget::GuildBanner => {
+                                    m.pending_banner = Some(Some(asset.data_url));
+                                    m.banner_preview = Some(asset.preview);
+                                }
+                                CropTarget::GuildSplash => {
+                                    m.pending_splash = Some(Some(asset.data_url));
+                                    m.splash_preview = Some(asset.preview);
+                                }
+                                _ => {
+                                    m.pending_embed_splash = Some(Some(asset.data_url));
+                                    m.embed_splash_preview = Some(asset.preview);
+                                }
+                            }
+                            m.saved_notice = false;
+                            m.error = None;
                         }
                     }
                 }
@@ -511,12 +566,28 @@ pub fn render(modal: &ImageCropModal, theme: &Theme, cx: &mut Context<ClientView
             ),
             l10n::tr("Save icon"),
         ),
+        CropTarget::GuildBanner | CropTarget::GuildSplash | CropTarget::GuildEmbedSplash => {
+            let (title, noun) = match modal.target {
+                CropTarget::GuildBanner => (l10n::tr("Crop community banner"), "community banner"),
+                CropTarget::GuildSplash => (l10n::tr("Crop invite background"), "invite background"),
+                _ => (l10n::tr("Crop chat embed background"), "chat embed background"),
+            };
+            (
+                title,
+                format!(
+                    "Drag to reposition your {noun} and use the scroll wheel or pinch to zoom. The recommended minimum size is {}×{} pixels.",
+                    modal.config.min_width, modal.config.min_height
+                ),
+                l10n::tr("Save image"),
+            )
+        }
     };
 
     let (rot_w, rot_h) = modal.rotated_dimensions();
-    let (disp_w, disp_h, _) = display_size_in_viewport(rot_w, rot_h, CROP_VIEWPORT_PX, modal.params.zoom);
-    let left = (CROP_VIEWPORT_PX - disp_w) / 2.0 + modal.params.offset_x;
-    let top = (CROP_VIEWPORT_PX - disp_h) / 2.0 + modal.params.offset_y;
+    let viewport = modal.config.viewport_size();
+    let (disp_w, disp_h, _) = display_size_in_viewport(rot_w, rot_h, viewport, modal.params.zoom);
+    let left = (viewport.0 - disp_w) / 2.0 + modal.params.offset_x;
+    let top = (viewport.1 - disp_h) / 2.0 + modal.params.offset_y;
 
     let mask_overlay = match modal.config.shape {
         CropShape::Round => div()
@@ -539,8 +610,8 @@ pub fn render(modal: &ImageCropModal, theme: &Theme, cx: &mut Context<ClientView
     let cropper = div()
         .id("image-crop-viewport")
         .relative()
-        .w(px(CROP_VIEWPORT_PX))
-        .h(px(CROP_VIEWPORT_PX))
+        .w(px(viewport.0))
+        .h(px(viewport.1))
         .overflow_hidden()
         .rounded(px(8.))
         .bg(theme.background_tertiary)
@@ -793,18 +864,32 @@ mod tests {
     }
 
     #[test]
+    fn wide_banner_crop_uses_16_9_viewport() {
+        let config = CropConfig::wide_banner();
+        let (vw, vh) = config.viewport_size();
+        assert!((vw / vh - 16.0 / 9.0).abs() < 0.01);
+        // 1920x1080 source at 1.0x covers the whole image.
+        assert_eq!(compute_crop_rect(1920, 1080, (vw, vh), &CropParams::default()), (0, 0, 1920, 1080));
+        // A square source is cropped to a 16:9 band centered vertically.
+        let (x, y, w, h) = compute_crop_rect(1000, 1000, (vw, vh), &CropParams::default());
+        assert_eq!((x, w), (0, 1000));
+        assert!((i64::from(w) * 9 - i64::from(h) * 16).abs() <= 16);
+        assert_eq!(y + h / 2, 500);
+    }
+
+    #[test]
     fn crop_rect_centered_and_zoomed() {
         // 800x400 landscape image in 280x280 viewport at 1.0x zoom -> center 400x400 square at x=200, y=0.
-        let r = compute_crop_rect(800, 400, 280.0, &CropParams::default());
+        let r = compute_crop_rect(800, 400, (280.0, 280.0), &CropParams::default());
         assert_eq!(r, (200, 0, 400, 400));
 
         // 2.0x zoom -> 200x200 centered at (300, 100).
         let zoomed = CropParams { zoom: 2.0, ..Default::default() };
-        assert_eq!(compute_crop_rect(800, 400, 280.0, &zoomed), (300, 100, 200, 200));
+        assert_eq!(compute_crop_rect(800, 400, (280.0, 280.0), &zoomed), (300, 100, 200, 200));
 
         // Panning to extreme right/bottom clamps within image bounds.
         let panned = CropParams { zoom: 2.0, offset_x: -9999.0, offset_y: -9999.0, rotation_quarters: 0 };
-        let (x, y, w, h) = compute_crop_rect(800, 400, 280.0, &panned);
+        let (x, y, w, h) = compute_crop_rect(800, 400, (280.0, 280.0), &panned);
         assert_eq!((w, h), (200, 200));
         assert_eq!(x + w, 800);
         assert_eq!(y + h, 400);
@@ -813,7 +898,7 @@ mod tests {
     #[test]
     fn crop_to_png_data_url_respects_max_size_and_format() {
         let large = DynamicImage::ImageRgba8(RgbaImage::from_pixel(1600, 1600, Rgba([20, 120, 240, 255])));
-        let res = crop_to_png_data_url(&large, 280.0, &CropParams::default(), &CropConfig::guild_icon())
+        let res = crop_to_png_data_url(&large, (280.0, 280.0), &CropParams::default(), &CropConfig::guild_icon())
             .expect("crop large image");
         assert_eq!((res.width, res.height), (1024, 1024));
         assert!(res.data_url.starts_with("data:image/png;base64,"));

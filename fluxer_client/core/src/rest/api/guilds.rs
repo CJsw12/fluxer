@@ -309,6 +309,15 @@ pub struct GuildPatch {
     /// `Some(Some(data_url))` sets the icon; `Some(None)` clears it (`"icon": null`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<Option<String>>,
+    /// `Some(Some(data_url))` sets the banner; `Some(None)` clears it (`"banner": null`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub banner: Option<Option<String>>,
+    /// `Some(Some(data_url))` sets the invite splash; `Some(None)` clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub splash: Option<Option<String>>,
+    /// `Some(Some(data_url))` sets the chat embed splash; `Some(None)` clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed_splash: Option<Option<String>>,
     /// `Some(Some(id))` sets the system channel; `Some(None)` clears it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_channel_id: Option<Option<String>>,
@@ -341,6 +350,9 @@ pub fn validate_create_guild_request(req: &CreateGuildRequest) -> Result<(), Res
 pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
     if patch.name.is_none()
         && patch.icon.is_none()
+        && patch.banner.is_none()
+        && patch.splash.is_none()
+        && patch.embed_splash.is_none()
         && patch.system_channel_id.is_none()
         && patch.system_channel_flags.is_none()
         && patch.afk_channel_id.is_none()
@@ -358,6 +370,15 @@ pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
     }
     if let Some(Some(icon)) = &patch.icon {
         validate_image_data_url(icon, "icon")?;
+    }
+    if let Some(Some(banner)) = &patch.banner {
+        validate_image_data_url(banner, "banner")?;
+    }
+    if let Some(Some(splash)) = &patch.splash {
+        validate_image_data_url(splash, "splash")?;
+    }
+    if let Some(Some(embed_splash)) = &patch.embed_splash {
+        validate_image_data_url(embed_splash, "embed_splash")?;
     }
     if let Some(Some(id)) = &patch.system_channel_id {
         check_snowflake(id, "system_channel_id")?;
@@ -411,6 +432,9 @@ impl RestClient {
         let body = GuildPatch {
             name: patch.name.as_deref().map(|s| s.trim().to_owned()),
             icon: patch.icon.clone(),
+            banner: patch.banner.clone(),
+            splash: patch.splash.clone(),
+            embed_splash: patch.embed_splash.clone(),
             system_channel_id: patch.system_channel_id.clone(),
             system_channel_flags: patch.system_channel_flags,
             afk_channel_id: patch.afk_channel_id.clone(),
@@ -752,6 +776,20 @@ mod tests {
         let clear_icon = GuildPatch { icon: Some(None), ..Default::default() };
         assert!(validate_guild_patch(&clear_icon).is_ok());
         assert_eq!(serde_json::to_value(&clear_icon).unwrap(), json!({ "icon": null }));
+
+        let wide = GuildPatch {
+            banner: Some(Some(valid_icon.clone())),
+            splash: Some(None),
+            embed_splash: Some(Some(valid_icon.clone())),
+            ..Default::default()
+        };
+        assert!(validate_guild_patch(&wide).is_ok());
+        assert_eq!(
+            serde_json::to_value(&wide).unwrap(),
+            json!({ "banner": valid_icon, "splash": null, "embed_splash": valid_icon })
+        );
+        let bad_banner = GuildPatch { banner: Some(Some("not-a-data-url".into())), ..Default::default() };
+        assert!(matches!(validate_guild_patch(&bad_banner), Err(RestError::InvalidArgument("banner"))));
 
         let full = GuildPatch {
             system_channel_id: Some(Some("123".into())),

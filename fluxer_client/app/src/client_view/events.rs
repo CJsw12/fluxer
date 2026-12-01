@@ -735,6 +735,7 @@ impl ClientView {
                             None => {
                                 modal.pending_icon = None;
                                 modal.icon_preview = None;
+                                modal.clear_wide_asset_drafts();
                                 modal.saved_notice = true;
                                 modal.error = None;
                             }

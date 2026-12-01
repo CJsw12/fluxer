@@ -118,6 +118,12 @@ pub struct Guild {
     pub id: Snowflake,
     pub name: String,
     pub icon: Option<String>,
+    #[serde(default)]
+    pub banner: Option<String>,
+    #[serde(default)]
+    pub splash: Option<String>,
+    #[serde(default)]
+    pub embed_splash: Option<String>,
     pub owner_id: Option<Snowflake>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mfa_level: Option<u8>,
@@ -142,6 +148,15 @@ pub struct Guild {
     /// `HIDE_OWNER_CROWN` in `features`.
     #[serde(default)]
     pub hide_owner_crown: bool,
+    /// `BANNER` in `features`.
+    #[serde(default)]
+    pub has_banner_feature: bool,
+    /// `INVITE_SPLASH` in `features`.
+    #[serde(default)]
+    pub has_invite_splash_feature: bool,
+    /// `DETACHED_BANNER` in `features`.
+    #[serde(default)]
+    pub detached_banner: bool,
     /// System channel for join messages (`system_channel_id`).
     #[serde(default)]
     pub system_channel_id: Option<Snowflake>,
@@ -189,6 +204,9 @@ impl Guild {
         if self.hide_owner_crown {
             features.push("HIDE_OWNER_CROWN".to_owned());
         }
+        if self.detached_banner {
+            features.push("DETACHED_BANNER".to_owned());
+        }
         features
     }
 }
@@ -200,6 +218,12 @@ pub(crate) struct GuildProperties {
     pub name: String,
     #[serde(default)]
     pub icon: Option<String>,
+    #[serde(default)]
+    pub banner: Option<String>,
+    #[serde(default)]
+    pub splash: Option<String>,
+    #[serde(default)]
+    pub embed_splash: Option<String>,
     #[serde(default)]
     pub owner_id: Option<Snowflake>,
     #[serde(default)]

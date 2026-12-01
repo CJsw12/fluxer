@@ -477,6 +477,42 @@ impl Backend {
     }
 
     /// Deletes a single attachment from a sent message (`DELETE /channels/{c}/messages/{m}/attachments/{a}`).
+    /// `DELETE .../reactions` (MANAGE_MESSAGES). The gateway's `MESSAGE_REACTION_REMOVE_ALL`
+    /// clears the pills; a failure is reported as a toast.
+    pub fn remove_all_reactions(&self, channel_id: Snowflake, message_id: Snowflake) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            if let Err(err) = rest.remove_all_reactions(&channel_id.to_string(), &message_id.to_string()).await {
+                let _ = events.send(UiEvent::ActionFailed { error: format!("Could not remove all reactions: {err}") });
+            }
+        });
+    }
+
+    /// Loads up to `limit` users who reacted with `emoji` (`ReactionTooltip.tsx` shows 3). The
+    /// receiver yields their display names (global name, else username).
+    pub fn fetch_reaction_users(
+        &self,
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        emoji: PartialEmoji,
+        limit: u8,
+    ) -> tokio::sync::oneshot::Receiver<Result<Vec<String>, String>> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            let wire = reaction_emoji(&emoji);
+            let query = fluxer_client_core::rest::ReactionUsersQuery { limit: Some(limit), after: None };
+            let result = rest
+                .get_reaction_users(&channel_id.to_string(), &message_id.to_string(), &wire, &query)
+                .await
+                .map(|value| reaction_user_names(&value))
+                .map_err(|err| err.to_string());
+            let _ = tx.send(result);
+        });
+        rx
+    }
+
     pub fn delete_message_attachment(
         &self,
         channel_id: Snowflake,
@@ -750,6 +786,23 @@ fn log_typing_error(err: &RestError) {
     tracing::debug!(%err, "typing indicator not sent");
 }
 
+/// Display names from a reaction-users response (`[user]` or `{items: [user]}`).
+fn reaction_user_names(value: &Value) -> Vec<String> {
+    let items = value.get("items").unwrap_or(value);
+    items
+        .as_array()
+        .map(|users| {
+            users
+                .iter()
+                .filter_map(|u| {
+                    let global = u.get("global_name").and_then(Value::as_str).filter(|n| !n.is_empty());
+                    global.or_else(|| u.get("username").and_then(Value::as_str)).map(str::to_owned)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -760,6 +813,14 @@ mod tests {
 
     use super::*;
     use crate::backend::instance_from_endpoints;
+
+    #[test]
+    fn reaction_user_names_accepts_items_and_plain_arrays() {
+        let items = json!({"items": [{"username": "a", "global_name": "Alpha"}, {"username": "b", "global_name": ""}], "has_more": false});
+        assert_eq!(reaction_user_names(&items), vec!["Alpha".to_owned(), "b".to_owned()]);
+        assert_eq!(reaction_user_names(&json!([{"username": "c"}])), vec!["c".to_owned()]);
+        assert!(reaction_user_names(&json!({})).is_empty());
+    }
 
     const CHANNEL: Snowflake = Snowflake(11);
 

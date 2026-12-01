@@ -113,6 +113,16 @@ fn encode_uri_component_matches_javascript() {
 }
 
 #[tokio::test]
+async fn remove_all_reactions_deletes_the_message_reactions_collection() {
+    let fixture = Fixture::start(|_, _| Resp::empty(204)).await;
+    let client = authed(&fixture).await;
+    client.remove_all_reactions(CHANNEL, MESSAGE).await.unwrap();
+    let lines: Vec<_> = fixture.requests().iter().map(line).collect();
+    assert_eq!(lines, vec![expect("DELETE", format!("/api/v1/channels/{CHANNEL}/messages/{MESSAGE}/reactions"))]);
+    assert!(matches!(client.remove_all_reactions("x", MESSAGE).await, Err(RestError::InvalidArgument(_))));
+}
+
+#[tokio::test]
 async fn reactions_encode_unicode_and_custom_emoji() {
     let fixture = Fixture::start(|req, _| {
         if req.method == "GET" {

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use fluxer_client_core::state::{PartialEmoji, Reaction};
 use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{AnyElement, App, ObjectFit, Pixels, Point, SharedString, StyledImage as _, Window, div, hsla, img, prelude::*, px};
+use gpui_kit::{AnyElement, AnyView, App, ObjectFit, Pixels, Point, SharedString, StyledImage as _, Window, div, hsla, img, prelude::*, px};
 
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
@@ -63,11 +63,13 @@ pub fn reaction_bar(
     cx: &App,
     on_toggle: impl Fn(&PartialEmoji, &mut Window, &mut App) + 'static,
     on_add: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
+    on_tooltip: impl Fn(&ReactionPill, &mut App) -> AnyView + 'static,
 ) -> AnyElement {
     if pills.is_empty() {
         return div().into_any_element();
     }
     let on_toggle = Rc::new(on_toggle);
+    let on_tooltip = Rc::new(on_tooltip);
     let playback = super::attachments::Playback::get(cx);
     // ThemeVariableManifest: dark `--brand-tint` = 36% brand over `--background-secondary`,
     // `--text-on-brand-tint` = on-brand text; light = 12% brand over `--background-primary`,
@@ -81,6 +83,8 @@ pub fn reaction_bar(
     };
     let pill_els = pills.iter().enumerate().map(|(ix, pill)| {
         let on_toggle = on_toggle.clone();
+        let on_tooltip = on_tooltip.clone();
+        let tip_pill = pill.clone();
         let emoji = pill.emoji.clone();
         let id: SharedString = format!("reaction-{message_key}-{ix}").into();
         let interaction = emoji.animated && playback.active && !playback.emoji;
@@ -155,6 +159,7 @@ pub fn reaction_bar(
             .cursor_pointer()
             .hover(move |s| s.bg(bg_hover).border_color(border_hover))
             .child(inner)
+            .tooltip(move |_, cx| on_tooltip(&tip_pill, cx))
             .on_click(move |_, window, cx| on_toggle(&emoji, window, cx))
             .flx("channel.message-reactions.message-reaction-item.reaction-button.click");
         div()

@@ -41,6 +41,8 @@ pub enum MessageAction {
     DeleteNow,
     CopyText,
     CopyId,
+    /// Clear every reaction after the confirm dialog (`Remove all reactions`, MANAGE_MESSAGES).
+    RemoveAllReactions,
     /// Toggle SUPPRESS_EMBEDS (`MessageCommands.toggleSuppressEmbeds`).
     SuppressEmbeds,
     /// Open the "More" menu ([`menu_groups`]) of the hovered message.
@@ -138,6 +140,8 @@ pub struct ActionTarget {
     pub bookmarked: bool,
     /// Guild channel (threads are not offered in DMs).
     pub can_create_thread: bool,
+    /// Manage Messages in a guild channel and the message has reactions (`Remove all reactions`).
+    pub can_remove_all_reactions: bool,
 }
 
 impl ActionTarget {
@@ -175,6 +179,7 @@ impl ActionTarget {
             pinned: message.pinned,
             bookmarked: state.is_message_saved(message.id),
             can_create_thread: !in_dm,
+            can_remove_all_reactions: !in_dm && manage && message.reactions.iter().any(|r| r.count > 0),
         }
     }
 }
@@ -241,7 +246,13 @@ pub fn menu_groups(target: &ActionTarget) -> Vec<Vec<MenuItem>> {
     if target.can_suppress_embeds {
         utility.push(A::SuppressEmbeds);
     }
-    let danger: Vec<MessageAction> = if target.can_delete { vec![A::Delete] } else { Vec::new() };
+    let mut danger: Vec<MessageAction> = Vec::new();
+    if target.can_remove_all_reactions {
+        danger.push(A::RemoveAllReactions);
+    }
+    if target.can_delete {
+        danger.push(A::Delete);
+    }
     let to_items = |v: Vec<MessageAction>| v.into_iter().map(MenuItem::Action).collect::<Vec<_>>();
     [reactions, to_items(translate), to_items(interact), to_items(utility), to_items(danger), vec![MenuItem::Action(A::CopyId)]]
         .into_iter()
@@ -412,6 +423,7 @@ pub fn tooltip(action: MessageAction, target: &ActionTarget) -> String {
         MessageAction::Edit => l10n::tr("Edit message"),
         MessageAction::Retry => l10n::tr("Try again"),
         MessageAction::Delete | MessageAction::DeleteNow => l10n::tr("Delete message"),
+        MessageAction::RemoveAllReactions => l10n::tr("Remove all reactions"),
         MessageAction::CopyText => l10n::tr("Copy text"),
         MessageAction::CopyId => l10n::tr("Copy message ID"),
         MessageAction::More => l10n::tr("More"),
@@ -441,6 +453,7 @@ pub fn icon(action: MessageAction, target: &ActionTarget) -> AppIcon {
         MessageAction::CopyText => AppIcon::Copy,
         MessageAction::CopyId => AppIcon::Snowflake,
         MessageAction::Delete | MessageAction::DeleteNow => AppIcon::Trash,
+        MessageAction::RemoveAllReactions => AppIcon::X,
         MessageAction::More => AppIcon::DotsThreeBold,
         MessageAction::Forward => AppIcon::ArrowBendUpRight,
         MessageAction::CreateThread => AppIcon::Chats,
@@ -483,6 +496,7 @@ pub fn menu_icon_flx(action: MessageAction) -> &'static str {
         MessageAction::CopyLink => "ui.action-menu.context-menu-icons.copy-link-icon.link-icon",
         MessageAction::Speak => "ui.action-menu.context-menu-icons.speak-message-icon.speaker-high-icon",
         MessageAction::SuppressEmbeds => "ui.action-menu.context-menu-icons.suppress-embeds-icon.eye-slash-icon",
+        MessageAction::RemoveAllReactions => "ui.action-menu.context-menu-icons.remove-all-reactions-icon.x-icon",
         MessageAction::Delete | MessageAction::DeleteNow => "ui.action-menu.context-menu-icons.delete-icon.trash-icon",
         MessageAction::CopyId => "ui.action-menu.context-menu-icons.copy-id-icon.snowflake-icon",
         MessageAction::React | MessageAction::Retry | MessageAction::More => "ui.action-menu.context-menu-icons.icon",
@@ -625,6 +639,26 @@ pub fn confirm_delete(
     });
 }
 
+/// Opens the "Remove all reactions" confirm dialog (`requestRemoveAllReactions`).
+pub fn confirm_remove_all_reactions(window: &mut Window, cx: &mut App, on_confirm: impl Fn(&mut Window, &mut App) + 'static) {
+    let on_confirm = Rc::new(on_confirm);
+    window.open_alert_dialog(cx, move |alert, window, _| {
+        let on_confirm = on_confirm.clone();
+        let body = l10n::tr("Clear every reaction from this message?");
+        alert
+            .confirm()
+            .margin_top(alert_margin_top(window, &body, 0.0))
+            .title(l10n::tr("Remove all reactions"))
+            .description(body)
+            .ok_text(l10n::tr("Remove all"))
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(move |_, window, cx| {
+                on_confirm(window, cx);
+                true
+            })
+    });
+}
+
 /// Opens the "Pin message" / "Unpin message" confirm dialog; `on_confirm` runs
 /// when the user confirms (`MessageActionUtils.tsx::requestMessagePin`).
 pub fn confirm_pin(
@@ -691,6 +725,7 @@ mod tests {
             pinned: false,
             bookmarked: false,
             can_create_thread: true,
+            can_remove_all_reactions: false,
         }
     }
 
@@ -847,5 +882,20 @@ mod tests {
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
         assert_eq!(confirmed.get(), 1);
+    }
+
+    #[test]
+    fn remove_all_reactions_is_a_danger_item_before_delete_only_when_allowed() {
+        let mut allowed = target(false, true, true, "hi");
+        allowed.can_remove_all_reactions = true;
+        let danger = menu_groups(&allowed)
+            .into_iter()
+            .find(|g| g.contains(&MenuItem::Action(MessageAction::Delete)))
+            .unwrap();
+        assert_eq!(
+            danger,
+            vec![MenuItem::Action(MessageAction::RemoveAllReactions), MenuItem::Action(MessageAction::Delete)]
+        );
+        assert!(!available_actions(&target(true, true, true, "hi")).contains(&MessageAction::RemoveAllReactions));
     }
 }

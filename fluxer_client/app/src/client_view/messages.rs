@@ -519,6 +519,12 @@ impl ClientView {
                 }
             }
             MessageAction::DeleteNow => self.delete_message(channel_id, message_id, window, cx),
+            MessageAction::RemoveAllReactions => {
+                let view = cx.weak_entity();
+                message_actions::confirm_remove_all_reactions(window, cx, move |_, cx| {
+                    let _ = view.update(cx, |v, _| v.backend.remove_all_reactions(channel_id, message_id));
+                });
+            }
             MessageAction::CopyText | MessageAction::CopyId => {
                 message_actions::copy_to_clipboard(action, target, cx);
             }

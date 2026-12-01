@@ -1229,8 +1229,8 @@ fn render_message_menu(
                     } else {
                         message_actions::icon(action, target)
                     };
-                    let color = if action == MessageAction::Delete { danger } else { theme.foreground };
-                    let icon_color = if action == MessageAction::Delete { danger } else { theme.muted_foreground };
+                    let color = if matches!(action, MessageAction::Delete | MessageAction::RemoveAllReactions) { danger } else { theme.foreground };
+                    let icon_color = if matches!(action, MessageAction::Delete | MessageAction::RemoveAllReactions) { danger } else { theme.muted_foreground };
                     let t = target.clone();
                     let row = context_menu_item(format!("msg-menu-{action:?}"), hover_bg)
                         .text_color(color)

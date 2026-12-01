@@ -89,6 +89,13 @@ impl RestClient {
         Ok(())
     }
 
+    /// `DELETE .../messages/{id}/reactions` (204): clears every reaction (MANAGE_MESSAGES).
+    pub async fn remove_all_reactions(&self, channel_id: &str, message_id: &str) -> Result<(), RestError> {
+        let path = format!("{}/reactions", message_path(channel_id, message_id)?);
+        self.request(Method::DELETE, &path, &[], None, Auth::Required).await?;
+        Ok(())
+    }
+
     /// `GET .../reactions/{emoji}/users` → `{items: [UserPartial], has_more, next_after?}`.
     pub async fn get_reaction_users(
         &self,

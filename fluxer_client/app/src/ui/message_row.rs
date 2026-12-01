@@ -21,7 +21,7 @@ use crate::ui::attachments::hover_toolbar::{AttachmentToolbarArgs, attachment_ho
 use crate::ui::avatar::{AvatarSpec, render_clickable_avatar_tagged};
 use crate::ui::media_context_menu::{MediaContextMenuTarget, MediaMenuKind};
 use crate::ui::media_viewer::{self, MediaViewerItem};
-use crate::ui::{embed, l10n, media_player, message_actions, reactions, reply};
+use crate::ui::{embed, l10n, media_player, message_actions, reaction_tooltip, reactions, reply};
 use crate::view_model::MessageRow;
 
 /// Revealed spoilers per message. Kept app-wide so a reveal survives the
@@ -1384,6 +1384,7 @@ pub fn render(
         has_accessories = true;
         let view_toggle = view.clone();
         let view_add = view.clone();
+        let view_tip = view.clone();
         accessories = accessories.child(reactions::reaction_bar(
             row.id.0,
             &row.reactions,
@@ -1396,6 +1397,19 @@ pub fn render(
             },
             move |pos, window, cx| {
                 let _ = view_add.update(cx, |v, cx| v.open_reaction_emoji_picker(channel_id, message_id, pos, window, cx));
+            },
+            move |pill, cx| {
+                let backend = view_tip.upgrade().map(|v| v.read(cx).backend.clone());
+                reaction_tooltip::ReactionTooltip::open(
+                    backend,
+                    channel_id,
+                    message_id,
+                    &pill.emoji,
+                    pill.label.clone(),
+                    pill.image_url.clone(),
+                    pill.count,
+                    cx,
+                )
             },
         ));
     }

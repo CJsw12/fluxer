@@ -535,6 +535,95 @@ fn ime_composition_keeps_keys_from_the_popup(cx: &mut TestAppContext) {
     drop(rt);
 }
 
+/// Korean IME composition in the composer, search input, and channel modal:
+/// - Composer: Backspace during composition does not send or lose focus;
+///   Enter during composition commits without sending; the next Enter sends
+///   the committed Korean text.
+/// - Search panel & Create Channel modal: Enter during composition does not
+///   submit.
+#[gpui_kit::test]
+fn ime_korean_composer_search_and_modal_guards(cx: &mut TestAppContext) {
+    use gpui_kit::EntityInputHandler as _;
+    let rt = runtime();
+    let (backend, events) = backend(&rt);
+    let (view, cx) = open(cx, backend.clone(), events);
+    let composer = view.read_with(cx, |v, _| v.composer.clone());
+    let compose = |text: &str, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            composer.update(cx, |s, cx| s.replace_and_mark_text_in_range(None, text, None, window, cx))
+        });
+        draw(cx);
+    };
+    let marked = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| composer.update(cx, |s, cx| s.marked_text_range(window, cx)))
+    };
+
+    // 1. Composer: compose Korean, Backspace during composition, re-compose, Enter commits only.
+    typed(cx, "안녕");
+    compose("하", cx);
+    assert!(marked(cx).is_some(), "marked text active during Korean composition");
+    keys(cx, "backspace");
+    assert!(lock_sent(&backend.sent).is_empty(), "Backspace during composition must not send");
+    compose("세", cx);
+    assert!(marked(cx).is_some());
+    keys(cx, "enter");
+    assert_eq!(marked(cx), None, "Enter during composition commits without sending");
+    assert!(lock_sent(&backend.sent).is_empty(), "first Enter only commits composition");
+    let committed = composer_text(&composer, cx);
+    assert!(committed.contains("안녕") && committed.contains("세"), "committed Korean text kept: {committed:?}");
+
+    // Second Enter after commit actually sends the Korean message.
+    keys(cx, "enter");
+    cx.run_until_parked();
+    let sent = lock_sent(&backend.sent).clone();
+    assert_eq!(sent.len(), 1, "second Enter sends committed Korean message");
+    assert_eq!(sent[0].1.content.as_deref(), Some(committed.as_str()));
+
+    // 2. Search panel: Enter while composing does not start a search.
+    view.update_in(cx, |v, window, cx| v.open_search(window, cx));
+    draw(cx);
+    let search_input = view.read_with(cx, |v, _| v.search.as_ref().expect("search open").input.clone());
+    cx.update(|window, cx| {
+        search_input.update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "검색어", None, window, cx))
+    });
+    draw(cx);
+    assert!(
+        cx.update(|window, cx| search_input.update(cx, |s, cx| s.marked_text_range(window, cx))).is_some(),
+        "search input has marked text"
+    );
+    keys(cx, "enter");
+    assert!(
+        !view.read_with(cx, |v, _| v.search.as_ref().is_some_and(|s| s.loading)),
+        "Enter during Korean composition in search input must not submit search"
+    );
+    view.update_in(cx, |v, window, cx| v.close_search(window, cx));
+    draw(cx);
+
+    // 3. Create Channel modal: Enter while composing does not submit modal.
+    {
+        let mut st = backend.state();
+        let me = st.current_user.as_ref().expect("current user").id;
+        st.guilds.get_mut(&GUILD).expect("guild").owner_id = Some(me);
+    }
+    view.update_in(cx, |v, window, cx| v.open_create_channel(None, window, cx));
+    draw(cx);
+    let modal_input = view.read_with(cx, |v, _| match &v.overlay {
+        crate::ui::overlay::Overlay::CreateChannel(m) => m.name_input.clone(),
+        _ => panic!("expected CreateChannel overlay"),
+    });
+    cx.update(|window, cx| {
+        modal_input.update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "일반", None, window, cx))
+    });
+    draw(cx);
+    keys(cx, "enter");
+    let still_open_and_idle = view.read_with(cx, |v, _| match &v.overlay {
+        crate::ui::overlay::Overlay::CreateChannel(m) => !m.submitting,
+        _ => false,
+    });
+    assert!(still_open_and_idle, "Enter during Korean composition in channel modal must not submit");
+    drop(rt);
+}
+
 /// Replacing the composer text (starting an edit) drops the popup, so its
 /// range is never applied to the new text.
 #[gpui_kit::test]

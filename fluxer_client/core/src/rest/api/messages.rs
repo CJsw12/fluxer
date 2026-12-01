@@ -157,6 +157,18 @@ impl RestClient {
         Ok(())
     }
 
+    /// `DELETE /channels/{c}/messages/{m}/attachments/{a}` (204).
+    pub async fn delete_message_attachment(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+        attachment_id: &str,
+    ) -> Result<(), RestError> {
+        let path = message_attachment_path(channel_id, message_id, attachment_id)?;
+        self.request(Method::DELETE, &path, &[], None, Auth::Required).await?;
+        Ok(())
+    }
+
     /// `GET /channels/{c}/messages/pins` → `{items: [{message, pinned_at}], has_more}`.
     pub async fn get_pins(&self, channel_id: &str, query: &PinsQuery) -> Result<Value, RestError> {
         check_snowflake(channel_id, "channel_id")?;
@@ -224,8 +236,43 @@ pub(super) fn message_path(channel_id: &str, message_id: &str) -> Result<String,
     Ok(format!("/channels/{channel_id}/messages/{message_id}"))
 }
 
+pub fn message_attachment_path(
+    channel_id: &str,
+    message_id: &str,
+    attachment_id: &str,
+) -> Result<String, RestError> {
+    let base = message_path(channel_id, message_id)?;
+    check_snowflake(attachment_id, "attachment_id")?;
+    Ok(format!("{base}/attachments/{attachment_id}"))
+}
+
 fn pin_path(channel_id: &str, message_id: &str) -> Result<String, RestError> {
     check_snowflake(channel_id, "channel_id")?;
     check_snowflake(message_id, "message_id")?;
     Ok(format!("/channels/{channel_id}/pins/{message_id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn message_attachment_path_validates_all_snowflakes() {
+        assert_eq!(
+            message_attachment_path("10", "20", "30").expect("valid attachment path"),
+            "/channels/10/messages/20/attachments/30"
+        );
+        assert!(matches!(
+            message_attachment_path("bad", "20", "30"),
+            Err(RestError::InvalidArgument("channel_id"))
+        ));
+        assert!(matches!(
+            message_attachment_path("10", "bad", "30"),
+            Err(RestError::InvalidArgument("message_id"))
+        ));
+        assert!(matches!(
+            message_attachment_path("10", "20", "../etc"),
+            Err(RestError::InvalidArgument("attachment_id"))
+        ));
+    }
 }

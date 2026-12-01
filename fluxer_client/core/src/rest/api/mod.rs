@@ -12,6 +12,7 @@ mod guild_discovery;
 mod guild_membership;
 mod guilds;
 mod invites;
+mod memes;
 mod messages;
 mod notes;
 mod reactions;
@@ -59,8 +60,14 @@ pub use settings::{
     ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MuteConfig,
     UserSettingsPatch,
 };
+pub use memes::{
+    SaveMessageMemeRequest, delete_favorite_meme_path, save_message_meme_body, save_message_meme_path,
+};
 pub(in crate::rest) use messages::message_body;
-pub use messages::{EditMessageRequest, ExistingAttachment, MessageQuery, MessageReference, PinsQuery, SendMessageRequest};
+pub use messages::{
+    EditMessageRequest, ExistingAttachment, MessageQuery, MessageReference, PinsQuery, SendMessageRequest,
+    message_attachment_path,
+};
 pub use reactions::{ReactionEmoji, ReactionUsersQuery, encode_uri_component};
 pub use read_states::AckRequest;
 pub use saved_messages::SavedMessagesQuery;

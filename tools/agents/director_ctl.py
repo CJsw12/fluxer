@@ -557,6 +557,16 @@ def _select_active_worker(workers: dict[str, dict], batch_id: str = "", lane: in
     return None, None, f"Multiple active workers ({summary}); pass --id <batch_id> or --lane <N>."
 
 
+def lane_down_cmd(lane: int, dry_run: bool = False) -> list[str] | None:
+    """Command that stops only lane N's official app, Rust client and voice worker (never lane 0)."""
+    if lane < 1:
+        return None
+    cmd = [sys.executable, "-I", str(REPO / "tools" / "parity_lab" / "env.py"), "down", "--lane", str(lane)]
+    if dry_run:
+        cmd.append("--dry-run")
+    return cmd
+
+
 def cmd_finish(args: argparse.Namespace) -> int:
     state = load_state()
     workers = get_active_workers(state)
@@ -645,6 +655,10 @@ def cmd_finish(args: argparse.Namespace) -> int:
             "duration_min": round(elapsed_min, 1),
             "result": (res_data.get("summary") or "")[:160],
         })
+        down_cmd = lane_down_cmd(int(lane_key) if str(lane_key).isdigit() else 0)
+        if down_cmd:
+            rc_dn, dn = run_cmd(down_cmd, timeout=90)
+            print(f"lane {lane_key} apps stopped: {'ok' if rc_dn == 0 else 'FAILED'} | {' / '.join(dn.splitlines()[-3:])[:200]}")
         if aw.get("dispatch_id"):
             rc_rel, rel = run_cmd([ORCA_BIN, "orchestration", "worker-release", "--environment", "local",
                                    "--dispatch", aw["dispatch_id"], "--json"], timeout=30)
@@ -1133,6 +1147,9 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
     assert _select_active_worker(wmap)[2] is not None  # ambiguous without --id/--lane
     k1, aw1, e1 = _select_active_worker(wmap, batch_id="b1")
     assert e1 is None and k1 == "1" and aw1["batch_id"] == "b1"
+    assert lane_down_cmd(0) is None  # lane 0 official app and dist client are never stopped
+    dn1 = lane_down_cmd(1, dry_run=True)
+    assert dn1 and dn1[-4:] == ["down", "--lane", "1", "--dry-run"]
     wmap.pop(k1)
     set_active_workers(multi, wmap)
     assert list(multi["active_workers"]) == ["0"] and multi["active_worker"]["batch_id"] == "b0"

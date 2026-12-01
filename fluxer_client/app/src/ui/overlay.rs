@@ -355,6 +355,7 @@ pub fn settings_modal_with_preview(
         .when_some(scroll.as_ref(), |d, handle| d.track_scroll(handle))
         .pb(px(32.))
         .flx("app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll")
+        .children(scroll.as_ref().and_then(crate::parity_probe::scroll_handle))
         .child(
             div()
                 .w_full()

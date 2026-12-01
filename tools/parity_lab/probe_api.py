@@ -63,6 +63,14 @@ def click(flx: str, index: int = 0) -> dict:
     return send("probe_click", **_target(flx, index))
 
 
+def scroll(flx: str, dy: float, *, unit: str = "lines", count: int = 1, interval_ms: int = 60) -> dict:
+    return send("probe_scroll", flx=flx, dy=dy, unit=unit, count=count, interval_ms=interval_ms)
+
+
+def scroll_into_view(flx: str, index: int = 0) -> dict:
+    return send("probe_scroll_into_view", **_target(flx, index))
+
+
 def drop_files(paths: list, flx: str | None = None, index: int = 0, *, x: float | None = None, y: float | None = None) -> dict:
     """OS file drop on an element (or window point): the gpui FileDrop events (enter, over, submit) the Windows drop target forwards."""
     target = _target(flx, index) if flx else {"x": x, "y": y}

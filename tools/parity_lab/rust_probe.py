@@ -7,6 +7,7 @@
     python -I tools/parity_lab/rust_probe.py dblclick <flx> [index]
     python -I tools/parity_lab/rust_probe.py drag <flx> <to_x> <to_y> [index] [steps]
     python -I tools/parity_lab/rust_probe.py scroll <flx> <dy> [lines|pixels] [count] [interval_ms]
+    python -I tools/parity_lab/rust_probe.py scroll-into-view <flx> [index]
     python -I tools/parity_lab/rust_probe.py key escape
     python -I tools/parity_lab/rust_probe.py link fluxer://channels/<g>/<c>
     python -I tools/parity_lab/rust_probe.py shot out.png
@@ -179,6 +180,8 @@ def main(argv: list[str]) -> int:
         )
     elif cmd == "hover":
         r = send("probe_hover", flx=rest[0], **({"index": int(rest[1])} if len(rest) > 1 else {}))
+    elif cmd == "scroll-into-view" and 1 <= len(rest) <= 2:
+        r = send("probe_scroll_into_view", flx=rest[0], index=int(rest[1]) if len(rest) > 1 else 0)
     elif cmd == "scroll" and 2 <= len(rest) <= 5:
         r = send(
             "probe_scroll",

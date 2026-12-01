@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{
     App, Bounds, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, OperatingSystem, ParentElement, Pixels, PlatformInput, Styled, Window,
-    AbsoluteLength, Div, ExternalPaths, FileDropEvent, ScrollDelta, ScrollEvent, StyleRefinement, TouchPhase, canvas, point, px, size,
+    AbsoluteLength, Div, ExternalPaths, FileDropEvent, Point, ScrollDelta, ScrollEvent, ScrollHandle, StyleRefinement, TouchPhase, canvas, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -36,6 +36,7 @@ pub struct Entry {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    clip: Bounds<Pixels>,
     pub text: Option<String>,
     /// `file:line` of the `.flx` call (repo-relative when possible).
     pub src: Option<String>,
@@ -77,6 +78,7 @@ thread_local! {
 pub fn begin_frame() {
     SCOPES.with(|s| s.borrow_mut().clear());
     SCROLL_TARGETS.with_borrow_mut(HashMap::clear);
+    SCROLL_HANDLES.with_borrow_mut(HashMap::clear);
     if let Ok(mut reg) = REGISTRY.lock() {
         reg.begin_frame();
     }
@@ -119,7 +121,7 @@ fn install_scope<T: Any>(el: &mut T, site: &'static Location<'static>) -> bool {
     true
 }
 
-fn record(flx: &str, bounds: Bounds<Pixels>, text: Option<&str>, src: &str, style: &Option<Value>, hooked: bool) {
+fn record(flx: &str, bounds: Bounds<Pixels>, clip: Bounds<Pixels>, text: Option<&str>, src: &str, style: &Option<Value>, hooked: bool) {
     let mut ancestors = SCOPES.with(|s| s.borrow().clone());
     // A hooked element's canvas is its direct child, so the innermost open
     // scope is its own.
@@ -131,6 +133,7 @@ fn record(flx: &str, bounds: Bounds<Pixels>, text: Option<&str>, src: &str, styl
             y: f32::from(bounds.origin.y),
             w: f32::from(bounds.size.width),
             h: f32::from(bounds.size.height),
+            clip,
             text: text.map(str::to_owned),
             src: Some(src.to_owned()),
             style: style.clone(),
@@ -173,6 +176,7 @@ pub fn frame_marker() -> impl IntoElement {
 thread_local! {
     static SCROLL_TRACE: RefCell<Option<ScrollTrace>> = const { RefCell::new(None) };
     static SCROLL_TARGETS: RefCell<HashMap<&'static str, (f32, f32)>> = RefCell::new(HashMap::new());
+    static SCROLL_HANDLES: RefCell<HashMap<u64, ScrollHandle>> = RefCell::new(HashMap::new());
 }
 
 fn inspect_enabled() -> bool {
@@ -283,6 +287,23 @@ pub fn scroll_viewport(target: &'static str) -> Option<impl IntoElement> {
     })
 }
 
+/// Registers the scroll handle for the enclosing tagged prepaint scope.
+pub fn scroll_handle(handle: &ScrollHandle) -> Option<impl IntoElement> {
+    enabled().then(|| {
+        let handle = handle.clone();
+        canvas(
+            move |_, _, _| {
+                if let Some(scope) = SCOPES.with_borrow(|scopes| scopes.last().copied()) {
+                    SCROLL_HANDLES.with_borrow_mut(|handles| handles.insert(scope, handle));
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_0()
+    })
+}
+
 /// Repo-relative forward-slash path of a `Location::caller()` file plus line.
 fn format_src(file: &str, line: u32) -> String {
     let f = file.replace('\\', "/");
@@ -353,7 +374,7 @@ pub trait FlxExt: ParentElement + Styled + Sized + 'static {
         let style = style_json(self.style());
         let hooked = install_scope(&mut self, loc);
         self.child(
-            canvas(move |bounds, _, _| record(id, bounds, None, &src, &style, hooked), |_, (), _, _| {})
+            canvas(move |bounds, window, _| record(id, bounds, window.content_mask().bounds, None, &src, &style, hooked), |_, (), _, _| {})
                 .absolute()
                 .top(px(-bt))
                 .right(px(-br))
@@ -374,7 +395,7 @@ pub trait FlxExt: ParentElement + Styled + Sized + 'static {
         let text: String = text.into();
         let hooked = install_scope(&mut self, loc);
         self.child(
-            canvas(move |bounds, _, _| record(id, bounds, Some(&text), &src, &style, hooked), |_, (), _, _| {})
+            canvas(move |bounds, window, _| record(id, bounds, window.content_mask().bounds, Some(&text), &src, &style, hooked), |_, (), _, _| {})
                 .absolute()
                 .top(px(-bt))
                 .right(px(-br))
@@ -452,6 +473,7 @@ pub enum ProbeRequest {
     DoubleClick(Target),
     Drag { from: Target, to: (f32, f32), steps: usize },
     Scroll { flx: String, dy: f32, pixels: bool, count: u32, interval_ms: u64 },
+    ScrollIntoView(Target),
     Hover(Target),
     /// OS file drop at a point: the gpui `FileDrop` events the Windows OLE drop target forwards.
     Drop { paths: Vec<std::path::PathBuf>, at: Target },
@@ -480,6 +502,10 @@ pub fn parse_request(action: &str, val: &Value) -> Option<ProbeRequest> {
             ((200.0..=8192.0).contains(&w) && (200.0..=8192.0).contains(&h)).then_some(ProbeRequest::Resize { w, h })
         }
         "probe_click" => parse_target(val).map(ProbeRequest::Click),
+        "probe_scroll_into_view" => match parse_target(val)? {
+            target @ Target::Flx { .. } => Some(ProbeRequest::ScrollIntoView(target)),
+            Target::Point { .. } => None,
+        },
         "probe_right_click" => parse_target(val).map(ProbeRequest::RightClick),
         "probe_dblclick" => parse_target(val).map(ProbeRequest::DoubleClick),
         "probe_drag" => {
@@ -540,14 +566,19 @@ pub fn parse_request(action: &str, val: &Value) -> Option<ProbeRequest> {
     }
 }
 
+fn target_entry(target: &Target) -> Option<Entry> {
+    let Target::Flx { flx, index } = target else { return None };
+    snapshot().into_iter().filter(|e| &e.flx == flx).nth(*index)
+}
+
+fn entry_center(entry: &Entry) -> Point<Pixels> {
+    point(px(entry.x + entry.w / 2.), px(entry.y + entry.h / 2.))
+}
+
 fn resolve(target: &Target) -> Option<(f32, f32)> {
     match target {
         Target::Point { x, y } => Some((*x, *y)),
-        Target::Flx { flx, index } => snapshot()
-            .into_iter()
-            .filter(|e| &e.flx == flx)
-            .nth(*index)
-            .map(|e| (e.x + e.w / 2.0, e.y + e.h / 2.0)),
+        Target::Flx { .. } => target_entry(target).map(|e| (e.x + e.w / 2.0, e.y + e.h / 2.0)),
     }
 }
 
@@ -558,6 +589,51 @@ fn viewport_json(window: &Window) -> Value {
 
 fn error_reply(msg: &str) -> String {
     json!({ "ok": false, "error": msg }).to_string()
+}
+
+fn reveal(
+    target: Target,
+    window: &mut Window,
+    cx: &mut App,
+    reply: Sender<String>,
+    action: impl FnOnce(&mut Window, &mut App, Sender<String>, f32, f32) + 'static,
+) {
+    let Some(entry) = target_entry(&target) else {
+        let _ = reply.send(error_reply("element not found"));
+        return;
+    };
+    let center = entry_center(&entry);
+    if entry.clip.contains(&center) {
+        action(window, cx, reply, center.x.as_f32(), center.y.as_f32());
+        return;
+    }
+    let handle = SCROLL_HANDLES.with_borrow(|handles| {
+        entry.ancestors.iter().rev().find_map(|scope| handles.get(scope).cloned())
+    });
+    let clip_center = entry.clip.center();
+    let delta = clip_center - center;
+    if let Some(handle) = handle {
+        handle.set_offset(handle.offset() + delta);
+    } else if entry.clip.size.width > px(0.) && entry.clip.size.height > px(0.) {
+        dispatch_move(window, cx, clip_center.x.as_f32(), clip_center.y.as_f32());
+        window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+            position: clip_center,
+            delta: ScrollDelta::Pixels(delta),
+            touch_phase: TouchPhase::Moved,
+            ..Default::default()
+        }), cx);
+    }
+    window.refresh();
+    window.on_next_frame(move |window, _| {
+        window.on_next_frame(move |window, cx| {
+            if let Some(entry) = target_entry(&target).filter(|e| e.clip.contains(&entry_center(e))) {
+                let center = entry_center(&entry);
+                action(window, cx, reply, center.x.as_f32(), center.y.as_f32());
+            } else {
+                let _ = reply.send(error_reply("element is outside its visible scroll area"));
+            }
+        });
+    });
 }
 
 /// Runs a probe request on the UI thread. The reply is sent to `reply` (after
@@ -694,34 +770,11 @@ pub fn execute(req: ProbeRequest, window: &mut Window, cx: &mut App, reply: Send
             window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position }), cx);
             ack_next_frame(window, reply, x, y);
         }
-        ProbeRequest::Click(target) => {
-            let Some((x, y)) = resolve(&target) else {
-                let _ = reply.send(error_reply("element not found"));
-                return;
-            };
-            dispatch_move(window, cx, x, y);
-            let position = point(px(x), px(y));
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent {
-                    button: MouseButton::Left,
-                    position,
-                    modifiers: Modifiers::none(),
-                    click_count: 1,
-                    first_mouse: false,
-                }),
-                cx,
-            );
-            window.dispatch_event(
-                PlatformInput::MouseUp(MouseUpEvent {
-                    button: MouseButton::Left,
-                    position,
-                    modifiers: Modifiers::none(),
-                    click_count: 1,
-                }),
-                cx,
-            );
-            ack_next_frame(window, reply, x, y);
-        }
+        ProbeRequest::Click(Target::Point { x, y }) => click_at(window, cx, reply, x, y),
+        ProbeRequest::ScrollIntoView(target) => reveal(target, window, cx, reply, |_, _, reply, x, y| {
+            let _ = reply.send(json!({"ok": true, "at": [x, y]}).to_string());
+        }),
+        ProbeRequest::Click(target) => reveal(target, window, cx, reply, click_at),
         ProbeRequest::RightClick(target) => {
             let Some((x, y)) = resolve(&target) else {
                 let _ = reply.send(error_reply("element not found"));
@@ -865,6 +918,25 @@ fn dispatch_move(window: &mut Window, cx: &mut App, x: f32, y: f32) {
     );
 }
 
+fn click_at(window: &mut Window, cx: &mut App, reply: Sender<String>, x: f32, y: f32) {
+    dispatch_move(window, cx, x, y);
+    let position = point(px(x), px(y));
+    window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    }), cx);
+    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+    }), cx);
+    ack_next_frame(window, reply, x, y);
+}
+
 fn ack_next_frame(window: &mut Window, reply: Sender<String>, x: f32, y: f32) {
     window.on_next_frame(move |_, _| {
         let _ = reply.send(json!({ "ok": true, "at": [x, y] }).to_string());
@@ -882,6 +954,7 @@ mod tests {
             y: 2.0,
             w: 3.0,
             h: 4.0,
+            clip: Bounds::default(),
             text: None,
             src: None,
             style: None,
@@ -1024,6 +1097,10 @@ mod tests {
             Some(ProbeRequest::Hover(Target::Point { x: 5.0, y: 6.0 }))
         );
         assert_eq!(parse_request("probe_click", &v("{}")), None);
+        assert_eq!(
+            parse_request("probe_scroll_into_view", &v(r#"{"flx":"a.b","index":2}"#)),
+            Some(ProbeRequest::ScrollIntoView(Target::Flx { flx: "a.b".into(), index: 2 })),
+        );
         assert_eq!(
             parse_request("probe_key", &v(r#"{"keystroke":"escape"}"#)),
             Some(ProbeRequest::Key("escape".into()))

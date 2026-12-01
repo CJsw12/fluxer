@@ -143,7 +143,7 @@ fn media_viewer_navigation_zoom_open_and_escape(cx: &mut TestAppContext) {
         let Overlay::MediaViewer(modal) = &v.overlay else { panic!("media viewer did not open") };
         assert_eq!(modal.items.len(), 2);
         assert_eq!(modal.index, 0);
-        assert!(!modal.zoomed);
+        assert!(!modal.is_zoomed());
     });
 
     // Keyboard navigation and zoom controls
@@ -161,11 +161,11 @@ fn media_viewer_navigation_zoom_open_and_escape(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("=");
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::MediaViewer(m) if m.zoomed)));
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::MediaViewer(m) if m.is_zoomed())));
 
     cx.simulate_keystrokes("-");
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::MediaViewer(m) if !m.zoomed)));
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::MediaViewer(m) if !m.is_zoomed())));
 
     // Toolbar Open button on trusted domain opens directly without LinkWarning
     draw(cx);

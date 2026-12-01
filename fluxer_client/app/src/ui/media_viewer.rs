@@ -1,8 +1,10 @@
 //! Full-window image/GIF lightbox (`MediaViewerModal`): gallery navigation
-//! (Left/Right arrows & buttons), click-to-zoom (+/-), copy link, and open
-//! externally through the trusted-domain check.
+//! (Left/Right arrows & buttons), click-to-zoom (1x..5x, 1.25x steps, 2.5x tap),
+//! wheel & drag panning, 90-degree CCW/CW rotation with dimension swap, copy link,
+//! and open externally through the trusted-domain check.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fluxer_client_core::state::{animated_proxy_url, static_proxy_url};
@@ -10,14 +12,17 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Escape;
+use gpui_kit::component::Icon;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, Corners, FocusHandle, FontWeight, ImageCache, ImageSource, KeyDownEvent,
-    MouseButton, MouseDownEvent, ObjectFit, Pixels, Point, SharedString, StyledImage as _, Window, canvas, div, img,
-    prelude::*, px,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, RenderImage, ScrollDelta,
+    ScrollEvent, SharedString, StyledImage as _, Window, canvas, div, img, prelude::*, px,
 };
 
 use super::embed::{self, MediaKind, MediaView};
 use crate::client_view::ClientView;
+use crate::icons::AppIcon;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
 use crate::ui::media_context_menu::{self, MediaContextMenu, MediaContextMenuTarget, MediaMenuKind};
@@ -31,6 +36,15 @@ const MAX_STILL_DEVICE_WIDTH: f32 = 1920.;
 const MAX_STILL_DEVICE_HEIGHT: f32 = 1280.;
 const MAX_ANIMATED_DEVICE_WIDTH: f32 = 960.;
 const MAX_ANIMATED_DEVICE_HEIGHT: f32 = 720.;
+
+/// Official pan/zoom constants (`PanZoomMath.ts:3-8`).
+pub const MIN_ZOOM: f32 = 1.0;
+pub const DEFAULT_ZOOM: f32 = 2.5;
+pub const MAX_ZOOM: f32 = 5.0;
+pub const ZOOM_STEP: f32 = 1.25;
+pub const ZOOM_EPSILON: f32 = 0.015;
+pub const TAP_MOVE_THRESHOLD: f32 = 20.0;
+const WHEEL_LINE_PX: f32 = 40.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaViewerItem {
@@ -47,13 +61,181 @@ pub struct MediaViewerItem {
     file: Option<FileAttachmentRow>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct ViewerDrag {
+    start_x: f32,
+    start_y: f32,
+    origin_pan_x: f32,
+    origin_pan_y: f32,
+    moved: bool,
+}
+
 pub struct MediaViewerModal {
     pub items: Vec<MediaViewerItem>,
     pub index: usize,
-    pub zoomed: bool,
+    pub scale: f32,
+    pub pan_x: f32,
+    pub pan_y: f32,
+    /// Accumulated rotation in 90-degree increments (CCW = -90, CW = +90).
+    pub rotation_deg: i32,
+    drag: Option<ViewerDrag>,
+    rotated_cache: RefCell<Option<(usize, u8, Arc<RenderImage>)>>,
     pub focus: FocusHandle,
     playback: Cell<ViewerPlayback>,
     pub context_menu: Option<(MediaContextMenu, Point<Pixels>)>,
+}
+
+impl MediaViewerModal {
+    pub fn is_zoomed(&self) -> bool {
+        is_zoomed_scale(self.scale)
+    }
+
+    pub fn can_zoom_in(&self) -> bool {
+        can_step_scale(self.scale, ZOOM_STEP)
+    }
+
+    pub fn can_zoom_out(&self) -> bool {
+        can_step_scale(self.scale, 1.0 / ZOOM_STEP)
+    }
+
+    pub fn rotation_quarters(&self) -> u8 {
+        rotated_quarters(self.rotation_deg)
+    }
+
+    pub fn is_default_view(&self) -> bool {
+        !self.is_zoomed()
+            && self.pan_x.abs() < 0.5
+            && self.pan_y.abs() < 0.5
+            && self.rotation_quarters() == 0
+    }
+
+    fn current_stage_base_size(&self) -> (f32, f32) {
+        self.items
+            .get(self.index)
+            .map(|item| rotated_stage_base_size(item.width, item.height, self.rotation_deg))
+            .unwrap_or((MAX_STAGE_WIDTH, MAX_STAGE_HEIGHT))
+    }
+
+    fn clamp_pan(&mut self) {
+        let (base_w, base_h) = self.current_stage_base_size();
+        let (x, y) = clamp_pan_for_scale(self.pan_x, self.pan_y, base_w, base_h, base_w, base_h, self.scale);
+        self.pan_x = x;
+        self.pan_y = y;
+    }
+
+    fn reset_transform(&mut self) {
+        self.scale = MIN_ZOOM;
+        self.pan_x = 0.0;
+        self.pan_y = 0.0;
+        self.rotation_deg = nearest_default_rotation_degrees(self.rotation_deg);
+        self.drag = None;
+    }
+}
+
+pub fn clamp_zoom(scale: f32) -> f32 {
+    if !scale.is_finite() {
+        return MIN_ZOOM;
+    }
+    scale.clamp(MIN_ZOOM, MAX_ZOOM)
+}
+
+pub fn is_zoomed_scale(scale: f32) -> bool {
+    scale > MIN_ZOOM + ZOOM_EPSILON
+}
+
+pub fn can_step_scale(scale: f32, factor: f32) -> bool {
+    (clamp_zoom(scale * factor) - scale).abs() > ZOOM_EPSILON
+}
+
+pub fn rotated_quarters(rotation_deg: i32) -> u8 {
+    (rotation_deg.rem_euclid(360) / 90) as u8
+}
+
+pub fn is_rotation_swapped(rotation_deg: i32) -> bool {
+    rotated_quarters(rotation_deg) % 2 == 1
+}
+
+pub fn nearest_default_rotation_degrees(rotation_deg: i32) -> i32 {
+    ((rotation_deg as f32 / 360.0).round() as i32) * 360
+}
+
+/// Base displayed `(width, height)` inside the viewer stage after 90/270 degree swap.
+pub fn rotated_stage_base_size(width: f32, height: f32, rotation_deg: i32) -> (f32, f32) {
+    let (rw, rh) = if is_rotation_swapped(rotation_deg) {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    if !rw.is_finite() || !rh.is_finite() || rw <= 0.0 || rh <= 0.0 {
+        return (320.0, 240.0);
+    }
+    let fit = (MAX_STAGE_WIDTH / rw).min(MAX_STAGE_HEIGHT / rh).min(1.0);
+    ((rw * fit).max(1.0), (rh * fit).max(1.0))
+}
+
+pub fn clamp_pan_for_scale(
+    pan_x: f32,
+    pan_y: f32,
+    content_w: f32,
+    content_h: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+    scale: f32,
+) -> (f32, f32) {
+    if !is_zoomed_scale(scale) {
+        return (0.0, 0.0);
+    }
+    let max_x = ((content_w * scale - viewport_w) * 0.5).max(0.0);
+    let max_y = ((content_h * scale - viewport_h) * 0.5).max(0.0);
+    (pan_x.clamp(-max_x, max_x), pan_y.clamp(-max_y, max_y))
+}
+
+fn rotate_pixel_buffer(src: &[u8], w: u32, h: u32, quarters: u8) -> Option<(u32, u32, Vec<u8>)> {
+    let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    if src.len() < expected || w == 0 || h == 0 {
+        return None;
+    }
+    let (nw, nh) = if quarters % 2 == 1 { (h, w) } else { (w, h) };
+    let mut out = vec![0u8; expected];
+    let w_usize = w as usize;
+    let h_usize = h as usize;
+    let nw_usize = nw as usize;
+    for y in 0..h_usize {
+        for x in 0..w_usize {
+            let (dx, dy) = match quarters % 4 {
+                1 => (h_usize - 1 - y, x),
+                2 => (w_usize - 1 - x, h_usize - 1 - y),
+                3 => (y, w_usize - 1 - x),
+                _ => (x, y),
+            };
+            let s_idx = (y * w_usize + x) * 4;
+            let d_idx = (dy * nw_usize + dx) * 4;
+            out[d_idx..d_idx + 4].copy_from_slice(&src[s_idx..s_idx + 4]);
+        }
+    }
+    Some((nw, nh, out))
+}
+
+fn rotate_render_image(source: &RenderImage, quarters: u8) -> Option<Arc<RenderImage>> {
+    let q = quarters % 4;
+    if q == 0 {
+        return None;
+    }
+    let count = source.frame_count();
+    if count == 0 {
+        return None;
+    }
+    let mut frames = Vec::with_capacity(count);
+    for i in 0..count {
+        let size = source.size(i);
+        let w = u32::try_from(size.width.0).ok()?;
+        let h = u32::try_from(size.height.0).ok()?;
+        let bytes = source.as_bytes(i)?;
+        let (nw, nh, rotated) = rotate_pixel_buffer(bytes, w, h, q)?;
+        let buf = image::RgbaImage::from_raw(nw, nh, rotated)?;
+        frames.push(image::Frame::from_parts(buf, 0, 0, source.delay(i)));
+    }
+    Some(Arc::new(RenderImage::new(frames)))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -184,7 +366,12 @@ impl ClientView {
         self.overlay = Overlay::MediaViewer(MediaViewerModal {
             items,
             index: clamped,
-            zoomed: false,
+            scale: MIN_ZOOM,
+            pan_x: 0.0,
+            pan_y: 0.0,
+            rotation_deg: 0,
+            drag: None,
+            rotated_cache: RefCell::new(None),
             focus: focus.clone(),
             playback: Cell::default(),
             context_menu: None,
@@ -201,26 +388,93 @@ impl ClientView {
         let next = (modal.index as isize + delta).clamp(0, (modal.items.len() - 1) as isize) as usize;
         if next != modal.index {
             modal.index = next;
-            modal.zoomed = false;
+            modal.scale = MIN_ZOOM;
+            modal.pan_x = 0.0;
+            modal.pan_y = 0.0;
+            modal.rotation_deg = 0;
+            modal.drag = None;
+            modal.rotated_cache.borrow_mut().take();
             modal.playback.set(ViewerPlayback::default());
             modal.context_menu = None;
             cx.notify();
         }
     }
 
-    pub(crate) fn media_viewer_set_zoom(&mut self, zoomed: bool, cx: &mut Context<Self>) {
-        if let Overlay::MediaViewer(modal) = &mut self.overlay
-            && modal.zoomed != zoomed
-        {
-            modal.zoomed = zoomed;
-            cx.notify();
+    pub(crate) fn media_viewer_set_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        if let Overlay::MediaViewer(modal) = &mut self.overlay {
+            let next = clamp_zoom(scale);
+            if (modal.scale - next).abs() > 0.0001 {
+                modal.scale = next;
+                if !modal.is_zoomed() {
+                    modal.pan_x = 0.0;
+                    modal.pan_y = 0.0;
+                } else {
+                    modal.clamp_pan();
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn media_viewer_step_zoom(&mut self, factor: f32, cx: &mut Context<Self>) {
+        if let Overlay::MediaViewer(modal) = &mut self.overlay {
+            let next = clamp_zoom(modal.scale * factor);
+            if (modal.scale - next).abs() > ZOOM_EPSILON * 0.1 {
+                modal.scale = next;
+                if !modal.is_zoomed() {
+                    modal.pan_x = 0.0;
+                    modal.pan_y = 0.0;
+                } else {
+                    modal.clamp_pan();
+                }
+                cx.notify();
+            }
         }
     }
 
     pub(crate) fn media_viewer_toggle_zoom(&mut self, cx: &mut Context<Self>) {
         if let Overlay::MediaViewer(modal) = &mut self.overlay {
-            modal.zoomed = !modal.zoomed;
+            if modal.is_zoomed() {
+                modal.scale = MIN_ZOOM;
+                modal.pan_x = 0.0;
+                modal.pan_y = 0.0;
+            } else {
+                modal.scale = DEFAULT_ZOOM;
+                modal.clamp_pan();
+            }
             cx.notify();
+        }
+    }
+
+    pub(crate) fn media_viewer_rotate(&mut self, delta_deg: i32, cx: &mut Context<Self>) {
+        if let Overlay::MediaViewer(modal) = &mut self.overlay {
+            modal.rotation_deg = modal.rotation_deg.wrapping_add(delta_deg);
+            modal.clamp_pan();
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn media_viewer_reset(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::MediaViewer(modal) = &mut self.overlay {
+            if !modal.is_default_view() {
+                modal.reset_transform();
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn media_viewer_pan_by(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        if let Overlay::MediaViewer(modal) = &mut self.overlay {
+            if !modal.is_zoomed() {
+                return;
+            }
+            let prev = (modal.pan_x, modal.pan_y);
+            modal.pan_x += dx;
+            modal.pan_y += dy;
+            modal.clamp_pan();
+            if (modal.pan_x - prev.0).abs() > 0.01 || (modal.pan_y - prev.1).abs() > 0.01 {
+                cx.notify();
+            }
         }
     }
 
@@ -262,7 +516,12 @@ pub fn render(
     let count = modal.items.len();
     let has_prev = modal.index > 0;
     let has_next = modal.index + 1 < count;
-    let zoomed = modal.zoomed;
+    let zoomed = modal.is_zoomed();
+    let can_zoom_in = modal.can_zoom_in();
+    let can_zoom_out = modal.can_zoom_out();
+    let is_default_view = modal.is_default_view();
+    let dragging = modal.drag.is_some() && zoomed;
+    let quarters = modal.rotation_quarters();
     let is_file = item.file.is_some();
     let copy_url = item.url.clone();
     let open_url = item.url.clone();
@@ -272,19 +531,75 @@ pub fn render(
     let placeholder_bg = theme.image_placeholder;
     let muted_fg = theme.muted_foreground;
 
-    // Opening the viewer explicitly plays this GIF, even when GPUI keeps
-    // automatic animations elsewhere still for the user's motion setting.
-    let animation = if item.animated && cx.reduce_motion()
+    // Load the decoded RenderImage when we need manual GIF playback OR 90/180/270 rotation.
+    let need_decoded = !is_file && (quarters != 0 || (item.animated && cx.reduce_motion()));
+    let loaded_image = if need_decoded
         && let ImageSource::Resource(resource) = ImageSource::from(item.preview_url.clone())
     {
-        cache.update(cx, |cache, cx| cache.load(&resource, window, cx))
+        cache
+            .update(cx, |cache, cx| cache.load(&resource, window, cx))
             .and_then(Result::ok)
-            .filter(|image| image.frame_count() > 1)
     } else {
         None
     };
-    let scale = if zoomed { 2. } else { 1. };
-    let (width, height) = (px(item.width * scale), px(item.height * scale));
+
+    let rotated_image = if quarters != 0 {
+        if let Some(source) = &loaded_image {
+            let mut cached = modal.rotated_cache.borrow_mut();
+            let hit = cached
+                .as_ref()
+                .filter(|(idx, q, _)| *idx == modal.index && *q == quarters)
+                .map(|(_, _, img)| img.clone());
+            if let Some(img) = hit {
+                Some(img)
+            } else if let Some(rot) = rotate_render_image(source, quarters) {
+                *cached = Some((modal.index, quarters, rot.clone()));
+                Some(rot)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let (base_w, base_h) = rotated_stage_base_size(item.width, item.height, modal.rotation_deg);
+    let scaled_w = base_w * modal.scale;
+    let scaled_h = base_h * modal.scale;
+    let (pan_x, pan_y) = clamp_pan_for_scale(modal.pan_x, modal.pan_y, base_w, base_h, base_w, base_h, modal.scale);
+    let img_left = (base_w - scaled_w) * 0.5 + pan_x;
+    let img_top = (base_h - scaled_h) * 0.5 + pan_y;
+    let (width, height) = (px(scaled_w), px(scaled_h));
+
+    let paint_image_el = |image: Arc<RenderImage>| -> AnyElement {
+        let frame = if image.frame_count() > 1 {
+            let mut playback = modal.playback.get();
+            let active = window.is_window_active();
+            let f = playback.tick(Instant::now(), image.frame_count(), active, |frame| image.delay(frame).into());
+            modal.playback.set(playback);
+            if active {
+                window.request_animation_frame();
+            }
+            f
+        } else {
+            0
+        };
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                let image_bounds = ObjectFit::Contain.get_bounds(bounds, image.size(frame));
+                if let Err(error) = window.paint_image(bounds, image_bounds, Corners::default(), image, frame, false) {
+                    tracing::debug!(%error, "could not paint viewer frame");
+                }
+            },
+        )
+        .w(width)
+        .h(height)
+        .into_any_element()
+    };
+
     let image_el = if let Some(file) = &item.file {
         let kind = super::message_row::file_menu_kind(file.content_type.as_deref());
         let target = MediaContextMenuTarget::new(kind, item.url.clone()).with_name(item.label.clone());
@@ -302,26 +617,10 @@ pub fn render(
                 .label(media_context_menu::action_label(media_context_menu::MediaMenuAction::DownloadMedia, kind))
                 .on_click(cx.listener(move |view, _, _, cx| view.download_media(&target, cx))))
             .into_any_element()
-    } else if let Some(image) = animation {
-        let mut playback = modal.playback.get();
-        let active = window.is_window_active();
-        let frame = playback.tick(Instant::now(), image.frame_count(), active, |frame| image.delay(frame).into());
-        modal.playback.set(playback);
-        if active {
-            window.request_animation_frame();
-        }
-        canvas(
-            |_, _, _| (),
-            move |bounds, (), window, _| {
-                let image_bounds = ObjectFit::Contain.get_bounds(bounds, image.size(frame));
-                if let Err(error) = window.paint_image(bounds, image_bounds, Corners::default(), image, frame, false) {
-                    tracing::debug!(%error, "could not paint GIF viewer frame");
-                }
-            },
-        )
-        .w(width)
-        .h(height)
-        .into_any_element()
+    } else if let Some(rot) = rotated_image {
+        paint_image_el(rot)
+    } else if quarters == 0 && item.animated && cx.reduce_motion() && let Some(image) = loaded_image.filter(|i| i.frame_count() > 1) {
+        paint_image_el(image)
     } else {
         img(item.preview_url.clone())
             .image_cache(&cache)
@@ -389,16 +688,99 @@ pub fn render(
         toolbar = toolbar.child(div().text_xs().text_color(muted_fg).truncate().max_w(px(240.)).child(label));
     }
 
+    let zoom_pct = (modal.scale * 100.0).round() as u32;
+    let rot_deg = (quarters as u16) * 90;
+
     toolbar = toolbar
-        .when(!is_file, |toolbar| toolbar.child(
-            div().debug_selector(|| "media-viewer-zoom".to_owned()).child(
-                Button::new("media-viewer-zoom")
-                    .ghost()
-                    .small()
-                    .label(if zoomed { l10n::tr("Zoom out") } else { l10n::tr("Zoom in") })
-                    .on_click(cx.listener(|this, _, _, cx| this.media_viewer_toggle_zoom(cx))),
-            ),
-        ))
+        .when(!is_file, |toolbar| {
+            toolbar
+                .child(
+                    div()
+                        .debug_selector(|| "media-viewer-rotate-ccw".to_owned())
+                        .flx("messaging.media-controls.rotate-ccw")
+                        .child(
+                            Button::new("media-viewer-rotate-ccw")
+                                .ghost()
+                                .small()
+                                .icon(Icon::new(AppIcon::ArrowCounterClockwiseBold).with_size(px(14.)))
+                                .tooltip(l10n::tr("Rotate counterclockwise"))
+                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_rotate(-90, cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "media-viewer-rotate-cw".to_owned())
+                        .flx("messaging.media-controls.rotate-cw")
+                        .child(
+                            Button::new("media-viewer-rotate-cw")
+                                .ghost()
+                                .small()
+                                .icon(Icon::new(AppIcon::ArrowClockwise).with_size(px(14.)))
+                                .tooltip(l10n::tr("Rotate clockwise"))
+                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_rotate(90, cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "media-viewer-reset".to_owned())
+                        .flx("messaging.media-controls.reset")
+                        .child(
+                            Button::new("media-viewer-reset")
+                                .ghost()
+                                .small()
+                                .disabled(is_default_view)
+                                .label(l10n::tr("Reset"))
+                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_reset(cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "media-viewer-zoom-in".to_owned())
+                        .flx("messaging.media-controls.zoom-in")
+                        .child(
+                            Button::new("media-viewer-zoom-in")
+                                .ghost()
+                                .small()
+                                .disabled(!can_zoom_in)
+                                .label("+")
+                                .tooltip(l10n::tr("Zoom in"))
+                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_step_zoom(ZOOM_STEP, cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "media-viewer-zoom-out".to_owned())
+                        .flx("messaging.media-controls.zoom-out")
+                        .child(
+                            Button::new("media-viewer-zoom-out")
+                                .ghost()
+                                .small()
+                                .disabled(!can_zoom_out)
+                                .label("−")
+                                .tooltip(l10n::tr("Zoom out"))
+                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_step_zoom(1.0 / ZOOM_STEP, cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .px_1()
+                        .text_xs()
+                        .text_color(muted_fg)
+                        .flx_text(
+                            "messaging.media-controls.zoom-status",
+                            if rot_deg > 0 {
+                                format!("{zoom_pct}% · {rot_deg}°")
+                            } else {
+                                format!("{zoom_pct}%")
+                            },
+                        )
+                        .child(if rot_deg > 0 {
+                            format!("{zoom_pct}% · {rot_deg}°")
+                        } else {
+                            format!("{zoom_pct}%")
+                        }),
+                )
+        })
         .child(
             div().debug_selector(|| "media-viewer-copy".to_owned()).child(
                 Button::new("media-viewer-copy")
@@ -431,28 +813,129 @@ pub fn render(
             ),
         );
 
-    let stage = div()
-        .id("media-viewer-stage")
-        .debug_selector(|| "media-viewer-stage".to_owned())
-        .max_w_full()
-        .max_h(px(680.))
-        .overflow_scroll()
-        .rounded(px(8.))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background)
-        .p_2()
-        .when(!is_file, |stage| stage.cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| this.media_viewer_toggle_zoom(cx))))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.open_media_viewer_context_menu(ev.position, cx);
-            }),
-        )
-        .child(image_el);
+    let stage = if is_file {
+        div()
+            .id("media-viewer-stage")
+            .debug_selector(|| "media-viewer-stage".to_owned())
+            .max_w_full()
+            .max_h(px(680.))
+            .overflow_scroll()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .p_2()
+            .flx("messaging.media-modal.stage")
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_media_viewer_context_menu(ev.position, cx);
+                }),
+            )
+            .child(image_el)
+    } else {
+        let stage_inner = div()
+            .relative()
+            .w(px(base_w))
+            .h(px(base_h))
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(img_left))
+                    .top(px(img_top))
+                    .w(width)
+                    .h(height)
+                    .child(image_el),
+            );
+        div()
+            .id("media-viewer-stage")
+            .debug_selector(|| "media-viewer-stage".to_owned())
+            .rounded(px(8.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .p_2()
+            .flx("messaging.media-modal.stage")
+            .when(dragging, |s| s.cursor_grabbing())
+            .when(!dragging && zoomed, |s| s.cursor_grab())
+            .when(!zoomed, |s| s.cursor_pointer())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if let Overlay::MediaViewer(m) = &mut this.overlay {
+                        m.drag = Some(ViewerDrag {
+                            start_x: ev.position.x.into(),
+                            start_y: ev.position.y.into(),
+                            origin_pan_x: m.pan_x,
+                            origin_pan_y: m.pan_y,
+                            moved: false,
+                        });
+                    }
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if let Overlay::MediaViewer(m) = &mut this.overlay {
+                    let Some(mut drag) = m.drag else { return };
+                    let x: f32 = ev.position.x.into();
+                    let y: f32 = ev.position.y.into();
+                    let dx = x - drag.start_x;
+                    let dy = y - drag.start_y;
+                    if !drag.moved && dx.hypot(dy) >= TAP_MOVE_THRESHOLD {
+                        drag.moved = true;
+                    }
+                    m.drag = Some(drag);
+                    if m.is_zoomed() && drag.moved {
+                        m.pan_x = drag.origin_pan_x + dx;
+                        m.pan_y = drag.origin_pan_y + dy;
+                        m.clamp_pan();
+                        cx.notify();
+                    }
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    let was_tap = if let Overlay::MediaViewer(m) = &mut this.overlay {
+                        m.drag.take().is_some_and(|d| !d.moved)
+                    } else {
+                        false
+                    };
+                    if was_tap {
+                        this.media_viewer_toggle_zoom(cx);
+                    }
+                }),
+            )
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                // Official `usePanZoomSurface.ts:454-482`: wheel pans when zoomed, never zooms.
+                if ev.modifiers.control {
+                    return;
+                }
+                let is_zoomed = matches!(&this.overlay, Overlay::MediaViewer(m) if m.is_zoomed());
+                if !is_zoomed {
+                    return;
+                }
+                let (dx, dy) = match ev.delta {
+                    ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+                    ScrollDelta::Lines(l) => (l.x * WHEEL_LINE_PX, l.y * WHEEL_LINE_PX),
+                };
+                if dx.abs() > 0.01 || dy.abs() > 0.01 {
+                    cx.stop_propagation();
+                    this.media_viewer_pan_by(dx, dy, cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_media_viewer_context_menu(ev.position, cx);
+                }),
+            )
+            .child(stage_inner)
+    };
 
     let context_menu_el = modal.context_menu.as_ref().map(|(menu, anchor)| {
         let target_cb = menu.target.clone();
@@ -521,11 +1004,15 @@ pub fn render(
                 }
                 "+" | "=" => {
                     cx.stop_propagation();
-                    this.media_viewer_set_zoom(true, cx);
+                    this.media_viewer_step_zoom(ZOOM_STEP, cx);
                 }
-                "-" | "0" => {
+                "-" => {
                     cx.stop_propagation();
-                    this.media_viewer_set_zoom(false, cx);
+                    this.media_viewer_step_zoom(1.0 / ZOOM_STEP, cx);
+                }
+                "0" => {
+                    cx.stop_propagation();
+                    this.media_viewer_reset(cx);
                 }
                 _ => {}
             }
@@ -579,5 +1066,59 @@ mod tests {
             item.fallback_url.as_deref(),
             Some("https://media.example/external/media.tenor.com/x.png")
         );
+    }
+
+    #[test]
+    fn zoom_math_matches_official_bounds_and_steps() {
+        assert_eq!(clamp_zoom(0.5), MIN_ZOOM);
+        assert_eq!(clamp_zoom(9.0), MAX_ZOOM);
+        assert!(!is_zoomed_scale(1.0));
+        assert!(!is_zoomed_scale(1.01));
+        assert!(is_zoomed_scale(1.02));
+        assert!(is_zoomed_scale(DEFAULT_ZOOM));
+        assert!(can_step_scale(1.0, ZOOM_STEP));
+        assert!(!can_step_scale(1.0, 1.0 / ZOOM_STEP));
+        assert!(!can_step_scale(MAX_ZOOM, ZOOM_STEP));
+        assert!(can_step_scale(MAX_ZOOM, 1.0 / ZOOM_STEP));
+        assert!((clamp_zoom(1.0 * ZOOM_STEP) - 1.25).abs() < 1e-4);
+    }
+
+    #[test]
+    fn rotation_swaps_90_and_270_and_resets_to_nearest_360() {
+        assert!(!is_rotation_swapped(0));
+        assert!(is_rotation_swapped(90));
+        assert!(!is_rotation_swapped(180));
+        assert!(is_rotation_swapped(270));
+        assert!(is_rotation_swapped(-90));
+        assert_eq!(rotated_quarters(-90), 3);
+        assert_eq!(rotated_quarters(450), 1);
+        assert_eq!(nearest_default_rotation_degrees(90), 0);
+        assert_eq!(nearest_default_rotation_degrees(270), 360);
+        assert_eq!(nearest_default_rotation_degrees(-90), 0);
+
+        // 800x400 rotated 90 deg becomes 400x800, fitted into MAX_STAGE_HEIGHT (640) => 320x640
+        let (w, h) = rotated_stage_base_size(800.0, 400.0, 90);
+        assert!((w - 320.0).abs() < 0.1);
+        assert!((h - 640.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn pan_clamp_keeps_content_within_viewport_bounds() {
+        assert_eq!(clamp_pan_for_scale(100.0, -50.0, 400.0, 300.0, 400.0, 300.0, 1.0), (0.0, 0.0));
+        // At 2.5x on 400x300 viewport: content is 1000x750, max pan = (300, 225)
+        let (px, py) = clamp_pan_for_scale(500.0, -500.0, 400.0, 300.0, 400.0, 300.0, DEFAULT_ZOOM);
+        assert!((px - 300.0).abs() < 0.01);
+        assert!((py - (-225.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn rotate_pixel_buffer_90_cw_swaps_dimensions_and_pixels() {
+        // 2x1 image: pixel (0,0)=R, pixel (1,0)=G
+        let src = vec![255, 0, 0, 255, 0, 255, 0, 255];
+        let (nw, nh, out) = rotate_pixel_buffer(&src, 2, 1, 1).expect("rotate90");
+        assert_eq!((nw, nh), (1, 2));
+        // (0,0) -> (0,0) = R; (1,0) -> (0,1) = G
+        assert_eq!(&out[0..4], &[255, 0, 0, 255]);
+        assert_eq!(&out[4..8], &[0, 255, 0, 255]);
     }
 }

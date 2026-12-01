@@ -3,17 +3,17 @@
 
 use std::collections::BTreeSet;
 
-use fluxer_client_core::rest::{MAX_CHANNEL_NAME_UTF16, MAX_GROUP_DM_OTHER_RECIPIENTS};
+use fluxer_client_core::rest::{GroupDmPatch, MAX_CHANNEL_NAME_UTF16, MAX_GROUP_DM_OTHER_RECIPIENTS};
 use fluxer_client_core::state::{ChannelKind, ClientState, Snowflake, Status};
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{Sizable as _, WindowExt as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EntityInputHandler as _, FocusHandle, Focusable as _, FontWeight,
-    SharedString, Subscription, Window, div, prelude::*, px,
+    MouseButton, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
-use super::friends::{FriendRow, FriendsTab, build_friend_rows};
+use super::friends::{FriendRow, FriendsTab, build_friend_rows, nickname_dialog};
 use super::avatar::{AvatarSpec, render_avatar};
 use super::overlay;
 use crate::client_view::ClientView;
@@ -22,6 +22,7 @@ use crate::format::{default_avatar_index, initials};
 use crate::theme::Theme;
 use crate::ui::l10n;
 use crate::ui::overlay::Overlay;
+use crate::ui::sidebar_menus::{SidebarMenuKind, open_context_menu};
 use crate::view_model::{Place, avatar_url, channel_name};
 
 pub const CREATE_CONTEXT: &str = "CreateGroupDmModal";
@@ -55,6 +56,7 @@ pub struct GroupDmMemberRow {
     pub status: Status,
     pub is_owner: bool,
     pub is_self: bool,
+    pub is_bot: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +66,7 @@ pub struct GroupDmSnapshot {
     pub display_name: SharedString,
     pub owner_id: Option<Snowflake>,
     pub is_owner: bool,
+    pub can_rename: bool,
     pub members: Vec<GroupDmMemberRow>,
     pub addable_friends: Vec<FriendRow>,
     pub at_member_cap: bool,
@@ -96,19 +99,23 @@ pub fn build_snapshot(
         if !seen.insert(user.id) {
             continue;
         }
-        let name = user.display_name().to_owned();
+        let name = ch.nicks.get(&user.id).map(String::as_str)
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| state.friend_nickname(user.id))
+            .unwrap_or_else(|| user.display_name());
         let init = initials(&name);
         let url = media.and_then(|m| avatar_url(m, user));
         let status = state.presences.get(&user.id).map(|p| p.status).unwrap_or(Status::Offline);
         members.push(GroupDmMemberRow {
             user_id: user.id,
-            name: name.into(),
+            name: name.to_owned().into(),
             initials: init.into(),
             avatar_url: url.map(Into::into),
             default_avatar: default_avatar_index(user.id),
             status,
             is_owner: owner_id == Some(user.id),
             is_self: me_id == Some(user.id),
+            is_bot: user.bot,
         });
     }
     members.sort_by(|a, b| {
@@ -135,6 +142,8 @@ pub fn build_snapshot(
         display_name,
         owner_id,
         is_owner,
+        // The server allows any member of a group DM to rename it.
+        can_rename: me_id.is_some(),
         members,
         addable_friends,
         at_member_cap,
@@ -329,6 +338,9 @@ impl ClientView {
 
     pub(crate) fn group_dm_save_name(&mut self, cx: &mut Context<Self>) {
         let Some(snap) = &self.group_dm else { return };
+        if !snap.can_rename {
+            return;
+        }
         let channel_id = snap.channel_id;
         let current_name = snap.custom_name.clone();
         let raw = self.group_dm_rename.read(cx).value().to_string();
@@ -345,6 +357,57 @@ impl ClientView {
         self.error = None;
         self.backend.rename_group_dm(channel_id, next);
         cx.notify();
+    }
+
+    pub(crate) fn edit_group_dm_nickname(
+        &mut self, channel_id: Snowflake, user_id: Snowflake, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        let (initial, is_self) = {
+            let state = self.backend.state();
+            let Some(me) = state.current_user_id() else { return };
+            let Some(channel) = state.channels.get(&channel_id).filter(|c| c.kind == ChannelKind::GroupDm) else { return };
+            if !can_edit_group_dm_nickname(&state, channel_id, user_id) {
+                return;
+            }
+            (channel.nicks.get(&user_id).cloned().unwrap_or_default(), me == user_id)
+        };
+        let title = if is_self { "Change my group nickname" } else { "Change group nickname" };
+        nickname_dialog(l10n::tr(title), initial, window, cx, move |view, nickname| {
+            if can_edit_group_dm_nickname(&view.backend.state(), channel_id, user_id) {
+                view.backend.update_group_dm(channel_id, GroupDmPatch {
+                    nicks: [(user_id, nickname)].into(),
+                    ..Default::default()
+                });
+            }
+        });
+    }
+
+    pub(crate) fn confirm_group_dm_transfer(
+        &mut self, channel_id: Snowflake, user_id: Snowflake, name: &str, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if !can_transfer_group_dm(&self.backend.state(), channel_id, user_id) {
+            return;
+        }
+        let handle = cx.weak_entity();
+        let prompt = l10n::tr_args("Make {userName} the group owner? You'll lose owner privileges.", &[("userName", name)]);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let handle = handle.clone();
+            alert.confirm()
+                .title(l10n::tr("Transfer ownership"))
+                .description(prompt.clone())
+                .ok_text(l10n::tr("Make group owner"))
+                .on_ok(move |_, _, cx| {
+                    let _ = handle.update(cx, |view, _| {
+                        if can_transfer_group_dm(&view.backend.state(), channel_id, user_id) {
+                            view.backend.update_group_dm(channel_id, GroupDmPatch {
+                                owner_id: Some(user_id.to_string()),
+                                ..Default::default()
+                            });
+                        }
+                    });
+                    true
+                })
+        });
     }
 
     pub(crate) fn group_dm_add_member(&mut self, user_id: Snowflake, cx: &mut Context<Self>) {
@@ -367,6 +430,23 @@ impl ClientView {
         self.backend.remove_group_dm_recipient(channel_id, user_id);
         cx.notify();
     }
+}
+
+fn can_edit_group_dm_nickname(state: &ClientState, channel_id: Snowflake, user_id: Snowflake) -> bool {
+    let Some(me) = state.current_user_id() else { return false };
+    state.channels.get(&channel_id).is_some_and(|channel| {
+        channel.kind == ChannelKind::GroupDm
+            && (me == user_id
+                || (channel.owner_id == Some(me) && channel.recipients.iter().any(|user| user.id == user_id)))
+    })
+}
+
+fn can_transfer_group_dm(state: &ClientState, channel_id: Snowflake, user_id: Snowflake) -> bool {
+    let Some(me) = state.current_user_id() else { return false };
+    me != user_id && state.channels.get(&channel_id).is_some_and(|channel| {
+        channel.kind == ChannelKind::GroupDm && channel.owner_id == Some(me)
+            && channel.recipients.iter().any(|user| user.id == user_id && !user.bot)
+    })
 }
 
 pub fn render_create_modal(
@@ -571,6 +651,11 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
                 .items_center()
                 .gap_2()
                 .py_1()
+                .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
+                    cx.stop_propagation();
+                    view.close_overlay(window, cx);
+                    open_context_menu(SidebarMenuKind::GroupDmMember(channel_id, uid), view, event, cx);
+                }))
                 .child(picture)
                 .child(
                     div()
@@ -685,7 +770,7 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
                 .p_3()
                 .border_b_1()
                 .border_color(theme.border)
-                .child(
+                .when(snap.can_rename, |d| d.child(
                     div()
                         .flex()
                         .flex_row()
@@ -701,7 +786,7 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
                                     .on_click(cx.listener(|v, _, _, cx| v.group_dm_save_name(cx))),
                             ),
                         ),
-                )
+                ))
                 .children(add_section),
         )
         .child(member_list)

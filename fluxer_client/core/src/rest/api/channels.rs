@@ -4,7 +4,7 @@
 //! (`POST /guilds/{guild_id}/channels`), and `ChannelController.ts`
 //! (`PATCH/DELETE /channels/{id}`, `PUT/DELETE /channels/{id}/recipients/{user_id}`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use reqwest::Method;
 use serde::Serialize;
@@ -209,6 +209,8 @@ pub struct GroupDmPatch {
     pub name: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner_id: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub nicks: BTreeMap<Snowflake, Option<String>>,
 }
 
 /// Validates initial recipient list for `POST /users/@me/channels`.
@@ -238,6 +240,12 @@ pub fn validate_group_dm_patch(patch: &GroupDmPatch) -> Result<(), RestError> {
     if let Some(owner_id) = &patch.owner_id {
         check_snowflake(owner_id, "owner_id")?;
     }
+    for (id, nickname) in &patch.nicks {
+        check_snowflake(&id.to_string(), "nicks")?;
+        if nickname.as_ref().is_some_and(|nick| nick.encode_utf16().count() > super::guilds::MAX_NICKNAME_UTF16) {
+            return Err(RestError::InvalidArgument("nicks"));
+        }
+    }
     Ok(())
 }
 
@@ -256,6 +264,18 @@ impl RestClient {
         let body = serde_json::to_value(patch).map_err(|err| RestError::Decode(err.to_string()))?;
         let path = format!("/channels/{channel_id}");
         self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await
+    }
+
+    pub async fn set_dm_pinned(&self, channel_id: Snowflake, pinned: bool) -> Result<(), RestError> {
+        let method = if pinned { Method::PUT } else { Method::DELETE };
+        let path = format!("/users/@me/channels/{channel_id}/pin");
+        self.request(method, &path, &[], None, Auth::Required).await.map(|_| ())
+    }
+
+    pub async fn is_call_ringable(&self, channel_id: Snowflake) -> Result<bool, RestError> {
+        let path = format!("/channels/{channel_id}/call");
+        let body = self.request(Method::GET, &path, &[], None, Auth::Required).await?;
+        Ok(body.get("ringable").and_then(Value::as_bool) == Some(true))
     }
 
     /// `DELETE /channels/{channel_id}?silent=...` (204): closes/leaves a group DM.
@@ -426,13 +446,13 @@ mod tests {
         let max_ok: Vec<String> = (1..=MAX_GROUP_DM_OTHER_RECIPIENTS).map(|n| n.to_string()).collect();
         assert!(validate_group_dm_recipients(&max_ok).is_ok());
 
-        let blank_name = GroupDmPatch { name: Some(Some("   ".into())), owner_id: None };
+        let blank_name = GroupDmPatch { name: Some(Some("   ".into())), ..Default::default() };
         assert!(validate_group_dm_patch(&blank_name).is_err());
-        let long_utf16 = GroupDmPatch { name: Some(Some("😀".repeat(51))), owner_id: None };
+        let long_utf16 = GroupDmPatch { name: Some(Some("😀".repeat(51))), ..Default::default() };
         assert!(validate_group_dm_patch(&long_utf16).is_err());
-        let clear_name = GroupDmPatch { name: Some(None), owner_id: None };
+        let clear_name = GroupDmPatch { name: Some(None), ..Default::default() };
         assert!(validate_group_dm_patch(&clear_name).is_ok());
-        let bad_owner = GroupDmPatch { name: None, owner_id: Some("bad-id".into()) };
+        let bad_owner = GroupDmPatch { owner_id: Some("bad-id".into()), ..Default::default() };
         assert!(validate_group_dm_patch(&bad_owner).is_err());
     }
 

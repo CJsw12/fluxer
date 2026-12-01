@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::{id_field, is_newer, parse};
 use crate::state::client::{ClientState, StateChange};
 use crate::state::ids::Snowflake;
-use crate::state::model::{Channel, User, overlay};
+use crate::state::model::{Channel, ChannelKind, User, overlay};
 
 impl ClientState {
     pub(in crate::state) fn apply_channel_create(&mut self, d: &Value, out: &mut Vec<StateChange>) {
@@ -32,6 +32,12 @@ impl ClientState {
         match overlay(existing, d) {
             Ok(mut merged) => {
                 merged.id = id;
+                // Full group snapshots omit nicks when the last override is cleared.
+                if merged.kind == ChannelKind::GroupDm && d.get("type").is_some()
+                    && d.get("owner_id").is_some() && d.get("nicks").is_none()
+                {
+                    merged.nicks.clear();
+                }
                 let guild_id = merged.guild_id;
                 self.channels.insert(id, merged);
                 out.push(StateChange::ChannelUpserted { channel_id: id, guild_id });

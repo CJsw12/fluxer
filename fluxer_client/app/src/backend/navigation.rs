@@ -69,6 +69,23 @@ impl Backend {
         Ok(channel_id)
     }
 
+    pub fn prepare_dm_call(
+        &self, user_id: Snowflake, existing: Option<Snowflake>,
+    ) -> tokio::task::JoinHandle<Result<Snowflake, String>> {
+        let backend = self.clone();
+        self.runtime.spawn(async move {
+            let channel_id = match existing {
+                Some(channel_id) => channel_id,
+                None => backend.ensure_dm(user_id).await?,
+            };
+            match backend.rest.is_call_ringable(channel_id).await {
+                Ok(true) => Ok(channel_id),
+                Ok(false) => Err("You can't start a call in this DM.".to_owned()),
+                Err(err) => Err(format!("Could not check call eligibility: {err}")),
+            }
+        })
+    }
+
     /// Sends an invite without navigating away, even if the recipient has no DM yet.
     pub fn send_invite_in_background(
         &self, recipient: Snowflake, channel_id: Option<Snowflake>, url: String,

@@ -254,6 +254,7 @@ pub fn build_profile_card(
         .and_then(|member| non_empty(member.nick.as_deref()))
         .or_else(|| state_member.and_then(|member| non_empty(member.nick.as_deref())));
     let display_name = nick
+        .or_else(|| state.friend_nickname(user_id))
         .or_else(|| base.as_ref().and_then(|user| non_empty(user.global_name)))
         .or_else(|| base.as_ref().and_then(|user| non_empty(Some(user.username))))
         .unwrap_or("Unknown")

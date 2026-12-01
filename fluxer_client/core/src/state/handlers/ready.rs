@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::{id_field, parse, parse_list};
 use crate::state::client::{ClientState, StateChange};
+use crate::state::ids::Snowflake;
 use crate::state::model::{Channel, User};
 
 impl ClientState {
@@ -77,6 +78,7 @@ impl ClientState {
         }
         self.load_ready_read_states(d);
         self.load_ready_relationships(d);
+        self.pinned_dms = parse_list::<Snowflake>(d.get("pinned_dms"), "READY.pinned_dms");
         self.load_ready_notes(d);
         self.load_ready_presences(d);
         self.load_ready_user_settings(d);

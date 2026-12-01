@@ -373,11 +373,11 @@ async fn group_dm_routes() {
 
     client.create_group_dm(&[USER.into(), u2.into()]).await.unwrap();
     client
-        .update_group_dm(CHANNEL, &GroupDmPatch { name: Some(Some("Squad".into())), owner_id: Some(USER.into()) })
+        .update_group_dm(CHANNEL, &GroupDmPatch { name: Some(Some("Squad".into())), owner_id: Some(USER.into()), ..Default::default() })
         .await
         .unwrap();
     client
-        .update_group_dm(CHANNEL, &GroupDmPatch { name: Some(None), owner_id: None })
+        .update_group_dm(CHANNEL, &GroupDmPatch { name: Some(None), ..Default::default() })
         .await
         .unwrap();
     client.add_group_dm_recipient(CHANNEL, u2).await.unwrap();
@@ -409,7 +409,7 @@ async fn group_dm_routes() {
     let over: Vec<String> = (1..=50).map(|n| n.to_string()).collect();
     assert!(matches!(client.create_group_dm(&over).await, Err(RestError::InvalidArgument("recipients"))));
     assert!(matches!(
-        client.update_group_dm(CHANNEL, &GroupDmPatch { name: Some(Some("😀".repeat(51))), owner_id: None }).await,
+        client.update_group_dm(CHANNEL, &GroupDmPatch { name: Some(Some("😀".repeat(51))), ..Default::default() }).await,
         Err(RestError::InvalidArgument("name"))
     ));
     assert!(matches!(client.add_group_dm_recipient("bad", u2).await, Err(RestError::InvalidArgument(_))));

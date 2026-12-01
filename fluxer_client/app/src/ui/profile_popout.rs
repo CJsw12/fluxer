@@ -376,6 +376,43 @@ impl ClientView {
         self.select_place(Place::Guild(guild_id), cx);
     }
 
+    fn profile_call_available(&self, user_id: Snowflake) -> bool {
+        use crate::backend::voice::VoiceConnectionState::{Connected, Connecting, Reconnecting};
+        let state = self.backend.state();
+        state.current_user_id().is_some_and(|me| me != user_id)
+            && !state.is_blocked(user_id)
+            && !matches!(self.voice.state, Connected | Connecting | Reconnecting)
+    }
+
+    fn profile_start_voice_call(&mut self, user_id: Snowflake, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.profile_call_available(user_id) {
+            return;
+        }
+        let existing = find_1on1_dm(&self.backend.state(), user_id);
+        let prepare = self.backend.prepare_dm_call(user_id, existing);
+        self.close_overlay(window, cx);
+        cx.spawn(async move |this, cx| {
+            let result = prepare.await.unwrap_or_else(|err| Err(err.to_string()));
+            let _ = this.update(cx, |view, cx| {
+                if !view.profile_call_available(user_id) {
+                    return;
+                }
+                match result {
+                    Ok(channel_id) => {
+                        view.open_channel(None, channel_id, cx);
+                        if view.selected_channel == Some(channel_id) {
+                            view.start_dm_voice_call(cx);
+                        }
+                    }
+                    Err(error) => {
+                        view.error = Some(error.into());
+                        cx.notify();
+                    }
+                }
+            });
+        }).detach();
+    }
+
     fn close_profile_guild_menu(&mut self, cx: &mut Context<Self>) -> bool {
         if let Overlay::Profile(pop) = &mut self.overlay
             && pop.mutual_guild_menu.take().is_some()
@@ -549,7 +586,14 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                     .small()
                     .label(label)
                     .on_click(cx.listener(|this, _, window, cx| this.profile_message(window, cx))),
-            );
+            )
+            .when(!card.is_blocked, |d| d.child(
+                Button::new("profile-start-voice-call")
+                    .ghost()
+                    .small()
+                    .label(l10n::tr("Start voice call"))
+                    .on_click(cx.listener(move |view, _, window, cx| view.profile_start_voice_call(user_id, window, cx))),
+            ));
         match card.relationship {
             None | Some(RelationshipKind::Unknown(_)) => {
                 actions = actions

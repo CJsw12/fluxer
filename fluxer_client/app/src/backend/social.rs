@@ -203,6 +203,13 @@ impl Backend {
         );
     }
 
+    pub fn set_friend_nickname(&self, user_id: Snowflake, nickname: Option<String>) {
+        self.run_relationship_upsert(
+            "Could not change friend nickname",
+            move |rest| Box::pin(async move { rest.set_relationship_nickname(&user_id.to_string(), nickname.as_deref()).await }),
+        );
+    }
+
     pub fn remove_relationship(&self, user_id: Snowflake) {
         #[cfg(test)]
         super::lock_sent(&self.sent_social).push(SocialCall::RemoveRelationship(user_id));

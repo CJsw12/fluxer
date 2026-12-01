@@ -3,10 +3,10 @@
 
 use fluxer_client_core::state::{ChannelKind, ClientState, RelationshipKind, Snowflake, Status, User};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, FontWeight, Hsla, PathBuilder, Role, SharedString, Window, canvas, div, point,
+    AnyElement, AppContext as _, ClickEvent, Context, FontWeight, Hsla, MouseButton, PathBuilder, Role, SharedString, Window, canvas, div, point,
     prelude::*, px,
 };
 
@@ -21,6 +21,7 @@ use crate::parity_probe::FlxExt as _;
 use crate::profile::format_username_tag;
 use crate::theme::Theme;
 use crate::ui::{l10n, rail_tooltip};
+use crate::ui::sidebar_menus::{SidebarMenuKind, open_context_menu};
 use crate::view_model::{Place, avatar_url};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -50,13 +51,12 @@ fn user_status(state: &ClientState, user_id: Snowflake) -> Status {
     state.presences.get(&user_id).map(|p| p.status).unwrap_or(Status::Offline)
 }
 
-fn fallback_user(user_id: Snowflake) -> (String, String, String, Option<String>) {
+fn fallback_user(user_id: Snowflake) -> (String, String, Option<String>) {
     let name = format!("User {user_id}");
-    let init = initials(&name);
-    (name.clone(), name, init, None)
+    (name.clone(), name, None)
 }
 
-fn user_display(state: &ClientState, media: Option<&str>, user_id: Snowflake) -> (String, String, String, Option<String>) {
+fn user_display(state: &ClientState, media: Option<&str>, user_id: Snowflake) -> (String, String, Option<String>) {
     let Some(user): Option<&User> = state
         .users
         .get(&user_id)
@@ -67,9 +67,8 @@ fn user_display(state: &ClientState, media: Option<&str>, user_id: Snowflake) ->
     };
     let display = user.display_name().to_owned();
     let tag = format_username_tag(&user.username, user.discriminator.as_deref());
-    let init = initials(&display);
     let url = media.and_then(|m| avatar_url(m, user));
-    (display, tag, init, url)
+    (display, tag, url)
 }
 
 pub fn pending_incoming_count(state: &ClientState) -> u32 {
@@ -103,18 +102,13 @@ pub fn build_friend_rows(state: &ClientState, media: Option<&str>, tab: FriendsT
             if !keep {
                 return None;
             }
-            let (display, tag, init, url) = user_display(state, media, rel.id);
-            let shown_name = rel
-                .nickname
-                .as_deref()
-                .filter(|n| !n.trim().is_empty())
-                .map(str::to_owned)
-                .unwrap_or(display);
+            let (display, tag, url) = user_display(state, media, rel.id);
+            let shown_name = state.friend_nickname(rel.id).unwrap_or(&display);
             Some(FriendRow {
                 user_id: rel.id,
-                display_name: shown_name.into(),
+                display_name: shown_name.to_owned().into(),
                 username_tag: tag.into(),
-                initials: init.into(),
+                initials: initials(shown_name).into(),
                 avatar_url: url.map(Into::into),
                 default_avatar: default_avatar_index(rel.id),
                 status,
@@ -132,6 +126,21 @@ pub fn build_friend_rows(state: &ClientState, media: Option<&str>, tab: FriendsT
 }
 
 impl ClientView {
+    pub(crate) fn edit_friend_nickname(&mut self, user_id: Snowflake, window: &mut Window, cx: &mut Context<Self>) {
+        let initial = {
+            let state = self.backend.state();
+            if state.relationship_kind(user_id) != Some(RelationshipKind::Friend) {
+                return;
+            }
+            state.friend_nickname(user_id).unwrap_or_default().to_owned()
+        };
+        nickname_dialog(l10n::tr("Change friend nickname"), initial, window, cx, move |view, nickname| {
+            if view.backend.state().relationship_kind(user_id) == Some(RelationshipKind::Friend) {
+                view.backend.set_friend_nickname(user_id, nickname);
+            }
+        });
+    }
+
     pub(crate) fn open_friends(&mut self, cx: &mut Context<Self>) {
         self.place = Place::Home;
         self.clear_selection(cx);
@@ -188,6 +197,32 @@ impl ClientView {
         self.friends_search_input.update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();
     }
+}
+
+pub(super) fn nickname_dialog(
+    title: String,
+    initial: String,
+    window: &mut Window,
+    cx: &mut Context<ClientView>,
+    save: impl Fn(&mut ClientView, Option<String>) + Clone + 'static,
+) {
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Nickname")));
+    input.update(cx, |state, cx| state.set_value(initial, window, cx));
+    let handle = cx.weak_entity();
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let (input, handle, save) = (input.clone(), handle.clone(), save.clone());
+        alert.confirm()
+            .title(title.clone())
+            .description(Input::new(&input))
+            .ok_text(l10n::tr("Save"))
+            .on_ok(move |_, _, cx| {
+                let value = input.read(cx).value();
+                let value = value.trim();
+                let nickname = (!value.is_empty()).then(|| value.to_owned());
+                let _ = handle.update(cx, |view, _| save(view, nickname));
+                true
+            })
+    });
 }
 
 fn tab_button(
@@ -572,6 +607,13 @@ fn render_row(row: &FriendRow, theme: &Theme, cx: &mut Context<ClientView>) -> A
         .border_b_1()
         .border_color(theme.border)
         .hover(|s| s.bg(theme.muted))
+        .when(row.kind == RelationshipKind::Friend, |d| {
+            d.on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
+                cx.stop_propagation();
+                view.close_overlay(window, cx);
+                open_context_menu(SidebarMenuKind::Friend(uid), view, event, cx);
+            }))
+        })
         .child(
             div()
                 .id(("friend-open-profile", uid.0))

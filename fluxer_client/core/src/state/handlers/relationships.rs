@@ -106,6 +106,12 @@ impl ClientState {
         self.relationship_kind(user_id) == Some(RelationshipKind::Blocked)
     }
 
+    pub fn friend_nickname(&self, user_id: Snowflake) -> Option<&str> {
+        self.relationships.get(&user_id)
+            .filter(|r| r.kind() == RelationshipKind::Friend)?
+            .nickname.as_deref().filter(|name| !name.trim().is_empty())
+    }
+
     /// Relationships of one kind, by user id.
     pub fn relationships_of(&self, kind: RelationshipKind) -> Vec<&Relationship> {
         self.relationships.values().filter(|r| r.kind() == kind).collect()

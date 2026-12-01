@@ -6,7 +6,7 @@ use gpui_kit::component::{Icon, WindowExt as _, button::ButtonVariant};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
 };
-use fluxer_client_core::state::{ChannelKind, Snowflake};
+use fluxer_client_core::state::{ChannelKind, RelationshipKind, Snowflake};
 
 use super::settings::SettingsTab;
 use super::{l10n, overlay};
@@ -27,6 +27,9 @@ pub(crate) enum SidebarMenuKind {
     HeaderFavorites,
     /// Right-click menu of the message textarea.
     Composer,
+    Dm(Snowflake),
+    Friend(Snowflake),
+    GroupDmMember(Snowflake, Snowflake),
     /// Right-click menu of the channel list background (`ChannelListContextMenu`).
     ChannelList(Snowflake),
     /// Right-click menu of a category row (`CategoryContextMenu`).
@@ -247,6 +250,92 @@ pub(crate) fn render_context_menu(
                     });
                 })),
             ),
+        SidebarMenuKind::Dm(channel_id) => {
+            let (is_group, pinned, friend) = {
+                let state = view.backend.state();
+                let channel = state.channels.get(&channel_id)?;
+                if !matches!(channel.kind, ChannelKind::Dm | ChannelKind::GroupDm) {
+                    return None;
+                }
+                let friend = (channel.kind == ChannelKind::Dm).then(|| {
+                    channel.recipients.iter().find(|user| Some(user.id) != state.current_user_id())
+                        .filter(|user| state.relationship_kind(user.id) == Some(RelationshipKind::Friend))
+                        .map(|user| user.id)
+                }).flatten();
+                (channel.kind == ChannelKind::GroupDm, state.pinned_dms.contains(&channel_id), friend)
+            };
+            let label = match (is_group, pinned) {
+                (true, true) => "Unpin Group DM",
+                (true, false) => "Pin Group DM",
+                (false, true) => "Unpin DM",
+                (false, false) => "Pin DM",
+            };
+            content.child(row("dm-menu-pin", "ui.action-menu.items.dm-menu-data.menu-item.pin-dm", l10n::tr(label))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    close_context_menu(view, cx);
+                    let pinned = view.backend.state().pinned_dms.contains(&channel_id);
+                    view.backend.set_dm_pinned(channel_id, !pinned);
+                })))
+                .children(friend.map(|user_id| {
+                    row("dm-menu-friend-nickname", "ui.action-menu.items.relationship-menu-items.change-friend-nickname-menu-item.menu-item.change-nickname", l10n::tr("Change friend nickname"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.edit_friend_nickname(user_id, window, cx);
+                        }))
+                }))
+        }
+        SidebarMenuKind::Friend(user_id) => content.child(
+            row("friend-menu-nickname", "ui.action-menu.items.relationship-menu-items.change-friend-nickname-menu-item.menu-item.change-nickname", l10n::tr("Change friend nickname"))
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    close_context_menu(view, cx);
+                    view.edit_friend_nickname(user_id, window, cx);
+                })),
+        ),
+        SidebarMenuKind::GroupDmMember(channel_id, user_id) => {
+            let group = view.group_dm.as_ref().filter(|g| g.channel_id == channel_id)?;
+            let member = group.members.iter().find(|m| m.user_id == user_id)?;
+            let (blocked, friend) = {
+                let state = view.backend.state();
+                (state.is_blocked(user_id), state.relationship_kind(user_id) == Some(RelationshipKind::Friend))
+            };
+            let nickname_label = if member.is_self { "Change my group nickname" } else { "Change group nickname" };
+            let name = member.name.clone();
+            let block_name = name.clone();
+            content
+                .children((member.is_self || group.is_owner).then(|| {
+                    row("group-dm-menu-nickname", "ui.action-menu.group-dm-context-menu.group-dm-member-context-menu.menu-item.change-nickname", l10n::tr(nickname_label))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.edit_group_dm_nickname(channel_id, user_id, window, cx);
+                        }))
+                }))
+                .children((group.is_owner && !member.is_self && !member.is_bot).then(|| {
+                    row("group-dm-menu-transfer", "ui.action-menu.group-dm-context-menu.group-dm-member-context-menu.menu-item.make-group-owner", l10n::tr("Make group owner"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.confirm_group_dm_transfer(channel_id, user_id, &name, window, cx);
+                        }))
+                }))
+                .children(friend.then(|| {
+                    row("group-dm-menu-friend-nickname", "ui.action-menu.items.relationship-menu-items.change-friend-nickname-menu-item.menu-item.change-nickname", l10n::tr("Change friend nickname"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.edit_friend_nickname(user_id, window, cx);
+                        }))
+                }))
+                .children((!member.is_self).then(|| {
+                    row("group-dm-menu-block", "ui.action-menu.group-dm-context-menu.group-dm-member-context-menu.block-menu-item",
+                        l10n::tr(if blocked { "Unblock" } else { "Block" }))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            if view.backend.state().is_blocked(user_id) {
+                                view.backend.remove_relationship(user_id);
+                            } else {
+                                view.confirm_block_user(user_id, &block_name, window, cx);
+                            }
+                        }))
+                }))
+        }
         SidebarMenuKind::Header(channel_id) => {
             let (guild_id, actions) = {
                 let state = view.backend.state();

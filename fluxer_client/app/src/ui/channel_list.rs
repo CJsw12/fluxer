@@ -839,7 +839,8 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
     let is_voice = c.icon == ChannelIcon::Voice;
     let voice_active = is_voice && view.voice.channel_id == Some(c.id);
     let selected = view.selected_channel == Some(c.id) || voice_active;
-    let (typing_mode, show_faded_muted_unread, dm_preview_mode, channel_typers) = {
+    let is_dm = c.icon == ChannelIcon::Dm;
+    let (typing_mode, show_faded_muted_unread, dm_preview_mode, channel_typers, pinned, nickname) = {
         let state = view.backend.state();
         let typing_mode = fluxer_client_core::rest::UserSettingsPatch::channel_typing_indicator_mode(
             &state.user_settings.raw,
@@ -855,8 +856,14 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         } else {
             Vec::new()
         };
-        (typing_mode, show_faded, dm_preview, typers)
+        let nickname = state.channels.get(&c.id)
+            .filter(|channel| channel.kind == fluxer_client_core::state::ChannelKind::Dm)
+            .and_then(|channel| channel.recipients.iter().find(|user| Some(user.id) != state.current_user_id()))
+            .and_then(|user| state.friend_nickname(user.id))
+            .map(|nick| SharedString::from(nick.to_owned()));
+        (typing_mode, show_faded, dm_preview, typers, is_dm && state.pinned_dms.contains(&c.id), nickname)
     };
+    let display_name = nickname.unwrap_or_else(|| c.name.clone());
     let unread_suppressed = is_unread_badge_suppressed(view, c);
     let highlight_unread = c.unread.unread && !c.muted && !unread_suppressed;
     let faded_muted_unread = c.unread.unread && c.muted && show_faded_muted_unread && !unread_suppressed;
@@ -881,9 +888,8 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
     let channel_aria_label = if is_voice {
         format!("{} ({})", c.name, l10n::tr("Voice channel"))
     } else {
-        c.name.to_string()
+        display_name.to_string()
     };
-    let is_dm = c.icon == ChannelIcon::Dm;
     let (close_id, is_group_dm) = (c.id, c.is_group_dm);
     let mut row = div()
         .id(("channel", c.id.0))
@@ -907,6 +913,11 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         .rounded(px(6.))
         .when(!is_dm, |d| d.flx("app.generic-channel-item.long-pressable.click"))
         .when(is_dm, |d| d.flx("channel.direct-message.dm-list-item.dm-item-selected.navigate-to"))
+        .when(is_dm, |d| d.on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
+            cx.stop_propagation();
+            view.close_overlay(window, cx);
+            open_context_menu(SidebarMenuKind::Dm(close_id), view, event, cx);
+        })))
         .text_color(if is_dm && !selected && !highlight_unread {
             theme.muted_foreground
         } else if (highlight_unread || selected) && (c.has_messages || is_voice) {
@@ -1025,9 +1036,15 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                                     div()
                                         .min_w_0()
                                         .truncate()
-                                        .flx_text("channel.direct-message.dm-list-item.dm-item-name-text--2", c.name.to_string())
-                                        .child(c.name.clone()),
-                                ),
+                                        .flx_text("channel.direct-message.dm-list-item.dm-item-name-text--2", display_name.to_string())
+                                        .child(display_name.clone()),
+                                )
+                                .when(pinned, |d| d.child(
+                                    div()
+                                        .flex_none()
+                                        .flx("channel.direct-message.dm-list-item.dm-item-pin-icon--2")
+                                        .child(Icon::new(AppIcon::PushPin).with_size(px(14.)).text_color(theme.muted_foreground)),
+                                )),
                         );
                     if show_dm_preview && let Some(preview) = &c.dm_preview {
                         info.child(

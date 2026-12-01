@@ -34,7 +34,32 @@ pub fn render_with(
     typing_row: AnyElement,
     keys: ComposerKeys<ClientView>,
     cx: &mut Context<ClientView>,
-) -> impl IntoElement {
+) -> AnyElement {
+    let blocked = view.selected_channel.and_then(|channel_id| view.backend.state().blocked_dm_recipient(channel_id));
+    if let Some(user_id) = blocked {
+        return div()
+            .id("blocked-dm-barrier")
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .p_3()
+            .border_t_1()
+            .border_color(theme.border)
+            .text_color(theme.muted_foreground)
+            .child(l10n::tr("You blocked this user."))
+            .child(
+                Button::new("blocked-dm-unblock")
+                    .small()
+                    .label(l10n::tr("Unblock"))
+                    .on_click(cx.listener(move |view, _, _, _| {
+                        if view.backend.state().is_blocked(user_id) {
+                            view.backend.remove_relationship(user_id);
+                        }
+                    })),
+            )
+            .into_any_element();
+    }
     let paste_view = cx.weak_entity();
     let field = Input::new(&view.composer)
         .appearance(false)
@@ -301,6 +326,7 @@ pub fn render_with(
         )
         // The 6px frame is the outer box's margin: the official area itself has no padding.
         .child(div().flx("channel.channel-chat-layout.textarea-area").child(div().mx(px(6.)).mb(px(6.)).child(key_hooks(input, keys, cx))))
+        .into_any_element()
 }
 
 /// Placeholder for the current channel and send permission.

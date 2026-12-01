@@ -49,6 +49,7 @@ pub enum StateChange {
     PresenceUpdated { user_id: Snowflake },
     /// Friend / block / request state with this user changed.
     RelationshipChanged { user_id: Snowflake },
+    PinnedDmsChanged,
     /// A user note changed (READY, USER_NOTE_UPDATE, local echo).
     NotesChanged,
     /// `user_settings` changed (theme, locale, status, guild folders).
@@ -102,6 +103,8 @@ pub struct ClientState {
     /// Channel identities retained while a guild is temporarily unavailable.
     pub(super) unavailable_channels: BTreeMap<Snowflake, Snowflake>,
     pub channels: BTreeMap<Snowflake, Channel>,
+    /// Account-specific pin order from READY and USER_PINNED_DMS_UPDATE.
+    pub pinned_dms: Vec<Snowflake>,
     pub(super) denied_channel_access: BTreeSet<Snowflake>,
     /// guild id -> user id -> member. READY carries only some members;
     /// the current user's member is the one that matters here.
@@ -212,6 +215,14 @@ impl ClientState {
             "CHANNEL_DELETE" | "THREAD_DELETE" => self.apply_channel_delete(d, out_ref),
             "CHANNEL_RECIPIENT_ADD" => self.apply_channel_recipient_add(d, out_ref),
             "CHANNEL_RECIPIENT_REMOVE" => self.apply_channel_recipient_remove(d, out_ref),
+            "USER_PINNED_DMS_UPDATE" => {
+                if let Ok(pins) = serde_json::from_value::<Vec<Snowflake>>(d.clone())
+                    && self.pinned_dms != pins
+                {
+                    self.pinned_dms = pins;
+                    out_ref.push(StateChange::PinnedDmsChanged);
+                }
+            }
             "PASSIVE_UPDATES" => self.apply_passive_updates(d, out_ref),
             // handlers/messages.rs
             "MESSAGE_CREATE" => self.apply_message_create(d, out_ref),
@@ -307,7 +318,7 @@ impl ClientState {
         nodes
     }
 
-    /// DM and group DM channels, newest activity first.
+    /// Pinned private channels in server order, followed by newest activity first.
     pub fn dm_channels(&self) -> Vec<&Channel> {
         let mut list: Vec<&Channel> = self
             .channels
@@ -317,7 +328,8 @@ impl ClientState {
         list.sort_by(|a, b| {
             let ka = a.last_message_id.unwrap_or(a.id);
             let kb = b.last_message_id.unwrap_or(b.id);
-            kb.cmp(&ka)
+            let rank = |id| self.pinned_dms.iter().position(|&pinned| pinned == id).unwrap_or(usize::MAX);
+            rank(a.id).cmp(&rank(b.id)).then_with(|| kb.cmp(&ka))
         });
         list
     }
@@ -449,14 +461,23 @@ impl ClientState {
         self.can_send_messages_at(channel_id, now_ms())
     }
 
-    /// `ChannelTextarea.tsx:23-33`: private channels can always send; guild
+    pub fn blocked_dm_recipient(&self, channel_id: Snowflake) -> Option<Snowflake> {
+        let channel = self.channels.get(&channel_id)?;
+        if channel.kind != ChannelKind::Dm {
+            return None;
+        }
+        channel.recipients.iter().map(|user| user.id)
+            .find(|&id| Some(id) != self.current_user_id() && self.is_blocked(id))
+    }
+
+    /// `ChannelTextarea.tsx:23-33`: DMs with blocked recipients cannot send. Guild
     /// channels need VIEW_CHANNEL and SEND_MESSAGES and the current user
     /// must not be timed out (`GuildMembers.isUserTimedOut`, no owner or
     /// admin exemption in the UI). Slowmode is not checked.
     pub fn can_send_messages_at(&self, channel_id: Snowflake, now_ms: i64) -> bool {
         let Some(channel) = self.channels.get(&channel_id) else { return false };
         if channel.kind.is_private() {
-            return true;
+            return self.blocked_dm_recipient(channel_id).is_none();
         }
         if !channel.kind.has_messages()
             || !has(self.channel_permissions(channel_id), bits::VIEW_CHANNEL | bits::SEND_MESSAGES)

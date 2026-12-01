@@ -69,7 +69,7 @@ impl Backend {
         let seq_map = self.rename_group_dm_seq.clone();
         let events = self.events.clone();
         self.runtime.spawn(async move {
-            let patch = GroupDmPatch { name: Some(name), owner_id: None };
+            let patch = GroupDmPatch { name: Some(name), ..Default::default() };
             let result = rest.update_group_dm(&channel_id.to_string(), &patch).await;
             let stale = seq_map.lock().unwrap_or_else(PoisonError::into_inner).get(&channel_id).copied().unwrap_or(0) != seq;
             if stale {
@@ -77,7 +77,11 @@ impl Backend {
             }
             match result {
                 Ok(body) => {
-                    lock(&state).apply(&Dispatch { t: "CHANNEL_UPDATE".to_owned(), s: 0, d: body });
+                    lock(&state).apply(&Dispatch {
+                        t: "CHANNEL_UPDATE".to_owned(),
+                        s: 0,
+                        d: json!({ "id": channel_id, "name": body.get("name") }),
+                    });
                     let _ = events.send(UiEvent::StateChanged);
                 }
                 Err(err) => {
@@ -85,6 +89,32 @@ impl Backend {
                         error: format!("Could not rename group DM: {err}"),
                     });
                 }
+            }
+        });
+    }
+
+    pub fn update_group_dm(&self, channel_id: Snowflake, patch: GroupDmPatch) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            // The server broadcasts the updated group snapshot to every member.
+            if let Err(err) = rest.update_group_dm(&channel_id.to_string(), &patch).await {
+                let _ = events.send(UiEvent::ActionFailed {
+                    error: format!("Could not update group DM: {err}"),
+                });
+            }
+        });
+    }
+
+    pub fn set_dm_pinned(&self, channel_id: Snowflake, pinned: bool) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            // The response is 204; USER_PINNED_DMS_UPDATE carries the ordered list.
+            if let Err(err) = rest.set_dm_pinned(channel_id, pinned).await {
+                let _ = events.send(UiEvent::ActionFailed {
+                    error: format!("Could not update pinned DM: {err}"),
+                });
             }
         });
     }

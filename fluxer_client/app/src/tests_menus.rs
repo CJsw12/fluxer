@@ -97,3 +97,21 @@ fn offscreen_header_menu_stays_in_viewport_and_escape_closes_it(cx: &mut TestApp
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| view.sidebar_context_menu.is_none()));
 }
+
+#[gpui_kit::test]
+fn add_guild_menu_opens_existing_join_dialog(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&ready());
+    let (view, cx) = open_client(cx, backend, events);
+    draw(cx);
+    let add = cx.debug_bounds("join-guild").expect("guild rail add button");
+    cx.simulate_mouse_down(add.center(), MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("add-guild-create").is_some());
+    let join = cx.debug_bounds("add-guild-join").expect("join menu item");
+    cx.simulate_click(join.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| matches!(view.overlay, crate::ui::overlay::Overlay::JoinGuild(_))));
+}

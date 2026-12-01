@@ -133,11 +133,15 @@ impl ImagePreview {
     /// The URL to draw at window `scale`: the proxy variant at the drawn
     /// size in device pixels (animated for GIFs), else the original.
     pub fn source(&self, scale: f32) -> SharedString {
+        self.source_with_animation(scale, self.animated)
+    }
+
+    pub(crate) fn source_with_animation(&self, scale: f32, animate: bool) -> SharedString {
         let Some(proxy) = &self.proxy_url else { return self.url.clone() };
         let scale = if scale.is_finite() && scale > 0. { scale } else { 1. };
         let device = |css: f32| (css * scale).round().max(1.) as u32;
         let (w, h) = (device(self.width), device(self.height));
-        let url = if self.animated { animated_proxy_url(proxy, w, h) } else { static_proxy_url(proxy, w, h) };
+        let url = if animate { animated_proxy_url(proxy, w, h) } else { static_proxy_url(proxy, w, h) };
         url.into()
     }
 }
@@ -235,6 +239,7 @@ pub struct MessageRow {
     pub images: Vec<ImagePreview>,
     /// Spoiler / NSFW cover flags parallel to `images`.
     pub image_covers: Vec<ImageCover>,
+    pub(crate) stickers: Vec<(String, String, bool)>,
     /// Non-image file attachments for file cards.
     pub(crate) file_attachments: Vec<FileAttachmentRow>,
     /// `ExpiryFootnote` text under the image mosaic (`AttachmentMosaic`).
@@ -607,11 +612,12 @@ impl RowContext<'_> {
         let mut images = Vec::new();
         let mut image_covers = Vec::new();
         let mut file_attachments = Vec::new();
+        let inline_attachments = self.state.user_settings.inline_attachment_media();
         for a in &m.attachments {
             let spoiler = a.is_spoiler() || a.filename.starts_with("SPOILER_");
             let nsfw = a.flags & ATTACHMENT_FLAG_EXPLICIT != 0;
             let is_image = a.content_type.as_deref().is_some_and(|t| t.starts_with("image/"));
-            if is_image && let Some(url) = &a.url {
+            if inline_attachments && is_image && let Some(url) = &a.url {
                 let (width, height) = fit_image(a.width, a.height);
                 let animated =
                     a.content_type.as_deref() == Some("image/gif") || a.flags & ATTACHMENT_FLAG_ANIMATED != 0;
@@ -630,9 +636,12 @@ impl RowContext<'_> {
                 filename: a.filename.clone(),
                 size_label: format_file_size(a.size),
                 url: a.url.clone().unwrap_or_default(),
-                spoiler,
+                spoiler: spoiler || nsfw,
                 expiry: attachment_expiry_label(&[a]).map(Into::into),
             });
+            if is_image && !inline_attachments {
+                continue;
+            }
             if !body.is_empty() {
                 body.push_str("\n\n");
             }
@@ -692,6 +701,15 @@ impl RowContext<'_> {
             document,
             images,
             image_covers,
+            stickers: self.media.map_or_else(Vec::new, |media| {
+                m.stickers.iter().map(|sticker| {
+                    (
+                        sticker.name.clone(),
+                        format!("{}/stickers/{}.webp?size=160", media.trim_end_matches('/'), sticker.id),
+                        sticker.animated,
+                    )
+                }).collect()
+            }),
             file_attachments,
             image_expiry: attachment_expiry_label(&m.attachments.iter().filter(|a| a.content_type.as_deref().is_some_and(|t| t.starts_with("image/")) && a.url.is_some()).collect::<Vec<_>>()).map(Into::into),
             embeds,
@@ -1249,6 +1267,14 @@ mod tests {
                 expiry: None,
             }]
         );
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({"inline_attachment_media": false}),
+        });
+        let pane = message_pane_at(&state, Snowflake(11), None, None, &now);
+        assert!(pane.rows[0].images.is_empty());
+        assert_eq!(pane.rows[0].file_attachments.len(), 4);
     }
 
     #[test]

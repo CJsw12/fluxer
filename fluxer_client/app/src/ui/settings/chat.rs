@@ -7,10 +7,7 @@ pub(super) fn render_messages_media_tab(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let prefs = &view.prefs.data;
-    // `DisplayTab` "Media display": a two-row `SwitchGroup` (`inlineEmbedMedia` / `inlineAttachmentMedia`).
-    // The stored `inline_media_previews` preference is the links row; the uploads row has no stored
-    // preference yet.
-    // TODO(backlog): Persist `inline_attachment_media` (F3-2, user settings PATCH) instead of the display-only row.
+    let inline_attachments = view.backend.state().user_settings.inline_attachment_media();
     let media = switch_group(vec![
         switch_group_item(
             "settings-inline-media",
@@ -26,10 +23,15 @@ pub(super) fn render_messages_media_tab(
         switch_group_item(
             "settings-inline-attachment-media",
             l10n::tr("When uploaded directly to Fluxer"),
-            true,
+            inline_attachments,
             true,
             theme,
-            |_, _, _, _| {},
+            |this, checked, _, _| {
+                this.backend.update_user_settings(UserSettingsPatch {
+                    inline_attachment_media: Some(*checked),
+                    ..Default::default()
+                });
+            },
             cx,
         ),
     ]);

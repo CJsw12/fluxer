@@ -33,6 +33,15 @@ pub struct CustomStatus {
 /// `custom_status: Some(None)` sends `null` to clear it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct UserSettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub animate_emoji: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gif_auto_play: Option<bool>,
+    /// 0 always, 1 on interaction, 2 never.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub animate_stickers: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inline_attachment_media: Option<bool>,
     /// `online` | `dnd` | `idle` | `invisible`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
@@ -137,6 +146,9 @@ pub struct GuildSettingsPatch {
 }
 
 fn validate_user_settings_patch(patch: &UserSettingsPatch) -> Result<(), RestError> {
+    if patch.animate_stickers.is_some_and(|value| value > 2) {
+        return Err(RestError::InvalidArgument("animate_stickers"));
+    }
     if let Some(Some(status)) = &patch.custom_status
         && let Some(id) = &status.emoji_id
     {
@@ -264,6 +276,29 @@ mod tests {
             body["unread_badges"] = expected;
             assert_eq!(to_body(&channel).unwrap(), body);
         }
+    }
+
+    #[test]
+    fn user_settings_patch_serializes_media_preferences_and_preserves_false() {
+        let mut patch = UserSettingsPatch {
+            animate_emoji: Some(false),
+            gif_auto_play: Some(false),
+            animate_stickers: Some(2),
+            inline_attachment_media: Some(false),
+            ..Default::default()
+        };
+        assert!(validate_user_settings_patch(&patch).is_ok());
+        assert_eq!(
+            to_body(&patch).unwrap(),
+            serde_json::json!({
+                "animate_emoji": false,
+                "gif_auto_play": false,
+                "animate_stickers": 2,
+                "inline_attachment_media": false,
+            })
+        );
+        patch.animate_stickers = Some(3);
+        assert!(matches!(validate_user_settings_patch(&patch), Err(RestError::InvalidArgument("animate_stickers"))));
     }
 
     #[test]

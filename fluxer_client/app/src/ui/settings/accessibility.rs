@@ -53,7 +53,7 @@ pub(super) fn render_accessibility_tab(
                 .child(settings_section(
                     l10n::tr("Animation"),
                     false,
-                    animation_content(pref, theme, cx),
+                    animation_content(view, theme, cx),
                     theme,
                 ))
                 .child(settings_section(
@@ -503,19 +503,21 @@ fn keyboard_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
 }
 
 /// Official `AnimationTabContent`: reduced-motion note, three switches and the sticker radio group.
-/// The pause/play state follows the effective reduced-motion preference; the toggles themselves have no
-/// storage yet and show the official defaults.
-fn animation_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let reduced = crate::platform::resolve_reduced_motion(pref);
-    let emoji_description = reduced
+fn animation_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let reduced = crate::platform::resolve_reduced_motion(view.prefs.data.reduced_motion);
+    let (emoji, gif, sticker_selected) = {
+        let state = view.backend.state();
+        let settings = &state.user_settings;
+        (settings.animate_emoji().unwrap_or(!reduced), settings.gif_auto_play().unwrap_or(!reduced),
+            settings.animate_stickers().unwrap_or(u8::from(reduced)))
+    };
+    let emoji_description = (reduced && !emoji)
         .then(|| l10n::tr("Paused by reduced motion. Turn on to keep animated emojis playing."));
     let gif_description =
-        reduced.then(|| l10n::tr("Paused by reduced motion. Turn on to keep GIFs playing."));
-    let sticker_description = reduced.then(|| {
+        (reduced && !gif).then(|| l10n::tr("Paused by reduced motion. Turn on to keep GIFs playing."));
+    let sticker_description = (reduced && sticker_selected == 1).then(|| {
         l10n::tr("With reduced motion on, stickers only animate on interaction. Choose \"Always animate\" to override.")
     });
-    // Reduced motion pauses emojis and GIFs and limits stickers to interaction, as in the official model.
-    let sticker_selected = if reduced { 1 } else { 0 };
 
     let note = reduced.then(|| {
         div()
@@ -577,8 +579,8 @@ fn animation_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Cl
                 l10n::tr("Stickers will always animate"),
                 sticker_selected == 0,
                 theme,
-                |_, _, _, _| {
-                    // TODO(backlog): persist sticker animation = Always animate
+                |this, _, _, _| {
+                    this.backend.update_user_settings(UserSettingsPatch { animate_stickers: Some(0), ..Default::default() });
                 },
                 cx,
             ),
@@ -589,8 +591,8 @@ fn animation_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Cl
                 l10n::tr("Stickers will animate when you hover or interact with them"),
                 sticker_selected == 1,
                 theme,
-                |_, _, _, _| {
-                    // TODO(backlog): persist sticker animation = Animate on interaction
+                |this, _, _, _| {
+                    this.backend.update_user_settings(UserSettingsPatch { animate_stickers: Some(1), ..Default::default() });
                 },
                 cx,
             ),
@@ -599,10 +601,10 @@ fn animation_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Cl
                 None,
                 l10n::tr("Never animate"),
                 l10n::tr("Stickers will never animate"),
-                false,
+                sticker_selected == 2,
                 theme,
-                |_, _, _, _| {
-                    // TODO(backlog): persist sticker animation = Never animate
+                |this, _, _, _| {
+                    this.backend.update_user_settings(UserSettingsPatch { animate_stickers: Some(2), ..Default::default() });
                 },
                 cx,
             ),
@@ -614,11 +616,11 @@ fn animation_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Cl
             "settings-a11y-play-animated-emojis",
             l10n::tr("Play animated emojis"),
             emoji_description,
-            !reduced,
+            emoji,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `animate_emoji` and gate emoji animation on it
+            |this, checked, _, _| {
+                this.backend.update_user_settings(UserSettingsPatch { animate_emoji: Some(*checked), ..Default::default() });
             },
             cx,
         ))
@@ -626,11 +628,11 @@ fn animation_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Cl
             "settings-a11y-auto-play-gifs",
             l10n::tr_args("Automatically play GIFs when {productName} is focused", &[("productName", "Fluxer")]),
             gif_description,
-            !reduced,
+            gif,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `gif_auto_play` and gate GIF playback on it
+            |this, checked, _, _| {
+                this.backend.update_user_settings(UserSettingsPatch { gif_auto_play: Some(*checked), ..Default::default() });
             },
             cx,
         ))

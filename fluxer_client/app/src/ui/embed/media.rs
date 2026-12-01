@@ -343,6 +343,11 @@ pub fn render_with_gallery(
         return cover(id.clone(), media.width, media.height, &label, ecx);
     }
     let cache = image_cache(cx);
+    let animation_id = id.clone();
+    let playback = crate::ui::attachments::Playback::get(cx);
+    let can_animate = matches!(media.kind, MediaKind::Gifv | MediaKind::Animated);
+    let interaction = can_animate && playback.active && !playback.gif;
+    let animate = playback.active && (playback.gif || crate::ui::attachments::animation_hovered(&animation_id, cx));
     let placeholder = ecx.theme.image_placeholder;
     let blank = move || div().size_full().bg(placeholder).into_any_element();
     let still = still_url(media, ecx.scale);
@@ -353,7 +358,8 @@ pub fn render_with_gallery(
             None => blank(),
         }
     };
-    let image = variant_url(media, ecx.scale).map(|url| {
+    let variant = if can_animate && !animate { still.clone() } else { variant_url(media, ecx.scale) };
+    let image = variant.map(|url| {
         let image = media_img("media", url, &cache);
         match media.kind {
             // The gifv/animated still shows while the animated variant loads.
@@ -377,6 +383,9 @@ pub fn render_with_gallery(
     let view_rclick = ecx.view.clone();
     let box_el = div()
         .id(id.clone())
+        .when(interaction, |d| {
+            d.on_hover(crate::ui::attachments::animation_hover_handler(animation_id, ecx.view.clone()))
+        })
         .debug_selector(|| "embed-media".to_owned())
         .relative()
         .w(px(media.width))

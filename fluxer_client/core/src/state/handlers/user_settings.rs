@@ -29,6 +29,22 @@ pub struct UserSettings {
 }
 
 impl UserSettings {
+    pub fn animate_emoji(&self) -> Option<bool> {
+        self.raw.get("animate_emoji").and_then(Value::as_bool)
+    }
+
+    pub fn gif_auto_play(&self) -> Option<bool> {
+        self.raw.get("gif_auto_play").and_then(Value::as_bool)
+    }
+
+    pub fn animate_stickers(&self) -> Option<u8> {
+        self.raw.get("animate_stickers").and_then(Value::as_u64).filter(|value| *value <= 2).map(|value| value as u8)
+    }
+
+    pub fn inline_attachment_media(&self) -> bool {
+        self.raw.get("inline_attachment_media").and_then(Value::as_bool).unwrap_or(true)
+    }
+
     /// Whether compact message display is enabled in `raw`.
     pub fn message_display_compact(&self) -> bool {
         self.raw

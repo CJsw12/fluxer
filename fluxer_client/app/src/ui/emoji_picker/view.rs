@@ -49,6 +49,7 @@ fn render_emoji_cell(
     choice: &EmojiChoice,
     tone: usize,
     selected: bool,
+    animate: bool,
     media: Option<&str>,
     theme: &Theme,
     view: &gpui_kit::WeakEntity<ClientView>,
@@ -58,7 +59,8 @@ fn render_emoji_cell(
     let content = if let Some(id) = choice.custom_id
         && let Some(base) = media
     {
-        let url = format!("{}/emojis/{id}.webp?size=44", base.trim_end_matches('/'));
+        let animated = if choice.animated && animate { "&animated=true" } else { "" };
+        let url = format!("{}/emojis/{id}.webp?size=44{animated}", base.trim_end_matches('/'));
         let fallback_name = format!(":{}:", choice.name);
         let fallback_color = theme.muted_foreground;
         img(url)
@@ -114,6 +116,8 @@ pub fn render(
     let rows = picker.rows.clone();
     let cols = picker.columns.max(1);
     let selected_index = picker.selected_index;
+    let playback = crate::ui::attachments::Playback::get(cx);
+    let hovered = picker.hovered.clone();
     let empty = picker.active_choices().is_empty();
     let weak = cx.weak_entity();
     let theme_copy = *theme;
@@ -245,6 +249,7 @@ pub fn render(
                                 choice,
                                 tone,
                                 idx == selected_index,
+                                playback.active && (playback.emoji || hovered.as_ref() == Some(choice)),
                                 media_owned.as_deref(),
                                 &theme_copy,
                                 &weak,

@@ -1186,6 +1186,7 @@ impl ClientView {
             SettingsEffect::ReducedMotionChanged(pref) => {
                 self.prefs.set_reduced_motion(pref);
                 cx.set_reduce_motion(crate::platform::resolve_reduced_motion(pref));
+                self.sync_media_playback(cx);
                 cx.notify();
             }
             SettingsEffect::ClearTrustedDomains => self.settings_clear_trusted_domains(cx),

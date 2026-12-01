@@ -59,6 +59,8 @@ pub fn reaction_bar(
     message_key: u64,
     pills: &[ReactionPill],
     theme: &Theme,
+    view: &gpui_kit::WeakEntity<crate::client_view::ClientView>,
+    cx: &App,
     on_toggle: impl Fn(&PartialEmoji, &mut Window, &mut App) + 'static,
     on_add: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -66,6 +68,7 @@ pub fn reaction_bar(
         return div().into_any_element();
     }
     let on_toggle = Rc::new(on_toggle);
+    let playback = super::attachments::Playback::get(cx);
     // ThemeVariableManifest: dark `--brand-tint` = 36% brand over `--background-secondary`,
     // `--text-on-brand-tint` = on-brand text; light = 12% brand over `--background-primary`,
     // text in the brand colour. `--brand-tint-border` is the brand itself in both.
@@ -79,6 +82,10 @@ pub fn reaction_bar(
     let pill_els = pills.iter().enumerate().map(|(ix, pill)| {
         let on_toggle = on_toggle.clone();
         let emoji = pill.emoji.clone();
+        let id: SharedString = format!("reaction-{message_key}-{ix}").into();
+        let interaction = emoji.animated && playback.active && !playback.emoji;
+        let animate = emoji.animated && playback.active
+            && (playback.emoji || super::attachments::animation_hovered(&id, cx));
         let (bg, bg_hover, border, border_hover, fg) = if pill.me {
             (tint, tint_hover, theme.brand, theme.brand, on_brand)
         } else {
@@ -88,7 +95,9 @@ pub fn reaction_bar(
         let glyph = match &pill.image_url {
             Some(url) => {
                 let alt = pill.label.clone();
-                img(url.clone())
+                let url: SharedString = if animate { format!("{url}&animated=true").into() } else { url.clone() };
+                img(url)
+                    .id("emoji")
                     .size(px(EMOJI_SIZE))
                     .object_fit(ObjectFit::Contain)
                     .with_fallback(move || div().text_xs().child(alt.clone()).into_any_element())
@@ -136,7 +145,8 @@ pub fn reaction_bar(
             .child(count)
             .flx("channel.message-reactions.message-reaction-item.reaction-inner");
         let button = div()
-            .id(SharedString::from(format!("reaction-{message_key}-{ix}")))
+            .id(id.clone())
+            .when(interaction, |d| d.on_hover(super::attachments::animation_hover_handler(id, view.clone())))
             .debug_selector(|| format!("reaction-{message_key}-{ix}"))
             .rounded(px(8.))
             .border_1()

@@ -371,10 +371,11 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .on_click(cx.listener(|this, _, window, cx| this.open_join_guild(window, cx)))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
+                cx.listener(|this, ev: &gpui_kit::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    // TODO(backlog): open AddGuildContextMenu (Create / Join community)
-                    this.close_overlay(window, cx);
+                    crate::ui::sidebar_menus::open_context_menu(
+                        crate::ui::sidebar_menus::SidebarMenuKind::AddGuild, this, ev, cx,
+                    );
                 }),
             )
             .flx_painted_border("app.sidebar-nav.add-guild-button.div--2", join_border)

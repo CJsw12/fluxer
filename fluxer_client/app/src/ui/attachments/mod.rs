@@ -28,6 +28,67 @@ use crate::ui::l10n;
 
 pub mod tray;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Playback {
+    pub active: bool,
+    pub emoji: bool,
+    pub gif: bool,
+    pub stickers: u8,
+}
+
+impl gpui_kit::Global for Playback {}
+
+impl Playback {
+    pub(crate) fn get(cx: &gpui_kit::App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_else(|| {
+            let reduced = cx.reduce_motion();
+            Self { active: true, emoji: !reduced, gif: !reduced, stickers: u8::from(reduced) }
+        })
+    }
+}
+
+impl crate::client_view::ClientView {
+    pub(crate) fn sync_media_playback(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        let reduced = cx.reduce_motion();
+        let next = {
+            let state = self.backend.state();
+            let settings = &state.user_settings;
+            Playback {
+                active: self.window_active,
+                emoji: settings.animate_emoji().unwrap_or(!reduced),
+                gif: settings.gif_auto_play().unwrap_or(!reduced),
+                stickers: settings.animate_stickers().unwrap_or(u8::from(reduced)),
+            }
+        };
+        if cx.try_global::<Playback>() != Some(&next) {
+            cx.set_global(next);
+            self.redraw_messages(cx);
+        }
+    }
+}
+
+#[derive(Default)]
+struct HoveredAnimation(Option<gpui_kit::SharedString>);
+
+impl gpui_kit::Global for HoveredAnimation {}
+
+pub(crate) fn animation_hovered(id: &gpui_kit::SharedString, cx: &gpui_kit::App) -> bool {
+    cx.try_global::<HoveredAnimation>().and_then(|state| state.0.as_ref()) == Some(id)
+}
+
+pub(crate) fn animation_hover_handler(
+    id: gpui_kit::SharedString,
+    view: gpui_kit::WeakEntity<crate::client_view::ClientView>,
+) -> impl Fn(&bool, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static {
+    move |hovered, _, cx| {
+        let was_hovered = animation_hovered(&id, cx);
+        if was_hovered != *hovered {
+            cx.default_global::<HoveredAnimation>().0 = hovered.then(|| id.clone());
+            let _ = view.update(cx, |v, cx| v.redraw_messages(cx));
+        }
+    }
+}
+
 /// `MAX_MESSAGE_LENGTH_NON_PREMIUM`: longer pasted text becomes a file.
 pub const MAX_MESSAGE_LENGTH: usize = 2000;
 const SPOILER_PREFIX: &str = "SPOILER_";

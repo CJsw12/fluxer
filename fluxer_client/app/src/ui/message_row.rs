@@ -287,6 +287,7 @@ pub fn render(
         .py(px(2.))
         .flx("channel.user-message.container--3");
     let mut has_accessories = false;
+    let playback = super::attachments::Playback::get(cx);
     let placeholder = theme.image_placeholder;
     if !row.images.is_empty() {
         has_accessories = true;
@@ -351,13 +352,21 @@ pub fn render(
             )
             .with_proxy(image.proxy_url.clone());
             let items_for_click = viewer_items.clone();
-            let thumb = img(image.source(scale))
+            let interaction = image.animated && playback.active && !playback.gif;
+            let animate = image.animated && playback.active
+                && (playback.gif || super::attachments::animation_hovered(&tile_group, cx));
+            let thumb = img(image.source_with_animation(scale, animate))
                 .image_cache(&cache)
-                .id(SharedString::from(format!("attachment-{}-{ix}", row.id.0)))
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .with_loading(move || div().size_full().bg(placeholder).into_any_element())
                 .with_fallback(move || div().text_xs().text_color(muted_fg).child(url.clone()).into_any_element());
+            // GPUI advances multi-frame images only when the element has an id.
+            let thumb = if animate || !image.animated {
+                thumb.id(SharedString::from(format!("attachment-{}-{ix}", row.id.0))).into_any_element()
+            } else {
+                thumb.into_any_element()
+            };
             let mut badge_bg: Hsla = rgb(0x000000).into();
             badge_bg.a = 0.6;
             let download_target = media_target.clone();
@@ -368,6 +377,9 @@ pub fn render(
             let tile = div()
                 .id(SharedString::from(format!("attachment-open-{}-{ix}", row.id.0)))
                 .group(tile_group.clone())
+                .when(interaction, |d| {
+                    d.on_hover(super::attachments::animation_hover_handler(tile_group.clone(), view.clone()))
+                })
                 .debug_selector(move || format!("attachment-open-{}-{ix}", row.id.0))
                 .relative()
                 .w(px(tile_w))
@@ -524,6 +536,26 @@ pub fn render(
                 .children(row.image_expiry.clone().map(|label| expiry_footnote(label, theme))),
         );
     }
+    if !row.stickers.is_empty() {
+        has_accessories = true;
+        let cache = embed::image_cache(cx);
+        accessories = accessories.child(div().flex().gap_2().children(
+            row.stickers.iter().enumerate().map(|(ix, (name, url, animated))| {
+                let id: SharedString = format!("message-sticker-{}-{ix}", row.id.0).into();
+                let interaction = *animated && playback.active && playback.stickers == 1;
+                let animate = *animated && playback.active
+                    && (playback.stickers == 0 || (interaction && super::attachments::animation_hovered(&id, cx)));
+                let url = if animate { format!("{url}&animated=true") } else { url.clone() };
+                let alt = name.clone();
+                div()
+                    .id(id.clone())
+                    .size(px(160.))
+                    .when(interaction, |d| d.on_hover(super::attachments::animation_hover_handler(id, view.clone())))
+                    .child(img(url).image_cache(&cache).id("sticker").size_full().object_fit(ObjectFit::Contain)
+                        .with_fallback(move || div().child(alt.clone()).into_any_element()))
+            }),
+        ));
+    }
     if !row.file_attachments.is_empty() {
         has_accessories = true;
         let mut list = div().flex().flex_col().gap_1().mt_1();
@@ -624,6 +656,8 @@ pub fn render(
             row.id.0,
             &row.reactions,
             theme,
+            view,
+            cx,
             move |emoji, _, cx| {
                 let emoji = emoji.clone();
                 let _ = view_toggle.update(cx, |v, cx| v.toggle_reaction(channel_id, message_id, emoji, cx));

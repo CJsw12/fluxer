@@ -763,6 +763,7 @@ impl ClientView {
     /// the composer.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.set_voice(self.backend.voice_snapshot());
+        self.sync_media_playback(cx);
         let mut edit_restore = None;
         let (
             pane,

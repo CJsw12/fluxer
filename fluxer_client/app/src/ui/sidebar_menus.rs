@@ -21,6 +21,7 @@ use crate::ui::overlay::Overlay;
 pub(crate) enum SidebarMenuKind {
     FluxerButton,
     Favorites,
+    AddGuild,
     Settings,
     Header(Snowflake),
     /// Right-click menu of the message textarea.
@@ -151,6 +152,18 @@ pub(crate) fn render_context_menu(
         .text_color(theme.foreground);
 
     let content = match menu.kind {
+        SidebarMenuKind::AddGuild => content
+            .flx("app.sidebar-nav.add-guild-button.menu-group")
+            .child(row("add-guild-create", "app.sidebar-nav.add-guild-button.menu-item.create-guild", l10n::tr("Create a community"))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    // TODO(backlog): Open the create-community modal once the guild creation API exists.
+                    close_context_menu(view, cx);
+                })))
+            .child(row("add-guild-join", "app.sidebar-nav.add-guild-button.menu-item.join-guild", l10n::tr("Join a community"))
+                .on_click(cx.listener(|view, _, window, cx| {
+                    close_context_menu(view, cx);
+                    view.open_join_guild(window, cx);
+                }))),
         SidebarMenuKind::FluxerButton => content
             .flx("ui.action-menu.fluxer-button-context-menu.menu-group")
             .child(row("fluxer-menu-mark-dms-read", "ui.action-menu.fluxer-button-context-menu.menu-item.mark-all-dms-read", l10n::tr("Mark All DMs as Read"))

@@ -471,7 +471,17 @@ impl ClientView {
             context_menu: None,
         });
         window.focus(&focus, cx);
+        self.sync_viewer_playback(cx);
         cx.notify();
+    }
+
+    /// Starts playback for a video/audio item shown in the viewer (official `autoPlay`).
+    fn sync_viewer_playback(&mut self, cx: &mut Context<Self>) {
+        let file = match &self.overlay {
+            Overlay::MediaViewer(modal) => modal.items.get(modal.index).and_then(|item| item.file.clone()),
+            _ => None,
+        };
+        self.sync_viewer_media(file.as_ref(), cx);
     }
 
     pub(crate) fn media_viewer_step(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -490,6 +500,7 @@ impl ClientView {
             modal.rotated_cache.borrow_mut().take();
             modal.playback.set(ViewerPlayback::default());
             modal.context_menu = None;
+            self.sync_viewer_playback(cx);
             cx.notify();
         }
     }
@@ -823,7 +834,33 @@ pub fn render(
         .into_any_element()
     };
 
-    let image_el = if let Some(file) = &item.file {
+    let image_el = if let Some(file) = &item.file
+        && super::message_row::file_menu_kind(file.content_type.as_deref()) == MediaMenuKind::Video
+        && crate::media_playback::is_playable_video(file.content_type.as_deref(), &file.filename)
+    {
+        // Video playback in the viewer (core58, scenario 132): same decoder/state as the inline card.
+        let viewport = window.viewport_size();
+        let size = super::media_player::viewer_video_size(
+            file.width,
+            file.height,
+            f32::from(viewport.width) * 0.8,
+            f32::from(viewport.height) * 0.7,
+        );
+        let state = client.video_view(&crate::client_view::video_playback::video_key(&file.id), file.duration.unwrap_or(0) as f32);
+        let size = if file.width.is_none() && state.width > 0 && state.height > 0 {
+            super::media_player::viewer_video_size(Some(state.width), Some(state.height), f32::from(viewport.width) * 0.8, f32::from(viewport.height) * 0.7)
+        } else {
+            size
+        };
+        super::media_player::video_card(file, &cx.weak_entity(), theme, &state, size, false)
+    } else if let Some(file) = &item.file
+        && super::message_row::file_menu_kind(file.content_type.as_deref()) == MediaMenuKind::Audio
+    {
+        let id = format!("audio-attachment-{}", file.id);
+        let snap = client.voice_message_snapshot(&id, file.duration.unwrap_or(0) as f32);
+        let width = (f32::from(window.viewport_size().width) * 0.6).clamp(320.0, 672.0);
+        super::media_player::audio_card(file, &cx.weak_entity(), theme, snap, width)
+    } else if let Some(file) = &item.file {
         let kind = super::message_row::file_menu_kind(file.content_type.as_deref());
         let target = MediaContextMenuTarget::new(kind, item.url.clone()).with_name(item.label.clone());
         let view = cx.weak_entity();

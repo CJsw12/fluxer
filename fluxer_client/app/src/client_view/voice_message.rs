@@ -1263,6 +1263,10 @@ impl ClientView {
         start_secs: f32,
         cx: &mut Context<Self>,
     ) {
+        // Only one attachment plays at a time: starting audio stops a playing video.
+        if self.video_playback.is_active() {
+            self.stop_video_playback(cx);
+        }
         if let Some(audio) = self.voice_message_player.cache.get(&id).cloned() {
             self.voice_message_player.play_decoded(id, audio, start_secs);
             self.arm_voice_play_timer(cx);

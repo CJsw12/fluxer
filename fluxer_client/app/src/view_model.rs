@@ -164,6 +164,13 @@ pub(crate) struct FileAttachmentRow {
     pub size_bytes: u64,
     pub content_type: Option<String>,
     pub url: String,
+    /// Media-proxy URL (poster/thumbnail source for video attachments).
+    pub proxy_url: Option<String>,
+    /// Pixel size reported by the server for video/image attachments.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// Audio/video length in seconds when the server reports it.
+    pub duration: Option<u32>,
     pub spoiler: bool,
     /// `ExpiryFootnote` text under the card (`Attachment.tsx`).
     pub expiry: Option<SharedString>,
@@ -756,6 +763,10 @@ impl RowContext<'_> {
                 size_bytes: a.size,
                 content_type: a.content_type.clone(),
                 url: a.url.clone().unwrap_or_default(),
+                proxy_url: a.proxy_url.clone(),
+                width: a.width,
+                height: a.height,
+                duration: a.duration,
                 spoiler: spoiler || nsfw,
                 expiry: attachment_expiry_label(&[a]).map(Into::into),
             });
@@ -1437,6 +1448,10 @@ mod tests {
                 size_bytes: 12_698,
                 content_type: Some("application/pdf".to_owned()),
                 url: "https://cdn/report.pdf".to_owned(),
+                proxy_url: None,
+                width: None,
+                height: None,
+                duration: None,
                 spoiler: true,
                 expiry: None,
             }]

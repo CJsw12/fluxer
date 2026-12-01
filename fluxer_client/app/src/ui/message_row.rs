@@ -21,7 +21,7 @@ use crate::theme::Theme;
 use crate::ui::avatar::{AvatarSpec, render_clickable_avatar_tagged};
 use crate::ui::media_context_menu::{MediaContextMenuTarget, MediaMenuKind};
 use crate::ui::media_viewer::{self, MediaViewerItem};
-use crate::ui::{embed, l10n, message_actions, reactions, reply};
+use crate::ui::{embed, l10n, media_player, message_actions, reactions, reply};
 use crate::view_model::MessageRow;
 
 /// Revealed spoilers per message. Kept app-wide so a reveal survives the
@@ -1355,12 +1355,34 @@ pub fn render(
             let view_preview = view.clone();
             let view_file_info = view.clone();
             let file_info = (!file.spoiler && !url.is_empty()).then(|| media_viewer::from_file(file));
-            let controls = (kind == MediaMenuKind::Audio && file_info.is_some())
-                .then(|| {
-                    let id = format!("audio-attachment-{}", file.id);
-                    let snapshot = view.upgrade().map(|view| view.read(cx).voice_message_snapshot(&id, 0.0));
-                    audio_attachment_control(file, &view, theme, snapshot)
-                });
+            // Video and audio attachments play in place (core58, scenario 139); other files keep the card.
+            let rich_player: Option<AnyElement> = if file_info.is_none() {
+                None
+            } else if kind == MediaMenuKind::Audio {
+                let id = format!("audio-attachment-{}", file.id);
+                view.upgrade().map(|view| {
+                    let snap = view.read(cx).voice_message_snapshot(&id, file.duration.unwrap_or(0) as f32);
+                    media_player::audio_card(file, &view.downgrade(), theme, snap, 400.0)
+                })
+            } else if kind == MediaMenuKind::Video
+                && crate::media_playback::is_playable_video(file.content_type.as_deref(), &file.filename)
+            {
+                let key = crate::client_view::video_playback::video_key(&file.id);
+                view.upgrade().map(|view| {
+                    let state = view.read(cx).video_view(&key, file.duration.unwrap_or(0) as f32);
+                    let size = media_player::inline_video_size(
+                        file.width.or((state.width > 0).then_some(state.width)),
+                        file.height.or((state.height > 0).then_some(state.height)),
+                    );
+                    media_player::video_card(file, &view.downgrade(), theme, &state, size, true)
+                })
+            } else {
+                None
+            };
+            let main_card: AnyElement = match rich_player {
+                Some(player) => player,
+                None => card.into_any_element(),
+            };
             let preview_url = file.url.clone();
             let preview_button = Button::new(SharedString::from(format!("file-preview-{}-{ix}", row.id.0)))
                 .ghost()
@@ -1379,9 +1401,8 @@ pub fn render(
                             .with_name(Some(file_name.clone().into()));
                         let _ = view_file_rclick.update(cx, |v, cx| v.open_media_context_menu_at(target, pos, window, cx));
                     })
-                    .child(div().flex().items_center().child(card)
+                    .child(div().flex().items_center().gap_2().child(main_card)
                         .when(text_preview, |d| d.child(preview_button))
-                        .children(controls)
                         .when_some(file_info, |d, item| d.child(
                             Button::new(SharedString::from(format!("file-info-{}-{ix}", row.id.0)))
                                 .ghost().small().label(l10n::tr("File information"))
@@ -1899,6 +1920,10 @@ mod tests {
             size_bytes: 12_698,
             content_type: Some("application/zip".to_owned()),
             url: "https://cdn/archive.zip".to_owned(),
+            proxy_url: None,
+            width: None,
+            height: None,
+            duration: None,
             spoiler: false,
             expiry: None,
         }];

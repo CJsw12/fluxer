@@ -25,6 +25,7 @@ mod downloads;
 mod format;
 mod frecency;
 mod http;
+mod media_playback;
 mod icons;
 mod login;
 mod mic_meter;

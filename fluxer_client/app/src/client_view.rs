@@ -176,6 +176,8 @@ pub struct ClientView {
     _voice_record_timer: Option<Task<()>>,
     /// Received voice message playback engine.
     pub(crate) voice_message_player: voice_message::VoiceMessagePlayer,
+    /// Video attachment playback (inline card + media viewer, one active video).
+    pub(crate) video_playback: video_playback::VideoPlayback,
     /// Active incoming DM / group DM call banner (`CALL_CREATE`/`CALL_UPDATE`).
     pub(crate) active_incoming_call: Option<ui::incoming_call::IncomingCallBanner>,
     /// DM / group DM channels whose current call was locally ignored or rejected.
@@ -645,6 +647,7 @@ impl ClientView {
             voice_message_modal: None,
             _voice_record_timer: None,
             voice_message_player: voice_message::VoiceMessagePlayer::default(),
+            video_playback: video_playback::VideoPlayback::default(),
             active_incoming_call: None,
             ignored_incoming_calls: std::collections::BTreeSet::new(),
             outgoing_ring_targets: std::collections::BTreeMap::new(),
@@ -1007,6 +1010,9 @@ impl ClientView {
                 | Overlay::ScreenSharePicker(_)
                 | Overlay::ImageCrop(_)
         );
+        if matches!(self.overlay, Overlay::MediaViewer(_)) {
+            self.stop_video_playback(cx);
+        }
         self.overlay = Overlay::None;
         if let Some(parent) = parent_modal {
             if let Overlay::GuildMembers(modal) = &parent {
@@ -1451,6 +1457,7 @@ mod render;
 mod resize;
 mod unread;
 pub(crate) mod voice_message;
+pub(crate) mod video_playback;
 pub(crate) mod voice;
 
 impl Drop for ClientView {

@@ -1250,6 +1250,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         let is_muted = member.self_mute || member.mute;
         let is_deaf = member.self_deaf || member.deaf;
         let is_streaming = member.self_stream;
+        let member_channel = member.channel_id;
         let stream_preview = super::video_viewer::stream_preview_target(view, &member);
         let has_stream_preview = stream_preview.is_some();
         let hover_member = member.clone();
@@ -1265,6 +1266,13 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                 .gap(px(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.hover_bg))
+                .when(is_streaming, |row| {
+                    row.on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
+                        if ev.click_count() >= 2 {
+                            this.watch_and_focus_member_stream(member_channel, uid, cx);
+                        }
+                    }))
+                })
                 .when(has_stream_preview, |row| {
                     // Official `StreamWatchHoverPopout`: open 200ms, card 16px right of the row,
                     // close 150ms with a safe polygon (see `ui::stream_hover`); keyboard focus

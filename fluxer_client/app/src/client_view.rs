@@ -384,6 +384,18 @@ pub struct ClientView {
     _stream_ended_task: Option<Task<()>>,
     pub(crate) voice_tile_target: Option<crate::ui::voice_stage::StageTile>,
     _voice_hud_task: Option<Task<()>>,
+    /// Deferred watch-and-focus after double-clicking a sidebar stream row or hover card while disconnected.
+    pub(crate) pending_watch_stream: Option<(Snowflake, Snowflake)>,
+    /// Own screen-share preview visibility ("Show my screen share", `VoiceParticipantStreamMenuBuilder.tsx`).
+    pub(crate) voice_show_my_screen_share: bool,
+    /// Hide own camera preview ("Camera hidden" + Show camera button).
+    pub(crate) voice_hide_my_camera: bool,
+    /// Remote users whose video tracks are locally disabled ("Disable video locally").
+    pub(crate) voice_locally_disabled_videos: std::collections::BTreeSet<Snowflake>,
+    /// Show participants without active video in the call stage grid ("Show non-video participants").
+    pub(crate) voice_show_non_video_participants: bool,
+    /// Last stream watch failure (`(track_sid, message)`) shown as "Watching failed :(".
+    pub(crate) voice_watch_error: Option<(String, String)>,
     /// Floating stream PiP: live geometry while dragging/resizing (`ui::pip_overlay`).
     pub(crate) pip: crate::ui::pip_overlay::PipState,
     pub(crate) voice_show_connection_id: bool,
@@ -712,6 +724,12 @@ impl ClientView {
             _stream_ended_task: None,
             voice_tile_target: None,
             _voice_hud_task: None,
+            pending_watch_stream: None,
+            voice_show_my_screen_share: true,
+            voice_hide_my_camera: false,
+            voice_locally_disabled_videos: std::collections::BTreeSet::new(),
+            voice_show_non_video_participants: true,
+            voice_watch_error: None,
             pip: crate::ui::pip_overlay::PipState::default(),
             voice_show_connection_id: true,
             voice_screen_share_pip_enabled: true,

@@ -29,6 +29,7 @@ pub(crate) enum VoiceMenuKind {
     Connection,
     Camera,
     ScreenShare,
+    LocalScreenTile,
     ParticipantTile(Snowflake),
     ParticipantAvatar(Snowflake),
     DisableScreenSharePopouts,
@@ -200,9 +201,95 @@ pub(crate) fn render_context_menu(
                     close_context_menu(view, cx);
                     view.open_screen_share_picker(cx);
                 }))),
+        VoiceMenuKind::LocalScreenTile => {
+            let self_uid = view.user.as_ref().map(|u| u.id);
+            let focused = view.voice_focus_local_screen;
+            content
+                .flx("voice.voice-participant-tile.handle-context-menu.voice-stream-context-menu")
+                .child(row(
+                    "voice-local-stream-focus",
+                    "voice.stream-context-menu.focus",
+                    if focused { "Unfocus" } else { "Focus this screen" },
+                    None,
+                ).on_click(cx.listener(|view, _, _, cx| {
+                    close_context_menu(view, cx);
+                    view.toggle_local_screen_focus(cx);
+                })))
+                .child(row(
+                    "voice-local-stream-show",
+                    "voice.stream-context-menu.show-my-screen-share",
+                    "Show my screen share",
+                    Some(view.voice_show_my_screen_share),
+                ).on_click(cx.listener(|view, _, _, cx| {
+                    view.voice_show_my_screen_share = !view.voice_show_my_screen_share;
+                    close_context_menu(view, cx);
+                })))
+                .child(row(
+                    "voice-local-stream-pause-inactive",
+                    "voice.stream-context-menu.pause-preview-inactive",
+                    "Pause preview when inactive",
+                    Some(view.prefs.data.pause_own_screen_share_preview_on_unfocus),
+                ).on_click(cx.listener(|view, _, _, cx| {
+                    let next = !view.prefs.data.pause_own_screen_share_preview_on_unfocus;
+                    view.prefs.set_pause_own_screen_share_preview_on_unfocus(next);
+                    close_context_menu(view, cx);
+                })))
+                .child(row("voice-local-stream-change", "voice.active-screen-share-menu.change", "Change stream", None)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.open_screen_share_picker(cx);
+                    })))
+                .child(row("voice-local-stream-stop", "voice.active-screen-share-menu.stop", "Stop streaming", None)
+                    .text_color(theme.danger)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        if view.voice.self_stream {
+                            view.handle_screen_share_button(cx);
+                        }
+                    })))
+                .when_some(self_uid, |c, uid| {
+                    c.child(row("voice-local-stream-stats", "voice.stream-context-menu.copy-stats", "Copy stats JSON", None)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.copy_stream_stats_json(uid, cx);
+                        })))
+                })
+        }
         VoiceMenuKind::ParticipantTile(user_id) | VoiceMenuKind::ParticipantAvatar(user_id) => {
             let is_self = view.user.as_ref().is_some_and(|user| user.id == user_id);
             let guild_id = view.voice.guild_id;
+            let member = view
+                .voice
+                .channel_members
+                .values()
+                .find(|m| m.user_id == user_id);
+            let member_channel_id = member.map(|m| m.channel_id).or(view.voice.channel_id);
+            let member_streaming = if is_self {
+                view.voice.self_stream
+            } else {
+                member.is_some_and(|m| m.self_stream)
+            };
+            let stream_track = view.voice.published_tracks.iter().find(|t| {
+                matches!(
+                    t.source,
+                    crate::backend::voice::VoiceTrackSource::ScreenShare
+                        | crate::backend::voice::VoiceTrackSource::Camera
+                ) && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+            }).cloned();
+            let has_camera_track = view.voice.published_tracks.iter().any(|t| {
+                t.source == crate::backend::voice::VoiceTrackSource::Camera
+                    && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+            });
+            let is_watching = stream_track
+                .as_ref()
+                .is_some_and(|t| view.voice.watched_video_track.as_ref() == Some(t));
+            let is_focused = if is_self {
+                view.voice_focus_local_screen
+            } else {
+                is_watching && !view.voice_stream_grid && !view.voice_focus_local_screen
+            };
+            let track_for_watch = stream_track.clone();
+            let track_for_focus = stream_track.clone();
             content
                 .flx(match menu.kind {
                     VoiceMenuKind::ParticipantTile(_) => "voice.voice-participant-tile.handle-context-menu.voice-participant-context-menu",
@@ -213,6 +300,39 @@ pub(crate) fn render_context_menu(
                         close_context_menu(view, cx);
                         view.open_profile(user_id, guild_id, anchor, window, cx);
                     })))
+                .when(!is_self && (member_streaming || stream_track.is_some()), |content| {
+                    content
+                        .child(row(
+                            "voice-stream-watch-toggle",
+                            "voice.stream-context-menu.watch-toggle",
+                            if is_watching { "Stop watching" } else { "Watch stream" },
+                            None,
+                        ).on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            if is_watching {
+                                if let Some(track) = track_for_watch.clone() {
+                                    view.toggle_watch_video_track(track, cx);
+                                }
+                            } else if let Some(ch_id) = member_channel_id {
+                                view.watch_and_focus_member_stream(ch_id, user_id, cx);
+                            } else if let Some(track) = track_for_watch.clone() {
+                                view.focus_stream_tile(track, cx);
+                            }
+                        })))
+                        .child(row(
+                            "voice-stream-focus-toggle",
+                            "voice.stream-context-menu.focus",
+                            if is_focused { "Unfocus" } else { "Focus this person" },
+                            None,
+                        ).on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            if let Some(track) = track_for_focus.clone() {
+                                view.focus_stream_tile(track, cx);
+                            } else if let Some(ch_id) = member_channel_id {
+                                view.watch_and_focus_member_stream(ch_id, user_id, cx);
+                            }
+                        })))
+                })
                 .when(is_self, |content| {
                     content
                         .child(row("voice-participant-mic", "voice.participant-context-menu.mute-microphone", "Mute microphone", Some(view.voice.effective_muted()))
@@ -225,6 +345,60 @@ pub(crate) fn render_context_menu(
                                 close_context_menu(view, cx);
                                 view.toggle_voice_deaf(cx);
                             })))
+                        .when(view.voice.self_stream, |c| {
+                            c.child(row(
+                                "voice-self-stream-focus",
+                                "voice.stream-context-menu.focus",
+                                if is_focused { "Unfocus" } else { "Focus this screen" },
+                                None,
+                            ).on_click(cx.listener(|view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.toggle_local_screen_focus(cx);
+                            })))
+                            .child(row(
+                                "voice-self-stream-show",
+                                "voice.stream-context-menu.show-my-screen-share",
+                                "Show my screen share",
+                                Some(view.voice_show_my_screen_share),
+                            ).on_click(cx.listener(|view, _, _, cx| {
+                                view.voice_show_my_screen_share = !view.voice_show_my_screen_share;
+                                close_context_menu(view, cx);
+                            })))
+                            .child(row(
+                                "voice-self-stream-pause",
+                                "voice.stream-context-menu.pause-preview-inactive",
+                                "Pause preview when inactive",
+                                Some(view.prefs.data.pause_own_screen_share_preview_on_unfocus),
+                            ).on_click(cx.listener(|view, _, _, cx| {
+                                let next = !view.prefs.data.pause_own_screen_share_preview_on_unfocus;
+                                view.prefs.set_pause_own_screen_share_preview_on_unfocus(next);
+                                close_context_menu(view, cx);
+                            })))
+                            .child(row("voice-self-stream-change", "voice.active-screen-share-menu.change", "Change stream", None)
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    close_context_menu(view, cx);
+                                    view.open_screen_share_picker(cx);
+                                })))
+                            .child(row("voice-self-stream-stop", "voice.active-screen-share-menu.stop", "Stop streaming", None)
+                                .text_color(theme.danger)
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    close_context_menu(view, cx);
+                                    if view.voice.self_stream {
+                                        view.handle_screen_share_button(cx);
+                                    }
+                                })))
+                        })
+                        .when(view.voice.self_video, |c| {
+                            c.child(row(
+                                "voice-self-hide-camera",
+                                "voice.stream-context-menu.hide-camera",
+                                if view.voice_hide_my_camera { "Show camera" } else { "Hide camera" },
+                                Some(view.voice_hide_my_camera),
+                            ).on_click(cx.listener(|view, _, _, cx| {
+                                view.voice_hide_my_camera = !view.voice_hide_my_camera;
+                                close_context_menu(view, cx);
+                            })))
+                        })
                 })
                 .when(!is_self, |content| {
                     content
@@ -235,10 +409,14 @@ pub(crate) fn render_context_menu(
                                 .w_full()
                                 .px_2()
                                 .flx("voice.participant-context-menu.user-volume")
-                                .child(div().pt_1().text_sm().child(l10n::tr("User volume")))
+                                .child(div().pt_1().text_sm().child(l10n::tr(if member_streaming {
+                                    "Stream volume"
+                                } else {
+                                    "User volume"
+                                })))
                                 .child(SettingsSlider {
                                     id: "voice-participant-volume",
-                                    label: l10n::tr("User volume"),
+                                    label: l10n::tr(if member_streaming { "Stream volume" } else { "User volume" }),
                                     value: view.voice.user_volumes.get(&user_id).copied().unwrap_or(100),
                                     range: 0..=200,
                                     marks: (&[0, 100, 200][..]).into(),
@@ -256,7 +434,34 @@ pub(crate) fn render_context_menu(
                                 close_context_menu(view, cx);
                                 view.toggle_user_playback_mute(user_id, cx);
                             })))
+                        .when(has_camera_track || stream_track.is_some(), |c| {
+                            c.child(row(
+                                "voice-participant-disable-video",
+                                "voice.stream-context-menu.disable-video-locally",
+                                "Disable video locally",
+                                Some(view.voice_locally_disabled_videos.contains(&user_id)),
+                            ).on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.toggle_local_video_disable(user_id, cx);
+                            })))
+                        })
+                        .when(member_streaming || stream_track.is_some(), |c| {
+                            c.child(row("voice-stream-copy-stats", "voice.stream-context-menu.copy-stats", "Copy stats JSON", None)
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    close_context_menu(view, cx);
+                                    view.copy_stream_stats_json(user_id, cx);
+                                })))
+                        })
                 })
+                .child(row(
+                    "voice-show-non-video",
+                    "voice.stream-context-menu.show-non-video",
+                    "Show non-video participants",
+                    Some(view.voice_show_non_video_participants),
+                ).on_click(cx.listener(|view, _, _, cx| {
+                    view.voice_show_non_video_participants = !view.voice_show_non_video_participants;
+                    close_context_menu(view, cx);
+                })))
         }
         VoiceMenuKind::DisableScreenSharePopouts => content
             .flx("voice.pi-p-overlay.context-menu.menu-group")

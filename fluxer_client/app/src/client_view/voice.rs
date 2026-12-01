@@ -71,9 +71,56 @@ impl ClientView {
         }
         self.voice = next;
         self.start_pending_dm_video();
+        self.start_pending_watch_stream();
         for sound in sounds {
             self.notifier.play_voice(sound, now);
         }
+    }
+
+    /// Completes a deferred sidebar double-click / hover-card watch once the voice channel connects
+    /// and publishes the streamer's video track (`useStreamWatchDoubleClick.ts`).
+    fn start_pending_watch_stream(&mut self) {
+        let Some((channel_id, user_id)) = self.pending_watch_stream else { return };
+        if self.voice.channel_id.is_some() && self.voice.channel_id != Some(channel_id) {
+            self.pending_watch_stream = None;
+            return;
+        }
+        if self.voice.channel_id != Some(channel_id) {
+            return;
+        }
+        let track = self
+            .voice
+            .published_tracks
+            .iter()
+            .find(|t| {
+                t.source == crate::backend::voice::VoiceTrackSource::ScreenShare
+                    && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+            })
+            .or_else(|| {
+                self.voice.published_tracks.iter().find(|t| {
+                    t.source == crate::backend::voice::VoiceTrackSource::Camera
+                        && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+                })
+            })
+            .cloned();
+        let Some(track) = track else { return };
+        self.pending_watch_stream = None;
+        self.voice_focus_local_screen = false;
+        self.voice_stream_grid = false;
+        self.voice_stage_open = true;
+        match self.backend.watch_video_track(track.clone()) {
+            Ok(_) => {
+                self.voice_watch_error = None;
+                self.error = None;
+            }
+            Err(err) => {
+                let msg = l10n::tr(err);
+                self.voice_watch_error = Some((track.track_sid, msg.clone()));
+                self.error = Some(msg.into());
+            }
+        }
+        self.voice = self.backend.voice_snapshot();
+        self.sync_watched_video_frame();
     }
 
     pub(crate) fn join_voice_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
@@ -587,16 +634,133 @@ impl ClientView {
         if self.voice.watched_video_track.as_ref() == Some(&key) {
             self.backend.stop_watching_video();
             self.watched_video_track_sid = None;
+            self.voice_watch_error = None;
             self.error = None;
         } else {
             self.voice_focus_local_screen = false;
+            let track_sid = key.track_sid.clone();
             match self.backend.watch_video_track(key) {
-                Ok(_) => self.error = None,
-                Err(err) => self.error = Some(l10n::tr(err).into()),
+                Ok(_) => {
+                    self.voice_watch_error = None;
+                    self.error = None;
+                }
+                Err(err) => {
+                    let msg = l10n::tr(err);
+                    self.voice_watch_error = Some((track_sid, msg.clone()));
+                    self.error = Some(msg.into());
+                }
             }
         }
         self.set_voice(self.backend.voice_snapshot());
         self.sync_watched_video_frame();
+        cx.notify();
+    }
+
+    /// Sidebar LIVE row double-click or hover-card Watch (`useStreamWatchDoubleClick.ts`):
+    /// closes popouts, navigates to the voice channel, joins if needed, watches and focuses the stream.
+    pub(crate) fn watch_and_focus_member_stream(
+        &mut self,
+        channel_id: Snowflake,
+        user_id: Snowflake,
+        cx: &mut Context<Self>,
+    ) {
+        self.voice_context_menu = None;
+        self.voice_popout = None;
+        self.close_stream_hover(cx);
+        if self.selected_channel != Some(channel_id) {
+            self.select_channel(channel_id, cx);
+        }
+        self.voice_stage_open = true;
+        let in_channel = self.voice.channel_id == Some(channel_id)
+            && matches!(
+                self.voice.state,
+                crate::backend::voice::VoiceConnectionState::Connected
+                    | crate::backend::voice::VoiceConnectionState::Connecting
+                    | crate::backend::voice::VoiceConnectionState::Reconnecting
+            );
+        if !in_channel {
+            self.pending_watch_stream = Some((channel_id, user_id));
+            self.join_voice_channel(channel_id, cx);
+            return;
+        }
+        let track = self
+            .voice
+            .published_tracks
+            .iter()
+            .find(|t| {
+                t.source == crate::backend::voice::VoiceTrackSource::ScreenShare
+                    && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+            })
+            .or_else(|| {
+                self.voice.published_tracks.iter().find(|t| {
+                    t.source == crate::backend::voice::VoiceTrackSource::Camera
+                        && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+                })
+            })
+            .cloned();
+        let Some(track) = track else {
+            self.pending_watch_stream = Some((channel_id, user_id));
+            cx.notify();
+            return;
+        };
+        self.pending_watch_stream = None;
+        self.voice_focus_local_screen = false;
+        self.voice_stream_grid = false;
+        if self.voice.watched_video_track.as_ref() != Some(&track) {
+            self.toggle_watch_video_track(track, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// Copies stream stats JSON to clipboard (`VoiceParticipantStreamMenuBuilder.tsx` "Copy stats JSON").
+    pub(crate) fn copy_stream_stats_json(&mut self, user_id: Snowflake, cx: &mut Context<Self>) {
+        let track = self.voice.published_tracks.iter().find(|t| {
+            matches!(
+                t.source,
+                crate::backend::voice::VoiceTrackSource::ScreenShare
+                    | crate::backend::voice::VoiceTrackSource::Camera
+            ) && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+        });
+        let (width, height) = self
+            .watched_video_frame
+            .as_ref()
+            .filter(|_| self.watched_video_owner == Some(user_id))
+            .map(|(w, h, _)| (*w, *h))
+            .unwrap_or((0, 0));
+        let fps = if self.watched_video_owner == Some(user_id) {
+            self.watched_video_fps
+        } else {
+            0
+        };
+        let payload = serde_json::json!({
+            "user_id": user_id.0.to_string(),
+            "track_sid": track.map(|t| t.track_sid.as_str()).unwrap_or(""),
+            "source": track.map(|t| format!("{:?}", t.source)).unwrap_or_else(|| "Local".to_owned()),
+            "width": width,
+            "height": height,
+            "fps": fps,
+            "volume": self.voice.user_volumes.get(&user_id).copied().unwrap_or(100),
+            "muted": self.voice.playback_muted_users.contains(&user_id),
+        });
+        if let Ok(text) = serde_json::to_string_pretty(&payload) {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        }
+    }
+
+    /// Toggles local video disable for a remote participant ("Disable video locally").
+    pub(crate) fn toggle_local_video_disable(&mut self, user_id: Snowflake, cx: &mut Context<Self>) {
+        if !self.voice_locally_disabled_videos.remove(&user_id) {
+            self.voice_locally_disabled_videos.insert(user_id);
+            if let Some(watched) = self.voice.watched_video_track.clone()
+                && crate::backend::voice::parse_participant_user_id(&watched.participant_identity) == Some(user_id)
+            {
+                self.backend.stop_watching_video();
+                self.watched_video_track_sid = None;
+                self.set_voice(self.backend.voice_snapshot());
+                self.sync_watched_video_frame();
+            }
+        }
         cx.notify();
     }
 

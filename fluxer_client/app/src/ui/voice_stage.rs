@@ -268,6 +268,7 @@ fn render_audio_avatar_slot(
 /// (`VoiceParticipantTile.tsx` own screen-share track, `useVoiceCallTracksAndLayout.ts`).
 fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let (tile_w, tile_h) = if compact { (168., 112.) } else { (224., 164.) };
+    let show_preview = view.voice_show_my_screen_share;
     div()
         .id("voice-stage-local-screen")
         .debug_selector(|| "voice-stage-local-screen".to_owned())
@@ -279,6 +280,7 @@ fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx:
         .overflow_hidden()
         .bg(theme.background_secondary)
         .cursor_pointer()
+        .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::LocalScreenTile, cx))
         .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
             this.focus_stage_tile(StageTile::Local, window, cx);
             if ev.click_count() < 2 {
@@ -286,12 +288,34 @@ fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx:
             }
         }))
         .flx("voice.voice-stage.local-screen-preview")
-        .children(view.local_screen_preview.as_ref().map(|(_, frame)| {
-            div()
-                .size_full()
-                .flx("voice.voice-stage.local-screen-preview.frame")
-                .child(img(ImageSource::Render(frame.clone())).object_fit(ObjectFit::Contain).size_full())
-        }))
+        .when(show_preview, |d| {
+            d.children(view.local_screen_preview.as_ref().map(|(_, frame)| {
+                div()
+                    .size_full()
+                    .flx("voice.voice-stage.local-screen-preview.frame")
+                    .child(img(ImageSource::Render(frame.clone())).object_fit(ObjectFit::Contain).size_full())
+            }))
+        })
+        .when(!show_preview, |d| {
+            d.flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .flx("voice.voice-stage.local-screen-hidden")
+                .child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr("Screen share hidden")))
+                .child(
+                    Button::new("show-local-screen-btn")
+                        .ghost()
+                        .xsmall()
+                        .label(l10n::tr("Show"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.voice_show_my_screen_share = true;
+                            cx.notify();
+                        })),
+                )
+        })
         .child(
             div()
                 .absolute()
@@ -344,12 +368,16 @@ fn render_participant_tile(
 
     let stream_in_tile = grid_frame.is_some();
     let stream_ended = !participant.streaming && view.stream_ended.is_some_and(|(owner, _)| owner == uid);
-    let local_cam_frame = if participant.is_self && view.voice.self_video {
+    let own_camera_hidden = participant.is_self && view.voice.self_video && view.voice_hide_my_camera;
+    let remote_video_disabled = !participant.is_self && view.voice_locally_disabled_videos.contains(&uid);
+    let local_cam_frame = if own_camera_hidden || remote_video_disabled {
+        None
+    } else if participant.is_self && view.voice.self_video {
         view.local_camera_preview.as_ref().map(|(_, frame)| frame.clone())
     } else {
         None
     }
-    .or(grid_frame);
+    .or_else(|| (!remote_video_disabled).then_some(grid_frame).flatten());
 
     let mut tile = div()
         .id(("voice-stage-tile", uid.0))
@@ -392,6 +420,48 @@ fn render_participant_tile(
                             .object_fit(if stream_in_tile { ObjectFit::Contain } else { ObjectFit::Cover })
                             .size_full(),
                     ),
+            )
+        })
+        .when(own_camera_hidden, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(theme.background_secondary)
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_1()
+                    .flx("voice.voice-participant-tile.camera-hidden")
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr("Camera hidden")))
+                    .child(
+                        Button::new("voice-show-camera-btn")
+                            .ghost()
+                            .xsmall()
+                            .label(l10n::tr("Show camera"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.voice_hide_my_camera = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
+        })
+        .when(remote_video_disabled, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_2()
+                    .left_2()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(4.))
+                    .bg(theme.background)
+                    .text_color(theme.muted_foreground)
+                    .text_size(px(10.))
+                    .flx("voice.voice-participant-tile.video-disabled")
+                    .child(l10n::tr("Video disabled")),
             )
         })
         .when(stream_ended, |d| {
@@ -1012,10 +1082,20 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         (watch.track_sid == sid).then(|| view.watched_video_frame.as_ref().map(|(_, _, img)| img.clone())).flatten()
     };
     if has_renderable_media {
+        let main_owner = main_track
+            .as_ref()
+            .and_then(|t| parse_participant_user_id(&t.participant_identity));
         if view.voice.self_stream && !local_focus {
             tiles_grid = tiles_grid.child(render_local_screen_tile(view, compact_tiles, theme, cx));
         }
         for p in &participants {
+            // Focus layout carousel excludes the participant currently pinned in the main viewer.
+            if main_owner == Some(p.user_id) {
+                continue;
+            }
+            if !view.voice_show_non_video_participants && !p.streaming && p.watch_track.is_none() && !(p.is_self && view.voice.self_video) {
+                continue;
+            }
             tiles_grid = tiles_grid.child(render_participant_tile(
                 view,
                 p,
@@ -1082,6 +1162,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
             });
         let frame = if pause_own_preview { None } else { view.watched_video_frame.clone() };
         stage_body = stage_body.child(video_viewer::render_stage(
+            view,
             track,
             label,
             frame,

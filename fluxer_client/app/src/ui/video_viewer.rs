@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fluxer_client_core::voice::DecodedVideoFrame;
-use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
     AnyView, App, Bounds, ClickEvent, Context, Entity, FontWeight, Pixels, ImageSource, MouseButton, ObjectFit, Render, RenderImage,
@@ -21,6 +21,7 @@ use crate::backend::voice::{
     ChannelVoiceMember, TrackSubscriptionKey, VoiceTrackSource, parse_participant_user_id,
 };
 use crate::client_view::ClientView;
+use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 
@@ -52,6 +53,7 @@ pub(crate) fn decoded_frame_to_render_image(frame: &DecodedVideoFrame) -> Option
 pub(crate) struct StreamPreviewTarget {
     guild: Option<fluxer_client_core::state::Snowflake>,
     channel: fluxer_client_core::state::Snowflake,
+    user_id: fluxer_client_core::state::Snowflake,
     connection: String,
     track: Option<TrackSubscriptionKey>,
     watching: bool,
@@ -97,6 +99,7 @@ pub(crate) fn stream_preview_target(view: &ClientView, member: &ChannelVoiceMemb
     Some(StreamPreviewTarget {
         guild: member.guild_id,
         channel: member.channel_id,
+        user_id: member.user_id,
         connection,
         track,
         watching,
@@ -115,7 +118,7 @@ pub(crate) fn new_stream_preview_card(
     close_on_watch: bool,
     app: &mut App,
 ) -> Entity<StreamPreviewCard> {
-    let StreamPreviewTarget { guild, channel, connection, track, watching, own, backend } = target;
+    let StreamPreviewTarget { guild, channel, user_id, connection, track, watching, own, backend } = target;
     // A preview younger than 60 s is reused instead of another REST fetch and JPEG decode.
     let cached = super::stream_preview_cache::cached_preview(&connection);
     let result = cached.is_none().then(|| backend.fetch_stream_preview(guild, channel, connection.clone()));
@@ -143,6 +146,8 @@ pub(crate) fn new_stream_preview_card(
         StreamPreviewCard {
             theme,
             view,
+            channel,
+            user_id,
             track,
             watching,
             own,
@@ -189,6 +194,8 @@ pub(crate) fn watch_disabled(own: bool, watching: bool, has_track: bool) -> bool
 pub(crate) struct StreamPreviewCard {
     theme: Theme,
     view: gpui_kit::WeakEntity<ClientView>,
+    channel: fluxer_client_core::state::Snowflake,
+    user_id: fluxer_client_core::state::Snowflake,
     track: Option<TrackSubscriptionKey>,
     watching: bool,
     own: bool,
@@ -202,6 +209,8 @@ pub(crate) struct StreamPreviewCard {
 impl Render for StreamPreviewCard {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let view = self.view.clone();
+        let channel = self.channel;
+        let user_id = self.user_id;
         let track = self.track.clone();
         let close_on_watch = self.close_on_watch;
         let bounds = self.bounds.clone();
@@ -254,24 +263,38 @@ impl Render for StreamPreviewCard {
                         .small()
                         .primary()
                         .label(l10n::tr(watch_label(self.own, self.watching)))
-                        .disabled(watch_disabled(self.own, self.watching, track.is_some()))
+                        .disabled(watch_disabled(self.own, self.watching, true))
                         .on_click(move |_, _, cx| {
-                            if let Some(track) = track.clone() {
-                                let _ = view.update(cx, |view, cx| {
-                                    if close_on_watch {
-                                        view.close_stream_hover(cx);
-                                    }
-                                    view.toggle_watch_video_track(track, cx)
-                                });
-                            }
+                            let _ = view.update(cx, |view, cx| {
+                                if close_on_watch {
+                                    view.close_stream_hover(cx);
+                                }
+                                if let Some(track) = track.clone() {
+                                    view.focus_stream_tile(track, cx);
+                                } else {
+                                    view.watch_and_focus_member_stream(channel, user_id, cx);
+                                }
+                            });
                         }),
                 ),
             )
     }
 }
 
+/// Formats the quality pill label (`StreamInfoPill.tsx`), e.g. `"1080p 60 FPS"`.
+pub(crate) fn format_quality_pill(dims: Option<(u32, u32)>, fps: Option<u32>) -> Option<String> {
+    match (dims, fps.filter(|&f| f > 0)) {
+        (Some((_, h)), Some(f)) => Some(format!("{h}p {f} FPS")),
+        (Some((_, h)), None) => Some(format!("{h}p")),
+        (None, Some(f)) => Some(format!("{f} FPS")),
+        (None, None) => None,
+    }
+}
+
 /// Expanded video viewer embedded inside `ui::voice_stage`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_stage(
+    view: &ClientView,
     track: &TrackSubscriptionKey,
     participant_label: SharedString,
     frame_image: Option<(u32, u32, Arc<RenderImage>)>,
@@ -280,7 +303,30 @@ pub(crate) fn render_stage(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
-    render_inner(track, participant_label, frame_image, fps, true, popouts_enabled, theme, cx)
+    let owner_uid = parse_participant_user_id(&track.participant_identity);
+    let stream_muted = owner_uid.is_some_and(|u| view.voice.playback_muted_users.contains(&u));
+    let stream_volume = owner_uid
+        .and_then(|u| view.voice.user_volumes.get(&u).copied())
+        .unwrap_or(100);
+    let watch_error = view
+        .voice_watch_error
+        .as_ref()
+        .filter(|(sid, _)| sid == &track.track_sid)
+        .map(|(_, msg)| msg.clone());
+    render_inner(
+        track,
+        owner_uid,
+        participant_label,
+        frame_image,
+        fps,
+        stream_muted,
+        stream_volume,
+        watch_error,
+        true,
+        popouts_enabled,
+        theme,
+        cx,
+    )
 }
 
 /// Focused view of the user's own screen share inside `ui::voice_stage`; click returns to the grid.
@@ -393,11 +439,16 @@ fn screen_share_context_menu(source: VoiceTrackSource, expanded: bool, popouts_e
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_inner(
     track: &TrackSubscriptionKey,
+    owner_uid: Option<fluxer_client_core::state::Snowflake>,
     participant_label: SharedString,
     frame_image: Option<(u32, u32, Arc<RenderImage>)>,
     fps: Option<u32>,
+    stream_muted: bool,
+    stream_volume: u16,
+    watch_error: Option<String>,
     expanded: bool,
     popouts_enabled: bool,
     theme: &Theme,
@@ -405,9 +456,12 @@ fn render_inner(
 ) -> impl IntoElement {
     let dims = frame_image.as_ref().map(|(w, h, _)| (*w, *h));
     let header_text = format_stage_header(track, participant_label.as_ref(), dims, fps);
+    let quality_pill = format_quality_pill(dims, fps);
     let track_for_stop = track.clone();
 
-    let screen_share_menu = screen_share_context_menu(track.source, expanded, popouts_enabled);
+    let screen_share_menu = owner_uid
+        .map(VoiceMenuKind::ParticipantTile)
+        .or_else(|| screen_share_context_menu(track.source, expanded, popouts_enabled));
 
     div()
         .id("video-viewer")
@@ -448,6 +502,56 @@ fn render_inner(
                         .text_color(theme.foreground)
                         .child(header_text),
                 )
+                .when_some(quality_pill, |row, pill| {
+                    row.child(
+                        div()
+                            .px(px(6.))
+                            .py(px(2.))
+                            .rounded(px(4.))
+                            .bg(theme.background)
+                            .border_1()
+                            .border_color(theme.border)
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .flx_text("voice.stream-info-pill.pill", pill.clone())
+                            .child(pill),
+                    )
+                })
+                .when_some(owner_uid, |row, uid| {
+                    let vol_label = if stream_muted || stream_volume == 0 {
+                        l10n::tr("Muted")
+                    } else {
+                        format!("{stream_volume}%")
+                    };
+                    row.child(
+                        div()
+                            .id("video-viewer-audio-mute")
+                            .debug_selector(|| "video-viewer-audio-mute".to_owned())
+                            .px(px(6.))
+                            .py(px(2.))
+                            .rounded(px(4.))
+                            .bg(theme.background)
+                            .border_1()
+                            .border_color(theme.border)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .text_color(if stream_muted { theme.danger } else { theme.foreground })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_user_playback_mute(uid, cx);
+                            }))
+                            .flx_text("voice.focused-stream-volume-control.audio-toggle", vol_label.clone())
+                            .child(
+                                Icon::new(if stream_muted { AppIcon::SpeakerSlash } else { AppIcon::SpeakerHigh })
+                                    .with_size(px(12.)),
+                            )
+                            .child(vol_label),
+                    )
+                })
                 .child(
                     div()
                         .debug_selector(|| "video-viewer-stop-btn".to_owned())
@@ -484,13 +588,29 @@ fn render_inner(
                 .flex()
                 .items_center()
                 .justify_center()
-                .map(|d| match frame_image {
-                    Some((_, _, img_arc)) => d.child(
+                .map(|d| match (frame_image, watch_error) {
+                    (Some((_, _, img_arc)), _) => d.child(
                         img(ImageSource::Render(img_arc))
                             .object_fit(ObjectFit::Contain)
                             .size_full(),
                     ),
-                    None => d.child(
+                    (None, Some(err)) => d.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_1()
+                            .flx("voice.video-viewer.watching-failed")
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.danger)
+                                    .child(l10n::tr("Watching failed :(")),
+                            )
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(err)),
+                    ),
+                    (None, None) => d.child(
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)

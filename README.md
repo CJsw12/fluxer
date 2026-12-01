@@ -99,6 +99,12 @@ cargo build --release --manifest-path fluxer_desktop_rs/Cargo.toml --target-dir 
 
 빌드 결과물은 `target/release/fluxer.exe`입니다. 기존 배포본은 [GitHub Actions](https://github.com/CJsw12/fluxer/actions)에서 확인할 수 있으며, 각 아티팩트가 현재 작업 내용과 일치하는지는 해당 실행의 커밋을 확인해야 합니다.
 
+## 배포(GitHub 릴리스 자동 업데이트)
+
+1. `fluxer_client/app/Cargo.toml`의 `version`을 올리고 커밋·push합니다(앱은 이 버전보다 큰 피드 버전일 때만 업데이트합니다).
+2. 서명 키(저장소 밖 PEM 절대 경로)를 `$env:FLUXER_UPDATE_SIGNING_KEY`로 지정하고 `scripts/publish_github_release.ps1 -Version <버전> -Notes "<변경점>"`을 실행합니다(`-DryRun`은 명령만 출력).
+3. 앱은 기본으로 `https://github.com/CJsw12/fluxer/releases/latest/download/latest.json`을 확인하며, 설정 `update_feed_url`·`FLUXER_UPDATE_FEED_URL`이 우선합니다.
+
 ## 라이선스
 
 원본 프로젝트는 [Fluxer](https://github.com/fluxerapp/fluxer)입니다. 저장소의 라이선스는 [AGPL-3.0-or-later](LICENSE)를 참조하세요. 별도 라이선스가 적용되는 서드파티 구성 요소는 해당 구성 요소의 고지를 따릅니다.

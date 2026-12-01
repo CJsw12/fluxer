@@ -12,7 +12,8 @@ use sha2::{Digest, Sha256};
 use crate::update_manifest::SignedManifest;
 
 pub(crate) const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub(crate) const DEFAULT_RELEASES_API_URL: &str = "https://api.github.com/repos/CJsw12/fluxer/releases/latest";
+/// Static signed feed published as GitHub release assets (`latest.json` + zip).
+pub(crate) const DEFAULT_FEED_URL: &str = "https://github.com/CJsw12/fluxer/releases/latest/download/latest.json";
 
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const MAX_ASSET_BYTES: usize = 128 * 1024 * 1024;
@@ -414,14 +415,14 @@ pub(crate) fn updates_dir() -> std::path::PathBuf {
 }
 
 /// Feed URL: `FLUXER_UPDATE_FEED_URL`, then the `update_feed_url` preference,
-/// then the GitHub releases API (the previous fixed behavior).
+/// then the GitHub release feed.
 pub(crate) fn resolve_feed_url(pref: Option<&str>) -> String {
     std::env::var("FLUXER_UPDATE_FEED_URL")
         .ok()
         .or_else(|| pref.map(str::to_owned))
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| DEFAULT_RELEASES_API_URL.to_owned())
+        .unwrap_or_else(|| DEFAULT_FEED_URL.to_owned())
 }
 
 /// Plain-HTTP downloads are only allowed when the configured feed itself is a loopback URL.
@@ -521,9 +522,21 @@ async fn check_for_updates_with_key(
         Err(err) => return UpdateStatus::Error(format!("Could not build HTTP client: {err}")),
     };
 
-    let mut response = match client.get(url.clone()).send().await {
-        Ok(resp) => resp,
-        Err(err) => return UpdateStatus::Error(format!("Update check failed: {err}")),
+    // `releases/latest/download/<asset>` answers with 302s to other GitHub hosts, so a
+    // feed on a GitHub host follows redirects that stay on GitHub hosts; any other feed
+    // (including loopback) rejects redirects.
+    let follow_redirects = url.scheme() == "https"
+        && url.host_str().is_some_and(|h| ALLOWED_ASSET_HOSTS.iter().any(|a| h.eq_ignore_ascii_case(a)));
+    let mut response = if follow_redirects {
+        match get_with_validated_redirects(&client, url.as_str(), false, None).await {
+            Ok(resp) => resp,
+            Err(err) => return UpdateStatus::Error(format!("Update check failed: {err}")),
+        }
+    } else {
+        match client.get(url.clone()).send().await {
+            Ok(resp) => resp,
+            Err(err) => return UpdateStatus::Error(format!("Update check failed: {err}")),
+        }
     };
 
     if !response.status().is_success() {
@@ -1428,6 +1441,24 @@ mod tests {
         let mut json = serde_json::to_value(manifest).unwrap();
         json["url"] = serde_json::json!(url);
         json.to_string()
+    }
+
+    #[test]
+    fn default_github_feed_resolves_relative_zip_to_a_github_release_asset() {
+        if std::env::var_os("FLUXER_UPDATE_FEED_URL").is_none() {
+            assert_eq!(resolve_feed_url(None), DEFAULT_FEED_URL);
+        }
+        let feed = validate_api_url(DEFAULT_FEED_URL).unwrap();
+        let zip = feed.join("fluxer_client-0.2.0.zip").unwrap();
+        assert!(validate_feed_asset_url(zip.as_str(), &feed).is_ok());
+        for hop in [
+            "https://github.com/CJsw12/fluxer/releases/download/fluxer-client-v0.2.0/latest.json",
+            "https://objects.githubusercontent.com/github-production-release-asset/1",
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1",
+        ] {
+            assert!(validate_asset_url_with_policy(hop, false, None).is_ok(), "{hop}");
+        }
+        assert!(validate_asset_url_with_policy("https://evil.example.com/latest.json", false, None).is_err());
     }
 
     #[tokio::test]

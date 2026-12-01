@@ -7,12 +7,11 @@ use serde::{Deserialize, Serialize};
 const PRODUCT: &str = "fluxer-client";
 const PLATFORM: &str = std::env::consts::OS;
 
-// Generate outside the repo: openssl genpkey -algorithm ED25519 -out <key.pem>.
-// Export with openssl pkey -in <key.pem> -pubout -outform DER. Encode the last
-// 32 bytes of that SPKI DER in base64 and pass it at build time through the
-// FLUXER_UPDATE_PUBLIC_KEY environment variable (scripts/package_fluxer_client.ps1
-// forwards it to cargo). Unset or blank means updates cannot be verified.
-const UPDATE_PUBLIC_KEY: Option<&str> = option_env!("FLUXER_UPDATE_PUBLIC_KEY");
+// Operational public key (base64 of the last 32 bytes of the SPKI DER). The matching
+// private key stays outside the repo; scripts/sign_fluxer_update.cjs checks it against
+// this constant. Setting FLUXER_UPDATE_PUBLIC_KEY at build time overrides it (test keys).
+const UPDATE_PUBLIC_KEY: Option<&str> = Some("xDUoY//mIobJpVRpuxF3mzx/VoEeEmkIVQsI8ZqDDWQ=");
+const BUILD_UPDATE_PUBLIC_KEY: Option<&str> = option_env!("FLUXER_UPDATE_PUBLIC_KEY");
 
 fn configured_key(raw: Option<&str>) -> Option<&str> {
     raw.map(str::trim).filter(|key| !key.is_empty())
@@ -36,7 +35,9 @@ impl SignedManifest {
     }
 
     pub(crate) fn verify(&self) -> Result<()> {
-        self.verify_with_embedded_key(UPDATE_PUBLIC_KEY)
+        self.verify_with_embedded_key(
+            configured_key(BUILD_UPDATE_PUBLIC_KEY).or(configured_key(UPDATE_PUBLIC_KEY)),
+        )
     }
 
     fn verify_with_embedded_key(&self, raw: Option<&str>) -> Result<()> {
@@ -149,4 +150,11 @@ fn embedded_public_key_unset_blank_and_configured_paths() {
     let other = STANDARD.encode(test_key().public_key().as_ref());
     assert!(manifest.verify_with_embedded_key(Some(&other)).is_err());
     assert_eq!(configured_key(Some(" abc ")), Some("abc"));
+}
+
+#[cfg(test)]
+#[test]
+fn operational_public_key_is_a_32_byte_ed25519_key() {
+    let key = STANDARD.decode(configured_key(UPDATE_PUBLIC_KEY).unwrap()).unwrap();
+    assert_eq!(key.len(), 32);
 }

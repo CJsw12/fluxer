@@ -32,6 +32,8 @@ param(
     [switch]$Fast,
     # Also stage the distribution ZIP. Release builds publish a signed latest.json.
     [switch]$Zip,
+    # Also stage a per-user Windows installer bundle (PowerShell install/uninstall scripts + payload).
+    [switch]$Installer,
     # HTTPS folder that will serve the zip and latest.json (stored in latest.json `url`).
     [string]$FeedBaseUrl = '',
     [string]$Notes = '',
@@ -118,10 +120,14 @@ Fluxer (Rust client) $version
 This folder contains a portable Windows build of the Fluxer desktop client.
 
 Run:              fluxer_client.exe
+Install location: %LOCALAPPDATA%\Programs\Fluxer Client (per-user; writable for auto-updates)
 Logs:             %LOCALAPPDATA%\FluxerClient\logs\client.log
 Start menu:       %APPDATA%\Microsoft\Windows\Start Menu\Programs\Fluxer Client.lnk
 AppUserModelID:   Fluxer.Client.Rust
 
+Install (optional): run Install-Fluxer.cmd or scripts\install_fluxer_client.ps1 to install
+into %LOCALAPPDATA%\Programs\Fluxer Client, create the Start menu shortcut, and register
+Add/Remove Programs (HKCU Uninstall). Portable mode also works directly from this folder.
 The client creates the Start menu shortcut on first start if it is missing.
 Run fluxer_client.exe from this folder; moving the exe later leaves the shortcut
 pointing at the old location.
@@ -129,7 +135,9 @@ pointing at the old location.
 Updates: the client checks for new versions and shows an update icon in the
 channel header; click it to download and install (the app restarts).
 
-Uninstall: close the client, delete this folder and the Start menu shortcut.
+Uninstall: use Windows "Installed apps" / "Add or remove programs" (if installed) or
+run uninstall_fluxer_client.ps1. For portable mode, close the client and delete this folder
+and the Start menu shortcut.
 Saved logins stay in %APPDATA%\fluxer_client; delete that folder to remove them.
 
 Licensed under AGPL-3.0-or-later. Source: https://github.com/fluxerapp/fluxer
@@ -264,4 +272,48 @@ if ($Zip) {
     [System.IO.File]::WriteAllText($feedPath, ($feed | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
     Write-Host ""
     Write-Host "Feed:     $feedPath"
+}
+
+if ($Installer) {
+    $cargoToml = Join-Path $clientDir 'app\Cargo.toml'
+    $versionLine = Select-String -LiteralPath $cargoToml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+    $installerVersion = if ($versionLine) { $versionLine.Matches[0].Groups[1].Value } else { $version }
+
+    $installerDir = Join-Path $distBase 'installer'
+    if (Test-Path -LiteralPath $installerDir) {
+        Remove-Item -LiteralPath $installerDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $installerDir | Out-Null
+
+    foreach ($f in @($distExe, $readmePath)) {
+        Copy-Item -LiteralPath $f -Destination (Join-Path $installerDir (Split-Path -Leaf $f)) -Force
+    }
+    $distWorker = Join-Path $distDir 'fluxer_voice_worker.exe'
+    if (Test-Path -LiteralPath $distWorker -PathType Leaf) {
+        Copy-Item -LiteralPath $distWorker -Destination (Join-Path $installerDir 'fluxer_voice_worker.exe') -Force
+    }
+    foreach ($scriptName in @('install_fluxer_client.ps1', 'uninstall_fluxer_client.ps1')) {
+        $scriptPath = Join-Path $PSScriptRoot $scriptName
+        if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+            throw "missing installer script: $scriptPath"
+        }
+        Copy-Item -LiteralPath $scriptPath -Destination (Join-Path $installerDir $scriptName) -Force
+    }
+
+    $cmdLauncher = "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0install_fluxer_client.ps1`"`r`nif errorlevel 1 pause`r`n"
+    [System.IO.File]::WriteAllText((Join-Path $installerDir 'Install-Fluxer.cmd'), $cmdLauncher, [System.Text.Encoding]::ASCII)
+
+    $releaseDir = Join-Path $distBase 'release'
+    New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+    $installerZipName = if ($Fast) { "fluxer_client-$installerVersion-installer-fast.zip" } else { "fluxer_client-$installerVersion-installer.zip" }
+    $installerZipPath = Join-Path $releaseDir $installerZipName
+    if (Test-Path -LiteralPath $installerZipPath) {
+        Remove-Item -LiteralPath $installerZipPath -Force
+    }
+    Compress-Archive -Path (Join-Path $installerDir '*') -DestinationPath $installerZipPath -CompressionLevel Optimal
+    $instHash = (Get-FileHash -LiteralPath $installerZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Host ""
+    Write-Host "Installer folder: $installerDir"
+    Write-Host "Installer ZIP:    $installerZipPath"
+    Write-Host "Installer SHA256: $instHash"
 }

@@ -1072,13 +1072,17 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         .items_center()
         .justify_center();
 
-    // A watched stream the user sent back to the grid plays inside its own tile.
+    // A watched stream in the grid (or any additionally watched stream / auto-played remote camera)
+    // plays inside its own tile.
     let grid_frame_for = |p: &StageParticipant| -> Option<Arc<RenderImage>> {
+        let watch = p.watch_track.as_ref()?;
+        if let Some((_, _, img)) = view.extra_video_frames.get(&watch.track_sid) {
+            return Some(img.clone());
+        }
         if !view.voice_stream_grid || local_focus {
             return None;
         }
         let sid = watched_sid?;
-        let watch = p.watch_track.as_ref()?;
         (watch.track_sid == sid).then(|| view.watched_video_frame.as_ref().map(|(_, _, img)| img.clone())).flatten()
     };
     if has_renderable_media {

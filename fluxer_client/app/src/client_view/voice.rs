@@ -72,8 +72,38 @@ impl ClientView {
         self.voice = next;
         self.start_pending_dm_video();
         self.start_pending_watch_stream();
+        self.auto_watch_remote_cameras();
         for sound in sounds {
             self.notifier.play_voice(sound, now);
+        }
+    }
+
+    /// Auto-subscribes to remote camera tracks so they play without clicking Watch (`useVoiceCallTracksAndLayout.ts`).
+    fn auto_watch_remote_cameras(&mut self) {
+        if self.voice.state != crate::backend::voice::VoiceConnectionState::Connected {
+            return;
+        }
+        let me = self.user.as_ref().map(|u| u.id);
+        let cameras: Vec<_> = self
+            .voice
+            .published_tracks
+            .iter()
+            .filter(|t| t.source == crate::backend::voice::VoiceTrackSource::Camera)
+            .filter(|t| {
+                let uid = crate::backend::voice::parse_participant_user_id(&t.participant_identity);
+                uid != me && uid.is_none_or(|u| !self.voice_locally_disabled_videos.contains(&u))
+            })
+            .filter(|t| !self.voice.watched_video_tracks.iter().any(|w| w.track_sid == t.track_sid))
+            .cloned()
+            .collect();
+        let mut added = false;
+        for cam in cameras {
+            if self.backend.add_watched_video_track(cam).is_ok() {
+                added = true;
+            }
+        }
+        if added {
+            self.voice = self.backend.voice_snapshot();
         }
     }
 
@@ -748,18 +778,50 @@ impl ClientView {
         }
     }
 
+    /// Adds another stream to the watched set without stopping the current stream ("Keep watching & add").
+    pub(crate) fn add_watch_video_track(
+        &mut self,
+        key: crate::backend::voice::TrackSubscriptionKey,
+        cx: &mut Context<Self>,
+    ) {
+        if self.voice.watched_video_track.is_none() {
+            self.toggle_watch_video_track(key, cx);
+            return;
+        }
+        match self.backend.add_watched_video_track(key) {
+            Ok(()) => self.error = None,
+            Err(err) => self.error = Some(l10n::tr(err).into()),
+        }
+        self.set_voice(self.backend.voice_snapshot());
+        self.sync_watched_video_frame();
+        cx.notify();
+    }
+
     /// Toggles local video disable for a remote participant ("Disable video locally").
     pub(crate) fn toggle_local_video_disable(&mut self, user_id: Snowflake, cx: &mut Context<Self>) {
         if !self.voice_locally_disabled_videos.remove(&user_id) {
             self.voice_locally_disabled_videos.insert(user_id);
+            let matching_sids: Vec<String> = self
+                .voice
+                .watched_video_tracks
+                .iter()
+                .filter(|t| crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id))
+                .map(|t| t.track_sid.clone())
+                .collect();
+            for sid in matching_sids {
+                self.backend.remove_watched_video_track(&sid);
+                self.extra_video_frames.remove(&sid);
+            }
             if let Some(watched) = self.voice.watched_video_track.clone()
                 && crate::backend::voice::parse_participant_user_id(&watched.participant_identity) == Some(user_id)
             {
                 self.backend.stop_watching_video();
                 self.watched_video_track_sid = None;
-                self.set_voice(self.backend.voice_snapshot());
-                self.sync_watched_video_frame();
             }
+            self.set_voice(self.backend.voice_snapshot());
+            self.sync_watched_video_frame();
+        } else {
+            self.auto_watch_remote_cameras();
         }
         cx.notify();
     }
@@ -1078,6 +1140,21 @@ impl ClientView {
     }
 
     pub(crate) fn sync_watched_video_frame(&mut self) {
+        // Sync additional watched tracks (multi-stream + auto-played remote cameras).
+        let active_sids: std::collections::BTreeSet<&str> = self
+            .voice
+            .watched_video_tracks
+            .iter()
+            .map(|t| t.track_sid.as_str())
+            .collect();
+        self.extra_video_frames.retain(|sid, _| active_sids.contains(sid.as_str()));
+        for (sid, frame) in self.backend.take_extra_video_frames() {
+            if active_sids.contains(sid.as_str())
+                && let Some(img) = ui::video_viewer::decoded_frame_to_render_image(&frame)
+            {
+                self.extra_video_frames.insert(sid, (frame.width, frame.height, img));
+            }
+        }
         let Some(track) = self.voice.watched_video_track.as_ref() else {
             // The watch ended without the user stopping it while still in the call: the sender stopped.
             if self.watched_video_track_sid.is_some()

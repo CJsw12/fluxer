@@ -180,6 +180,7 @@ pub(super) struct ParsedVoiceStateUpdate {
     pub(super) mute: bool,
     pub(super) deaf: bool,
     pub(super) suppress: bool,
+    pub(super) viewer_stream_keys: Vec<String>,
 }
 
 /// Backend-owned voice state machine and media handle owner.
@@ -207,7 +208,10 @@ pub(crate) struct VoiceManager {
     pub(super) connect_task: Option<JoinHandle<()>>,
     pub(super) media: Option<OwnedVoiceMedia>,
     pub(super) watched_video_track: Option<TrackSubscriptionKey>,
+    pub(super) watched_video_tracks: Vec<TrackSubscriptionKey>,
     pub(super) video_frame_queue: LatestVideoFrameQueue,
+    pub(super) extra_video_frames: std::collections::BTreeMap<String, DecodedVideoFrame>,
+    pub(super) viewer_stream_keys: BTreeMap<Snowflake, Vec<String>>,
     pub(super) local_screen_preview: Option<(u64, DecodedVideoFrame)>,
     pub(super) local_camera_preview: Option<(u64, DecodedVideoFrame)>,
     pub(super) last_screen_preview_upload: Option<std::time::Instant>,
@@ -262,7 +266,10 @@ impl VoiceManager {
             connect_task: None,
             media: None,
             watched_video_track: None,
+            watched_video_tracks: Vec::new(),
             video_frame_queue: LatestVideoFrameQueue::new(),
+            extra_video_frames: std::collections::BTreeMap::new(),
+            viewer_stream_keys: BTreeMap::new(),
             local_screen_preview: None,
             local_camera_preview: None,
             last_screen_preview_upload: None,
@@ -308,6 +315,8 @@ impl VoiceManager {
             subscribed_tracks: self.media.as_ref().map_or_else(Vec::new, OwnedVoiceMedia::subscribed_keys),
             published_tracks: self.media.as_ref().map_or_else(Vec::new, OwnedVoiceMedia::published_keys),
             watched_video_track: self.watched_video_track.clone(),
+            watched_video_tracks: self.watched_video_tracks.clone(),
+            viewer_stream_keys: self.viewer_stream_keys.clone(),
             screen_sources: self.screen_sources.clone(),
             camera_devices: self.camera_devices.clone(),
             screen_source_thumbnails: self.screen_source_thumbnails.clone(),
@@ -317,6 +326,13 @@ impl VoiceManager {
             playback_muted_users: self.playback_muted_users.clone(),
             user_volumes: self.user_volumes.clone(),
             reconnect_attempt: self.reconnect.attempts(),
+        }
+    }
+
+    fn sync_watched_tracks_to_room(&self) {
+        if let Some(media) = &self.media {
+            let sids: Vec<String> = self.watched_video_tracks.iter().map(|t| t.track_sid.clone()).collect();
+            media.room.set_watched_video_tracks(sids);
         }
     }
 
@@ -337,24 +353,72 @@ impl VoiceManager {
         if !published.is_empty() && !published.contains(&key) {
             return Err("video track is not published");
         }
-        let track_sid = key.track_sid.clone();
         self.video_frame_queue.close();
         let queue = LatestVideoFrameQueue::new();
         self.video_frame_queue = queue.clone();
-        self.watched_video_track = Some(key);
-        if let Some(media) = &self.media {
-            media.room.set_watched_video_track(Some(track_sid));
+        self.watched_video_tracks.retain(|t| t.track_sid != key.track_sid);
+        if self.watched_video_tracks.len() >= 6 {
+            self.watched_video_tracks.pop();
         }
+        self.watched_video_tracks.insert(0, key.clone());
+        self.watched_video_track = Some(key);
+        self.sync_watched_tracks_to_room();
         Ok(queue)
+    }
+
+    pub(super) fn add_watched_video_track(&mut self, key: TrackSubscriptionKey) -> Result<(), &'static str> {
+        if self.state != VoiceConnectionState::Connected {
+            return Err("voice session is not connected");
+        }
+        if !matches!(key.source, VoiceTrackSource::ScreenShare | VoiceTrackSource::Camera) {
+            return Err("only video tracks can be watched");
+        }
+        if self.watched_video_tracks.iter().any(|t| t.track_sid == key.track_sid) {
+            return Ok(());
+        }
+        if self.watched_video_tracks.len() >= 6 {
+            return Err("maximum concurrent watched streams reached");
+        }
+        self.watched_video_tracks.push(key);
+        self.sync_watched_tracks_to_room();
+        Ok(())
+    }
+
+    pub(super) fn remove_watched_video_track(&mut self, track_sid: &str) -> bool {
+        let before = self.watched_video_tracks.len();
+        self.watched_video_tracks.retain(|t| t.track_sid != track_sid);
+        self.extra_video_frames.remove(track_sid);
+        let removed_primary = self
+            .watched_video_track
+            .as_ref()
+            .is_some_and(|t| t.track_sid == track_sid);
+        if removed_primary {
+            self.video_frame_queue.close();
+            self.watched_video_track = None;
+        }
+        let changed = self.watched_video_tracks.len() != before || removed_primary;
+        if changed {
+            self.sync_watched_tracks_to_room();
+        }
+        changed
     }
 
     pub(super) fn stop_watching_video(&mut self) -> bool {
         self.video_frame_queue.close();
-        let cleared = self.watched_video_track.take().is_some();
-        if cleared && let Some(media) = &self.media {
-            media.room.set_watched_video_track(None);
+        let cleared = self.watched_video_track.take();
+        let mut changed = cleared.is_some();
+        if let Some(prev) = cleared {
+            self.watched_video_tracks.retain(|t| t.track_sid != prev.track_sid);
+            self.extra_video_frames.remove(&prev.track_sid);
+        } else if !self.watched_video_tracks.is_empty() {
+            self.watched_video_tracks.clear();
+            self.extra_video_frames.clear();
+            changed = true;
         }
-        cleared
+        if changed {
+            self.sync_watched_tracks_to_room();
+        }
+        changed
     }
 
     /// Removes the server-side preview JPEG of this connection's screen share
@@ -639,6 +703,11 @@ impl VoiceManager {
                 update.guild_id = Some(guild_id);
             }
             if let Some(channel_id) = update.channel_id {
+                if update.viewer_stream_keys.is_empty() {
+                    self.viewer_stream_keys.remove(&update.user_id);
+                } else {
+                    self.viewer_stream_keys.insert(update.user_id, update.viewer_stream_keys);
+                }
                 self.channel_members.insert(
                     (update.guild_id, update.user_id),
                     ChannelVoiceMember {
@@ -756,6 +825,11 @@ impl VoiceManager {
         let key = (update.guild_id, update.user_id);
         match update.channel_id {
             Some(channel_id) => {
+                if update.viewer_stream_keys.is_empty() {
+                    self.viewer_stream_keys.remove(&update.user_id);
+                } else {
+                    self.viewer_stream_keys.insert(update.user_id, update.viewer_stream_keys.clone());
+                }
                 self.channel_members.insert(
                     key,
                     ChannelVoiceMember {
@@ -776,6 +850,7 @@ impl VoiceManager {
             }
             None => {
                 self.channel_members.remove(&key);
+                self.viewer_stream_keys.remove(&update.user_id);
             }
         }
 
@@ -1122,14 +1197,21 @@ impl VoiceManager {
                 true
             }
             VoiceRoomEvent::TracksChanged => {
-                if let Some(watched) = &self.watched_video_track {
-                    let published = self
-                        .media
-                        .as_ref()
-                        .map_or_else(Vec::new, OwnedVoiceMedia::published_keys);
-                    if !published.contains(watched) {
-                        self.stop_watching_video();
-                    }
+                let published = self
+                    .media
+                    .as_ref()
+                    .map_or_else(Vec::new, OwnedVoiceMedia::published_keys);
+                if let Some(watched) = &self.watched_video_track
+                    && !published.contains(watched)
+                {
+                    self.stop_watching_video();
+                }
+                let before = self.watched_video_tracks.len();
+                self.watched_video_tracks.retain(|t| published.contains(t));
+                if self.watched_video_tracks.len() != before {
+                    let keep: BTreeSet<&str> = self.watched_video_tracks.iter().map(|t| t.track_sid.as_str()).collect();
+                    self.extra_video_frames.retain(|sid, _| keep.contains(sid.as_str()));
+                    self.sync_watched_tracks_to_room();
                 }
                 true
             }
@@ -1185,7 +1267,7 @@ impl VoiceManager {
                 let Some(media) = &self.media else {
                     return false;
                 };
-                let remote = media.room.take_pending_video_frame();
+                let remotes = media.room.take_pending_video_frames();
                 let mut changed = false;
                 if let Some((request, width, height, rgba)) =
                     media.room.take_pending_local_video_frame()
@@ -1221,19 +1303,27 @@ impl VoiceManager {
                     ));
                     changed = true;
                 }
-                if let Some((track_sid, width, height, rgba)) = remote
-                    && self
-                    .watched_video_track
-                    .as_ref()
-                    .is_some_and(|t| t.track_sid == track_sid)
-                {
-                    changed |= self.video_frame_queue.push(DecodedVideoFrame {
+                for (track_sid, width, height, rgba) in remotes {
+                    let frame = DecodedVideoFrame {
                         width,
                         height,
                         timestamp_us: 0,
                         codec: None,
                         data: rgba,
-                    });
+                    };
+                    if self
+                        .watched_video_track
+                        .as_ref()
+                        .is_some_and(|t| t.track_sid == track_sid)
+                    {
+                        changed |= self.video_frame_queue.push(frame);
+                    } else if self.watched_video_tracks.iter().any(|t| t.track_sid == track_sid) {
+                        if self.extra_video_frames.len() >= 6 && !self.extra_video_frames.contains_key(&track_sid) {
+                            let _ = self.extra_video_frames.pop_first();
+                        }
+                        self.extra_video_frames.insert(track_sid, frame);
+                        changed = true;
+                    }
                 }
                 changed
             }

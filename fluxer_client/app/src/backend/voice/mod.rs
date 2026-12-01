@@ -185,6 +185,10 @@ pub struct VoiceSnapshot {
     pub subscribed_tracks: Vec<TrackSubscriptionKey>,
     pub published_tracks: Vec<TrackSubscriptionKey>,
     pub watched_video_track: Option<TrackSubscriptionKey>,
+    /// All actively watched remote video tracks (multi-stream + auto-played remote cameras, capped at 6).
+    pub watched_video_tracks: Vec<TrackSubscriptionKey>,
+    /// Per-user `viewer_stream_keys` reported by gateway `VOICE_STATE_UPDATE` (spectator list).
+    pub viewer_stream_keys: BTreeMap<Snowflake, Vec<String>>,
     pub screen_sources: Vec<ScreenSourceInfo>,
     pub camera_devices: Vec<CameraDeviceInfo>,
     pub screen_source_thumbnails: BTreeMap<(String, u64), Arc<gpui_kit::RenderImage>>,
@@ -221,6 +225,8 @@ impl Default for VoiceSnapshot {
             subscribed_tracks: Vec::new(),
             published_tracks: Vec::new(),
             watched_video_track: None,
+            watched_video_tracks: Vec::new(),
+            viewer_stream_keys: BTreeMap::new(),
             screen_sources: Vec::new(),
             camera_devices: Vec::new(),
             screen_source_thumbnails: BTreeMap::new(),
@@ -235,6 +241,27 @@ impl Default for VoiceSnapshot {
 }
 
 impl VoiceSnapshot {
+    /// Returns users currently watching `streamer_user_id`'s screen share (`useStreamSpectators.ts`).
+    pub fn stream_spectators(&self, streamer_user_id: Snowflake) -> Vec<Snowflake> {
+        let streamer = self
+            .channel_members
+            .values()
+            .find(|m| m.user_id == streamer_user_id && m.self_stream);
+        let Some(conn_id) = streamer.and_then(|m| m.connection_id.as_deref()) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (&uid, keys) in &self.viewer_stream_keys {
+            if uid == streamer_user_id {
+                continue;
+            }
+            if keys.iter().any(|k| k == conn_id || k.contains(conn_id)) {
+                out.push(uid);
+            }
+        }
+        out
+    }
+
     /// True while the session is rejoining after an unexpected drop
     /// (shown as "Reconnecting…" instead of "Connecting…").
     pub fn is_reconnecting(&self) -> bool {
@@ -414,6 +441,9 @@ pub(crate) trait VoiceRoom: Send + Sync {
     /// Sets one remote participant's playback volume (`0..=200`; native audio engine only).
     fn set_user_volume(&self, _user_id: &str, _volume: u16) {}
     fn set_watched_video_track(&self, _track_sid: Option<String>) {}
+    fn set_watched_video_tracks(&self, track_sids: Vec<String>) {
+        self.set_watched_video_track(track_sids.into_iter().next());
+    }
     fn subscribed_tracks(&self) -> Vec<TrackSubscriptionKey> {
         Vec::new()
     }
@@ -425,6 +455,9 @@ pub(crate) trait VoiceRoom: Send + Sync {
     }
     fn take_pending_video_frame(&self) -> Option<(String, u32, u32, Vec<u8>)> {
         None
+    }
+    fn take_pending_video_frames(&self) -> Vec<(String, u32, u32, Vec<u8>)> {
+        self.take_pending_video_frame().into_iter().collect()
     }
     fn take_pending_local_video_frame(&self) -> Option<(u64, u32, u32, Vec<u8>)> {
         None

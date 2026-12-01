@@ -396,6 +396,8 @@ pub struct ClientView {
     pub(crate) voice_show_non_video_participants: bool,
     /// Last stream watch failure (`(track_sid, message)`) shown as "Watching failed :(".
     pub(crate) voice_watch_error: Option<(String, String)>,
+    /// Latest rendered frames for additional watched video tracks (multi-stream + auto-played cameras).
+    pub(crate) extra_video_frames: std::collections::BTreeMap<String, (u32, u32, Arc<RenderImage>)>,
     /// Floating stream PiP: live geometry while dragging/resizing (`ui::pip_overlay`).
     pub(crate) pip: crate::ui::pip_overlay::PipState,
     pub(crate) voice_show_connection_id: bool,
@@ -730,6 +732,7 @@ impl ClientView {
             voice_locally_disabled_videos: std::collections::BTreeSet::new(),
             voice_show_non_video_participants: true,
             voice_watch_error: None,
+            extra_video_frames: std::collections::BTreeMap::new(),
             pip: crate::ui::pip_overlay::PipState::default(),
             voice_show_connection_id: true,
             voice_screen_share_pip_enabled: true,

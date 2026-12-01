@@ -147,6 +147,25 @@ impl Backend {
         Ok(queue)
     }
 
+    /// Adds an additional remote video track to the watched set (multi-stream or camera auto-play).
+    pub fn add_watched_video_track(&self, key: TrackSubscriptionKey) -> Result<(), &'static str> {
+        lock(&self.voice).add_watched_video_track(key)?;
+        let _ = self.events.send(UiEvent::VoiceChanged);
+        Ok(())
+    }
+
+    /// Removes one remote video track from the watched set.
+    pub fn remove_watched_video_track(&self, track_sid: &str) {
+        if lock(&self.voice).remove_watched_video_track(track_sid) {
+            let _ = self.events.send(UiEvent::VoiceChanged);
+        }
+    }
+
+    /// Drains latest decoded frames for additional watched video tracks (multi-stream / remote cameras).
+    pub fn take_extra_video_frames(&self) -> Vec<(String, DecodedVideoFrame)> {
+        std::mem::take(&mut lock(&self.voice).extra_video_frames).into_iter().collect()
+    }
+
     /// Stops watching the currently watched remote video track and closes its frame queue.
     pub fn stop_watching_video(&self) {
         if lock(&self.voice).stop_watching_video() {

@@ -166,6 +166,9 @@ pub(crate) enum WorkerCommand {
     SetWatchedVideoTrack {
         track_sid: Option<String>,
     },
+    SetWatchedVideoTracks {
+        track_sids: Vec<String>,
+    },
     Close,
 }
 
@@ -264,6 +267,10 @@ impl fmt::Debug for WorkerCommand {
             Self::SetWatchedVideoTrack { track_sid } => f
                 .debug_struct("SetWatchedVideoTrack")
                 .field("track_sid", track_sid)
+                .finish(),
+            Self::SetWatchedVideoTracks { track_sids } => f
+                .debug_struct("SetWatchedVideoTracks")
+                .field("track_sids", track_sids)
                 .finish(),
             Self::Close => f.write_str("Close"),
         }
@@ -577,7 +584,7 @@ type IpcVideoFrame = (String, u32, u32, Vec<u8>);
 
 #[derive(Default)]
 struct PendingVideoFrames {
-    remote: Option<IpcVideoFrame>,
+    remote: std::collections::BTreeMap<String, IpcVideoFrame>,
     local: Option<IpcVideoFrame>,
     local_camera: Option<IpcVideoFrame>,
 }
@@ -732,6 +739,10 @@ impl VoiceRoom for ProcessVoiceRoom {
         self.send_command(WorkerCommand::SetWatchedVideoTrack { track_sid });
     }
 
+    fn set_watched_video_tracks(&self, track_sids: Vec<String>) {
+        self.send_command(WorkerCommand::SetWatchedVideoTracks { track_sids });
+    }
+
     fn subscribed_tracks(&self) -> Vec<TrackSubscriptionKey> {
         ProcessVoiceRoom::subscribed_tracks(self)
     }
@@ -749,7 +760,16 @@ impl VoiceRoom for ProcessVoiceRoom {
         self.pending_video_frame
             .lock()
             .ok()
-            .and_then(|mut guard| guard.remote.take())
+            .and_then(|mut guard| guard.remote.pop_first().map(|(_, v)| v))
+    }
+
+    fn take_pending_video_frames(&self) -> Vec<(String, u32, u32, Vec<u8>)> {
+        self.video_frame_notified.store(false, Ordering::Release);
+        self.pending_video_frame
+            .lock()
+            .ok()
+            .map(|mut guard| std::mem::take(&mut guard.remote).into_values().collect())
+            .unwrap_or_default()
     }
 
     fn take_pending_local_video_frame(&self) -> Option<(u64, u32, u32, Vec<u8>)> {
@@ -989,7 +1009,10 @@ async fn run_event_reader<R>(
                         } else if frame.0.starts_with("local-camera:") {
                             guard.local_camera = Some(frame);
                         } else {
-                            guard.remote = Some(frame);
+                            if guard.remote.len() >= 6 && !guard.remote.contains_key(&frame.0) {
+                                let _ = guard.remote.pop_first();
+                            }
+                            guard.remote.insert(frame.0.clone(), frame);
                         }
                     }
                     if !video_frame_notified.swap(true, Ordering::AcqRel) {

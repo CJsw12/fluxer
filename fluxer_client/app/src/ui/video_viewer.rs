@@ -313,6 +313,15 @@ pub(crate) fn render_stage(
         .as_ref()
         .filter(|(sid, _)| sid == &track.track_sid)
         .map(|(_, msg)| msg.clone());
+    let spectator_names: Vec<String> = owner_uid
+        .map(|uid| {
+            view.voice
+                .stream_spectators(uid)
+                .into_iter()
+                .map(|s| view.voice_member_name(view.voice.guild_id, s).to_string())
+                .collect()
+        })
+        .unwrap_or_default();
     render_inner(
         track,
         owner_uid,
@@ -322,6 +331,7 @@ pub(crate) fn render_stage(
         stream_muted,
         stream_volume,
         watch_error,
+        spectator_names,
         true,
         popouts_enabled,
         theme,
@@ -449,6 +459,7 @@ fn render_inner(
     stream_muted: bool,
     stream_volume: u16,
     watch_error: Option<String>,
+    spectator_names: Vec<String>,
     expanded: bool,
     popouts_enabled: bool,
     theme: &Theme,
@@ -502,6 +513,29 @@ fn render_inner(
                         .text_color(theme.foreground)
                         .child(header_text),
                 )
+                .when(!spectator_names.is_empty(), |row| {
+                    let count = spectator_names.len();
+                    let label = format!("Spectators - {count}");
+                    let tip = spectator_names.join(", ");
+                    row.child(
+                        div()
+                            .id("video-viewer-spectators")
+                            .px(px(6.))
+                            .py(px(2.))
+                            .rounded(px(4.))
+                            .bg(theme.background)
+                            .border_1()
+                            .border_color(theme.border)
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .flx_text("voice.stream-spectators.pill", label.clone())
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                            })
+                            .child(label),
+                    )
+                })
                 .when_some(quality_pill, |row, pill| {
                     row.child(
                         div()

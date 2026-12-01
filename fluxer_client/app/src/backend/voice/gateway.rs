@@ -93,6 +93,17 @@ pub(super) fn parse_voice_state_update(payload: &Value) -> Option<ParsedVoiceSta
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
     let flag = |name: &str| payload.get(name).and_then(Value::as_bool).unwrap_or(false);
+    let viewer_stream_keys = payload
+        .get("viewer_stream_keys")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
     Some(ParsedVoiceStateUpdate {
         user_id,
         guild_id,
@@ -106,6 +117,7 @@ pub(super) fn parse_voice_state_update(payload: &Value) -> Option<ParsedVoiceSta
         mute: flag("mute"),
         deaf: flag("deaf"),
         suppress: flag("suppress"),
+        viewer_stream_keys,
     })
 }
 

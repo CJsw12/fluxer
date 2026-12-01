@@ -143,6 +143,9 @@ enum WorkerCommand {
     SetWatchedVideoTrack {
         track_sid: Option<String>,
     },
+    SetWatchedVideoTracks {
+        track_sids: Vec<String>,
+    },
     Close,
 }
 
@@ -243,6 +246,10 @@ impl fmt::Debug for WorkerCommand {
                 .debug_struct("SetWatchedVideoTrack")
                 .field("track_sid", track_sid)
                 .finish(),
+            Self::SetWatchedVideoTracks { track_sids } => f
+                .debug_struct("SetWatchedVideoTracks")
+                .field("track_sids", track_sids)
+                .finish(),
             Self::Close => f.write_str("Close"),
         }
     }
@@ -322,8 +329,19 @@ fn compute_scaled_dimensions(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> 
     Some((dst_w, dst_h))
 }
 
-fn abort_video_task(active_video_task: &mut Option<(String, tokio::task::JoinHandle<()>)>) {
-    if let Some((_, handle)) = active_video_task.take() {
+const MAX_WATCHED_VIDEO_TRACKS: usize = 6;
+
+fn abort_all_video_tasks(active_video_tasks: &mut std::collections::HashMap<String, tokio::task::JoinHandle<()>>) {
+    for (_, handle) in active_video_tasks.drain() {
+        handle.abort();
+    }
+}
+
+fn abort_video_task_sid(
+    active_video_tasks: &mut std::collections::HashMap<String, tokio::task::JoinHandle<()>>,
+    track_sid: &str,
+) {
+    if let Some(handle) = active_video_tasks.remove(track_sid) {
         handle.abort();
     }
 }
@@ -1004,11 +1022,11 @@ fn apply_playback_mute(room: &Room, playback_muted: bool, muted_users: &HashSet<
     }
 }
 
-fn apply_watched_video_track(room: &Room, watched_sid: Option<&str>) {
+fn apply_watched_video_tracks(room: &Room, watched_sids: &std::collections::BTreeSet<String>) {
     for participant in room.remote_participants().values() {
         for publication in participant.track_publications().values() {
             if matches!(publication.source(), TrackSource::Camera | TrackSource::Screenshare) {
-                publication.set_subscribed(watched_sid == Some(publication.sid().as_str()));
+                publication.set_subscribed(watched_sids.contains(publication.sid().as_str()));
             }
         }
     }
@@ -1228,15 +1246,16 @@ async fn run_worker() -> i32 {
             .await;
         }
     }
-    let mut watched_video_track_sid: Option<String> = None;
-    let (video_frame_tx, mut video_frame_rx) = mpsc::channel::<WorkerEvent>(1);
+    let mut watched_video_track_sids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let (video_frame_tx, mut video_frame_rx) = mpsc::channel::<WorkerEvent>(MAX_WATCHED_VIDEO_TRACKS);
     let (local_preview_tx, mut local_preview_rx) = mpsc::channel(1);
     let (local_camera_preview_tx, mut local_camera_preview_rx) = mpsc::channel::<(u64, u32, u32, Vec<u8>)>(1);
     let (screen_sources_tx, mut screen_sources_rx) = mpsc::channel(1);
     let (camera_devices_tx, mut camera_devices_rx) = mpsc::channel::<WorkerEvent>(1);
     let mut screen_sources_task = None::<tokio::task::JoinHandle<()>>;
     let mut camera_devices_task = None::<tokio::task::JoinHandle<()>>;
-    let mut active_video_task: Option<(String, tokio::task::JoinHandle<()>)> = None;
+    let mut active_video_tasks: std::collections::HashMap<String, tokio::task::JoinHandle<()>> =
+        std::collections::HashMap::new();
     let mut active_screen_share: Option<ActiveScreenShare> = None;
     let mut active_camera: Option<ActiveCamera> = None;
     let mut screen_share_request = 0_u64;
@@ -1772,20 +1791,41 @@ async fn run_worker() -> i32 {
                                 }
                             }
                             WorkerCommand::SetWatchedVideoTrack { track_sid } => {
-                                let next_sid = track_sid
-                                    .map(|sid| sid.trim().to_owned())
-                                    .filter(|sid| !sid.is_empty());
-                                if active_video_task
-                                    .as_ref()
-                                    .is_some_and(|(active_sid, _)| next_sid.as_deref() != Some(active_sid.as_str()))
-                                {
-                                    abort_video_task(&mut active_video_task);
+                                let mut next_sids = std::collections::BTreeSet::new();
+                                if let Some(sid) = track_sid.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+                                    next_sids.insert(sid);
                                 }
-                                watched_video_track_sid = next_sid;
-                                apply_watched_video_track(&room, watched_video_track_sid.as_deref());
+                                active_video_tasks.retain(|sid, handle| {
+                                    if next_sids.contains(sid) {
+                                        true
+                                    } else {
+                                        handle.abort();
+                                        false
+                                    }
+                                });
+                                watched_video_track_sids = next_sids;
+                                apply_watched_video_tracks(&room, &watched_video_track_sids);
+                            }
+                            WorkerCommand::SetWatchedVideoTracks { track_sids } => {
+                                let next_sids: std::collections::BTreeSet<String> = track_sids
+                                    .into_iter()
+                                    .map(|s| s.trim().to_owned())
+                                    .filter(|s| !s.is_empty())
+                                    .take(MAX_WATCHED_VIDEO_TRACKS)
+                                    .collect();
+                                active_video_tasks.retain(|sid, handle| {
+                                    if next_sids.contains(sid) {
+                                        true
+                                    } else {
+                                        handle.abort();
+                                        false
+                                    }
+                                });
+                                watched_video_track_sids = next_sids;
+                                apply_watched_video_tracks(&room, &watched_video_track_sids);
                             }
                             WorkerCommand::Close => {
-                                abort_video_task(&mut active_video_task);
+                                abort_all_video_tasks(&mut active_video_tasks);
                                 stop_screen_share(&mut active_screen_share, &room).await;
                                 break;
                             }
@@ -1793,7 +1833,7 @@ async fn run_worker() -> i32 {
                         }
                     }
                     Ok(None) | Err(_) => {
-                        abort_video_task(&mut active_video_task);
+                        abort_all_video_tasks(&mut active_video_tasks);
                         break;
                     }
                 }
@@ -1823,8 +1863,7 @@ async fn run_worker() -> i32 {
                         } else if matches!(
                             publication.source(),
                             TrackSource::Camera | TrackSource::Screenshare
-                        ) && watched_video_track_sid.as_deref()
-                            == Some(publication.sid().as_str())
+                        ) && watched_video_track_sids.contains(publication.sid().as_str())
                         {
                             publication.set_subscribed(true);
                         }
@@ -1834,12 +1873,7 @@ async fn run_worker() -> i32 {
                         participant,
                     }) => {
                         let track_sid = publication.sid().to_string();
-                        if active_video_task
-                            .as_ref()
-                            .is_some_and(|(active_sid, _)| active_sid == &track_sid)
-                        {
-                            abort_video_task(&mut active_video_task);
-                        }
+                        abort_video_task_sid(&mut active_video_tasks, &track_sid);
                         emit_event(
                             &mut stdout,
                             &WorkerEvent::TrackUnpublished {
@@ -1875,15 +1909,15 @@ async fn run_worker() -> i32 {
                             );
                         }
                         if let RemoteTrack::Video(video_track) = track
-                            && watched_video_track_sid.as_deref() == Some(track_sid.as_str())
+                            && watched_video_track_sids.contains(track_sid.as_str())
                         {
-                            abort_video_task(&mut active_video_task);
+                            abort_video_task_sid(&mut active_video_tasks, &track_sid);
                             let handle = spawn_video_decode_task(
                                 video_track,
                                 track_sid.clone(),
                                 video_frame_tx.clone(),
                             );
-                            active_video_task = Some((track_sid, handle));
+                            active_video_tasks.insert(track_sid, handle);
                         }
                     }
                     Some(RoomEvent::TrackUnsubscribed {
@@ -1895,12 +1929,7 @@ async fn run_worker() -> i32 {
                         if let Some(engine) = native_engine.as_mut() {
                             engine.remove_remote_track(&track_sid);
                         }
-                        if active_video_task
-                            .as_ref()
-                            .is_some_and(|(active_sid, _)| active_sid == &track_sid)
-                        {
-                            abort_video_task(&mut active_video_task);
-                        }
+                        abort_video_task_sid(&mut active_video_tasks, &track_sid);
                         emit_event(
                             &mut stdout,
                             &WorkerEvent::TrackUnsubscribed {
@@ -1924,7 +1953,7 @@ async fn run_worker() -> i32 {
                             .await;
                     }
                     Some(RoomEvent::Disconnected { reason }) => {
-                        abort_video_task(&mut active_video_task);
+                        abort_all_video_tasks(&mut active_video_tasks);
                         stop_screen_share(&mut active_screen_share, &room).await;
                         stop_camera(&mut active_camera, &room).await;
                         emit_event(
@@ -1938,7 +1967,7 @@ async fn run_worker() -> i32 {
                     }
                     Some(_) => {}
                     None => {
-                        abort_video_task(&mut active_video_task);
+                        abort_all_video_tasks(&mut active_video_tasks);
                         break;
                     }
                 }
@@ -2008,7 +2037,7 @@ async fn run_worker() -> i32 {
         }
     }
 
-    abort_video_task(&mut active_video_task);
+    abort_all_video_tasks(&mut active_video_tasks);
     stop_screen_share(&mut active_screen_share, &room).await;
     stop_camera(&mut active_camera, &room).await;
 

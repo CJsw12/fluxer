@@ -282,13 +282,21 @@ pub(crate) fn render_context_menu(
             });
             let is_watching = stream_track
                 .as_ref()
-                .is_some_and(|t| view.voice.watched_video_track.as_ref() == Some(t));
+                .is_some_and(|t| {
+                    view.voice.watched_video_track.as_ref() == Some(t)
+                        || view.voice.watched_video_tracks.iter().any(|w| w.track_sid == t.track_sid)
+                });
+            let can_add_stream = !is_self
+                && !is_watching
+                && view.voice.watched_video_track.is_some()
+                && stream_track.is_some();
             let is_focused = if is_self {
                 view.voice_focus_local_screen
             } else {
                 is_watching && !view.voice_stream_grid && !view.voice_focus_local_screen
             };
             let track_for_watch = stream_track.clone();
+            let track_for_add = stream_track.clone();
             let track_for_focus = stream_track.clone();
             content
                 .flx(match menu.kind {
@@ -311,7 +319,14 @@ pub(crate) fn render_context_menu(
                             close_context_menu(view, cx);
                             if is_watching {
                                 if let Some(track) = track_for_watch.clone() {
-                                    view.toggle_watch_video_track(track, cx);
+                                    if view.voice.watched_video_track.as_ref() == Some(&track) {
+                                        view.toggle_watch_video_track(track, cx);
+                                    } else {
+                                        view.backend.remove_watched_video_track(&track.track_sid);
+                                        view.extra_video_frames.remove(&track.track_sid);
+                                        view.set_voice(view.backend.voice_snapshot());
+                                        cx.notify();
+                                    }
                                 }
                             } else if let Some(ch_id) = member_channel_id {
                                 view.watch_and_focus_member_stream(ch_id, user_id, cx);
@@ -319,6 +334,19 @@ pub(crate) fn render_context_menu(
                                 view.focus_stream_tile(track, cx);
                             }
                         })))
+                        .when(can_add_stream, |c| {
+                            c.child(row(
+                                "voice-stream-add-watch",
+                                "voice.stream-context-menu.add-stream",
+                                "Keep watching and add stream",
+                                None,
+                            ).on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                if let Some(track) = track_for_add.clone() {
+                                    view.add_watch_video_track(track, cx);
+                                }
+                            })))
+                        })
                         .child(row(
                             "voice-stream-focus-toggle",
                             "voice.stream-context-menu.focus",

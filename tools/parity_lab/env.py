@@ -1246,6 +1246,9 @@ def _restart_rust_keep_kind(cfg: Config, actions: list[str], why: str) -> Check:
 def cmd_heal(cfg: Config, args: argparse.Namespace) -> int:
     dry = args.dry_run
     actions: list[str] = []
+    if cfg.lane == 0:
+        _, broker_msg = ensure_broker_alive(dry_run=dry)
+        actions.append(broker_msg)
     checks = collect_status(cfg, 0 if dry else 2)
     nav_cmd = navigate_command(cfg.official_cdp_port)
     url = route_url(cfg.markdown_route)
@@ -1385,12 +1388,30 @@ def cmd_restart_client(cfg: Config, args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------- interactive desktop / broker
 
 BROKER_DIR = REPO / "target" / "parity-tmp" / "env-broker"
+BROKER_SCRIPT = REPO / "tools" / "parity_lab" / "env_broker.py"
 BROKER_ACTIONS = ("restart-client", "up", "heal")
 BROKER_ACK_WAIT = 15.0
 BROKER_RESPONSE_WAIT = 180.0
 BROKER_RESPONSE_WAITS = {"gate": 930.0}
 BROKER_MISSING = ("no env broker on the user desktop; ask the user to run "
                   "`python -I tools/parity_lab/env_broker.py --install` once")
+
+
+def ensure_broker_alive(dry_run: bool = False, runner=None) -> tuple[bool, str]:
+    """Checks `env_broker.py --status` and runs `--install` when the broker is down."""
+    exec_fn = runner or (lambda cmd, timeout: run(cmd, timeout, cwd=REPO))
+    status_cmd = [sys.executable, "-I", str(BROKER_SCRIPT), "--status"]
+    code, out, timed_out = exec_fn(status_cmd, 15)
+    if not timed_out and code == 0 and "broker: alive" in out:
+        return True, "broker: alive"
+    if dry_run:
+        return False, "broker: dead; would run env_broker.py --install"
+    install_cmd = [sys.executable, "-I", str(BROKER_SCRIPT), "--install"]
+    ic, iout, itimed = exec_fn(install_cmd, 30)
+    if not itimed and ic == 0:
+        return True, "broker: restarted via env_broker.py --install"
+    detail = "timeout" if itimed else clip((iout or "").strip(), 80)
+    return False, f"broker: restart failed (exit={ic} {detail})"
 
 
 def on_interactive_desktop() -> bool:
@@ -1675,6 +1696,18 @@ def selftest() -> None:
         assert code == 3 and "env_broker.py --install" in out
         assert not list((Path(tmp_dir) / "requests").glob("*.json"))
 
+    # broker liveness check + restart
+    broker_calls: list[list[str]] = []
+    ok, msg = ensure_broker_alive(runner=lambda cmd, _t: (broker_calls.append(cmd) or 0, "broker: alive", False))
+    assert ok and msg == "broker: alive" and len(broker_calls) == 1
+    broker_calls.clear()
+    ok, msg = ensure_broker_alive(dry_run=True, runner=lambda cmd, _t: (broker_calls.append(cmd) or 1, "broker: dead", False))
+    assert not ok and "--install" in msg and len(broker_calls) == 1
+    broker_calls.clear()
+    seq = iter([(1, "broker: dead", False), (0, "installed", False)])
+    ok, msg = ensure_broker_alive(dry_run=False, runner=lambda cmd, _t: (broker_calls.append(cmd), next(seq))[1])
+    assert ok and "restarted" in msg and len(broker_calls) == 2 and "--install" in broker_calls[1]
+
     print("selftest ok (config/masking, personal-app guard, tunnel/official/rust commands, health parsers)")
 
 
@@ -1735,6 +1768,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if needs_broker(args.command, args.dry_run, lane=cfg.lane):
         code, out = submit_broker_request(args.command, broker_args(args))
+        if code == 3 and args.command == "heal":
+            ok, msg = ensure_broker_alive(dry_run=False)
+            if ok:
+                code, out = submit_broker_request(args.command, broker_args(args))
+            else:
+                out = f"{out}\n{msg}"
         print(out)
         return code
     handlers = {

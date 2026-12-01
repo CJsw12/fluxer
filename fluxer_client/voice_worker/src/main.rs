@@ -1202,6 +1202,11 @@ async fn run_worker() -> i32 {
     // Opt-in native engine (`FLUXER_NATIVE_AUDIO=1`): cpal + APM + gain/VAD + per-user mixer instead of ADM.
     let mut native_engine = audio_engine::enabled().then(|| audio_engine::Engine::start(Default::default()));
     let platform_audio = if native_engine.is_some() { None } else { PlatformAudio::new().ok() };
+    let mut platform_diag = if native_engine.is_none() {
+        audio_engine::probe::PlatformDiag::start_if_configured()
+    } else {
+        None
+    };
     let mut mic_track: Option<LocalAudioTrack> = None;
     let mut mic_pub_sid: Option<TrackSid> = None;
     let mic_source = native_engine
@@ -2047,6 +2052,9 @@ async fn run_worker() -> i32 {
     drop(mic_track);
     if let Some(engine) = native_engine.take() {
         engine.shutdown();
+    }
+    if let Some(diag) = platform_diag.take() {
+        diag.shutdown();
     }
     drop(platform_audio);
     let _ = room.close().await;

@@ -435,6 +435,38 @@ impl ClientView {
                     "profile": self.prefs.data.voice_processing_mode,
                 })
             }
+            "voice_devices" => {
+                // Switch input/output device preference (empty string or null -> system default).
+                if let Some(v) = args.get("input") {
+                    let dev = v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+                    self.apply_settings_effect(
+                        crate::settings_model::SettingsEffect::VoiceInputDeviceChanged(dev),
+                        window,
+                        cx,
+                    );
+                }
+                if let Some(v) = args.get("output") {
+                    let dev = v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+                    self.apply_settings_effect(
+                        crate::settings_model::SettingsEffect::VoiceOutputDeviceChanged(dev),
+                        window,
+                        cx,
+                    );
+                }
+                json!({
+                    "ok": true,
+                    "input": self.prefs.data.voice_input_device,
+                    "output": self.prefs.data.voice_output_device,
+                })
+            }
+            "voice_native_audio" => {
+                if let Some(enabled) = args.get("enabled").and_then(Value::as_bool) {
+                    self.prefs.set_voice_native_audio(enabled);
+                    crate::backend::voice_ipc::write_native_audio_flag(enabled);
+                    cx.notify();
+                }
+                json!({"ok": true, "enabled": self.prefs.data.voice_native_audio})
+            }
             "voice_user_mute" => {
                 // Participant menu "Mute playback" for `user_id`; `on` sets the wanted state.
                 let Some(user_id) = args.get("user_id").and_then(Value::as_str).and_then(Snowflake::parse) else {

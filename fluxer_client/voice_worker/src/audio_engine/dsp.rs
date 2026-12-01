@@ -212,21 +212,47 @@ impl<T: Copy> Framer<T> {
     }
 }
 
-/// Streaming linear-interpolation resampler for mono f32 audio.
+/// Maximum clock drift compensation (±0.5% = ±5000 ppm).
+pub const MAX_DRIFT_PPM: f64 = 5000.0;
+
+/// Streaming linear-interpolation resampler for mono f32 audio with optional clock-drift ppm nudge.
 #[derive(Debug, Clone)]
 pub struct Resampler {
+    base_step: f64,
     step: f64,
+    ppm: f64,
     pos: f64,
     last: f32,
 }
 
 impl Resampler {
     pub fn new(from_rate: u32, to_rate: u32) -> Self {
-        Self { step: f64::from(from_rate) / f64::from(to_rate), pos: 0.0, last: 0.0 }
+        let base_step = f64::from(from_rate) / f64::from(to_rate);
+        Self { base_step, step: base_step, ppm: 0.0, pos: 0.0, last: 0.0 }
+    }
+
+    /// Adjusts the resampling ratio by `ppm` parts per million (clamped to ±[`MAX_DRIFT_PPM`]).
+    pub fn set_ppm(&mut self, ppm: f64) {
+        let clamped = if ppm.is_finite() { ppm.clamp(-MAX_DRIFT_PPM, MAX_DRIFT_PPM) } else { 0.0 };
+        self.ppm = clamped;
+        self.step = self.base_step * (1.0 + clamped * 1e-6);
+    }
+
+    pub fn ppm(&self) -> f64 {
+        self.ppm
     }
 
     /// Resamples `input`, appending to `out`. State carries across calls so chunk borders are seamless.
     pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
+        if input.is_empty() {
+            return;
+        }
+        // Fast path: 1:1 bypass (e.g. 48 kHz device with 0 ppm drift).
+        if (self.step - 1.0).abs() < 1e-9 && self.pos.abs() < 1e-9 {
+            out.extend_from_slice(input);
+            self.last = *input.last().unwrap_or(&self.last);
+            return;
+        }
         // `pos` is the fractional read position relative to the sample before `input[0]` (`last`).
         for &cur in input {
             while self.pos < 1.0 {
@@ -236,6 +262,141 @@ impl Resampler {
             self.pos -= 1.0;
             self.last = cur;
         }
+    }
+}
+
+/// Dynamic AEC stream-delay estimator (always quantized to a 10 ms multiple for WebRTC APM).
+#[derive(Debug, Clone)]
+pub struct DelayEstimator {
+    smoothed_ms: f64,
+    out_pending_ms: f64,
+    out_device_ms: f64,
+    in_device_ms: f64,
+    mixer_ms: f64,
+}
+
+impl Default for DelayEstimator {
+    fn default() -> Self {
+        Self {
+            smoothed_ms: 40.0,
+            out_pending_ms: 0.0,
+            out_device_ms: 10.0,
+            in_device_ms: 10.0,
+            mixer_ms: 20.0,
+        }
+    }
+}
+
+impl DelayEstimator {
+    const MIN_MS: i32 = 10;
+    const MAX_MS: i32 = 250;
+    const ALPHA: f64 = 0.2;
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn observe_output(&mut self, pending_samples: usize, out_rate: u32, device_delay_ms: u32) {
+        if out_rate > 0 {
+            self.out_pending_ms = (pending_samples as f64 / f64::from(out_rate)) * 1000.0;
+        }
+        self.out_device_ms = f64::from(device_delay_ms.clamp(5, 120));
+    }
+
+    pub fn observe_input(&mut self, device_delay_ms: u32) {
+        self.in_device_ms = f64::from(device_delay_ms.clamp(5, 120));
+    }
+
+    pub fn observe_mixer(&mut self, buffered_samples: usize, track_count: usize) {
+        let per_track = if track_count > 0 {
+            buffered_samples as f64 / track_count as f64
+        } else {
+            0.0
+        };
+        self.mixer_ms = (per_track / f64::from(RATE)) * 1000.0;
+    }
+
+    /// Updates the smoothed estimate (call roughly every 500 ms).
+    pub fn tick(&mut self) -> i32 {
+        let raw = (self.out_pending_ms + self.mixer_ms + self.out_device_ms + self.in_device_ms)
+            .clamp(f64::from(Self::MIN_MS), f64::from(Self::MAX_MS));
+        self.smoothed_ms += Self::ALPHA * (raw - self.smoothed_ms);
+        self.delay_ms()
+    }
+
+    /// Quantized stream delay in milliseconds, guaranteed to be a multiple of 10 ms.
+    pub fn delay_ms(&self) -> i32 {
+        let tens = (self.smoothed_ms / 10.0).ceil() as i32;
+        (tens * 10).clamp(Self::MIN_MS, Self::MAX_MS)
+    }
+}
+
+/// 10-second sliding-window clock drift estimator comparing capture vs playback sample rates.
+#[derive(Debug, Clone)]
+pub struct DriftTracker {
+    buckets: VecDeque<(f64, f64)>, // (capture_sec, render_sec) per 1 s bucket
+    cur_cap: f64,
+    cur_ren: f64,
+    ppm: f64,
+}
+
+impl Default for DriftTracker {
+    fn default() -> Self {
+        Self { buckets: VecDeque::with_capacity(11), cur_cap: 0.0, cur_ren: 0.0, ppm: 0.0 }
+    }
+}
+
+impl DriftTracker {
+    const WINDOW_SECS: usize = 10;
+    const MIN_SECS: usize = 3;
+    const ALPHA: f64 = 0.2;
+
+    pub fn reset(&mut self) {
+        self.buckets.clear();
+        self.cur_cap = 0.0;
+        self.cur_ren = 0.0;
+        self.ppm = 0.0;
+    }
+
+    pub fn record_capture(&mut self, samples: usize, rate: u32) {
+        if rate > 0 {
+            self.cur_cap += samples as f64 / f64::from(rate);
+        }
+    }
+
+    pub fn record_render(&mut self, samples: usize, rate: u32) {
+        if rate > 0 {
+            self.cur_ren += samples as f64 / f64::from(rate);
+        }
+    }
+
+    /// Closes the current 1 s bucket and updates the smoothed ppm estimate.
+    pub fn tick_1s(&mut self) -> i32 {
+        let cap = std::mem::take(&mut self.cur_cap);
+        let ren = std::mem::take(&mut self.cur_ren);
+        // Ignore silent/stalled intervals where either stream was not running.
+        if cap < 0.2 || ren < 0.2 {
+            return self.ppm_i32();
+        }
+        self.buckets.push_back((cap, ren));
+        while self.buckets.len() > Self::WINDOW_SECS {
+            self.buckets.pop_front();
+        }
+        if self.buckets.len() >= Self::MIN_SECS {
+            let sum_cap: f64 = self.buckets.iter().map(|(c, _)| *c).sum();
+            let sum_ren: f64 = self.buckets.iter().map(|(_, r)| *r).sum();
+            if sum_cap > 0.5 && sum_ren > 0.5 {
+                let raw_ppm = ((sum_ren - sum_cap) / sum_cap * 1e6)
+                    .clamp(-MAX_DRIFT_PPM, MAX_DRIFT_PPM);
+                self.ppm = (self.ppm + Self::ALPHA * (raw_ppm - self.ppm))
+                    .clamp(-MAX_DRIFT_PPM, MAX_DRIFT_PPM);
+            }
+        }
+        self.ppm_i32()
+    }
+
+    pub fn ppm_i32(&self) -> i32 {
+        self.ppm.round() as i32
     }
 }
 
@@ -596,5 +757,62 @@ mod tests {
         mixer.add_track("t", "u1");
         mixer.push("t", &sine(0.1, FRAME * 100));
         assert_eq!(mixer.tracks["t"].ring.len(), MAX_BUFFER_FRAMES * FRAME);
+    }
+
+    #[test]
+    fn resampler_48k_bypass_is_exact() {
+        let mut r = Resampler::new(48_000, 48_000);
+        let src: Vec<f32> = (0..480).map(|i| (i as f32 * 0.01).sin()).collect();
+        let mut out = Vec::new();
+        r.process(&src, &mut out);
+        assert_eq!(out, src);
+    }
+
+    #[test]
+    fn resampler_ppm_nudge_adjusts_output_length() {
+        let mut r = Resampler::new(48_000, 48_000);
+        r.set_ppm(2000.0); // +0.2% faster read step -> ~0.2% fewer output samples
+        let mut out = Vec::new();
+        for _ in 0..100 {
+            r.process(&vec![0.25_f32; 480], &mut out);
+        }
+        // 48000 / 1.002 ~= 47904
+        assert!((out.len() as i64 - 47_904).abs() <= 4, "len {}", out.len());
+        r.set_ppm(99_999.0);
+        assert_eq!(r.ppm(), MAX_DRIFT_PPM);
+    }
+
+    #[test]
+    fn delay_estimator_is_always_multiple_of_10ms_and_smooths() {
+        let mut est = DelayEstimator::default();
+        assert_eq!(est.delay_ms() % 10, 0);
+        est.observe_input(15);
+        est.observe_output(480, 48_000, 20); // 10ms pending + 20ms out + 15ms in
+        est.observe_mixer(FRAME * 3, 1); // 30ms mixer -> total raw 75ms
+        let mut last = 40;
+        for _ in 0..20 {
+            let d = est.tick();
+            assert_eq!(d % 10, 0, "delay must be multiple of 10ms: {d}");
+            assert!((10..=250).contains(&d));
+            last = d;
+        }
+        assert_eq!(last, 80); // ceil(75/10)*10
+        est.reset();
+        assert_eq!(est.delay_ms(), 40);
+    }
+
+    #[test]
+    fn drift_tracker_converges_clamps_and_resets() {
+        let mut dt = DriftTracker::default();
+        // Simulate playback running +500 ppm faster than capture for 10 seconds
+        for _ in 0..10 {
+            dt.record_capture(48_000, 48_000);
+            dt.record_render(48_024, 48_000); // +500 ppm
+            dt.tick_1s();
+        }
+        let ppm = dt.ppm_i32();
+        assert!((350..=520).contains(&ppm), "expected ~+500ppm convergence, got {ppm}");
+        dt.reset();
+        assert_eq!(dt.ppm_i32(), 0);
     }
 }

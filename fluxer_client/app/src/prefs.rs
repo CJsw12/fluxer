@@ -275,6 +275,7 @@ pub struct Prefs {
     pub voice_auto_gain_control: bool,
     pub voice_vad_auto_threshold: bool,
     pub voice_vad_threshold: u8,
+    pub voice_native_audio: bool,
     pub voice_ptt_release_delay_ms: u16,
     pub camera_device: Option<String>,
     pub camera_resolution: String,
@@ -366,6 +367,7 @@ impl Default for Prefs {
             entrance_sound_mutes: BTreeSet::new(),
             voice_vad_auto_threshold: true,
             voice_vad_threshold: 50,
+            voice_native_audio: false,
             voice_ptt_release_delay_ms: 250,
             camera_device: None,
             camera_resolution: "720p".to_owned(),
@@ -655,6 +657,10 @@ impl Prefs {
                 .and_then(|n| u8::try_from(n).ok())
                 .unwrap_or(default.voice_vad_threshold)
                 .clamp(0, 100),
+            voice_native_audio: value
+                .get("voice_native_audio")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.voice_native_audio),
             voice_ptt_release_delay_ms: value
                 .get("voice_ptt_release_delay_ms")
                 .and_then(Value::as_u64)
@@ -876,6 +882,7 @@ impl Prefs {
         map.insert("entrance_sound_volumes".into(), json!(self.entrance_sound_volumes));
         map.insert("entrance_sound_mutes".into(), json!(self.entrance_sound_mutes));
         map.insert("voice_vad_threshold".into(), json!(self.voice_vad_threshold.clamp(0, 100)));
+        map.insert("voice_native_audio".into(), json!(self.voice_native_audio));
         map.insert("voice_ptt_release_delay_ms".into(), json!(self.voice_ptt_release_delay_ms.clamp(20, 2000)));
         map.insert("camera_device".into(), json!(normalize_device_name(self.camera_device.as_deref())));
         map.insert("camera_resolution".into(), json!(self.camera_resolution));
@@ -1205,6 +1212,11 @@ impl PrefsStore {
 
     pub fn set_voice_vad_auto_threshold(&mut self, enabled: bool) {
         self.data.voice_vad_auto_threshold = enabled;
+        self.persist();
+    }
+
+    pub fn set_voice_native_audio(&mut self, enabled: bool) {
+        self.data.voice_native_audio = enabled;
         self.persist();
     }
 
@@ -1660,6 +1672,7 @@ mod tests {
             entrance_sound_mutes: BTreeSet::new(),
                 voice_vad_auto_threshold: theme != ThemeKind::Black,
                 voice_vad_threshold: if theme == ThemeKind::Light { 35 } else { 50 },
+                voice_native_audio: theme == ThemeKind::Darker,
                 voice_ptt_release_delay_ms: if theme == ThemeKind::Darker { 500 } else { 250 },
                 camera_device: if theme == ThemeKind::Light {
                     Some("Test Camera".to_owned())
@@ -1943,6 +1956,7 @@ mod tests {
             "entrance_sound_volumes",
             "entrance_sound_mutes",
             "voice_vad_threshold",
+            "voice_native_audio",
             "voice_ptt_release_delay_ms",
             "camera_device",
             "camera_resolution",

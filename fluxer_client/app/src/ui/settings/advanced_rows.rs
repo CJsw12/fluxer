@@ -659,6 +659,17 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
+                AdvRow::switch(
+                    "voice-native-audio-engine",
+                    "Native audio engine",
+                    "Use the built-in cpal/APM audio engine instead of PlatformAudio (takes effect on next voice join)",
+                    prefs.voice_native_audio,
+                    |view, checked, _, cx| {
+                        view.prefs.set_voice_native_audio(checked);
+                        crate::backend::voice_ipc::write_native_audio_flag(checked);
+                        cx.notify();
+                    },
+                ),
             ],
         },
     ]

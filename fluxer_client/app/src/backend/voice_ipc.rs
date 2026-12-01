@@ -72,6 +72,33 @@ pub(crate) fn resolve_voice_worker_path() -> Option<PathBuf> {
     resolve_worker_path_in(env_override.as_deref(), exe_dir)
 }
 
+const NATIVE_AUDIO_FLAG_FILE: &str = "native_audio.flag";
+const PLATFORM_AUDIO_FLAG_FILE: &str = "platform_audio.flag";
+
+/// Writes or removes the sibling flag files next to the voice worker executable so the next
+/// voice join uses the chosen engine (native cpal/APM vs legacy PlatformAudio).
+pub(crate) fn write_native_audio_flag(enabled: bool) {
+    let Some(worker) = resolve_voice_worker_path() else { return };
+    let Some(dir) = worker.parent() else { return };
+    write_native_audio_flag_in(dir, enabled);
+}
+
+fn write_native_audio_flag_in(dir: &Path, enabled: bool) {
+    let native_path = dir.join(NATIVE_AUDIO_FLAG_FILE);
+    let platform_path = dir.join(PLATFORM_AUDIO_FLAG_FILE);
+    if enabled {
+        let _ = std::fs::remove_file(&platform_path);
+        if !native_path.exists() {
+            let _ = std::fs::write(&native_path, "# enabled via Settings -> Advanced -> Developer\n");
+        }
+    } else {
+        let _ = std::fs::remove_file(&native_path);
+        if !platform_path.exists() {
+            let _ = std::fs::write(&platform_path, "# legacy PlatformAudio selected via Settings\n");
+        }
+    }
+}
+
 /// Returns the default `VoiceTransport`: `ProcessVoiceTransport` when a worker
 /// binary is present, otherwise `UnconfiguredVoiceTransport`.
 pub(crate) fn default_voice_transport() -> Arc<dyn VoiceTransport> {

@@ -315,10 +315,24 @@ def check_active_worker(state: dict) -> str:
     return "\n".join(blocks)
 
 
+def ensure_broker_alive() -> str:
+    """Checks env_broker.py --status and restarts via --install if dead."""
+    broker = str(REPO / "tools" / "parity_lab" / "env_broker.py")
+    rc, out = run_cmd([sys.executable, "-I", broker, "--status"], timeout=15)
+    if rc == 0 and "broker: alive" in out:
+        return "BROKER: alive"
+    irc, iout = run_cmd([sys.executable, "-I", broker, "--install"], timeout=30)
+    if irc == 0:
+        return "BROKER: restarted via env_broker.py --install"
+    tail = (iout or "").strip().splitlines()[-1] if (iout or "").strip() else f"exit={irc}"
+    return f"BROKER: restart failed ({tail[:120]})"
+
+
 def cmd_boot(_args: argparse.Namespace) -> int:
     state = load_state()
     print("=== DIRECTOR BOOT DASHBOARD (compact <4KB) ===")
     print(take_over_director(state))
+    print(ensure_broker_alive())
     print(f"ORCA RUN: {state.get('orca_run_id')}")
     print(
         f"IF NEW SESSION, RUN FIRST: orca orchestration run-use --environment local --id {state.get('orca_run_id')} --json"
@@ -434,6 +448,9 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 2
 
     if not getattr(args, "skip_precheck", False):
+        broker_line = ensure_broker_alive()
+        if "alive" not in broker_line:
+            print(broker_line)
         precheck_cmd = [sys.executable, "-I", "tools/parity_lab/verify_all.py", "--only", "precheck"]
         if lane > 0:
             precheck_cmd += ["--lane", str(lane)]
@@ -1067,11 +1084,17 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
             patch.object(USAGE_SCRIPT.__class__, "exists", return_value=True):
         _, cu = parse_usage()
     assert run.call_count == 2 and "codex" in cu["uncertain"] and "codex_5h" not in cu
+    with patch.object(sys.modules[__name__], "run_cmd", return_value=(0, "broker: alive")):
+        assert ensure_broker_alive() == "BROKER: alive"
+    with patch.object(sys.modules[__name__], "run_cmd", side_effect=[(1, "broker: stopped"), (0, "installed")]) as brun:
+        assert "restarted" in ensure_broker_alive() and brun.call_count == 2
     with patch.object(sys.modules[__name__], "load_state", return_value={}), \
             patch.object(sys.modules[__name__], "save_state") as save, \
+            patch.object(sys.modules[__name__], "ensure_broker_alive", return_value="BROKER: alive") as bchk, \
             patch.object(sys.modules[__name__], "run_cmd", side_effect=[(0, ""), (1, "precheck FAIL: offline")]) as run, \
             redirect_stdout(StringIO()):
         assert cmd_start(argparse.Namespace(spec="tools/agents/director_ctl.py")) == 4
+        assert bchk.call_count == 1
         assert run.call_count == 2 and "offline" in save.call_args.args[0]["blocker"]
     exhausted = {"codex_week": 90, "codex_5h": 90, "claude_week": 3, "claude_5h": 90}
     with patch.object(sys.modules[__name__], "load_state", return_value={"paused": {"reason": "quota"}}), \

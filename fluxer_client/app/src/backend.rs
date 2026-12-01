@@ -195,6 +195,7 @@ pub use actions::TypingSender;
 pub(crate) mod access;
 mod channels;
 mod group_dm;
+mod guilds;
 mod members;
 mod moderation;
 mod navigation;

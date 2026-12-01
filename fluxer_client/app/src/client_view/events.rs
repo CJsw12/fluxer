@@ -984,6 +984,16 @@ impl ClientView {
                         || !state.guilds.contains_key(&m.guild_id)
                         || !ui::guild_members_modal::can_search_members(&state, m.guild_id)
                 }
+                Overlay::GuildInvites(m) => {
+                    self.place != Place::Guild(m.guild_id)
+                        || !state.guilds.contains_key(&m.guild_id)
+                        || !state.can_manage_guild(m.guild_id)
+                }
+                Overlay::GuildOverview(m) => {
+                    self.place != Place::Guild(m.guild_id)
+                        || !state.guilds.contains_key(&m.guild_id)
+                        || !state.can_manage_guild(m.guild_id)
+                }
                 Overlay::Access(m) => !m.allowed(self.place, &state),
                 Overlay::InviteMembers(m) => !state.guilds.contains_key(&m.guild_id),
                 Overlay::GuildNotifications(m) => !state.guilds.contains_key(&m.guild_id),

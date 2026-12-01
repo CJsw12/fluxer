@@ -706,6 +706,7 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
         Scope::Channel { channel, .. } => state.can_manage_channel(channel),
         Scope::Guild(_) => false,
     };
+    let can_manage_guild = matches!(modal.scope, Scope::Guild(_)) && state.can_manage_guild(guild);
     let can_view_bans = matches!(modal.scope, Scope::Guild(_)) && state.can_ban_members(guild);
     let can_view_members = matches!(modal.scope, Scope::Guild(_))
         && crate::ui::guild_members_modal::can_search_members(&state, guild);
@@ -1016,10 +1017,13 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
                     .child(Icon::new(AppIcon::SlidersHorizontal).small())
                     .child(div().text_sm().truncate().child(l10n::tr("Permissions"))),
             ),
-        Scope::Guild(_) => div()
+        Scope::Guild(guild_id) => div()
             .flex()
             .flex_col()
             .gap_1()
+            .when(can_manage_guild, |d| {
+                d.child(crate::ui::guild_overview_tab::overview_tab(guild_id, theme, cx))
+            })
             .child(
                 div()
                     .id("guild-settings-tab-roles")
@@ -1037,6 +1041,9 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
                     .child(Icon::new(AppIcon::SlidersHorizontal).small())
                     .child(div().text_sm().truncate().child(l10n::tr("Roles"))),
             )
+            .when(can_manage_guild, |d| {
+                d.child(crate::ui::guild_invites_tab::invites_tab(guild_id, theme, cx))
+            })
             .when(can_view_members, |d| d.child(crate::ui::guild_members_modal::members_tab(theme, cx)))
             .when(can_view_bans, |d| {
                 d.child(

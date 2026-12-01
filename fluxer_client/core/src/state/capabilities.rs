@@ -70,6 +70,13 @@ impl ClientState {
         has(self.guild_permissions(guild_id), bits::MANAGE_CHANNELS)
     }
 
+    /// `GuildSettingsConstants.ts`: community overview, invite management, and
+    /// invite pause require guild-wide `MANAGE_GUILD`. Visiting sessions are
+    /// excluded by `VISITOR_MASK`.
+    pub fn can_manage_guild(&self, guild_id: Snowflake) -> bool {
+        has(self.guild_permissions(guild_id), bits::MANAGE_GUILD)
+    }
+
     /// Editing or deleting a guild channel/category (or creating inside a
     /// category) requires channel-scoped `MANAGE_CHANNELS`. Private channels and
     /// threads are excluded here.

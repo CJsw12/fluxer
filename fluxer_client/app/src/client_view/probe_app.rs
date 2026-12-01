@@ -1044,6 +1044,8 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::MemberModeration(_) => "MemberModeration",
         O::GuildBans(_) => "GuildBans",
         O::GuildMembers(_) => "GuildMembers",
+        O::GuildInvites(_) => "GuildInvites",
+        O::GuildOverview(_) => "GuildOverview",
         O::Access(_) => "Access",
         O::ForwardMessage(_) => "ForwardMessage",
         O::CreateThread(_) => "CreateThread",

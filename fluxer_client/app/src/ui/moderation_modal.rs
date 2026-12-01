@@ -814,6 +814,7 @@ pub fn render_bans(modal: &GuildBansModal, theme: &Theme, cx: &mut Context<Clien
                 .flex_col()
                 .gap_1()
                 .child(div().px_2().child(section_label(l10n::tr("Community Settings"), theme)))
+                .child(crate::ui::guild_overview_tab::overview_tab(guild_id, theme, cx))
                 .child(
                     div()
                         .id("guild-settings-tab-roles")
@@ -834,6 +835,7 @@ pub fn render_bans(modal: &GuildBansModal, theme: &Theme, cx: &mut Context<Clien
                         .child(Icon::new(AppIcon::SlidersHorizontal).small())
                         .child(div().text_sm().truncate().child(l10n::tr("Roles"))),
                 )
+                .child(crate::ui::guild_invites_tab::invites_tab(guild_id, theme, cx))
                 .child(crate::ui::guild_members_modal::members_tab(theme, cx))
                 .child(div().px_2().pt_2().child(section_label(l10n::tr("Moderation"), theme)))
                 .child(

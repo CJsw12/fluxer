@@ -34,6 +34,13 @@ pub const MIN_TEMP_BAN_DURATION_SECONDS: u32 = 60;
 pub const MAX_TEMP_BAN_DURATION_SECONDS: u32 = 2 * 365 * 24 * 60 * 60;
 /// Maximum timeout duration (28 days).
 pub const MAX_TIMEOUT_DURATION_SECONDS: u32 = 28 * 24 * 60 * 60;
+/// `GuildRequestSchemas.ts:74-79`: AFK timeout bounds in seconds (1m..=60m).
+pub const MIN_AFK_TIMEOUT_SECONDS: u32 = 60;
+pub const MAX_AFK_TIMEOUT_SECONDS: u32 = 3600;
+/// `GuildRequestSchemas.ts:115-120`: maximum toggleable feature entries per patch.
+pub const MAX_GUILD_FEATURES: usize = 100;
+/// `GuildConstants.ts:62`: `SystemChannelFlags.SUPPRESS_JOIN_NOTIFICATIONS`.
+pub const SUPPRESS_JOIN_NOTIFICATIONS_FLAG: u32 = 1 << 0;
 
 /// Entry returned by `GET /guilds/{g}/bans` (`GuildBanResponse`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -294,7 +301,7 @@ pub struct CreateGuildRequest {
     pub icon: Option<String>,
 }
 
-/// Partial update body for `PATCH /guilds/{guild_id}`.
+/// Partial update body for `PATCH /guilds/{guild_id}` (`GuildUpdateRequest`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct GuildPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -302,6 +309,22 @@ pub struct GuildPatch {
     /// `Some(Some(data_url))` sets the icon; `Some(None)` clears it (`"icon": null`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<Option<String>>,
+    /// `Some(Some(id))` sets the system channel; `Some(None)` clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_channel_id: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_channel_flags: Option<u32>,
+    /// `Some(Some(id))` sets the AFK voice channel; `Some(None)` clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub afk_channel_id: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub afk_timeout: Option<u32>,
+    /// `0` = all messages, `1` = only mentions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_message_notifications: Option<u8>,
+    /// Toggleable guild feature flags (e.g. `INVITES_DISABLED`, `TEXT_CHANNEL_FLEXIBLE_NAMES`, `HIDE_OWNER_CROWN`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub features: Option<Vec<String>>,
 }
 
 pub fn validate_create_guild_request(req: &CreateGuildRequest) -> Result<(), RestError> {
@@ -316,7 +339,15 @@ pub fn validate_create_guild_request(req: &CreateGuildRequest) -> Result<(), Res
 }
 
 pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
-    if patch.name.is_none() && patch.icon.is_none() {
+    if patch.name.is_none()
+        && patch.icon.is_none()
+        && patch.system_channel_id.is_none()
+        && patch.system_channel_flags.is_none()
+        && patch.afk_channel_id.is_none()
+        && patch.afk_timeout.is_none()
+        && patch.default_message_notifications.is_none()
+        && patch.features.is_none()
+    {
         return Err(RestError::InvalidArgument("patch"));
     }
     if let Some(name) = &patch.name {
@@ -327,6 +358,27 @@ pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
     }
     if let Some(Some(icon)) = &patch.icon {
         validate_image_data_url(icon, "icon")?;
+    }
+    if let Some(Some(id)) = &patch.system_channel_id {
+        check_snowflake(id, "system_channel_id")?;
+    }
+    if let Some(Some(id)) = &patch.afk_channel_id {
+        check_snowflake(id, "afk_channel_id")?;
+    }
+    if let Some(timeout) = patch.afk_timeout
+        && !(MIN_AFK_TIMEOUT_SECONDS..=MAX_AFK_TIMEOUT_SECONDS).contains(&timeout)
+    {
+        return Err(RestError::InvalidArgument("afk_timeout"));
+    }
+    if let Some(level) = patch.default_message_notifications
+        && level > 1
+    {
+        return Err(RestError::InvalidArgument("default_message_notifications"));
+    }
+    if let Some(features) = &patch.features
+        && features.len() > MAX_GUILD_FEATURES
+    {
+        return Err(RestError::InvalidArgument("features"));
     }
     Ok(())
 }
@@ -359,6 +411,12 @@ impl RestClient {
         let body = GuildPatch {
             name: patch.name.as_deref().map(|s| s.trim().to_owned()),
             icon: patch.icon.clone(),
+            system_channel_id: patch.system_channel_id.clone(),
+            system_channel_flags: patch.system_channel_flags,
+            afk_channel_id: patch.afk_channel_id.clone(),
+            afk_timeout: patch.afk_timeout,
+            default_message_notifications: patch.default_message_notifications,
+            features: patch.features.clone(),
         };
         let body = serde_json::to_value(&body).map_err(|e| RestError::Decode(e.to_string()))?;
         let path = format!("/guilds/{guild_id}");

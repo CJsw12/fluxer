@@ -976,6 +976,8 @@ impl ClientView {
                 | Overlay::MemberModeration(_)
                 | Overlay::GuildBans(_)
                 | Overlay::GuildMembers(_)
+                | Overlay::GuildInvites(_)
+                | Overlay::GuildOverview(_)
                 | Overlay::Access(_)
                 | Overlay::ForwardMessage(_)
                 | Overlay::CreateThread(_)

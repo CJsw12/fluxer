@@ -61,6 +61,8 @@ pub enum Overlay {
     MemberModeration(MemberModerationModal),
     GuildBans(GuildBansModal),
     GuildMembers(crate::ui::guild_members_modal::GuildMembersModal),
+    GuildInvites(crate::ui::guild_invites_tab::GuildInvitesModal),
+    GuildOverview(crate::ui::guild_overview_tab::GuildOverviewModal),
     Access(AccessModal),
     ForwardMessage(ForwardMessageModal),
     CreateThread(CreateThreadModal),

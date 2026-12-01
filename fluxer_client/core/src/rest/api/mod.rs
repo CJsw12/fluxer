@@ -40,9 +40,10 @@ pub use channels::{
 };
 pub use guilds::{
     BanMemberRequest, CreateGuildRequest, GuildBanEntry, GuildMemberPatch, GuildMemberSearchHit,
-    GuildMemberSearchRequest, GuildMemberSearchResponse, MAX_AUDIT_LOG_REASON_UTF16,
-    MAX_BAN_DELETE_MESSAGE_SECONDS, MAX_GUILD_NAME_UTF16, MAX_MEMBER_BIO_UTF16, MAX_MEMBER_PRONOUNS_UTF16,
-    MAX_MEMBER_SEARCH_LIMIT, MAX_MEMBER_SEARCH_ROLES, MAX_NICKNAME_UTF16, MAX_TEMP_BAN_DURATION_SECONDS,
+    GuildMemberSearchRequest, GuildMemberSearchResponse, GuildPatch, MAX_AFK_TIMEOUT_SECONDS,
+    MAX_AUDIT_LOG_REASON_UTF16, MAX_BAN_DELETE_MESSAGE_SECONDS, MAX_GUILD_NAME_UTF16, MAX_MEMBER_BIO_UTF16,
+    MAX_MEMBER_PRONOUNS_UTF16, MAX_MEMBER_SEARCH_LIMIT, MAX_MEMBER_SEARCH_ROLES, MAX_NICKNAME_UTF16,
+    MAX_TEMP_BAN_DURATION_SECONDS, MIN_AFK_TIMEOUT_SECONDS, SUPPRESS_JOIN_NOTIFICATIONS_FLAG, validate_guild_patch,
     MAX_TIMEOUT_DURATION_SECONDS, MIN_TEMP_BAN_DURATION_SECONDS, MemberQuery, normalize_audit_log_reason,
     validate_audit_log_reason, validate_ban_request, validate_create_guild_request, validate_member_patch,
     validate_member_search_request,

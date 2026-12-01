@@ -129,7 +129,9 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
                 .find(|g| g.id == id)
                 .map(|g| g.name.clone())
                 .unwrap_or_default();
+            let can_manage_guild = view.backend.state().can_manage_guild(id);
             let can_manage_roles = view.backend.state().can_manage_guild_roles(id);
+            let can_open_settings = can_manage_guild || can_manage_roles;
             let menu_open = view.guild_header_popout_open;
             let header_row = div()
                 .relative()
@@ -255,13 +257,17 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
                                 })),
                         )
                     })
-                    .when(can_manage_roles, |d| {
+                    .when(can_open_settings, |d| {
                         d.child(
                             item("guild-popout-roles", "Community settings", c)
                                 .child(icon(AppIcon::Gear, c))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.guild_header_popout_open = false;
-                                    this.open_access(Scope::Guild(id), window, cx);
+                                    if this.backend.state().can_manage_guild(id) {
+                                        this.open_guild_overview(id, window, cx);
+                                    } else {
+                                        this.open_access(Scope::Guild(id), window, cx);
+                                    }
                                 })),
                         )
                     })

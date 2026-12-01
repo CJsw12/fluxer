@@ -298,6 +298,7 @@ pub fn render(view: &ClientView, modal: &GuildMembersModal, theme: &Theme, cx: &
         .unwrap_or_default();
     roles.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let roles: Vec<(Snowflake, String)> = roles.into_iter().map(|(_, id, name)| (id, name)).collect();
+    let can_manage_guild = state.can_manage_guild(guild_id);
     let can_roles = state.can_manage_guild_roles(guild_id);
     let can_bans = state.can_ban_members(guild_id);
     drop(state);
@@ -353,6 +354,9 @@ pub fn render(view: &ClientView, modal: &GuildMembersModal, theme: &Theme, cx: &
                 .flex_col()
                 .gap_1()
                 .child(div().px_2().child(section_label(l10n::tr("Community Settings"), theme)))
+                .when(can_manage_guild, |d| {
+                    d.child(crate::ui::guild_overview_tab::overview_tab(guild_id, theme, cx))
+                })
                 .when(can_roles, |d| {
                     d.child(
                         div()
@@ -374,6 +378,9 @@ pub fn render(view: &ClientView, modal: &GuildMembersModal, theme: &Theme, cx: &
                             .child(Icon::new(AppIcon::SlidersHorizontal).small())
                             .child(div().text_sm().truncate().child(l10n::tr("Roles"))),
                     )
+                })
+                .when(can_manage_guild, |d| {
+                    d.child(crate::ui::guild_invites_tab::invites_tab(guild_id, theme, cx))
                 })
                 .child(
                     div()

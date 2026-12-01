@@ -421,12 +421,13 @@ impl ClientView {
         self.overlay.is_open()
             || self.user_area_popout_open
             || self.guild_header_popout_open
+            || self.downloads_panel_open
             || self.voice_popout.is_some()
             || self.voice_context_menu.is_some()
             || self.sidebar_context_menu.is_some()
     }
 
-    /// Closes the non-overlay popouts (user area, guild header, voice) and returns
+    /// Closes the non-overlay popouts (user area, guild header, downloads, voice) and returns
     /// focus to the composer; false when none was open.
     pub(super) fn close_floating_popouts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.voice_context_menu.take().is_some() {
@@ -437,12 +438,17 @@ impl ClientView {
             cx.notify();
             return true;
         }
-        if !(self.user_area_popout_open || self.guild_header_popout_open || self.voice_popout.is_some()) {
+        if !(self.user_area_popout_open
+            || self.guild_header_popout_open
+            || self.downloads_panel_open
+            || self.voice_popout.is_some())
+        {
             return false;
         }
         self.user_area_popout_open = false;
         self.user_area_submenu = None;
         self.guild_header_popout_open = false;
+        self.downloads_panel_open = false;
         self.voice_popout = None;
         self.focus_composer(window, cx);
         cx.notify();

@@ -427,6 +427,10 @@ pub struct ClientView {
     pub(crate) user_area_submenu: Option<crate::ui::user_panel::UserAreaSubmenu>,
     /// When true, the Guild Header dropdown menu (`GuildHeaderPopout.tsx`) is open below the guild header.
     pub(crate) guild_header_popout_open: bool,
+    /// Session download history and active transfers (`NativeDownloads`).
+    pub(crate) downloads: crate::downloads::DownloadStore,
+    /// When true, the floating Downloads popout panel is open below the titlebar trigger.
+    pub(crate) downloads_panel_open: bool,
     /// Currently hovered item in the left Guild Rail (`GuildListIndicator.ts`).
     pub(crate) hovered_rail_item: Option<RailHoverTarget>,
     /// Currently hovered icon button in the channel header.
@@ -777,6 +781,8 @@ impl ClientView {
             pins_seq: 0,
             user_area_submenu: None,
             guild_header_popout_open: false,
+            downloads: crate::downloads::DownloadStore::default(),
+            downloads_panel_open: false,
             hovered_rail_item: None,
             hovered_header_item: None,
             hovered_user_control: None,
@@ -1392,7 +1398,7 @@ impl Render for ClientView {
                     .w(px(theme.sizes.rail_width + 1. + sidebar_w - 12.))
                     .child(ui::user_panel::render(self, &theme, cx)),
             )
-            .when(self.user_area_popout_open || self.guild_header_popout_open, |d| {
+            .when(self.user_area_popout_open || self.guild_header_popout_open || self.downloads_panel_open, |d| {
                 d.child(
                     gpui_kit::deferred(
                         div().id("floating-popout-backdrop").absolute().inset_0().occlude()
@@ -1404,6 +1410,7 @@ impl Render for ClientView {
                 )
             })
             .children(ui::user_panel::render_popout(self, &theme, window.viewport_size(), cx))
+            .children(ui::downloads_panel::render_popout(self, &theme, cx))
             .when(!call_fs, |d| d.child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx)))
             .children(overlay_parent)
             .children(overlay)

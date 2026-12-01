@@ -425,8 +425,16 @@ impl ClientView {
         // TODO(backlog): custom CSS runtime toggle is not implemented yet.
     }
 
-    pub(crate) fn toggle_downloads_panel(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): downloads panel is not implemented yet.
+    pub(crate) fn toggle_downloads_panel(&mut self, cx: &mut Context<Self>) {
+        self.downloads_panel_open = !self.downloads_panel_open;
+        if self.downloads_panel_open {
+            self.downloads.refresh_file_exists();
+            self.user_area_popout_open = false;
+            self.user_area_submenu = None;
+            self.guild_header_popout_open = false;
+            self.voice_popout = None;
+        }
+        cx.notify();
     }
 
     pub(crate) fn intercept_keystroke(
@@ -523,6 +531,15 @@ impl ClientView {
             return false;
         };
         let Some(action) = shortcuts::matching_custom_action(&self.prefs.data, &combo).map(str::to_owned) else {
+            // Official desktop shell shortcut for NativeDownloads (`Ctrl+Shift+J`);
+            // handled here when no custom keybind claims it, keeping `shortcuts.rs` rows intact.
+            if combo == "ctrl-shift-j"
+                && !self.overlay.is_open()
+                && self.should_run_builtin_shortcut("system_toggle_downloads")
+            {
+                self.toggle_downloads_panel(cx);
+                return true;
+            }
             return false;
         };
         if action == "voice_push_to_mute" && !self.prefs.data.voice_push_to_talk && !self.ptm_held {

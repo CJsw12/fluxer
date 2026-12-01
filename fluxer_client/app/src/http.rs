@@ -157,6 +157,8 @@ pub enum DownloadError {
     Disk(String),
     #[error("This link cannot be downloaded.")]
     Refused,
+    #[error("Download was cancelled.")]
+    Canceled,
 }
 
 /// Reads an attachment for in-app preview using the download client's URL policy.
@@ -189,7 +191,19 @@ pub async fn download_to_file(
     url: String,
     open: impl FnOnce() -> std::io::Result<(std::fs::File, std::path::PathBuf)> + Send + 'static,
 ) -> std::result::Result<std::path::PathBuf, DownloadError> {
+    download_to_file_with_progress(url, open, None, |_, _| {}).await
+}
+
+/// Streams `url` to disk while reporting `(received_bytes, total_bytes)` and
+/// honoring `cancel` (removing any partial file if cancelled or failed).
+pub async fn download_to_file_with_progress(
+    url: String,
+    open: impl FnOnce() -> std::io::Result<(std::fs::File, std::path::PathBuf)> + Send + 'static,
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    on_progress: impl Fn(u64, Option<u64>) + Send + Sync + 'static,
+) -> std::result::Result<std::path::PathBuf, DownloadError> {
     use std::io::Write as _;
+    use std::sync::atomic::Ordering;
     let Some(downloader) = DOWNLOADER.get() else {
         return Err(DownloadError::Network);
     };
@@ -201,6 +215,9 @@ pub async fn download_to_file(
     downloader
         .runtime
         .spawn(async move {
+            if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return Err(DownloadError::Canceled);
+            }
             let mut response = client.get(parsed).send().await.map_err(|_| DownloadError::Network)?;
             let status = response.status();
             if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::GONE {
@@ -209,18 +226,27 @@ pub async fn download_to_file(
             if !status.is_success() {
                 return Err(DownloadError::Status(status.as_u16()));
             }
-            if response.content_length().is_some_and(|len| len > MAX_DOWNLOAD_BYTES) {
+            let total = response.content_length();
+            if total.is_some_and(|len| len > MAX_DOWNLOAD_BYTES) {
                 return Err(DownloadError::TooLarge);
+            }
+            if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return Err(DownloadError::Canceled);
             }
             let (mut file, path) = open().map_err(|err| DownloadError::Disk(err.to_string()))?;
             let mut received = 0u64;
+            on_progress(0, total);
             let result = async {
                 while let Some(chunk) = response.chunk().await.map_err(|_| DownloadError::Network)? {
+                    if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+                        return Err(DownloadError::Canceled);
+                    }
                     received += chunk.len() as u64;
                     if received > MAX_DOWNLOAD_BYTES {
                         return Err(DownloadError::TooLarge);
                     }
                     file.write_all(&chunk).map_err(|err| DownloadError::Disk(err.to_string()))?;
+                    on_progress(received, total);
                 }
                 file.flush().map_err(|err| DownloadError::Disk(err.to_string()))
             }

@@ -62,7 +62,15 @@ fn control_button(
 
 /// The official wordmark shows the instance name; no instance display name is available
 /// to the client yet, so the product name is used and the window title is left to the OS.
-pub fn render(_title: SharedString, theme: &Theme) -> AnyElement {
+pub fn render(title: SharedString, theme: &Theme) -> AnyElement {
+    render_with_downloads(title, theme, None)
+}
+
+pub fn render_with_downloads(
+    _title: SharedString,
+    theme: &Theme,
+    downloads_trigger: Option<AnyElement>,
+) -> AnyElement {
     let display_title = SharedString::new_static("Fluxer");
     div()
         .w_full()
@@ -97,6 +105,7 @@ pub fn render(_title: SharedString, theme: &Theme) -> AnyElement {
                         .child(display_title),
                 ),
         )
+        .children(downloads_trigger)
         .child(
             div()
                 .flex()

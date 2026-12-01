@@ -1,10 +1,12 @@
-//! Saving attachments to the user's Downloads folder (official desktop
-//! `download-file`, but without the save dialog: the file goes straight to
-//! `Downloads` and a duplicate name gets ` (1)`, ` (2)`, ... like Windows).
+//! Saving attachments to the user's Downloads folder and tracking session
+//! downloads (`DownloadsStore` / `NativeDownloads`). Files go straight to
+//! `Downloads` with Windows-style ` (1)`, ` (2)`, ... deduplication.
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gpui_kit::Context;
 
@@ -12,6 +14,198 @@ use crate::client_view::ClientView;
 use crate::http::{self, DownloadError};
 use crate::ui::l10n;
 use crate::ui::media_context_menu::{MediaContextMenuTarget, clipboard_file_name, copy_candidate_urls};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadState {
+    Started,
+    Progressing,
+    Completed,
+    Failed,
+    Canceled,
+}
+
+impl DownloadState {
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Started | Self::Progressing)
+    }
+}
+
+#[derive(Clone)]
+pub struct DownloadItem {
+    pub id: u64,
+    pub file_name: String,
+    pub path: Option<PathBuf>,
+    pub state: DownloadState,
+    pub received_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub file_exists: bool,
+    cancel: Option<Arc<AtomicBool>>,
+}
+
+impl DownloadItem {
+    pub fn can_open(&self) -> bool {
+        self.state == DownloadState::Completed && self.file_exists && self.path.is_some()
+    }
+
+    pub fn status_label(&self) -> String {
+        match self.state {
+            DownloadState::Started => l10n::tr("Starting"),
+            DownloadState::Progressing => match self.total_bytes.filter(|&t| t > 0) {
+                Some(total) => {
+                    let pct = ((self.received_bytes.min(total) as f64 / total as f64) * 100.0).round() as u32;
+                    format!("{pct}% of {}", format_bytes(total))
+                }
+                None => format_bytes(self.received_bytes),
+            },
+            DownloadState::Completed => {
+                if self.file_exists {
+                    l10n::tr("Completed")
+                } else {
+                    l10n::tr("The file was moved or deleted.")
+                }
+            }
+            DownloadState::Failed => l10n::tr("Failed"),
+            DownloadState::Canceled => l10n::tr("Cancelled. The partial file was deleted."),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct DownloadStore {
+    items: Vec<DownloadItem>,
+    next_id: u64,
+}
+
+impl DownloadStore {
+    pub fn items(&self) -> &[DownloadItem] {
+        &self.items
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.items.iter().filter(|item| item.state.is_active()).count()
+    }
+
+    pub fn has_clearable(&self) -> bool {
+        self.items.iter().any(|item| !item.state.is_active())
+    }
+
+    pub fn start(&mut self, file_name: String) -> (u64, Arc<AtomicBool>) {
+        self.next_id += 1;
+        let id = self.next_id;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.items.insert(
+            0,
+            DownloadItem {
+                id,
+                file_name,
+                path: None,
+                state: DownloadState::Started,
+                received_bytes: 0,
+                total_bytes: None,
+                file_exists: false,
+                cancel: Some(cancel.clone()),
+            },
+        );
+        (id, cancel)
+    }
+
+    pub fn update_progress(&mut self, id: u64, received: u64, total: Option<u64>) {
+        if let Some(item) = self.items.iter_mut().find(|i| i.id == id)
+            && item.state.is_active()
+        {
+            item.state = DownloadState::Progressing;
+            item.received_bytes = received;
+            item.total_bytes = total;
+        }
+    }
+
+    pub fn complete(&mut self, id: u64, file_name: String, path: PathBuf) {
+        if let Some(item) = self.items.iter_mut().find(|i| i.id == id) {
+            item.file_name = file_name;
+            item.file_exists = path.exists();
+            item.path = Some(path);
+            item.state = DownloadState::Completed;
+            item.cancel = None;
+        }
+    }
+
+    pub fn fail(&mut self, id: u64) {
+        if let Some(item) = self.items.iter_mut().find(|i| i.id == id) {
+            if item.state != DownloadState::Canceled {
+                item.state = DownloadState::Failed;
+            }
+            item.cancel = None;
+        }
+    }
+
+    pub fn mark_canceled(&mut self, id: u64) {
+        if let Some(item) = self.items.iter_mut().find(|i| i.id == id) {
+            item.state = DownloadState::Canceled;
+            item.file_exists = false;
+            item.cancel = None;
+        }
+    }
+
+    pub fn cancel_or_remove(&mut self, id: u64) {
+        if let Some(pos) = self.items.iter().position(|i| i.id == id) {
+            if self.items[pos].state.is_active() {
+                if let Some(cancel) = self.items[pos].cancel.take() {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                self.items[pos].state = DownloadState::Canceled;
+                self.items[pos].file_exists = false;
+            } else {
+                self.items.remove(pos);
+            }
+        }
+    }
+
+    pub fn clear_completed(&mut self) {
+        self.items.retain(|item| item.state.is_active());
+    }
+
+    pub fn refresh_file_exists(&mut self) {
+        for item in &mut self.items {
+            if item.state == DownloadState::Completed {
+                item.file_exists = item.path.as_ref().is_some_and(|p| p.exists());
+            }
+        }
+    }
+}
+
+pub fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Opens a downloaded file with the OS default handler (`shell.openPath`).
+pub fn open_downloaded_file(path: &Path) {
+    #[cfg(all(target_os = "windows", not(test)))]
+    {
+        if let Err(err) = std::process::Command::new("explorer.exe").arg(path).spawn() {
+            tracing::warn!("could not open downloaded file: {err}");
+        }
+    }
+    #[cfg(not(all(target_os = "windows", not(test))))]
+    {
+        let _ = path;
+    }
+}
 
 /// File name for a download: the attachment's own name, else the decoded last
 /// URL segment; made safe as one Windows path component.
@@ -75,8 +269,8 @@ pub fn create_unique(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
 }
 
 impl ClientView {
-    /// Saves the target to the Downloads folder without opening a browser and
-    /// reports the result with a toast ("Show in folder" on success).
+    /// Saves the target to the Downloads folder without opening a browser,
+    /// tracks progress in `self.downloads`, and reports the result with a toast.
     pub(crate) fn download_media(&mut self, target: &MediaContextMenuTarget, cx: &mut Context<Self>) {
         let mut urls = copy_candidate_urls(target);
         if urls.is_empty() {
@@ -88,15 +282,53 @@ impl ClientView {
             self.show_error_toast(l10n::tr("Could not find the Downloads folder."), cx);
             return;
         };
+        let (download_id, cancel) = self.downloads.start(name.clone());
+        cx.notify();
+
         let file_name = name.clone();
+        let last_reported = Arc::new(AtomicU64::new(0));
+        let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel::<(u64, Option<u64>)>();
+        cx.spawn(async move |this, cx| {
+            while let Some((received, total)) = progress_rx.recv().await {
+                let updated = this.update(cx, |view, cx| {
+                    view.downloads.update_progress(download_id, received, total);
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             let mut last = DownloadError::Refused;
             let mut saved = None;
+            let mut canceled = false;
             for url in urls.drain(..) {
                 let (dir, name) = (dir.clone(), name.clone());
-                match http::download_to_file(url, move || create_unique(&dir, &name)).await {
+                let cancel_flag = cancel.clone();
+                let tx = progress_tx.clone();
+                let throttle = last_reported.clone();
+                let res = http::download_to_file_with_progress(
+                    url,
+                    move || create_unique(&dir, &name),
+                    Some(cancel_flag),
+                    move |received, total| {
+                        let prev = throttle.load(Ordering::Relaxed);
+                        if received == 0 || received.saturating_sub(prev) >= 64 * 1024 || total == Some(received) {
+                            throttle.store(received, Ordering::Relaxed);
+                            let _ = tx.send((received, total));
+                        }
+                    },
+                )
+                .await;
+                match res {
                     Ok(path) => {
                         saved = Some(path);
+                        break;
+                    }
+                    Err(DownloadError::Canceled) => {
+                        canceled = true;
                         break;
                     }
                     Err(err) => last = err,
@@ -105,15 +337,37 @@ impl ClientView {
             let _ = this.update(cx, |view, cx| match saved {
                 Some(path) => {
                     let shown = path.file_name().and_then(|n| n.to_str()).unwrap_or(&file_name).to_owned();
+                    view.downloads.complete(download_id, shown.clone(), path.clone());
                     view.show_saved_toast(shown, path, cx);
+                }
+                None if canceled => {
+                    view.downloads.mark_canceled(download_id);
+                    cx.notify();
                 }
                 None => {
                     tracing::warn!("attachment download failed: {last}");
+                    view.downloads.fail(download_id);
                     view.show_error_toast(l10n::tr(&last.to_string()), cx);
                 }
             });
         })
         .detach();
+    }
+
+    pub(crate) fn clear_completed_downloads(&mut self, cx: &mut Context<Self>) {
+        self.downloads.clear_completed();
+        if self.downloads.is_empty() {
+            self.downloads_panel_open = false;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_or_remove_download(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.downloads.cancel_or_remove(id);
+        if self.downloads.is_empty() {
+            self.downloads_panel_open = false;
+        }
+        cx.notify();
     }
 }
 
@@ -146,5 +400,47 @@ mod tests {
         assert_eq!(p1.file_name().and_then(|n| n.to_str()), Some("a.png"));
         assert_eq!(p2.file_name().and_then(|n| n.to_str()), Some("a (1).png"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn download_store_tracks_lifecycle_cancel_and_clear() {
+        let mut store = DownloadStore::default();
+        assert!(store.is_empty());
+        assert_eq!(store.active_count(), 0);
+
+        let (id1, cancel1) = store.start("photo.png".into());
+        assert_eq!(store.active_count(), 1);
+        assert_eq!(store.items()[0].status_label(), "Starting");
+
+        store.update_progress(id1, 420, Some(1000));
+        assert_eq!(store.items()[0].status_label(), "42% of 1000 B");
+
+        let (id2, cancel2) = store.start("clip.mp4".into());
+        assert_eq!(store.active_count(), 2);
+
+        store.cancel_or_remove(id2);
+        assert!(cancel2.load(Ordering::Relaxed));
+        assert_eq!(store.items()[0].state, DownloadState::Canceled);
+        assert_eq!(store.items()[0].status_label(), "Cancelled. The partial file was deleted.");
+        assert_eq!(store.active_count(), 1);
+        assert!(!cancel1.load(Ordering::Relaxed));
+
+        let tmp = std::env::temp_dir().join(format!("fluxer_dl_item_{}.png", std::process::id()));
+        std::fs::write(&tmp, b"ok").expect("write tmp");
+        store.complete(id1, "photo.png".into(), tmp.clone());
+        assert_eq!(store.active_count(), 0);
+        let completed = store.items().iter().find(|i| i.id == id1).unwrap();
+        assert!(completed.can_open());
+        assert_eq!(completed.status_label(), "Completed");
+
+        let _ = std::fs::remove_file(&tmp);
+        store.refresh_file_exists();
+        let completed = store.items().iter().find(|i| i.id == id1).unwrap();
+        assert!(!completed.can_open());
+        assert_eq!(completed.status_label(), "The file was moved or deleted.");
+
+        assert!(store.has_clearable());
+        store.clear_completed();
+        assert!(store.is_empty());
     }
 }

@@ -457,6 +457,7 @@ impl AppRoot {
                             ClientEvent::RemoveAccount(key) => this.remove_saved_account(key.clone(), window, cx),
                         }
                     }));
+                cx.observe(&client, |_, _, cx| cx.notify()).detach();
                 self.sync_client_accounts(&client, cx);
                 let pending = self.pending_deep_link.take();
                 self.screen = Screen::Client(client.clone());
@@ -698,13 +699,17 @@ impl Render for AppRoot {
                 )
                 .into_any_element(),
         };
+        let downloads_trigger = match &self.screen {
+            Screen::Client(view) => crate::ui::downloads_panel::render_titlebar_trigger(view, &app_theme, cx),
+            _ => None,
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
             .bg(app_theme.background)
             .when(crate::parity_probe::enabled(), |d| d.child(crate::parity_probe::frame_marker()))
-            .child(crate::ui::titlebar::render(title, &app_theme))
+            .child(crate::ui::titlebar::render_with_downloads(title, &app_theme, downloads_trigger))
             .child(div().flex_1().min_h_0().w_full().child(body))
     }
 }

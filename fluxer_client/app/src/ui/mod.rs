@@ -13,6 +13,7 @@ pub(crate) mod stream_preview_cache;
 pub mod channel_popouts;
 pub mod composer;
 pub mod create_thread_modal;
+pub mod downloads_panel;
 pub mod emoji_picker;
 pub mod explore;
 pub mod forward_modal;

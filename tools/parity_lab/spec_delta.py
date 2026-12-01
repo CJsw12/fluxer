@@ -507,6 +507,22 @@ BASE_LINK = "fluxer://channels/1572284491404148736/1572284491404148743"
 TOOLTIP_FLX = "ui.tooltip.tooltip.tooltip"
 
 
+def align_tooltip_anchor(spec: dict, rust: list[dict], anchor: str | None) -> list[dict]:
+    """Compare a tooltip against its trigger when the rail contents can move it."""
+    if not anchor:
+        return rust
+    official_trigger = next((e["rect"] for e in spec["elements"] if e["flx"] == anchor), None)
+    rust_trigger = next((e["rect"] for e in rust if e["flx"] == anchor), None)
+    if official_trigger is None or rust_trigger is None:
+        raise ValueError(f"missing tooltip trigger: {anchor}")
+    dx, dy = (official_trigger[i] - rust_trigger[i] for i in (0, 1))
+    return [
+        {**e, "rect": [e["rect"][0] + dx, e["rect"][1] + dy, *e["rect"][2:]]}
+        if e["flx"].startswith("ui.tooltip.") else e
+        for e in rust
+    ]
+
+
 def tooltip_visible(data: dict) -> bool:
     return any(
         e["flx"] == TOOLTIP_FLX and min(e["rect"][2:]) >= 1
@@ -598,6 +614,7 @@ def run_scenes(argv: list[str]) -> int:
             elements = frame["elements"]
             if not scene_ready(frame):
                 raise RuntimeError(f"scene not ready in Rust: expect_flx={expect}, any of {sorted(ready_any)}")
+            elements = align_tooltip_anchor(spec, elements, sc.get("tooltip_anchor"))
             res = spec_delta(spec, elements, sc.get("scope"), include_extended="--extended-styles" in argv)
             row.update(joined=res["joined"], deltas=res["delta_count"], missing=len(res["missing_in_rust"]))
             row["top"] = [delta_line(d) for d in res["deltas"][:3]]

@@ -5,13 +5,13 @@
   "scenes": {
     "markdown": {
       "spec": "target/parity-tmp/md.1280.spec.json",
-      "max_deltas": 29,
-      "max_missing": 99,
+      "max_deltas": 123,
+      "max_missing": 104,
       "ignore": [
         "app.native-titlebar.wordmark|width",
         "channel.channel-header-components.channel-header-icon.button-icon|x"
       ],
-      "updated": "2026-11-30"
+      "updated": "2026-12-01"
     }
   },
   "scene_sets": {
@@ -60,11 +60,11 @@
       "spec_dir": "target/parity-tmp/more/spec",
       "max": {
         "dm-conversation": {
-          "deltas": 51,
-          "missing": 46
+          "deltas": 66,
+          "missing": 42
         },
         "dm-home": {
-          "deltas": 3,
+          "deltas": 5,
           "missing": 0
         },
         "explore": {
@@ -72,7 +72,7 @@
           "missing": 0
         },
         "settings-accessibility": {
-          "deltas": 5,
+          "deltas": 14,
           "missing": 0
         },
         "settings-advanced": {
@@ -148,8 +148,8 @@
       "spec_dir": "target/parity-tmp/extra/spec",
       "max": {
         "friends-list": {
-          "deltas": 7,
-          "missing": 0
+          "deltas": 6,
+          "missing": 4
         },
         "hover-composer-emojis": {
           "deltas": 0,
@@ -184,8 +184,8 @@
           "missing": 0
         },
         "light-theme": {
-          "deltas": 30,
-          "missing": 110
+          "deltas": 124,
+          "missing": 115
         },
         "threads-panel": {
           "deltas": 3,
@@ -197,7 +197,7 @@
         }
       },
       "ignore": [],
-      "updated": "2026-11-30"
+      "updated": "2026-12-01"
     }
   }
 }

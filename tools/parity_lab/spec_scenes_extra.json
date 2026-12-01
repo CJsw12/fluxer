@@ -239,6 +239,7 @@
  },
  {
   "slug": "hover-rail-discover",
+  "tooltip_anchor": "app.sidebar-nav.discovery-button.button.click",
   "official": [
    {
     "hover": "[data-flx=\"app.sidebar-nav.discovery-button.button.click\"]"
@@ -259,6 +260,7 @@
  },
  {
   "slug": "hover-rail-add",
+  "tooltip_anchor": "app.sidebar-nav.add-guild-button.button.add-guild",
   "official": [
    {
     "hover": "[data-flx=\"app.sidebar-nav.add-guild-button.button.add-guild\"]"

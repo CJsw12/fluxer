@@ -72,15 +72,20 @@ def run_tooltip_checks(out_dir: Path, scenes: list[dict] | None = None, spec_dir
     for sc in tooltip_scenes() if scenes is None else scenes:
         slug = sc["slug"]
         spec_path = spec_dir / f"{slug}.spec.json"
+        spec = None
         official = None
         if spec_path.is_file():
-            official = visible_rect(json.loads(spec_path.read_text(encoding="utf-8")).get("elements", []), TOOLTIP_FLX)
+            spec = json.loads(spec_path.read_text(encoding="utf-8"))
+            official = visible_rect(spec.get("elements", []), TOOLTIP_FLX)
         rust = None
         error = None
         try:
             data = spec_delta.capture_tooltip(rp, sc.get("rust", []), time)
             (out_dir / f"tooltip_{slug}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-            rust = visible_rect(data.get("elements", []), TOOLTIP_FLX)
+            elements = data.get("elements", [])
+            if spec is not None:
+                elements = spec_delta.align_tooltip_anchor(spec, elements, sc.get("tooltip_anchor"))
+            rust = visible_rect(elements, TOOLTIP_FLX)
         except Exception as exc:  # noqa: BLE001 - one broken scene must not stop the run
             error = f"rust scene failed: {exc}"
         finally:
@@ -109,6 +114,11 @@ def selftest() -> None:
     assert visible_rect(els, TOOLTIP_FLX) == [80, 39, 140, 42]
     assert visible_rect(els[:1], TOOLTIP_FLX) == [58, 60, 0, 0]
     assert visible_rect([], TOOLTIP_FLX) is None
+    official = {"elements": [{"flx": "trigger", "rect": [2, 217, 68, 44]}]}
+    rust = [{"flx": "trigger", "rect": [2, 336, 68, 44]}, {"flx": TOOLTIP_FLX, "rect": [78, 337, 173, 42]}]
+    aligned = spec_delta.align_tooltip_anchor(official, rust, "trigger")
+    assert visible_rect(aligned, TOOLTIP_FLX) == [78, 218, 173, 42]
+    assert tooltip_rect_problem([78, 222, 173, 42], visible_rect(aligned, TOOLTIP_FLX))
     slugs = [sc["slug"] for sc in tooltip_scenes()]
     assert len(slugs) == 8 and all(s.startswith("hover-") for s in slugs), slugs
     print("state_matrix selftest: OK")

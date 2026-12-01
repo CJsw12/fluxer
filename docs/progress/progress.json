@@ -177,6 +177,14 @@
     "core60": {
       "commit": "719c8579e",
       "note": "A: 길드 스티커 상태(GUILD_STICKERS_UPDATE·길드 페이로드)와 검색, 스티커 픽커 그리드(120px 트랙)·선택 즉시 전송(sticker_ids, 낙관 행)을 실기로 확인했다. GIF REST 래퍼(search/trending/suggest/register-share)와 masonry GIF 탭·검색·오류 상태를 구현했으며 탭은 discovery services.gif_enabled일 때만 보인다(시험 서버는 /gifs/trending가 403 FEATURE_TEMPORARILY_DISABLED라 공식도 3탭이고 실검증은 단위 테스트). 밈 즐겨찾기 목록(GET /users/@me/memes는 200 빈 목록)은 parked. B: 전송 실패·너무 빠른 편집(대기 시간)·고정/해제 실패(dm_restricted) small 오류 모달을 중앙에 띄운다(프로브 주입으로 확인). C: 음성 채널 선택 시 공식 미접속 화면(아이콘 마크·채널명·Join voice channel·CONNECT 툴팁)을 보인다. D: 첨부 삭제 확인 모달도 중앙 정렬."
+    },
+    "core61": {
+      "commit": "50c67b447",
+      "note": "확인 모달을 공식 0.85 검정 백드롭으로 어둡게 하고 첨부 이미지 호버 도구 모음(삭제·다운로드·즐겨찾기)을 추가했다(2d8936a54 A). 포커스된 화면 공유가 끝나면 다음 원격 화면 공유로 포커스를 옮긴다(d2a88f689 B). 반응 pill 호버 툴팁(반응한 사람 목록)과 MANAGE_MESSAGES 보유 시 모든 반응 삭제(확인 모달·core REST)를 추가했다(50c67b447 C). 반응 목록 모달(message 74)은 core62로 이월됐다."
+    },
+    "core62": {
+      "commit": "972840d19",
+      "note": "A: 채널별 초안을 prefs.json(drafts, 최대 100개)에 400ms 디바운스로 저장하고 재시작 뒤에도 멘션 토큰까지 복원한다. 전송·채널 삭제 시 삭제하며 편집 중에는 저장하지 않는다(헤드리스 통합 테스트로 확인, 실기 타이핑은 probe 입력 한계로 미검증). B: 화면 공유 PiP 푸터 오른쪽에 시청자 수 배지(눈 아이콘+숫자, 0이면 숨김)를 추가했다(fill 아이콘 자산 없음, 실기 미검증). C: 권한(MOVE_MEMBERS)이 있으면 사이드바 음성 참가자를 다른 음성 채널 행으로 끌어 이동한다(드래그 중 0.5 불투명도, 드롭 대상 호버 배경, 본인은 입장, 타인은 CONNECT 확인 후 PATCH, core member_can_connect). 규칙은 단위 테스트로 확인하고 실기 드래그는 미검증이다. D: 반응 툴팁을 공식 수치(32px 이모지·12px 패딩·13px 본문)와 'Click to view all reactions' 줄로 맞췄다. 툴팁 위쪽 배치·클릭과 반응 목록 모달(message 74)·모달 위 툴팁 잔존은 보류했다."
     }
   },
   "areas": [

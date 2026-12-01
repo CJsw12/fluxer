@@ -29,6 +29,8 @@ impl ClientState {
         let large_feature = props.large_feature();
         let member_dms_disabled = props.has_feature("MEMBER_DMS_DISABLED");
         let invites_disabled = props.has_feature("INVITES_DISABLED");
+        let text_channel_flexible_names = props.has_feature("TEXT_CHANNEL_FLEXIBLE_NAMES");
+        let hide_owner_crown = props.has_feature("HIDE_OWNER_CROWN");
         let max_voice_bitrate = props.max_voice_bitrate();
         let guild = Guild {
             id,
@@ -36,6 +38,12 @@ impl ClientState {
             large_feature,
             member_dms_disabled,
             invites_disabled,
+            text_channel_flexible_names,
+            hide_owner_crown,
+            system_channel_id: props.system_channel_id,
+            system_channel_flags: props.system_channel_flags,
+            afk_channel_id: props.afk_channel_id,
+            afk_timeout: props.afk_timeout.unwrap_or(300),
             max_voice_bitrate,
             name: props.name,
             icon: props.icon,
@@ -156,6 +164,14 @@ impl ClientState {
         guild.large_feature = props.large_feature();
         guild.member_dms_disabled = props.has_feature("MEMBER_DMS_DISABLED");
         guild.invites_disabled = props.has_feature("INVITES_DISABLED");
+        guild.text_channel_flexible_names = props.has_feature("TEXT_CHANNEL_FLEXIBLE_NAMES");
+        guild.hide_owner_crown = props.has_feature("HIDE_OWNER_CROWN");
+        guild.system_channel_id = props.system_channel_id;
+        guild.system_channel_flags = props.system_channel_flags;
+        guild.afk_channel_id = props.afk_channel_id;
+        if let Some(timeout) = props.afk_timeout {
+            guild.afk_timeout = timeout;
+        }
         guild.max_voice_bitrate = props.max_voice_bitrate();
         guild.name = props.name;
         guild.icon = props.icon;

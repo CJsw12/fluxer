@@ -752,5 +752,35 @@ mod tests {
         let clear_icon = GuildPatch { icon: Some(None), ..Default::default() };
         assert!(validate_guild_patch(&clear_icon).is_ok());
         assert_eq!(serde_json::to_value(&clear_icon).unwrap(), json!({ "icon": null }));
+
+        let full = GuildPatch {
+            system_channel_id: Some(Some("123".into())),
+            system_channel_flags: Some(SUPPRESS_JOIN_NOTIFICATIONS_FLAG),
+            afk_channel_id: Some(None),
+            afk_timeout: Some(300),
+            default_message_notifications: Some(1),
+            features: Some(vec!["INVITES_DISABLED".into()]),
+            ..Default::default()
+        };
+        assert!(validate_guild_patch(&full).is_ok());
+        assert_eq!(
+            serde_json::to_value(&full).unwrap(),
+            json!({
+                "system_channel_id": "123",
+                "system_channel_flags": 1,
+                "afk_channel_id": null,
+                "afk_timeout": 300,
+                "default_message_notifications": 1,
+                "features": ["INVITES_DISABLED"]
+            })
+        );
+        assert!(matches!(
+            validate_guild_patch(&GuildPatch { afk_timeout: Some(30), ..Default::default() }),
+            Err(RestError::InvalidArgument("afk_timeout"))
+        ));
+        assert!(matches!(
+            validate_guild_patch(&GuildPatch { default_message_notifications: Some(2), ..Default::default() }),
+            Err(RestError::InvalidArgument("default_message_notifications"))
+        ));
     }
 }

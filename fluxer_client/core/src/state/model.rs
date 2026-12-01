@@ -132,6 +132,23 @@ pub struct Guild {
     /// `INVITES_DISABLED` in `features`.
     #[serde(default)]
     pub invites_disabled: bool,
+    /// `TEXT_CHANNEL_FLEXIBLE_NAMES` in `features`.
+    #[serde(default)]
+    pub text_channel_flexible_names: bool,
+    /// `HIDE_OWNER_CROWN` in `features`.
+    #[serde(default)]
+    pub hide_owner_crown: bool,
+    /// System channel for join messages (`system_channel_id`).
+    #[serde(default)]
+    pub system_channel_id: Option<Snowflake>,
+    /// System channel flags bitfield (`SUPPRESS_JOIN_NOTIFICATIONS = 1 << 0`).
+    #[serde(default)]
+    pub system_channel_flags: u32,
+    /// AFK voice channel (`afk_channel_id`).
+    #[serde(default)]
+    pub afk_channel_id: Option<Snowflake>,
+    /// AFK timeout in seconds (60..=3600, default 300).
+    pub afk_timeout: u32,
     /// Voice channel bitrate ceiling in bps from the `AUDIO_BITRATE_*` features
     /// (`getMaxVoiceChannelBitrate`, `GuildConstants.ts`).
     pub max_voice_bitrate: u32,
@@ -155,6 +172,21 @@ impl Guild {
         }
         self.default_message_notifications
     }
+
+    /// Current toggleable features for `PATCH /guilds/{id}` (`GuildOperationsService.ts:161-170`).
+    pub fn toggleable_features(&self) -> Vec<String> {
+        let mut features = Vec::new();
+        if self.invites_disabled {
+            features.push("INVITES_DISABLED".to_owned());
+        }
+        if self.text_channel_flexible_names {
+            features.push("TEXT_CHANNEL_FLEXIBLE_NAMES".to_owned());
+        }
+        if self.hide_owner_crown {
+            features.push("HIDE_OWNER_CROWN".to_owned());
+        }
+        features
+    }
 }
 
 /// Fields of the wire `Guild` the client keeps (`GuildResponseSchemas.ts:143-191`).
@@ -170,6 +202,14 @@ pub(crate) struct GuildProperties {
     pub mfa_level: Option<u8>,
     #[serde(default, deserialize_with = "null_default")]
     pub default_message_notifications: i8,
+    #[serde(default)]
+    pub system_channel_id: Option<Snowflake>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub system_channel_flags: u32,
+    #[serde(default)]
+    pub afk_channel_id: Option<Snowflake>,
+    #[serde(default)]
+    pub afk_timeout: Option<u32>,
     #[serde(default, deserialize_with = "null_default")]
     pub features: Vec<String>,
 }

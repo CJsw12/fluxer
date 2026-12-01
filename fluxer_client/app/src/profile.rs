@@ -489,6 +489,12 @@ mod tests {
             large_feature: false,
             member_dms_disabled: false,
             invites_disabled: false,
+            text_channel_flexible_names: false,
+            hide_owner_crown: false,
+            system_channel_id: None,
+            system_channel_flags: 0,
+            afk_channel_id: None,
+            afk_timeout: 300,
             max_voice_bitrate: fluxer_client_core::state::VOICE_BITRATE_MAX_STANDARD,
         }
     }

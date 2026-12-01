@@ -469,7 +469,12 @@ impl Backend {
 
     /// Pauses or enables community invites (`PATCH /guilds/{g}` with `features`).
     pub fn set_guild_invites_disabled(&self, seq: u64, guild_id: Snowflake, disabled: bool) {
-        let mut features: Vec<String> = Vec::new();
+        let mut features: Vec<String> = lock(&self.state)
+            .guilds
+            .get(&guild_id)
+            .map(|g| g.toggleable_features())
+            .unwrap_or_default();
+        features.retain(|f| f != "INVITES_DISABLED");
         if disabled {
             features.push("INVITES_DISABLED".to_owned());
         }

@@ -712,6 +712,42 @@ impl ClientView {
                         }
                     }
                 }
+                UiEvent::GuildUpdated { seq, guild_id, error } => {
+                    if let Overlay::GuildOverview(modal) = &mut self.overlay
+                        && modal.guild_id == guild_id
+                        && modal.saving_seq == Some(seq)
+                    {
+                        modal.saving_seq = None;
+                        match error {
+                            None => {
+                                modal.pending_icon = None;
+                                modal.icon_preview = None;
+                                modal.saved_notice = true;
+                                modal.error = None;
+                            }
+                            Some(err) => {
+                                modal.saved_notice = false;
+                                modal.error = Some(err);
+                            }
+                        }
+                    }
+                }
+                UiEvent::OwnerTransferCandidatesLoaded { seq, guild_id, result } => {
+                    if let Overlay::GuildOverview(modal) = &mut self.overlay
+                        && modal.guild_id == guild_id
+                        && modal.owner_search_seq == seq
+                    {
+                        modal.owner_search_loading = false;
+                        match result {
+                            Ok(members) => {
+                                modal.owner_candidates = members;
+                            }
+                            Err(err) => {
+                                modal.error = Some(err);
+                            }
+                        }
+                    }
+                }
                 UiEvent::GuildMessagesBulkDeleted { seq, guild_id, error } => {
                     if matches!(
                         &self.overlay,

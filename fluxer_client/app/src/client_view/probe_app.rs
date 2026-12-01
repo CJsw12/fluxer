@@ -260,6 +260,8 @@ impl ClientView {
                     (Overlay::Access(m), "name") => Some(m.name_input()),
                     (Overlay::Access(m), "color") => Some(m.color_input()),
                     (Overlay::GuildMembers(m), "search") => Some(m.search_input.clone()),
+                    (Overlay::GuildOverview(m), "name") => Some(m.name_input.clone()),
+                    (Overlay::GuildOverview(m), "owner_search") => Some(m.owner_search_input.clone()),
                     (Overlay::InviteMembers(m), "age") => Some(m.age_input.clone()),
                     (Overlay::InviteMembers(m), "uses") => Some(m.uses_input.clone()),
                     _ => None,

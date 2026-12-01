@@ -418,6 +418,10 @@ impl ClientView {
                             m.icon_data_url = Some(asset.data_url);
                             m.icon_preview = Some(asset.preview);
                             m.error = None;
+                        } else if let Overlay::GuildOverview(m) = &mut self.overlay {
+                            m.pending_icon = Some(Some(asset.data_url));
+                            m.icon_preview = Some(asset.preview);
+                            m.error = None;
                         }
                     }
                     CropTarget::UserAvatar => {

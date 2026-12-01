@@ -134,6 +134,14 @@ pub enum UiEvent {
     GuildInviteDeleted { seq: u64, guild_id: Snowflake, code: String, error: Option<String> },
     /// `PATCH /guilds/{g}` toggling `INVITES_DISABLED` finished.
     GuildInvitesPausedUpdated { seq: u64, guild_id: Snowflake, disabled: bool, error: Option<String> },
+    /// `PATCH /guilds/{g}` community overview save finished.
+    GuildUpdated { seq: u64, guild_id: Snowflake, error: Option<String> },
+    /// `POST /guilds/{g}/members-search` for owner transfer candidates finished.
+    OwnerTransferCandidatesLoaded {
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<Vec<fluxer_client_core::rest::GuildMemberSearchHit>, String>,
+    },
     /// `POST /users/@me/guilds/{g}/messages/bulk-delete-mine` finished.
     GuildMessagesBulkDeleted { seq: u64, guild_id: Snowflake, error: Option<String> },
     /// `POST /channels/{c}/messages/purge` finished for personal notes.

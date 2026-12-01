@@ -1,29 +1,371 @@
-//! Server settings Overview page (`Overlay::GuildOverview`).
+//! Server settings Overview page (`Overlay::GuildOverview`, `guild_overview_tab/`).
 
-use fluxer_client_core::state::Snowflake;
+use std::sync::Arc;
+use std::time::Duration;
+
+use fluxer_client_core::rest::{
+    GuildMemberSearchHit, GuildPatch, MAX_GUILD_NAME_UTF16, SUPPRESS_JOIN_NOTIFICATIONS_FLAG,
+};
+use fluxer_client_core::state::{ChannelKind, Guild, Snowflake};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{AnyElement, Context, FontWeight, Window, div, prelude::*, px};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Image, PathPromptOptions, SharedString,
+    Subscription, Task, Window, div, img, prelude::*, px,
+};
 
 use crate::client_view::ClientView;
 use crate::icons::AppIcon;
 use crate::theme::Theme;
-use crate::ui::overlay::{self, Overlay};
+use crate::ui::image_crop::CropTarget;
 use crate::ui::l10n;
+use crate::ui::overlay::{self, Overlay};
+
+const AFK_TIMEOUT_PRESETS: &[(u32, &str)] = &[
+    (60, "1 minute"),
+    (300, "5 minutes"),
+    (900, "15 minutes"),
+    (1800, "30 minutes"),
+    (3600, "1 hour"),
+];
+
+pub struct OwnerTransferConfirm {
+    #[allow(dead_code)]
+    pub user_id: String,
+    pub display_name: String,
+    pub username: String,
+    pub remaining_secs: u8,
+    pub _timer: Task<()>,
+}
 
 pub struct GuildOverviewModal {
     pub guild_id: Snowflake,
+    pub name_input: Entity<InputState>,
+    /// `None` = unchanged, `Some(Some(data_url))` = new icon, `Some(None)` = remove icon.
+    pub pending_icon: Option<Option<String>>,
+    pub icon_preview: Option<Arc<Image>>,
+    pub system_channel_id: Option<Snowflake>,
+    pub suppress_join_notifications: bool,
+    pub afk_channel_id: Option<Snowflake>,
+    pub afk_timeout: u32,
+    pub default_message_notifications: u8,
+    pub flexible_channel_names: bool,
+    pub hide_owner_crown: bool,
+    pub advanced_open: bool,
+    pub saving_seq: Option<u64>,
+    pub saved_notice: bool,
+    pub error: Option<String>,
+    // Owner transfer section (T3: confirmation modal only, no submit call yet)
+    pub owner_search_input: Entity<InputState>,
+    pub owner_search_seq: u64,
+    pub owner_search_loading: bool,
+    pub owner_candidates: Vec<GuildMemberSearchHit>,
+    pub selected_new_owner: Option<(String, String, String)>,
+    pub transfer_confirm: Option<OwnerTransferConfirm>,
+    pub _owner_debounce: Option<Task<()>>,
+    pub _subscriptions: Vec<Subscription>,
+}
+
+impl GuildOverviewModal {
+    /// Builds a dirty-only [`GuildPatch`] comparing draft values against `guild`.
+    pub fn build_patch(&self, guild: &Guild, cx: &App) -> Option<GuildPatch> {
+        let mut patch = GuildPatch::default();
+        let name = self.name_input.read(cx).value().trim().to_owned();
+        if name != guild.name {
+            patch.name = Some(name);
+        }
+        if let Some(icon) = &self.pending_icon {
+            patch.icon = Some(icon.clone());
+        }
+        if self.system_channel_id != guild.system_channel_id {
+            patch.system_channel_id = Some(self.system_channel_id.map(|id| id.to_string()));
+        }
+        let prev_suppress = (guild.system_channel_flags & SUPPRESS_JOIN_NOTIFICATIONS_FLAG) != 0;
+        if self.suppress_join_notifications != prev_suppress {
+            let mut flags = guild.system_channel_flags;
+            if self.suppress_join_notifications {
+                flags |= SUPPRESS_JOIN_NOTIFICATIONS_FLAG;
+            } else {
+                flags &= !SUPPRESS_JOIN_NOTIFICATIONS_FLAG;
+            }
+            patch.system_channel_flags = Some(flags);
+        }
+        if self.afk_channel_id != guild.afk_channel_id {
+            patch.afk_channel_id = Some(self.afk_channel_id.map(|id| id.to_string()));
+        }
+        if self.afk_timeout != guild.afk_timeout {
+            patch.afk_timeout = Some(self.afk_timeout);
+        }
+        let guild_notifs = u8::try_from(guild.default_message_notifications).unwrap_or(0).min(1);
+        if self.default_message_notifications != guild_notifs {
+            patch.default_message_notifications = Some(self.default_message_notifications);
+        }
+        if self.flexible_channel_names != guild.text_channel_flexible_names
+            || self.hide_owner_crown != guild.hide_owner_crown
+        {
+            let mut features = guild.toggleable_features();
+            features.retain(|f| f != "TEXT_CHANNEL_FLEXIBLE_NAMES" && f != "HIDE_OWNER_CROWN");
+            if self.flexible_channel_names {
+                features.push("TEXT_CHANNEL_FLEXIBLE_NAMES".to_owned());
+            }
+            if self.hide_owner_crown {
+                features.push("HIDE_OWNER_CROWN".to_owned());
+            }
+            patch.features = Some(features);
+        }
+        let has_any = patch.name.is_some()
+            || patch.icon.is_some()
+            || patch.system_channel_id.is_some()
+            || patch.system_channel_flags.is_some()
+            || patch.afk_channel_id.is_some()
+            || patch.afk_timeout.is_some()
+            || patch.default_message_notifications.is_some()
+            || patch.features.is_some();
+        has_any.then_some(patch)
+    }
 }
 
 impl ClientView {
     pub(crate) fn open_guild_overview(&mut self, guild_id: Snowflake, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.backend.state().can_manage_guild(guild_id) {
-            return;
-        }
+        let (guild_snapshot, is_owner) = {
+            let state = self.backend.state();
+            if !state.can_manage_guild(guild_id) {
+                return;
+            }
+            let Some(guild) = state.guilds.get(&guild_id).cloned() else { return };
+            let owner = state.current_user_id().is_some_and(|me| guild.owner_id == Some(me));
+            (guild, owner)
+        };
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
-        self.overlay = Overlay::GuildOverview(GuildOverviewModal { guild_id });
-        let _ = window;
+
+        let initial_name = guild_snapshot.name.clone();
+        let name_input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder(l10n::tr("My Awesome Community"));
+            input.set_value(initial_name, window, cx);
+            input
+        });
+        let sub_name = cx.subscribe(&name_input, |this: &mut Self, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change)
+                && let Overlay::GuildOverview(modal) = &mut this.overlay
+            {
+                modal.saved_notice = false;
+                modal.error = None;
+                cx.notify();
+            }
+        });
+
+        let owner_search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(l10n::tr("Search for a member to transfer ownership…"))
+        });
+        let sub_owner = cx.subscribe(&owner_search_input, |this: &mut Self, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.schedule_owner_transfer_search(cx);
+            }
+        });
+
+        let owner_seq = self.next_invite_seq();
+        let suppress = (guild_snapshot.system_channel_flags & SUPPRESS_JOIN_NOTIFICATIONS_FLAG) != 0;
+        let default_notifs = u8::try_from(guild_snapshot.default_message_notifications).unwrap_or(0).min(1);
+
+        self.overlay = Overlay::GuildOverview(GuildOverviewModal {
+            guild_id,
+            name_input,
+            pending_icon: None,
+            icon_preview: None,
+            system_channel_id: guild_snapshot.system_channel_id,
+            suppress_join_notifications: suppress,
+            afk_channel_id: guild_snapshot.afk_channel_id,
+            afk_timeout: guild_snapshot.afk_timeout,
+            default_message_notifications: default_notifs,
+            flexible_channel_names: guild_snapshot.text_channel_flexible_names,
+            hide_owner_crown: guild_snapshot.hide_owner_crown,
+            advanced_open: false,
+            saving_seq: None,
+            saved_notice: false,
+            error: None,
+            owner_search_input,
+            owner_search_seq: owner_seq,
+            owner_search_loading: is_owner,
+            owner_candidates: Vec::new(),
+            selected_new_owner: None,
+            transfer_confirm: None,
+            _owner_debounce: None,
+            _subscriptions: vec![sub_name, sub_owner],
+        });
+        if is_owner {
+            self.backend.search_owner_transfer_candidates(owner_seq, guild_id, String::new());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn pick_guild_overview_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.overlay, Overlay::GuildOverview(_)) {
+            return;
+        }
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(l10n::tr("Upload icon").into()),
+        });
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let paths = match picked.await {
+                Ok(Ok(Some(paths))) => paths,
+                Ok(Ok(None)) | Err(_) => return,
+                Ok(Err(err)) => {
+                    tracing::warn!(%err, "guild overview icon picker failed");
+                    return;
+                }
+            };
+            let Some(path) = paths.into_iter().next() else { return };
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |view, cx| {
+                    if let Err(err) = view.open_image_crop_from_path(&path, CropTarget::CreateGuildIcon, window, cx)
+                        && let Overlay::GuildOverview(modal) = &mut view.overlay
+                    {
+                        modal.error = Some(err);
+                        cx.notify();
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn remove_guild_overview_icon(&mut self, cx: &mut Context<Self>) {
+        let Overlay::GuildOverview(modal) = &mut self.overlay else { return };
+        modal.pending_icon = Some(None);
+        modal.icon_preview = None;
+        modal.saved_notice = false;
+        modal.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn reset_guild_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (guild_id, name_input) = {
+            let Overlay::GuildOverview(modal) = &self.overlay else { return };
+            (modal.guild_id, modal.name_input.clone())
+        };
+        let Some(guild) = self.backend.state().guilds.get(&guild_id).cloned() else { return };
+        name_input.update(cx, |s, cx| s.set_value(guild.name.clone(), window, cx));
+        if let Overlay::GuildOverview(modal) = &mut self.overlay {
+            modal.pending_icon = None;
+            modal.icon_preview = None;
+            modal.system_channel_id = guild.system_channel_id;
+            modal.suppress_join_notifications =
+                (guild.system_channel_flags & SUPPRESS_JOIN_NOTIFICATIONS_FLAG) != 0;
+            modal.afk_channel_id = guild.afk_channel_id;
+            modal.afk_timeout = guild.afk_timeout;
+            modal.default_message_notifications =
+                u8::try_from(guild.default_message_notifications).unwrap_or(0).min(1);
+            modal.flexible_channel_names = guild.text_channel_flexible_names;
+            modal.hide_owner_crown = guild.hide_owner_crown;
+            modal.error = None;
+            modal.saved_notice = false;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn submit_guild_overview(&mut self, cx: &mut Context<Self>) {
+        let next_seq = self.next_invite_seq();
+        let (guild_id, patch) = {
+            let Overlay::GuildOverview(modal) = &self.overlay else { return };
+            if modal.saving_seq.is_some() {
+                return;
+            }
+            let Some(guild) = self.backend.state().guilds.get(&modal.guild_id).cloned() else { return };
+            let name = modal.name_input.read(cx).value().trim().to_owned();
+            if name.is_empty() || name.encode_utf16().count() > MAX_GUILD_NAME_UTF16 {
+                if let Overlay::GuildOverview(m) = &mut self.overlay {
+                    m.error = Some(l10n::tr("Community name must be between 1 and 100 characters."));
+                }
+                cx.notify();
+                return;
+            }
+            let Some(patch) = modal.build_patch(&guild, cx) else { return };
+            (modal.guild_id, patch)
+        };
+        if let Overlay::GuildOverview(modal) = &mut self.overlay {
+            modal.saving_seq = Some(next_seq);
+            modal.saved_notice = false;
+            modal.error = None;
+        }
+        self.backend.update_guild(next_seq, guild_id, patch);
+        cx.notify();
+    }
+
+    fn schedule_owner_transfer_search(&mut self, cx: &mut Context<Self>) {
+        let (guild_id, query) = {
+            let Overlay::GuildOverview(modal) = &self.overlay else { return };
+            (modal.guild_id, modal.owner_search_input.read(cx).value().to_string())
+        };
+        let next_seq = self.next_invite_seq();
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let _ = this.update(cx, |view, cx| {
+                if let Overlay::GuildOverview(modal) = &mut view.overlay
+                    && modal.guild_id == guild_id
+                {
+                    modal.owner_search_seq = next_seq;
+                    modal.owner_search_loading = true;
+                    view.backend.search_owner_transfer_candidates(next_seq, guild_id, query.clone());
+                    cx.notify();
+                }
+            });
+        });
+        if let Overlay::GuildOverview(modal) = &mut self.overlay {
+            modal._owner_debounce = Some(task);
+        }
+    }
+
+    /// Opens the T3 10-second countdown confirmation modal for ownership transfer.
+    /// Actual `POST /guilds/{id}/transfer-ownership` is intentionally omitted until T3 approval.
+    pub(crate) fn open_owner_transfer_confirm(&mut self, cx: &mut Context<Self>) {
+        let (guild_id, user_id, display_name, username) = {
+            let Overlay::GuildOverview(modal) = &self.overlay else { return };
+            let Some((uid, display, uname)) = modal.selected_new_owner.clone() else { return };
+            (modal.guild_id, uid, display, uname)
+        };
+        let timer = cx.spawn(async move |this, cx| {
+            for next in (0..10u8).rev() {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let keep_going = this
+                    .update(cx, |view, cx| {
+                        let Overlay::GuildOverview(modal) = &mut view.overlay else { return false };
+                        if modal.guild_id != guild_id {
+                            return false;
+                        }
+                        let Some(confirm) = &mut modal.transfer_confirm else { return false };
+                        confirm.remaining_secs = next;
+                        cx.notify();
+                        next > 0
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        });
+        if let Overlay::GuildOverview(modal) = &mut self.overlay {
+            modal.transfer_confirm = Some(OwnerTransferConfirm {
+                user_id,
+                display_name,
+                username,
+                remaining_secs: 10,
+                _timer: timer,
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_owner_transfer_confirm(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::GuildOverview(modal) = &mut self.overlay {
+            modal.transfer_confirm = None;
+        }
         cx.notify();
     }
 }
@@ -48,13 +390,54 @@ pub fn overview_tab(guild_id: Snowflake, theme: &Theme, cx: &mut Context<ClientV
         .child(div().text_sm().truncate().child(l10n::tr("Overview")))
 }
 
+fn section_card(title: String, theme: &Theme) -> gpui_kit::Div {
+    div()
+        .p_4()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(title))
+}
+
 pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let state = view.backend.state();
     let guild_id = modal.guild_id;
+    let Some(guild) = state.guilds.get(&guild_id).cloned() else {
+        drop(state);
+        return div().into_any_element();
+    };
+    let is_owner = state.current_user_id().is_some_and(|me| guild.owner_id == Some(me));
     let can_roles = state.can_manage_guild_roles(guild_id);
     let can_members = crate::ui::guild_members_modal::can_search_members(&state, guild_id);
     let can_bans = state.can_ban_members(guild_id);
+
+    let mut text_channels: Vec<(i32, Snowflake, String)> = state
+        .channels
+        .values()
+        .filter(|c| {
+            c.guild_id == Some(guild_id)
+                && matches!(c.kind, ChannelKind::GuildText | ChannelKind::GuildAnnouncement)
+        })
+        .map(|c| (c.position, c.id, crate::view_model::channel_name(c)))
+        .collect();
+    text_channels.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+
+    let mut voice_channels: Vec<(i32, Snowflake, String)> = state
+        .channels
+        .values()
+        .filter(|c| c.guild_id == Some(guild_id) && matches!(c.kind, ChannelKind::GuildVoice))
+        .map(|c| (c.position, c.id, crate::view_model::channel_name(c)))
+        .collect();
+    voice_channels.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
     drop(state);
+
+    let dirty = modal.build_patch(&guild, cx).is_some();
+    let saving = modal.saving_seq.is_some();
+    let forced_mentions_only = guild.large_feature || guild.member_count.is_some_and(|n| n > 250);
 
     let sidebar = div()
         .flex_1()
@@ -143,7 +526,685 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
             ),
         );
 
-    let body = div().text_sm().text_color(theme.muted_foreground).child(l10n::tr("Overview"));
+    // Branding section: icon + name (scenarios 42, 43)
+    let has_effective_icon = match &modal.pending_icon {
+        Some(Some(_)) => true,
+        Some(None) => false,
+        None => guild.icon.is_some(),
+    };
+    let existing_icon_url = if modal.pending_icon.is_none() {
+        view.backend
+            .media()
+            .and_then(|media| crate::view_model::guild_icon_url(media, guild_id, guild.icon.as_deref()))
+    } else {
+        None
+    };
+    let initials: String = guild
+        .name
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect();
+    let icon_box = div()
+        .w(px(80.))
+        .h(px(80.))
+        .rounded_full()
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(if let Some(preview) = modal.icon_preview.clone() {
+            img(preview).w(px(80.)).h(px(80.)).into_any_element()
+        } else if let Some(url) = existing_icon_url {
+            img(url).w(px(80.)).h(px(80.)).into_any_element()
+        } else {
+            div().text_lg().font_weight(FontWeight::BOLD).text_color(theme.muted_foreground).child(initials).into_any_element()
+        });
+
+    let branding_section = section_card(l10n::tr("Community Profile"), theme)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_4()
+                .child(icon_box)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Recommended size: 512×512 (min 256×256).")),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap_2()
+                                .child(
+                                    div().debug_selector(|| "guild-overview-upload-icon".to_owned()).child(
+                                        Button::new("guild-overview-upload-icon")
+                                            .primary()
+                                            .small()
+                                            .disabled(saving)
+                                            .label(l10n::tr("Upload icon"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.pick_guild_overview_icon(window, cx);
+                                            })),
+                                    ),
+                                )
+                                .when(has_effective_icon, |d| {
+                                    d.child(
+                                        div().debug_selector(|| "guild-overview-remove-icon".to_owned()).child(
+                                            Button::new("guild-overview-remove-icon")
+                                                .ghost()
+                                                .small()
+                                                .disabled(saving)
+                                                .label(l10n::tr("Remove"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.remove_guild_overview_icon(cx);
+                                                })),
+                                        ),
+                                    )
+                                }),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("Community name")),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "guild-overview-name-input".to_owned())
+                        .child(Input::new(&modal.name_input).small()),
+                ),
+        );
+
+    // System channel + join notification suppression (scenario 45)
+    let mut sys_row = div().flex().flex_row().flex_wrap().gap_1().child(
+        div().debug_selector(|| "guild-overview-sys-none".to_owned()).child(
+            Button::new("guild-overview-sys-none")
+                .ghost()
+                .small()
+                .selected(modal.system_channel_id.is_none())
+                .disabled(saving)
+                .label(l10n::tr("No system channel"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                        m.system_channel_id = None;
+                        m.saved_notice = false;
+                        cx.notify();
+                    }
+                })),
+        ),
+    );
+    for (_, cid, cname) in &text_channels {
+        let cid = *cid;
+        let selected = modal.system_channel_id == Some(cid);
+        sys_row = sys_row.child(
+            Button::new(("guild-overview-sys", cid.0))
+                .ghost()
+                .small()
+                .selected(selected)
+                .disabled(saving)
+                .label(format!("#{cname}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                        m.system_channel_id = Some(cid);
+                        m.saved_notice = false;
+                        cx.notify();
+                    }
+                })),
+        );
+    }
+
+    let system_section = section_card(l10n::tr("System Messages"), theme)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("System channel")),
+                )
+                .child(sys_row),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(l10n::tr("Hide join messages")))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Suppress member join notifications in the system channel.")),
+                        ),
+                )
+                .child(
+                    div().debug_selector(|| "guild-overview-suppress-join".to_owned()).child(
+                        Switch::new("guild-overview-suppress-join")
+                            .checked(modal.suppress_join_notifications)
+                            .disabled(saving)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                    m.suppress_join_notifications = *checked;
+                                    m.saved_notice = false;
+                                    cx.notify();
+                                }
+                            })),
+                    ),
+                ),
+        );
+
+    // AFK channel + timeout (scenario 46)
+    let mut afk_row = div().flex().flex_row().flex_wrap().gap_1().child(
+        div().debug_selector(|| "guild-overview-afk-none".to_owned()).child(
+            Button::new("guild-overview-afk-none")
+                .ghost()
+                .small()
+                .selected(modal.afk_channel_id.is_none())
+                .disabled(saving)
+                .label(l10n::tr("No AFK channel"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                        m.afk_channel_id = None;
+                        m.saved_notice = false;
+                        cx.notify();
+                    }
+                })),
+        ),
+    );
+    for (_, cid, cname) in &voice_channels {
+        let cid = *cid;
+        let selected = modal.afk_channel_id == Some(cid);
+        afk_row = afk_row.child(
+            Button::new(("guild-overview-afk", cid.0))
+                .ghost()
+                .small()
+                .selected(selected)
+                .disabled(saving)
+                .label(cname.clone())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                        m.afk_channel_id = Some(cid);
+                        m.saved_notice = false;
+                        cx.notify();
+                    }
+                })),
+        );
+    }
+
+    let mut timeout_row = div().flex().flex_row().flex_wrap().gap_1();
+    let has_preset = AFK_TIMEOUT_PRESETS.iter().any(|&(s, _)| s == modal.afk_timeout);
+    if !has_preset {
+        let custom_secs = modal.afk_timeout;
+        timeout_row = timeout_row.child(
+            Button::new(("guild-overview-timeout-custom", custom_secs as u64))
+                .ghost()
+                .small()
+                .selected(true)
+                .disabled(saving)
+                .label(format!("{custom_secs} seconds")),
+        );
+    }
+    for &(secs, label) in AFK_TIMEOUT_PRESETS {
+        let selected = modal.afk_timeout == secs;
+        timeout_row = timeout_row.child(
+            Button::new(("guild-overview-timeout", secs as u64))
+                .ghost()
+                .small()
+                .selected(selected)
+                .disabled(saving)
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                        m.afk_timeout = secs;
+                        m.saved_notice = false;
+                        cx.notify();
+                    }
+                })),
+        );
+    }
+
+    let afk_section = section_card(l10n::tr("Inactive Settings"), theme)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("AFK channel")),
+                )
+                .child(afk_row),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("AFK timeout")),
+                )
+                .child(timeout_row),
+        );
+
+    // Default notification level (scenario 47)
+    let notif_section = section_card(l10n::tr("Default Notification Settings"), theme)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap_2()
+                .child(
+                    div().debug_selector(|| "guild-overview-notif-all".to_owned()).child(
+                        Button::new("guild-overview-notif-all")
+                            .ghost()
+                            .small()
+                            .selected(!forced_mentions_only && modal.default_message_notifications == 0)
+                            .disabled(saving || forced_mentions_only)
+                            .label(l10n::tr("All messages"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                    m.default_message_notifications = 0;
+                                    m.saved_notice = false;
+                                    cx.notify();
+                                }
+                            })),
+                    ),
+                )
+                .child(
+                    div().debug_selector(|| "guild-overview-notif-mentions".to_owned()).child(
+                        Button::new("guild-overview-notif-mentions")
+                            .ghost()
+                            .small()
+                            .selected(forced_mentions_only || modal.default_message_notifications == 1)
+                            .disabled(saving)
+                            .label(l10n::tr("Mentions only"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                    m.default_message_notifications = 1;
+                                    m.saved_notice = false;
+                                    cx.notify();
+                                }
+                            })),
+                    ),
+                ),
+        )
+        .when(forced_mentions_only, |d| {
+            d.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.alert_warning)
+                    .child(l10n::tr("Communities with more than 250 members are locked to Mentions only.")),
+            )
+        });
+
+    // Advanced collapsible group (scenario 48)
+    let advanced_section = div()
+        .p_4()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(
+            div()
+                .id("guild-overview-advanced-toggle")
+                .debug_selector(|| "guild-overview-advanced-toggle".to_owned())
+                .cursor_pointer()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                        m.advanced_open = !m.advanced_open;
+                        cx.notify();
+                    }
+                }))
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(l10n::tr("Advanced")))
+                .child(
+                    Icon::new(if modal.advanced_open {
+                        AppIcon::CaretDown
+                    } else {
+                        AppIcon::CaretRight
+                    })
+                    .small()
+                    .text_color(theme.muted_foreground),
+                ),
+        )
+        .when(modal.advanced_open, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(l10n::tr("Allow flexible text channel names")),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(l10n::tr("Allow uppercase letters and spaces in text channel names.")),
+                            ),
+                    )
+                    .child(
+                        div().debug_selector(|| "guild-overview-flexible-names".to_owned()).child(
+                            Switch::new("guild-overview-flexible-names")
+                                .checked(modal.flexible_channel_names)
+                                .disabled(saving)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                        m.flexible_channel_names = *checked;
+                                        m.saved_notice = false;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(l10n::tr("Hide community owner crown")),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(l10n::tr("Hide the crown icon next to the community owner in the member list.")),
+                            ),
+                    )
+                    .child(
+                        div().debug_selector(|| "guild-overview-hide-crown".to_owned()).child(
+                            Switch::new("guild-overview-hide-crown")
+                                .checked(modal.hide_owner_crown)
+                                .disabled(saving)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                        m.hide_owner_crown = *checked;
+                                        m.saved_notice = false;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                    ),
+            )
+        });
+
+    // Owner transfer section (scenario 49, owner-only, T3 confirmation modal only)
+    let owner_section = is_owner.then(|| {
+        let mut candidate_list =
+            div().id("guild-owner-candidates").flex().flex_col().gap_1().max_h(px(180.)).overflow_y_scroll();
+        if modal.owner_search_loading && modal.owner_candidates.is_empty() {
+            candidate_list = candidate_list
+                .child(div().py_2().text_xs().text_color(theme.muted_foreground).child(l10n::tr("Loading…")));
+        } else if modal.owner_candidates.is_empty() {
+            candidate_list = candidate_list
+                .child(div().py_2().text_xs().text_color(theme.muted_foreground).child(l10n::tr("No eligible members found")));
+        } else {
+            for (idx, hit) in modal.owner_candidates.iter().enumerate() {
+                let uid = hit.user_id.clone();
+                let display = hit.display_name().to_owned();
+                let uname = hit.username.clone();
+                let is_selected = modal
+                    .selected_new_owner
+                    .as_ref()
+                    .is_some_and(|(selected_id, _, _)| selected_id == &uid);
+                let sel = format!("guild-owner-candidate-{idx}");
+                candidate_list = candidate_list.child(
+                    div()
+                        .id(("guild-owner-candidate", idx))
+                        .debug_selector(move || sel.clone())
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(if is_selected { theme.accent } else { theme.border })
+                        .bg(if is_selected { theme.muted } else { theme.background })
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.hover_bg))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                m.selected_new_owner = Some((uid.clone(), display.clone(), uname.clone()));
+                                cx.notify();
+                            }
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(hit.display_name().to_owned()))
+                                .child(div().text_xs().text_color(theme.muted_foreground).child(format!("@{}", hit.username))),
+                        ),
+                );
+            }
+        }
+
+        section_card(l10n::tr("Transfer Ownership"), theme)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(l10n::tr("Transfer community ownership to another member. Bots and your own account are excluded.")),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "guild-owner-search-input".to_owned())
+                    .child(Input::new(&modal.owner_search_input).small()),
+            )
+            .child(candidate_list)
+            .child(
+                div().flex().flex_row().justify_end().child(
+                    div().debug_selector(|| "guild-owner-transfer-btn".to_owned()).child(
+                        Button::new("guild-owner-transfer-btn")
+                            .danger()
+                            .small()
+                            .disabled(modal.selected_new_owner.is_none())
+                            .label(l10n::tr("Transfer ownership"))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_owner_transfer_confirm(cx))),
+                    ),
+                ),
+            )
+    });
+
+    // Save / reset footer bar
+    let save_bar = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .pt_1()
+        .child(if let Some(err) = &modal.error {
+            div().text_xs().text_color(theme.danger).child(err.clone()).into_any_element()
+        } else if modal.saved_notice {
+            div().text_xs().text_color(theme.foreground).child(l10n::tr("Saved changes.")).into_any_element()
+        } else {
+            div().into_any_element()
+        })
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap_2()
+                .when(dirty, |d| {
+                    d.child(
+                        div().debug_selector(|| "guild-overview-reset-btn".to_owned()).child(
+                            Button::new("guild-overview-reset-btn")
+                                .ghost()
+                                .small()
+                                .disabled(saving)
+                                .label(l10n::tr("Reset"))
+                                .on_click(cx.listener(|this, _, window, cx| this.reset_guild_overview(window, cx))),
+                        ),
+                    )
+                })
+                .child(
+                    div().debug_selector(|| "guild-overview-save-btn".to_owned()).child(
+                        Button::new("guild-overview-save-btn")
+                            .primary()
+                            .small()
+                            .disabled(!dirty || saving)
+                            .label(if saving { l10n::tr("Saving…") } else { l10n::tr("Save changes") })
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_guild_overview(cx))),
+                    ),
+                ),
+        );
+
+    let body = div()
+        .id("guild-overview-modal")
+        .debug_selector(|| "guild-overview-modal".to_owned())
+        .relative()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(branding_section)
+        .child(system_section)
+        .child(afk_section)
+        .child(notif_section)
+        .child(advanced_section)
+        .when_some(owner_section, |d, sec| d.child(sec))
+        .child(save_bar)
+        .when_some(modal.transfer_confirm.as_ref(), |d, confirm| {
+            let confirm_label: SharedString = if confirm.remaining_secs > 0 {
+                format!("{} ({}s)", l10n::tr("Transfer ownership"), confirm.remaining_secs).into()
+            } else {
+                l10n::tr("Transfer ownership").into()
+            };
+            d.child(
+                div()
+                    .id("guild-owner-transfer-confirm")
+                    .debug_selector(|| "guild-owner-transfer-confirm".to_owned())
+                    .p_4()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.danger)
+                    .bg(theme.background)
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(Icon::new(AppIcon::CrownFill).small().text_color(theme.alert_warning))
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(l10n::tr("Confirm ownership transfer")),
+                            ),
+                    )
+                    .child(div().text_sm().text_color(theme.foreground).child(format!(
+                        "Transfer ownership of {} to {} (@{})? You will lose owner privileges.",
+                        guild.name, confirm.display_name, confirm.username
+                    )))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(l10n::tr("This action requires sudo verification and cannot be undone.")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                div().debug_selector(|| "guild-owner-confirm-cancel".to_owned()).child(
+                                    Button::new("guild-owner-confirm-cancel")
+                                        .ghost()
+                                        .small()
+                                        .label(l10n::tr("Cancel"))
+                                        .on_click(cx.listener(|this, _, _, cx| this.cancel_owner_transfer_confirm(cx))),
+                                ),
+                            )
+                            .child(
+                                div().debug_selector(|| "guild-owner-confirm-ok".to_owned()).child(
+                                    Button::new("guild-owner-confirm-ok")
+                                        .danger()
+                                        .small()
+                                        .disabled(true)
+                                        .label(confirm_label),
+                                ),
+                            ),
+                    ),
+            )
+        });
+
     let view = cx.weak_entity();
     overlay::settings_modal(sidebar, l10n::tr("Overview").into(), body, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));

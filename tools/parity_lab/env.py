@@ -1297,6 +1297,18 @@ def _rust_key_escape() -> dict:
 
 
 MARKDOWN_CHANNEL_FLX = "app.channel-item-content.channel-name"
+THREAD_PANEL_CLOSE_FLX = "thread-panel-close"
+
+
+def _rust_close_thread_panel() -> dict:
+    """Clicks the split thread panel's close button when a thread panel is open (Esc does not close it)."""
+    sys.path.insert(0, str(HERE))
+    import rust_probe  # noqa: PLC0415
+
+    elements = rust_probe.send("probe_inspect").get("elements", [])
+    if not any(e.get("flx") == THREAD_PANEL_CLOSE_FLX for e in elements):
+        return {"ok": True, "skipped": "no thread panel"}
+    return rust_probe.send("probe_click", flx=THREAD_PANEL_CLOSE_FLX)
 
 
 def _rust_markdown_ready(timeout: float) -> bool:
@@ -1319,10 +1331,12 @@ def _rust_click_markdown_row() -> dict:
 
 
 def open_markdown_route(cfg: Config, actions: list[str], attempts: int = 3,
-                        link=None, ready=None, click_row=None, escape=None) -> bool:
-    """Deep-links the markdown route, falls back to clicking the row, then sends Escape."""
+                        link=None, ready=None, click_row=None, escape=None,
+                        close_thread=None) -> bool:
+    """Deep-links the markdown route, falls back to clicking the row, sends Escape, and closes any thread panel."""
     link, ready = link or _rust_deep_link, ready or _rust_markdown_ready
     click_row, escape = click_row or _rust_click_markdown_row, escape or _rust_key_escape
+    close_thread = close_thread or _rust_close_thread_panel
     url = route_url(cfg.markdown_route)
     ok = False
     for attempt in range(1, attempts + 1):
@@ -1343,6 +1357,10 @@ def open_markdown_route(cfg: Config, actions: list[str], attempts: int = 3,
         actions.append(f"rust: key escape -> {escape()}")
     except Exception as exc:  # noqa: BLE001
         actions.append(f"rust: key escape failed: {type(exc).__name__}: {exc}")
+    try:
+        actions.append(f"rust: close thread panel -> {close_thread()}")
+    except Exception as exc:  # noqa: BLE001
+        actions.append(f"rust: close thread panel failed: {type(exc).__name__}: {exc}")
     actions.append(f"rust: #markdown {'selected' if ok else 'NOT selected'}")
     return ok
 
@@ -1801,18 +1819,20 @@ def selftest() -> None:
         assert "navigate(cdp, port, undefined, {overallMs: 110000})" in nav[3]
         assert lib_url() in nav[3] and "PARITY_CDP_PORT" in nav[3]
 
-        # markdown route after restart-client / heal: link, row-click fallback, always Escape
+        # markdown route after restart-client / heal: link, row-click fallback, Escape, close thread panel
         calls: list[str] = []
         acts: list[str] = []
         states = iter([False, True])
         assert open_markdown_route(cfg, acts, link=lambda u: calls.append("link") or {"ok": True},
                                    ready=lambda t: next(states), click_row=lambda: calls.append("row") or {"ok": True},
-                                   escape=lambda: calls.append("esc") or {"ok": True})
-        assert calls == ["link", "row", "esc"] and acts[-1] == "rust: #markdown selected", (calls, acts)
+                                   escape=lambda: calls.append("esc") or {"ok": True},
+                                   close_thread=lambda: calls.append("thread") or {"ok": True})
+        assert calls == ["link", "row", "esc", "thread"] and acts[-1] == "rust: #markdown selected", (calls, acts)
         calls.clear()
         assert not open_markdown_route(cfg, [], attempts=1, link=lambda u: {"ok": True}, ready=lambda t: False,
-                                       click_row=lambda: {"ok": False}, escape=lambda: calls.append("esc") or {})
-        assert calls == ["esc"]
+                                       click_row=lambda: {"ok": False}, escape=lambda: calls.append("esc") or {},
+                                       close_thread=lambda: calls.append("thread") or {})
+        assert calls == ["esc", "thread"]
         assert "--no-route" in broker_args(argparse.Namespace(json=False, config=None, dev=False, no_route=True))
 
     # interactive-desktop broker routing

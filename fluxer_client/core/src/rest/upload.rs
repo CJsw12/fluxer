@@ -60,6 +60,10 @@ pub struct UploadFile {
     pub description: Option<String>,
     /// `MessageAttachmentFlags` (e.g. spoiler).
     pub flags: u32,
+    /// Audio/video duration in whole seconds (required for voice messages).
+    pub duration: Option<u32>,
+    /// Base64-encoded audio waveform bytes (required for voice messages).
+    pub waveform: Option<String>,
 }
 
 /// `(bytes_sent, bytes_total)` over all files of one request attempt. A
@@ -201,6 +205,12 @@ impl RestClient {
             }
             if file.flags != 0 {
                 entry["flags"] = json!(file.flags);
+            }
+            if let Some(duration) = file.duration {
+                entry["duration"] = json!(duration);
+            }
+            if let Some(waveform) = &file.waveform {
+                entry["waveform"] = json!(waveform);
             }
             metadata.push(entry);
             parts.push(PreparedPart { source: file.source.clone(), len, filename: file.filename.clone(), mime });

@@ -54,8 +54,11 @@ pub struct Attachment {
     #[serde(default, deserialize_with = "null_default")]
     pub flags: u32,
     /// Audio/video length in seconds.
-    #[serde(default)]
+    #[serde(default, alias = "duration_secs")]
     pub duration: Option<u32>,
+    /// Base64-encoded audio waveform byte array (0..=255 per sample, up to 256 points).
+    #[serde(default)]
+    pub waveform: Option<String>,
     /// ISO 8601 time the attachment URL stops working (`expires_at`).
     #[serde(default)]
     pub expires_at: Option<String>,
@@ -67,6 +70,14 @@ pub struct Attachment {
 impl Attachment {
     pub fn is_spoiler(&self) -> bool {
         self.flags & ATTACHMENT_FLAG_SPOILER != 0
+    }
+
+    /// Official `Attachment.tsx` voice message predicate:
+    /// `VOICE_MESSAGE` flag + `audio/*` content type + non-empty `waveform`.
+    pub fn is_voice_message(&self, msg_flags: u64) -> bool {
+        msg_flags & message_flags::VOICE_MESSAGE != 0
+            && self.content_type.as_deref().is_some_and(|t| t.starts_with("audio/"))
+            && self.waveform.as_deref().is_some_and(|w| !w.is_empty())
     }
 }
 

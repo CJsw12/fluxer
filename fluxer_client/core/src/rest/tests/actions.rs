@@ -263,7 +263,15 @@ impl Drop for TempFile {
 }
 
 fn upload_file(source: UploadSource, filename: &str) -> UploadFile {
-    UploadFile { source, filename: filename.to_owned(), content_type: None, description: None, flags: 0 }
+    UploadFile {
+        source,
+        filename: filename.to_owned(),
+        content_type: None,
+        description: None,
+        flags: 0,
+        duration: None,
+        waveform: None,
+    }
 }
 
 fn memory(bytes: &'static [u8]) -> UploadSource {

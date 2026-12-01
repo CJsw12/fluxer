@@ -163,6 +163,17 @@ pub(crate) struct FileAttachmentRow {
     pub expiry: Option<SharedString>,
 }
 
+/// One voice message attachment (`Attachment.tsx` + `VoiceMessagePlayer.tsx`).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VoiceMessageRow {
+    pub id: String,
+    pub url: String,
+    pub duration_secs: u32,
+    /// 32 normalized bar amplitudes (`0.0..=1.0`) decoded from `waveform`.
+    pub waveform_bars: Vec<f32>,
+    pub expiry: Option<SharedString>,
+}
+
 /// `ExpiryFootnote` text for attachments (`getEarliestAttachmentExpiry`):
 /// "Expires on {date}" or a range, "Expired ..." once any is past; `None`
 /// when no attachment carries an expiry.
@@ -242,6 +253,8 @@ pub struct MessageRow {
     pub(crate) stickers: Vec<(String, String, bool)>,
     /// Non-image file attachments for file cards.
     pub(crate) file_attachments: Vec<FileAttachmentRow>,
+    /// Voice message attachments rendered as waveform audio players.
+    pub(crate) voice_messages: Vec<VoiceMessageRow>,
     /// `ExpiryFootnote` text under the image mosaic (`AttachmentMosaic`).
     pub image_expiry: Option<SharedString>,
     /// Embeds to draw (empty when embeds are off or suppressed).
@@ -612,8 +625,23 @@ impl RowContext<'_> {
         let mut images = Vec::new();
         let mut image_covers = Vec::new();
         let mut file_attachments = Vec::new();
+        let mut voice_messages = Vec::new();
         let inline_attachments = self.state.user_settings.inline_attachment_media();
         for a in &m.attachments {
+            if a.is_voice_message(m.flags) {
+                let bars = crate::client_view::voice_message::decode_waveform_bars(
+                    a.waveform.as_deref().unwrap_or_default(),
+                    crate::client_view::voice_message::PLAYER_BAR_COUNT,
+                );
+                voice_messages.push(VoiceMessageRow {
+                    id: format!("{}-{}", m.id.0, a.id.0),
+                    url: a.url.clone().unwrap_or_default(),
+                    duration_secs: a.duration.unwrap_or(1).max(1),
+                    waveform_bars: bars,
+                    expiry: attachment_expiry_label(&[a]).map(Into::into),
+                });
+                continue;
+            }
             let spoiler = a.is_spoiler() || a.filename.starts_with("SPOILER_");
             let nsfw = a.flags & ATTACHMENT_FLAG_EXPLICIT != 0;
             let is_image = a.content_type.as_deref().is_some_and(|t| t.starts_with("image/"));
@@ -714,6 +742,7 @@ impl RowContext<'_> {
                 }).collect()
             }),
             file_attachments,
+            voice_messages,
             image_expiry: attachment_expiry_label(&m.attachments.iter().filter(|a| a.content_type.as_deref().is_some_and(|t| t.starts_with("image/")) && a.url.is_some()).collect::<Vec<_>>()).map(Into::into),
             embeds,
             state: m.state,

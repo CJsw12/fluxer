@@ -162,6 +162,11 @@ pub struct ClientView {
     /// Success toast (official `ToastCommands.createToast`), cleared by `_toast_timer`.
     pub(crate) toast: Option<SharedString>,
     _toast_timer: Option<Task<()>>,
+    /// Active desktop Voice Message composer modal (recording / review).
+    pub(crate) voice_message_modal: Option<voice_message::VoiceMessageModal>,
+    _voice_record_timer: Option<Task<()>>,
+    /// Received voice message playback engine.
+    pub(crate) voice_message_player: voice_message::VoiceMessagePlayer,
     /// Active incoming DM / group DM call banner (`CALL_CREATE`/`CALL_UPDATE`).
     pub(crate) active_incoming_call: Option<ui::incoming_call::IncomingCallBanner>,
     /// DM / group DM channels whose current call was locally ignored or rejected.
@@ -552,6 +557,9 @@ impl ClientView {
             _ack_timer: None,
             toast: None,
             _toast_timer: None,
+            voice_message_modal: None,
+            _voice_record_timer: None,
+            voice_message_player: voice_message::VoiceMessagePlayer::default(),
             active_incoming_call: None,
             ignored_incoming_calls: std::collections::BTreeSet::new(),
             stream_hover: Default::default(),
@@ -780,6 +788,10 @@ impl ClientView {
     }
 
     pub(crate) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.voice_message_modal.is_some() {
+            self.close_voice_message_modal(cx);
+            return;
+        }
         if !self.overlay.is_open() {
             return;
         }
@@ -1224,6 +1236,7 @@ impl Render for ClientView {
             .child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx))
             .children(overlay_parent)
             .children(overlay)
+            .children(self.render_voice_message_modal(&theme, cx))
             .children(self.render_incoming_call(&theme, cx))
             .children(self.render_toast(&theme))
             .child(ui::stream_hover::track_root())
@@ -1253,6 +1266,7 @@ mod probe_app;
 mod render;
 mod resize;
 mod unread;
+pub(crate) mod voice_message;
 pub(crate) mod voice;
 
 impl Drop for ClientView {

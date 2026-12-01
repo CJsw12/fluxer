@@ -2635,7 +2635,7 @@ fn render_composer_plus(has_text: bool, theme: &Theme, hover_bg: gpui_kit::Hsla,
                 ),
             )
             .flx_text("ui.action-menu.context-menu.menu-item.item", voice_lbl)
-            .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+            .on_click(cx.listener(|this, _, _, cx| this.open_voice_message_modal(cx))),
         )
         .child(
             item_row("composer-menu-customize", AppIcon::CaretRight, custom_lbl.clone(), None)

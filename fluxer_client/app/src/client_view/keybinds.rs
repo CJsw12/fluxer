@@ -378,8 +378,8 @@ impl ClientView {
         // TODO(backlog): priority speaker VAD is not implemented yet.
     }
 
-    pub(crate) fn start_voice_message(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): voice message recording in composer is not implemented yet.
+    pub(crate) fn start_voice_message(&mut self, cx: &mut Context<Self>) {
+        self.open_voice_message_modal(cx);
     }
 
     pub(crate) fn open_help(&mut self, _cx: &mut Context<Self>) {

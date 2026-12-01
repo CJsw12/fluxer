@@ -194,6 +194,8 @@ impl PendingAttachment {
             content_type: self.file.mime.clone(),
             description: self.description.clone(),
             flags: if self.spoiler { ATTACHMENT_FLAG_SPOILER } else { 0 },
+            duration: None,
+            waveform: None,
         }
     }
 }

@@ -40,6 +40,20 @@ impl Backend {
         reply: Option<ReplyTo>,
         max_file_size: u64,
     ) -> Option<Snowflake> {
+        self.send_with_files_flagged(channel_id, content, files, reply, max_file_size, 0)
+    }
+
+    /// Like [`Self::send_with_files`] but also sets `SendMessageRequest.flags`
+    /// (e.g. `message_flags::VOICE_MESSAGE as u32`).
+    pub fn send_with_files_flagged(
+        &self,
+        channel_id: Snowflake,
+        content: String,
+        files: Vec<UploadFile>,
+        reply: Option<ReplyTo>,
+        max_file_size: u64,
+        flags: u32,
+    ) -> Option<Snowflake> {
         let nonce = self.next_nonce();
         let (guild_id, author_id) = {
             let mut state = self.state();
@@ -64,7 +78,8 @@ impl Backend {
                     height: None,
                     placeholder: None,
                     flags: f.flags,
-                    duration: None,
+                    duration: f.duration,
+                    waveform: f.waveform.clone(),
                     expires_at: None,
                     expired: false,
                 })
@@ -89,7 +104,7 @@ impl Backend {
                 kind: Some(0),
             }),
             allowed_mentions: reply.map(|(_, mention)| json!({ "replied_user": mention })),
-            flags: 0,
+            flags,
         };
         #[cfg(test)]
         super::lock_sent(&self.sent_uploads).push(SentUpload {

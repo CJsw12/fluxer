@@ -556,6 +556,180 @@ pub fn render(
             }),
         ));
     }
+    if !row.voice_messages.is_empty() {
+        has_accessories = true;
+        let mut list = div().flex().flex_col().gap_1().mt_1();
+        for (ix, vm) in row.voice_messages.iter().enumerate() {
+            let snap = view
+                .upgrade()
+                .map(|v| v.read(cx).voice_message_snapshot(&vm.id, vm.duration_secs as f32))
+                .unwrap_or(crate::client_view::voice_message::PlaybackSnapshot {
+                    is_active: false,
+                    is_playing: false,
+                    is_loading: false,
+                    position_secs: 0.0,
+                    duration_secs: vm.duration_secs as f32,
+                    rate: 1.0,
+                    error: None,
+                });
+            let progress = if snap.duration_secs > 0.0 {
+                (snap.position_secs / snap.duration_secs).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let played_bars = (progress * vm.waveform_bars.len() as f32).round() as usize;
+            let time_label = format!(
+                "{} / {}",
+                crate::client_view::voice_message::format_duration(snap.position_secs),
+                crate::client_view::voice_message::format_duration(snap.duration_secs),
+            );
+            let rate_label = if (snap.rate - snap.rate.round()).abs() < 0.01 {
+                format!("{}x", snap.rate.round() as u32)
+            } else {
+                format!("{}x", snap.rate)
+            };
+
+            let play_id = SharedString::from(format!("voice-msg-play-{}-{ix}", row.id.0));
+            let speed_id = SharedString::from(format!("voice-msg-speed-{}-{ix}", row.id.0));
+            let vm_id_play = vm.id.clone();
+            let vm_url_play = vm.url.clone();
+            let vm_dur_play = vm.duration_secs as f32;
+            let view_play = view.clone();
+            let view_speed = view.clone();
+            let play_glyph: AnyElement = if snap.is_loading {
+                div().text_xs().font_weight(FontWeight::BOLD).text_color(theme.on_fill).child("…").into_any_element()
+            } else if snap.is_playing {
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(3.))
+                    .child(div().w(px(3.)).h(px(12.)).rounded(px(1.)).bg(theme.on_fill))
+                    .child(div().w(px(3.)).h(px(12.)).rounded(px(1.)).bg(theme.on_fill))
+                    .into_any_element()
+            } else {
+                div()
+                    .pl(px(2.))
+                    .text_sm()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme.on_fill)
+                    .child("▶")
+                    .into_any_element()
+            };
+
+            let play_btn = div()
+                .id(play_id)
+                .size(px(36.))
+                .flex_none()
+                .rounded(px(18.))
+                .bg(theme.brand)
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flx("channel.embeds.media.voice-message-player.play-button")
+                .on_click(move |_, _, cx| {
+                    let id = vm_id_play.clone();
+                    let url = vm_url_play.clone();
+                    let _ = view_play.update(cx, |v, cx| v.toggle_voice_message_play(id, url, vm_dur_play, cx));
+                })
+                .child(play_glyph);
+
+            let bar_count = vm.waveform_bars.len().max(1);
+            let waveform = div()
+                .flex_1()
+                .h(px(30.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(2.))
+                .flx("channel.embeds.media.voice-message-player.waveform")
+                .children(vm.waveform_bars.iter().enumerate().map(|(bi, &amp)| {
+                    let h = (amp * 24.0).clamp(4.0, 24.0);
+                    let filled = bi < played_bars;
+                    let bar_id = SharedString::from(format!("voice-msg-bar-{}-{ix}-{bi}", row.id.0));
+                    let vm_id_seek = vm.id.clone();
+                    let vm_url_seek = vm.url.clone();
+                    let vm_dur_seek = vm.duration_secs as f32;
+                    let frac = bi as f32 / bar_count as f32;
+                    let view_seek = view.clone();
+                    div()
+                        .id(bar_id)
+                        .flex_1()
+                        .h_full()
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .on_click(move |_, _, cx| {
+                            let id = vm_id_seek.clone();
+                            let url = vm_url_seek.clone();
+                            let _ = view_seek.update(cx, |v, cx| v.seek_voice_message(id, url, vm_dur_seek, frac, cx));
+                        })
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(h))
+                                .rounded(px(2.))
+                                .bg(if filled { theme.brand } else { theme.text_tertiary }),
+                        )
+                }));
+
+            let speed_btn = div()
+                .id(speed_id)
+                .px_1p5()
+                .py_0p5()
+                .rounded(px(4.))
+                .bg(theme.background_tertiary)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.foreground)
+                .cursor_pointer()
+                .flx("channel.embeds.media.voice-message-player.speed-button")
+                .on_click(move |_, _, cx| {
+                    let _ = view_speed.update(cx, |v, cx| v.cycle_voice_message_speed(cx));
+                })
+                .child(rate_label);
+
+            let card = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .w(px(340.))
+                .px_3()
+                .py_2()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background_secondary)
+                .flx("ui.message.voice-message")
+                .child(play_btn)
+                .child(waveform)
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(muted_fg)
+                        .child(time_label),
+                )
+                .child(speed_btn);
+
+            list = list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(card)
+                    .when_some(snap.error, |d, err| {
+                        d.child(div().text_xs().text_color(theme.danger).child(err))
+                    })
+                    .children(vm.expiry.clone().map(|label| expiry_footnote(label, theme))),
+            );
+        }
+        accessories = accessories.child(list);
+    }
     if !row.file_attachments.is_empty() {
         has_accessories = true;
         let mut list = div().flex().flex_col().gap_1().mt_1();

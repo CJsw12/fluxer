@@ -278,6 +278,7 @@ impl ClientView {
         let quality = quality_label(dims, self.watched_video_fps);
         let menu = (track.source == VoiceTrackSource::ScreenShare).then_some(VoiceMenuKind::DisableScreenSharePopouts);
         let stop_track = track.clone();
+        let viewers = screen_share_viewers(self, &track);
 
         let mut shade: Hsla = rgb(0x000000).into();
         shade.a = 0.6;
@@ -372,19 +373,28 @@ impl ClientView {
                     .flx("voice.pi-p-overlay.pi-p-overlay-inner.streamer-name")
                     .child(label),
             )
-            .children(quality.map(|text| {
+            .child(
                 div()
                     .flex_none()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded(px(4.))
-                    .bg(pill)
-                    .text_size(px(10.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(theme.on_fill)
-                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.stream-info-pill")
-                    .child(text)
-            }));
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .children(quality.map(|text| {
+                        div()
+                            .flex_none()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(4.))
+                            .bg(pill)
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.on_fill)
+                            .flx("voice.pi-p-overlay.pi-p-overlay-inner.stream-info-pill")
+                            .child(text)
+                    }))
+                    .children(viewer_badge(theme, viewers)),
+            );
 
         let grip = div()
             .id("pip-resize-handle")
@@ -488,4 +498,41 @@ mod tests {
         assert_eq!(quality_label(Some((1280, 720)), 0).as_deref(), Some("720p"));
         assert_eq!(quality_label(None, 30), None);
     }
+}
+
+/// Users watching this screen share (`useStreamSpectators`); 0 for cameras
+/// and when nobody watches, which hides the badge.
+#[inline(never)]
+fn screen_share_viewers(view: &ClientView, track: &crate::backend::voice::TrackSubscriptionKey) -> usize {
+    if track.source != VoiceTrackSource::ScreenShare {
+        return 0;
+    }
+    crate::backend::voice::parse_participant_user_id(&track.participant_identity)
+        .map_or(0, |streamer| view.voice.stream_spectators(streamer).len())
+}
+
+/// Footer-right viewer count (`PiPFooter.tsx` `viewerBadge`): eye icon plus
+/// the number, only for a watched screen share. TODO(backlog): the official
+/// icon is the fill weight; only the outline `Eye` asset exists.
+#[inline(never)]
+fn viewer_badge(theme: &Theme, viewers: usize) -> Option<AnyElement> {
+    if viewers == 0 {
+        return None;
+    }
+    let muted = theme.on_fill.opacity(0.7);
+    Some(
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(3.))
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(muted)
+            .flx("voice.pi-p-overlay.pi-p-overlay-inner.viewer-badge")
+            .child(Icon::new(AppIcon::Eye).with_size(px(14.)).text_color(muted))
+            .child(viewers.to_string())
+            .into_any_element(),
+    )
 }

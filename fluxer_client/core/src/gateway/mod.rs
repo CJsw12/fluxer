@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 /// Identify flag bits (`packages/constants/src/GatewayConstants.ts:30-34`).
 pub const FLAG_DEBOUNCE_MESSAGE_REACTIONS: u64 = 1 << 1;
@@ -139,6 +139,8 @@ pub(crate) enum Command {
     Reconnect { hold: Duration },
     /// The app failed to process a dispatch: discard the session and reconnect with a fresh IDENTIFY.
     DispatchFailed,
+    /// Foreground / wake health check: send an immediate heartbeat if none is in flight.
+    ProbeConnection,
 }
 
 /// Cloneable control handle. Commands are queued (bounded) and sent once the
@@ -148,6 +150,7 @@ pub struct GatewayHandle {
     commands: mpsc::Sender<Command>,
     shutdown: Arc<watch::Sender<bool>>,
     hints: Arc<connection::ReconnectHints>,
+    wake: Arc<Notify>,
 }
 
 impl GatewayHandle {
@@ -178,6 +181,15 @@ impl GatewayHandle {
     /// Like `force_reconnect`, but stays offline for `hold` before reconnecting (outage simulation).
     pub fn force_reconnect_hold(&self, hold: Duration) -> Result<(), GatewayError> {
         self.push(Command::Reconnect { hold })
+    }
+
+    /// Probes connection health after foreground return or system wake: wakes a
+    /// reconnect backoff sleep immediately, or sends an immediate heartbeat if
+    /// the session is currently ready (so a half-open socket is detected within
+    /// `HEARTBEAT_ACK_TIMEOUT` instead of waiting for the next heartbeat tick).
+    pub fn probe_connection(&self) {
+        self.wake.notify_one();
+        let _ = self.push(Command::ProbeConnection);
     }
 
     /// The app could not process a dispatch (`failDispatchProcessing`): the session is discarded and
@@ -250,12 +262,22 @@ where
     let (event_tx, event_rx) = mpsc::channel(EVENT_QUEUE_CAPACITY);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let hints = Arc::new(connection::ReconnectHints::default());
-    let runner = connection::Runner::new(config, connect, event_tx, command_rx, shutdown_rx, hints.clone());
+    let wake = Arc::new(Notify::new());
+    let runner = connection::Runner::new(
+        config,
+        connect,
+        event_tx,
+        command_rx,
+        shutdown_rx,
+        hints.clone(),
+        wake.clone(),
+    );
     runtime.spawn(runner.run());
     let handle = GatewayHandle {
         commands: command_tx,
         shutdown: Arc::new(shutdown_tx),
         hints,
+        wake,
     };
     Ok((handle, event_rx))
 }

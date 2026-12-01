@@ -14,7 +14,7 @@ use rand::Rng;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -237,6 +237,7 @@ pub(crate) struct Runner<C> {
     presence: Option<Value>,
     backoff: Backoff,
     hints: Arc<ReconnectHints>,
+    wake: Arc<Notify>,
     attempt: u32,
 }
 
@@ -289,6 +290,7 @@ where
         commands: mpsc::Receiver<Command>,
         shutdown: watch::Receiver<bool>,
         hints: Arc<ReconnectHints>,
+        wake: Arc<Notify>,
     ) -> Self {
         Self {
             compress: config.compress,
@@ -303,6 +305,7 @@ where
             last_activity: None,
             backoff: Backoff::default(),
             hints,
+            wake,
             attempt: 0,
         }
     }
@@ -353,6 +356,9 @@ where
                     tracing::info!(?code, attempt = self.attempt, ?delay, "gateway reconnecting");
                     tokio::select! {
                         () = sleep(delay) => {}
+                        () = self.wake.notified(), if min_delay.is_zero() => {
+                            tracing::info!(attempt = self.attempt, "gateway reconnect woken by foreground probe");
+                        }
                         () = wait_shutdown(&mut self.shutdown) => return,
                     }
                 }
@@ -494,6 +500,13 @@ where
                 let payload = encode_frame(op::PRESENCE_UPDATE, &presence)?;
                 self.presence = Some(presence);
                 conn.send_text(&payload).await?;
+                Ok(None)
+            }
+            Step::Command(Some(Command::ProbeConnection)) => {
+                if st.ack_deadline.is_none() {
+                    self.send_heartbeat(conn, st).await?;
+                    st.next_heartbeat = Some(now + heartbeat_delay(st.interval_ms));
+                }
                 Ok(None)
             }
         }

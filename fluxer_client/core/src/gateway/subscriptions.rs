@@ -249,7 +249,7 @@ mod tests {
     fn handle() -> (GatewayHandle, mpsc::Receiver<Command>) {
         let (commands, rx) = mpsc::channel(4);
         let (shutdown, _) = watch::channel(false);
-        (GatewayHandle { commands, shutdown: Arc::new(shutdown), hints: Arc::default() }, rx)
+        (GatewayHandle { commands, shutdown: Arc::new(shutdown), hints: Arc::default(), wake: Arc::default() }, rx)
     }
 
     #[test]

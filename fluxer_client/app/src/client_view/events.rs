@@ -921,6 +921,24 @@ impl ClientView {
         }
     }
 
+    /// Called when the OS window returns to the foreground: after a long idle
+    /// or while reconnecting, probes gateway health (immediate heartbeat or
+    /// waking reconnect backoff) and reloads the active channel if its message
+    /// window was cleared.
+    pub(super) fn on_foreground_return(&mut self) {
+        const IDLE_PROBE_THRESHOLD: std::time::Duration = std::time::Duration::from_secs(15);
+        let long_idle = self
+            .last_deactivated_at
+            .take()
+            .is_some_and(|at| at.elapsed() >= IDLE_PROBE_THRESHOLD);
+        if long_idle || self.connection != Connection::Online {
+            self.backend.probe_gateway_connection();
+        }
+        if self.connection == Connection::Online && !self.loading_history {
+            self.reload_cleared_channel();
+        }
+    }
+
     /// After READY the windows of a new session are cleared (and those of
     /// the same session invalidated): retry a pending jump or reload the
     /// current channel's latest page.

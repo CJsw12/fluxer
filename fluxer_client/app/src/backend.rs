@@ -833,6 +833,14 @@ impl Backend {
         }
     }
 
+    /// Probes gateway liveness after foreground return or system wake:
+    /// wakes a reconnect backoff sleep or sends an immediate heartbeat.
+    pub fn probe_gateway_connection(&self) {
+        if let Some(gateway) = &self.gateway {
+            gateway.probe_connection();
+        }
+    }
+
     /// `GET /channels/{id}/messages`: latest page, or the page before `before`.
     pub fn load_messages(&self, channel_id: Snowflake, before: Option<Snowflake>) {
         drop(match before {

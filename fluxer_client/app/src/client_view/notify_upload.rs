@@ -36,8 +36,11 @@ impl ClientView {
             self.sync_media_playback(cx);
             self.backend.notify_focus().set_focused(active);
             if !active {
+                self.last_deactivated_at = Some(std::time::Instant::now());
                 // Keybinds may have changed while the window had focus; refresh the global hook's copy.
                 self.sync_ptt_gate();
+            } else {
+                self.on_foreground_return();
             }
             cx.notify();
         }

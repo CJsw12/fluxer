@@ -1066,3 +1066,73 @@ async fn multi_cycle_reconnect_heartbeat_and_resume_soak() {
         wall_start.elapsed()
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn probe_connection_detects_half_open_socket_and_resumes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let mut cfg = config(Compression::None);
+    cfg.url = Url::parse(&format!("ws://127.0.0.1:{port}/")).expect("url");
+    let (handle, mut events) = spawn(cfg).expect("spawn");
+
+    let (stream, _) = listener.accept().await.expect("accept initial");
+    let ws = tokio_tungstenite::accept_async(stream).await.expect("handshake");
+    let mut server = ServerConn { ws, zstd: None };
+
+    // Very long heartbeat interval so normal heartbeat won't fire on its own.
+    server.hello(41_250).await;
+    server.recv_op(2).await;
+    server
+        .dispatch("READY", 1, json!({ "session_id": "sess-probe" }))
+        .await;
+    assert!(matches!(next(&mut events).await, GatewayEvent::Dispatch(d) if d.t == "READY"));
+    assert_eq!(
+        next(&mut events).await,
+        GatewayEvent::Ready {
+            session_id: "sess-probe".into()
+        }
+    );
+    // Complete initial jittered heartbeat so ack_deadline is clear.
+    let hb = server.recv_op(1).await;
+    assert_eq!(hb["d"], json!(1));
+    server.send(json!({ "op": 11 })).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    // Simulate foreground/wake probe on a half-open socket: heartbeat is sent
+    // immediately, server ignores it (no ACK), AckTimeout triggers reconnect+RESUME.
+    handle.probe_connection();
+    let probe_hb = server.recv_op(1).await;
+    assert_eq!(probe_hb["d"], json!(1), "probe triggers immediate heartbeat");
+
+    assert_eq!(
+        next(&mut events).await,
+        GatewayEvent::Reconnecting {
+            code: None,
+            attempt: 1
+        }
+    );
+
+    let (stream2, _) = listener.accept().await.expect("accept resume");
+    let ws2 = tokio_tungstenite::accept_async(stream2).await.expect("handshake2");
+    let mut server2 = ServerConn { ws: ws2, zstd: None };
+    server2.hello(41_250).await;
+    let resume = server2.recv_op(6).await;
+    assert_eq!(resume["d"]["session_id"], json!("sess-probe"));
+    assert_eq!(resume["d"]["seq"], json!(1));
+    // Replay a missed message during RESUME.
+    server2
+        .dispatch("MESSAGE_CREATE", 2, json!({ "id": "missed-1" }))
+        .await;
+    server2.dispatch("RESUMED", 2, json!(null)).await;
+
+    assert!(matches!(
+        next(&mut events).await,
+        GatewayEvent::Dispatch(d) if d.t == "MESSAGE_CREATE" && d.s == 2
+    ));
+    assert!(matches!(
+        next(&mut events).await,
+        GatewayEvent::Dispatch(d) if d.t == "RESUMED"
+    ));
+    assert_eq!(next(&mut events).await, GatewayEvent::Resumed);
+    handle.close();
+}

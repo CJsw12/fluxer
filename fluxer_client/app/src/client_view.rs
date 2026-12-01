@@ -313,6 +313,8 @@ pub struct ClientView {
     pub(crate) notifier: Notifier,
     /// Whether the OS window is active (notification decision, title).
     pub(crate) window_active: bool,
+    /// When the window last lost focus (for idle/sleep foreground reconnect probe).
+    pub(crate) last_deactivated_at: Option<std::time::Instant>,
     /// Parity-probe bookkeeping (forced focus, gateway/notification records).
     pub(crate) probe: probe_app::ProbeLog,
     /// Unread mentions over all guilds and DMs ("(N) " title prefix).
@@ -732,6 +734,7 @@ impl ClientView {
             frecency: FrecencyStore::default(),
             notifier,
             window_active,
+            last_deactivated_at: None,
             probe: probe_app::ProbeLog::default(),
             mention_total: 0,
             attachments: AttachmentTray::default(),

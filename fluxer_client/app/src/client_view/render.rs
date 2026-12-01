@@ -16,6 +16,11 @@ impl ClientView {
         cx.notify();
     }
 
+    pub(super) fn render_incoming_call(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let call = self.active_incoming_call.as_ref()?;
+        Some(ui::incoming_call::render(call, theme, cx))
+    }
+
     pub(super) fn render_toast(&self, theme: &Theme) -> Option<AnyElement> {
         let text = self.toast.clone()?;
         Some(

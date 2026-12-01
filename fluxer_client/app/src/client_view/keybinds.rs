@@ -196,7 +196,7 @@ impl ClientView {
     }
 
     pub(crate) fn has_incoming_call(&self) -> bool {
-        false
+        self.active_incoming_call.is_some()
     }
 
     pub(crate) fn start_dnd(&mut self, _cx: &mut Context<Self>) {
@@ -215,12 +215,18 @@ impl ClientView {
         // TODO(backlog): keyboard drag-and-drop cancel is not implemented yet.
     }
 
-    pub(crate) fn answer_incoming_call(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): incoming call ring/answer state is not implemented yet.
+    pub(crate) fn answer_incoming_call(&mut self, cx: &mut Context<Self>) {
+        if let Some(call) = &self.active_incoming_call {
+            let channel_id = call.channel_id;
+            self.accept_incoming_call(channel_id, cx);
+        }
     }
 
-    pub(crate) fn decline_incoming_call(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): incoming call ring/decline state is not implemented yet.
+    pub(crate) fn decline_incoming_call(&mut self, cx: &mut Context<Self>) {
+        if let Some(call) = &self.active_incoming_call {
+            let channel_id = call.channel_id;
+            self.reject_incoming_call(channel_id, cx);
+        }
     }
 
     pub(crate) fn toggle_soundboard(&mut self, _cx: &mut Context<Self>) {

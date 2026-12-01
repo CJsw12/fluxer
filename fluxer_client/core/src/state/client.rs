@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
+use super::handlers::calls::ActiveCall;
 use super::handlers::emojis::GuildEmoji;
 use super::handlers::member_list::MemberLists;
 use super::handlers::presence::Presence;
@@ -60,6 +61,8 @@ pub enum StateChange {
     MemberListChanged { guild_id: Snowflake, list_id: String, channel_id: Option<Snowflake> },
     /// Saved (bookmarked) messages changed (`SAVED_MESSAGE_CREATE`/`DELETE` or REST load).
     SavedMessagesChanged,
+    /// A DM or group DM call started, updated its ringing list, or ended (`CALL_*`).
+    CallUpdated { channel_id: Snowflake },
 }
 
 /// One bookmarked message entry (`SavedMessageEntry.ts`).
@@ -116,6 +119,8 @@ pub struct ClientState {
     pub notes: BTreeMap<Snowflake, String>,
     /// channel id -> users typing there, in start order.
     pub typing: BTreeMap<Snowflake, Vec<Typer>>,
+    /// DM / group DM channel id -> active call metadata (`CALL_CREATE`/`UPDATE`/`DELETE`).
+    pub calls: BTreeMap<Snowflake, ActiveCall>,
     pub user_settings: UserSettings,
     /// guild id (`None` = DMs) -> the user's notification settings.
     pub guild_settings: BTreeMap<Option<Snowflake>, UserGuildSettings>,
@@ -233,6 +238,10 @@ impl ClientState {
             "RELATIONSHIP_REMOVE" => self.apply_relationship_remove(d, out_ref),
             // handlers/notes.rs
             "USER_NOTE_UPDATE" => self.apply_user_note_update(d, out_ref),
+            // handlers/calls.rs
+            "CALL_CREATE" => self.apply_call_create(d, out_ref),
+            "CALL_UPDATE" => self.apply_call_update(d, out_ref),
+            "CALL_DELETE" => self.apply_call_delete(d, out_ref),
             // handlers/user_settings.rs
             "USER_SETTINGS_UPDATE" => self.apply_user_settings_update(d, out_ref),
             "USER_GUILD_SETTINGS_UPDATE" => self.apply_user_guild_settings_update(d, out_ref),

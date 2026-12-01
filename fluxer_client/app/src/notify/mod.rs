@@ -237,6 +237,7 @@ pub enum Sound {
     ScreenShareStop,
     ViewerJoin,
     ViewerLeave,
+    IncomingRing,
 }
 
 impl Sound {
@@ -253,13 +254,13 @@ impl Sound {
             Self::ScreenShareStop => "stream_end",
             Self::ViewerJoin => "viewer_join",
             Self::ViewerLeave => "viewer_leave",
+            Self::IncomingRing => "incoming_ring",
             Self::Message | Self::SameChannel | Self::VoiceDisconnect => return None,
         })
     }
 }
 
-/// The bundled sound behind a notification settings row id, if there is one
-/// (the incoming call ring is not bundled).
+/// The bundled sound behind a notification settings row id, if there is one.
 pub fn sound_for_setting_id(id: &str) -> Option<Sound> {
     Some(match id {
         "message" | "direct_message" => Sound::Message,
@@ -274,6 +275,7 @@ pub fn sound_for_setting_id(id: &str) -> Option<Sound> {
         "stream_end" => Sound::ScreenShareStop,
         "viewer_join" => Sound::ViewerJoin,
         "viewer_leave" => Sound::ViewerLeave,
+        "incoming_ring" => Sound::IncomingRing,
         _ => return None,
     })
 }
@@ -295,6 +297,8 @@ pub trait Toaster {
 /// Plays a notification sound (`os::RodioPlayer` in the app).
 pub trait SoundPlayer {
     fn play(&self, sound: Sound);
+    fn start_loop(&self, _sound: Sound) {}
+    fn stop_loop(&self) {}
 }
 
 /// Shows nothing (tests, and before the OS seams are set).
@@ -334,13 +338,42 @@ pub struct Notifier {
     /// Sound requests handed to the player and the newest one (measurement probe counter).
     pub sounds_requested: u32,
     pub last_sound: Option<Sound>,
+    ringing: bool,
     voice_gate: voice_sounds::CooldownGate,
     recent: VecDeque<Snowflake>,
 }
 
 impl Notifier {
     pub fn new(toaster: Box<dyn Toaster>, sounds: Box<dyn SoundPlayer>) -> Self {
-        Self { toaster, sounds, enabled: true, sounds_enabled: true, disabled_sounds: std::collections::HashSet::new(), sounds_requested: 0, last_sound: None, voice_gate: voice_sounds::CooldownGate::default(), recent: VecDeque::new() }
+        Self { toaster, sounds, enabled: true, sounds_enabled: true, disabled_sounds: std::collections::HashSet::new(), sounds_requested: 0, last_sound: None, ringing: false, voice_gate: voice_sounds::CooldownGate::default(), recent: VecDeque::new() }
+    }
+
+    /// Starts looping the incoming-call ringtone unless sounds or `incoming_ring` are disabled.
+    pub fn start_incoming_ring(&mut self) -> bool {
+        if !self.sounds_enabled || self.disabled_sounds.contains("incoming_ring") {
+            self.stop_incoming_ring();
+            return false;
+        }
+        if self.ringing {
+            return true;
+        }
+        self.ringing = true;
+        self.sounds_requested = self.sounds_requested.saturating_add(1);
+        self.last_sound = Some(Sound::IncomingRing);
+        self.sounds.start_loop(Sound::IncomingRing);
+        true
+    }
+
+    /// Stops the looping incoming-call ringtone if it is currently playing.
+    pub fn stop_incoming_ring(&mut self) {
+        if self.ringing {
+            self.ringing = false;
+            self.sounds.stop_loop();
+        }
+    }
+
+    pub fn is_ringing(&self) -> bool {
+        self.ringing
     }
 
     /// Flips one sound's switch from the notification settings (`Sound::setting_id`).

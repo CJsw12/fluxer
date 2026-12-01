@@ -226,5 +226,5 @@ fn message_sound_switches_gate_only_the_sound() {
     notifier.preview(Sound::SameChannel);
     assert_eq!(rec.sounds.borrow().last(), Some(&Sound::SameChannel), "preview ignores the switches");
     assert_eq!(super::sound_for_setting_id("stream_end"), Some(Sound::ScreenShareStop));
-    assert_eq!(super::sound_for_setting_id("incoming_ring"), None);
+    assert_eq!(super::sound_for_setting_id("incoming_ring"), Some(Sound::IncomingRing));
 }

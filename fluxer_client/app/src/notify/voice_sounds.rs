@@ -7,8 +7,8 @@
 //! Viewer join/leave follows non-`user_` participant identities that appear in
 //! or vanish from `published_tracks` (`VoiceRoomEventBinder.ts`).
 //!
-//! Not ported: camera (no local camera path) and incoming-ring (no `CALL_*`
-//! ringing state) sounds.
+//! Not ported: camera (no local camera path). Incoming-call ringing is driven
+//! directly by `CALL_CREATE`/`CALL_UPDATE`/`CALL_DELETE` state in `ClientView`.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -42,7 +42,7 @@ impl Group {
             Sound::ScreenShareStart | Sound::ScreenShareStop => Some(Self::Media),
             Sound::VoiceDisconnect => Some(Self::Disconnect),
             Sound::ViewerJoin | Sound::ViewerLeave => Some(Self::Viewer),
-            Sound::Message | Sound::SameChannel => None,
+            Sound::Message | Sound::SameChannel | Sound::IncomingRing => None,
         }
     }
 

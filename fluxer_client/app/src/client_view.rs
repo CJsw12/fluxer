@@ -161,6 +161,10 @@ pub struct ClientView {
     /// Success toast (official `ToastCommands.createToast`), cleared by `_toast_timer`.
     pub(crate) toast: Option<SharedString>,
     _toast_timer: Option<Task<()>>,
+    /// Active incoming DM / group DM call banner (`CALL_CREATE`/`CALL_UPDATE`).
+    pub(crate) active_incoming_call: Option<ui::incoming_call::IncomingCallBanner>,
+    /// DM / group DM channels whose current call was locally ignored or rejected.
+    pub(crate) ignored_incoming_calls: std::collections::BTreeSet<Snowflake>,
     /// Sidebar LIVE participant hover card (`ui::stream_hover`).
     pub(crate) stream_hover: ui::stream_hover::StreamHover,
     /// First gateway connection attempt (drives the 3 s boot-stall connection banner).
@@ -545,6 +549,8 @@ impl ClientView {
             _ack_timer: None,
             toast: None,
             _toast_timer: None,
+            active_incoming_call: None,
+            ignored_incoming_calls: std::collections::BTreeSet::new(),
             stream_hover: Default::default(),
             boot_started: std::time::Instant::now(),
             gateway_ever_ready: false,
@@ -1207,6 +1213,7 @@ impl Render for ClientView {
             .child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx))
             .children(overlay_parent)
             .children(overlay)
+            .children(self.render_incoming_call(&theme, cx))
             .children(self.render_toast(&theme))
             .child(ui::stream_hover::track_root())
             .children(self.render_stream_hover_card(window, cx))

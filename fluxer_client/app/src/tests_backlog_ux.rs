@@ -363,3 +363,69 @@ fn dm_voice_and_video_call_buttons_ring_recipients(cx: &mut TestAppContext) {
         vec![(DM_ONE, Some(vec![PEER_A])), (DM_ONE, Some(vec![PEER_A]))]
     );
 }
+
+#[gpui_kit::test]
+fn incoming_dm_call_rings_rejects_and_accepts(cx: &mut TestAppContext) {
+    use crate::notify::{Sound, sound_for_setting_id};
+
+    assert_eq!(sound_for_setting_id("incoming_ring"), Some(Sound::IncomingRing));
+
+    let rt = runtime();
+    let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    assert!(!backend.state().apply(&ready_with_social()).is_empty());
+    let me = backend.state().current_user_id().expect("logged in user");
+    let (view, cx) = open_client(cx, backend.clone(), events);
+
+    // Settings preview for incoming_ring plays Sound::IncomingRing
+    view.update(cx, |v, _| v.settings_preview_sound("incoming_ring"));
+    assert_eq!(view.read_with(cx, |v, _| v.notifier.last_sound), Some(Sound::IncomingRing));
+
+    // CALL_CREATE ringing current user shows banner and starts looping ringtone
+    backend.state().apply(&Dispatch {
+        t: "CALL_CREATE".to_owned(),
+        s: 20,
+        d: json!({
+            "channel_id": DM_ONE.0.to_string(),
+            "ringing": [me.0.to_string()],
+        }),
+    });
+    view.update(cx, |v, cx| v.handle_events(vec![UiEvent::StateChanged], cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.has_incoming_call() && v.notifier.is_ringing()));
+    assert!(cx.debug_bounds("incoming-call-ui").is_some());
+
+    // Reject stops ringtone, hides banner, and calls stop-ringing
+    click_selector(cx, "incoming-call-reject");
+    assert!(view.read_with(cx, |v, _| !v.has_incoming_call() && !v.notifier.is_ringing()));
+    assert_eq!(*lock_sent(&backend.sent_call_stop_rings), vec![(DM_ONE, Some(vec![me]))]);
+
+    // CALL_DELETE clears ignored state so a subsequent call rings again
+    backend.state().apply(&Dispatch {
+        t: "CALL_DELETE".to_owned(),
+        s: 21,
+        d: json!({ "channel_id": DM_ONE.0.to_string() }),
+    });
+    view.update(cx, |v, cx| v.handle_events(vec![UiEvent::StateChanged], cx));
+    cx.run_until_parked();
+
+    backend.state().apply(&Dispatch {
+        t: "CALL_CREATE".to_owned(),
+        s: 22,
+        d: json!({
+            "channel_id": DM_ONE.0.to_string(),
+            "ringing": [me.0.to_string()],
+        }),
+    });
+    view.update(cx, |v, cx| v.handle_events(vec![UiEvent::StateChanged], cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.has_incoming_call() && v.notifier.is_ringing()));
+
+    // Accept stops ringtone, opens the DM, and joins voice
+    click_selector(cx, "incoming-call-accept");
+    assert!(view.read_with(cx, |v, _| !v.has_incoming_call() && !v.notifier.is_ringing()));
+    assert_eq!(view.read_with(cx, |v, _| v.selected_channel), Some(DM_ONE));
+    assert_eq!(view.read_with(cx, |v, _| v.voice.channel_id), Some(DM_ONE));
+    drop(rt);
+}

@@ -164,6 +164,81 @@ impl ClientView {
         self.start_dm_call(channel_id, cx);
     }
 
+    /// Recomputes the incoming call banner and synchronizes the looping ringtone
+    /// with gateway `CALL_CREATE`/`CALL_UPDATE`/`CALL_DELETE` and voice state.
+    pub(crate) fn sync_incoming_call(&mut self) {
+        let next = {
+            let state = self.backend.state();
+            self.ignored_incoming_calls.retain(|ch| state.calls.contains_key(ch));
+            let active_voice_channel = match self.voice.state {
+                crate::backend::voice::VoiceConnectionState::Connected
+                | crate::backend::voice::VoiceConnectionState::Connecting
+                | crate::backend::voice::VoiceConnectionState::Reconnecting => self.voice.channel_id,
+                _ => None,
+            };
+            let me = state.current_user_id();
+            state
+                .incoming_call_channels()
+                .into_iter()
+                .find(|ch| !self.ignored_incoming_calls.contains(ch) && active_voice_channel != Some(*ch))
+                .map(|channel_id| {
+                    let caller_name = state
+                        .channels
+                        .get(&channel_id)
+                        .and_then(|ch| {
+                            if let Some(name) = ch.name.as_deref().filter(|s| !s.trim().is_empty()) {
+                                return Some(name.to_owned());
+                            }
+                            let names: Vec<String> = ch
+                                .recipients
+                                .iter()
+                                .filter(|u| Some(u.id) != me)
+                                .map(|u| u.display_name().to_owned())
+                                .collect();
+                            (!names.is_empty()).then(|| names.join(", "))
+                        })
+                        .unwrap_or_else(|| crate::ui::l10n::tr("Incoming call"));
+                    crate::ui::incoming_call::IncomingCallBanner {
+                        channel_id,
+                        caller_name: caller_name.into(),
+                    }
+                })
+        };
+        self.active_incoming_call = next;
+        if self.active_incoming_call.is_some() {
+            self.notifier.start_incoming_ring();
+        } else {
+            self.notifier.stop_incoming_ring();
+        }
+    }
+
+    /// Accepts an incoming DM/group DM call: stops the ringtone, opens the DM, and joins voice.
+    pub(crate) fn accept_incoming_call(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        self.notifier.stop_incoming_ring();
+        self.active_incoming_call = None;
+        self.ignored_incoming_calls.insert(channel_id);
+        self.open_channel(None, channel_id, cx);
+        self.join_voice_channel(channel_id, cx);
+    }
+
+    /// Rejects an incoming DM/group DM call: stops the ringtone and sends `stop-ringing`.
+    pub(crate) fn reject_incoming_call(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        self.notifier.stop_incoming_ring();
+        self.active_incoming_call = None;
+        self.ignored_incoming_calls.insert(channel_id);
+        let me = self.backend.state().current_user_id();
+        self.backend.stop_ringing_dm_call(channel_id, me.map(|id| vec![id]));
+        cx.notify();
+    }
+
+    /// Ignores an incoming DM/group DM call locally without calling `stop-ringing`.
+    pub(crate) fn ignore_incoming_call(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        self.notifier.stop_incoming_ring();
+        self.active_incoming_call = None;
+        self.ignored_incoming_calls.insert(channel_id);
+        cx.notify();
+    }
+
     pub(crate) fn leave_voice_channel(&mut self, cx: &mut Context<Self>) {
         self.backend.leave_voice();
         self.set_voice(self.backend.voice_snapshot());

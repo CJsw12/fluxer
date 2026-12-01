@@ -1235,7 +1235,6 @@ impl ClientView {
     pub(crate) fn settings_preview_sound(&mut self, id: &str) {
         match crate::notify::sound_for_setting_id(id) {
             Some(sound) => self.notifier.preview(sound),
-            // TODO(backlog): the incoming call ring is not bundled, so there is nothing to preview yet.
             None => tracing::debug!(id, "no bundled sound to preview"),
         }
     }

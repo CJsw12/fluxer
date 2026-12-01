@@ -4,6 +4,7 @@
 //! queries. New events go in their own module so parallel work does not
 //! touch the same file.
 
+pub(super) mod calls;
 pub(super) mod channels;
 pub(super) mod emojis;
 pub(super) mod guilds;

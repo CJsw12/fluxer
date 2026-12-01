@@ -273,4 +273,24 @@ impl Backend {
             }
         });
     }
+
+    /// Stops ringing DM/group DM call recipients (`POST /channels/{channel_id}/call/stop-ringing`).
+    pub fn stop_ringing_dm_call(&self, channel_id: Snowflake, recipients: Option<Vec<Snowflake>>) {
+        #[cfg(test)]
+        super::super::lock_sent(&self.sent_call_stop_rings).push((channel_id, recipients.clone()));
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let recipient_strings: Option<Vec<String>> =
+                recipients.map(|ids| ids.into_iter().map(|id| id.to_string()).collect());
+            if let Err(err) = rest
+                .stop_ringing_call_recipients(&channel_id.to_string(), recipient_strings.as_deref())
+                .await
+            {
+                let _ = events.send(UiEvent::ActionFailed {
+                    error: format!("Could not decline call: {err}"),
+                });
+            }
+        });
+    }
 }

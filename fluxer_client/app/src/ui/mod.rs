@@ -22,6 +22,7 @@ pub mod guild_modal;
 pub mod guild_settings_modals;
 pub mod guild_rail;
 pub mod header;
+pub mod incoming_call;
 pub mod invite_modal;
 pub mod l10n;
 pub mod link_warning;

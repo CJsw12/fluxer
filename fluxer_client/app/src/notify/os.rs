@@ -2,7 +2,7 @@
 //! is used by tests.
 
 use std::io::Cursor;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
@@ -26,6 +26,7 @@ const STREAM_START_SOUND: &[u8] = include_bytes!("../../assets/sounds/stream-sta
 const STREAM_STOP_SOUND: &[u8] = include_bytes!("../../assets/sounds/stream-stop.mp3");
 const VIEWER_JOIN_SOUND: &[u8] = include_bytes!("../../assets/sounds/viewer-join.mp3");
 const VIEWER_LEAVE_SOUND: &[u8] = include_bytes!("../../assets/sounds/viewer-leave.mp3");
+const INCOMING_RING_SOUND: &[u8] = include_bytes!("../../assets/sounds/incoming-ring.mp3");
 /// Master volume of every played sound in percent (0..=200), set from the
 /// notification settings.
 static MASTER_VOLUME_PERCENT: AtomicU32 = AtomicU32::new(100);
@@ -182,6 +183,8 @@ pub fn sound_stats() -> SoundStats {
 #[derive(Default)]
 pub struct RodioPlayer {
     queue: Mutex<Option<std_mpsc::Sender<Sound>>>,
+    ring_active: Arc<AtomicBool>,
+    ring_generation: Arc<AtomicU32>,
 }
 
 impl SoundPlayer for RodioPlayer {
@@ -202,6 +205,42 @@ impl SoundPlayer for RodioPlayer {
             }
             Err(err) => tracing::warn!(%err, "could not start the sound thread"),
         }
+    }
+
+    fn start_loop(&self, sound: Sound) {
+        SOUND_REQUESTS.fetch_add(1, Ordering::Relaxed);
+        let ring_gen = self.ring_generation.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        self.ring_active.store(true, Ordering::Release);
+        let active = self.ring_active.clone();
+        let generation = self.ring_generation.clone();
+        let spawned = std::thread::Builder::new().name("fluxer-ring".to_owned()).spawn(move || {
+            match play_looping(sound, ring_gen, &active, &generation) {
+                Ok(()) => {
+                    SOUND_PLAYED.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(err) => {
+                    SOUND_FAILED.fetch_add(1, Ordering::Relaxed);
+                    *SOUND_LAST_ERROR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some(format!("{err:#}"));
+                    tracing::warn!(%err, ?sound, "could not play looping ringtone");
+                }
+            }
+        });
+        if let Err(err) = spawned {
+            self.ring_active.store(false, Ordering::Release);
+            tracing::warn!(%err, "could not start the ringtone thread");
+        }
+    }
+
+    fn stop_loop(&self) {
+        self.ring_active.store(false, Ordering::Release);
+        self.ring_generation.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+impl Drop for RodioPlayer {
+    fn drop(&mut self) {
+        self.stop_loop();
     }
 }
 
@@ -225,8 +264,8 @@ fn sound_loop(receiver: std_mpsc::Receiver<Sound>) {
     }
 }
 
-fn play_once(sound: Sound) -> anyhow::Result<()> {
-    let bytes = match sound {
+fn sound_bytes(sound: Sound) -> &'static [u8] {
+    match sound {
         Sound::Message => MESSAGE_SOUND,
         Sound::SameChannel => SAME_CHANNEL_SOUND,
         Sound::Mute => MUTE_SOUND,
@@ -240,13 +279,34 @@ fn play_once(sound: Sound) -> anyhow::Result<()> {
         Sound::ScreenShareStop => STREAM_STOP_SOUND,
         Sound::ViewerJoin => VIEWER_JOIN_SOUND,
         Sound::ViewerLeave => VIEWER_LEAVE_SOUND,
-    };
-    let source = Decoder::try_from(Cursor::new(bytes))?;
+        Sound::IncomingRing => INCOMING_RING_SOUND,
+    }
+}
+
+fn play_once(sound: Sound) -> anyhow::Result<()> {
+    let source = Decoder::try_from(Cursor::new(sound_bytes(sound)))?;
     let length = source.total_duration().unwrap_or(MAX_SOUND).min(MAX_SOUND);
     let mut sink = DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
     let gain = MASTER_VOLUME_PERCENT.load(Ordering::Relaxed) as f32 / 100.0;
     sink.mixer().add(source.amplify(gain));
     std::thread::sleep(length + Duration::from_millis(150));
+    Ok(())
+}
+
+fn play_looping(
+    sound: Sound,
+    my_generation: u32,
+    active: &AtomicBool,
+    generation: &AtomicU32,
+) -> anyhow::Result<()> {
+    let source = Decoder::try_from(Cursor::new(sound_bytes(sound)))?.repeat_infinite();
+    let mut sink = DeviceSinkBuilder::open_default_sink()?;
+    sink.log_on_drop(false);
+    let gain = MASTER_VOLUME_PERCENT.load(Ordering::Relaxed) as f32 / 100.0;
+    sink.mixer().add(source.amplify(gain));
+    while active.load(Ordering::Acquire) && generation.load(Ordering::Acquire) == my_generation {
+        std::thread::sleep(Duration::from_millis(80));
+    }
     Ok(())
 }

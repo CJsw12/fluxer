@@ -21,6 +21,7 @@ impl ClientView {
                     }
                     self.set_voice(next);
                     self.sync_watched_video_frame();
+                    self.sync_incoming_call();
                 }
                 UiEvent::GuildAvailable { guild_id } => {
                     guild_available |= self.place == Place::Guild(guild_id);
@@ -1161,6 +1162,7 @@ impl ClientView {
         self.refresh_open_profile();
         self.subscribe_member_list();
         self.maybe_ack(cx);
+        self.sync_incoming_call();
         self.sync_app_badge(cx);
         cx.notify();
     }

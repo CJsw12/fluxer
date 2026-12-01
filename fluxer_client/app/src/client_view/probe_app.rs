@@ -611,7 +611,28 @@ impl ClientView {
             "screen_share_audio": self.voice.screen_share_audio,
             "reconnect_attempt": self.voice.reconnect_attempt,
         });
-        json!({
+        let voice_info = json!({
+            "state": format!("{:?}", self.voice.state),
+            "channel_id": self.voice.channel_id.map(|c| c.0.to_string()),
+            "stream": voice_stream_info,
+            "self_mute": self.voice.self_mute,
+            "self_deaf": self.voice.self_deaf,
+            "playback_muted_users": self.voice.playback_muted_users.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
+            "user_volumes": self.voice.user_volumes.iter().map(|(u, v)| (u.0.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
+            "ptt": json!({"mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held}),
+            "active_speakers": self.voice.active_speakers.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
+            "audio_levels": self.voice.audio_levels.iter().map(|(u, l)| (u.0.to_string(), json!(l))).collect::<serde_json::Map<_, _>>(),
+            "published": self.voice.published_tracks.iter().map(track_json).collect::<Vec<_>>(),
+            "subscribed": self.voice.subscribed_tracks.iter().map(track_json).collect::<Vec<_>>(),
+        });
+        let incoming_call_info = self.active_incoming_call.as_ref().map(|c| {
+            json!({
+                "channel_id": c.channel_id.0.to_string(),
+                "caller_name": c.caller_name,
+                "ringing": self.notifier.is_ringing(),
+            })
+        });
+        let mut out = json!({
             "ok": true,
             "renders": crate::parity_probe::render_count(),
             "search": search_info,
@@ -638,20 +659,7 @@ impl ClientView {
             "highlighted_message": self.highlighted_message.map(|(c, m)| json!({"channel_id": c.0.to_string(), "message_id": m.0.to_string()})),
             "channels": mentions,
             "messages": messages,
-            "voice": {
-                "state": format!("{:?}", self.voice.state),
-                "channel_id": self.voice.channel_id.map(|c| c.0.to_string()),
-                "stream": voice_stream_info,
-                "self_mute": self.voice.self_mute,
-                "self_deaf": self.voice.self_deaf,
-                "playback_muted_users": self.voice.playback_muted_users.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
-                "user_volumes": self.voice.user_volumes.iter().map(|(u, v)| (u.0.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
-                "ptt": json!({"mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held}),
-                "active_speakers": self.voice.active_speakers.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
-                "audio_levels": self.voice.audio_levels.iter().map(|(u, l)| (u.0.to_string(), json!(l))).collect::<serde_json::Map<_, _>>(),
-                "published": self.voice.published_tracks.iter().map(track_json).collect::<Vec<_>>(),
-                "subscribed": self.voice.subscribed_tracks.iter().map(track_json).collect::<Vec<_>>(),
-            },
+            "voice": voice_info,
             "voice_input_device": self.prefs.data.voice_input_device,
             "voice_output_device": self.prefs.data.voice_output_device,
             "sounds": sound_json(&self.notifier),
@@ -680,7 +688,9 @@ impl ClientView {
             "channel_name": channel_name,
             "overlay": overlay_name(&self.overlay),
             "overlay_info": overlay_info(&self.overlay, cx),
-        })
+        });
+        out["incoming_call"] = json!(incoming_call_info);
+        out
     }
 }
 

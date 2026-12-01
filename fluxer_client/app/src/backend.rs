@@ -306,6 +306,8 @@ pub struct Backend {
     /// Recorded `POST /channels/{c}/call/ring` requests `(channel_id, recipients)` (tests).
     #[cfg(test)]
     pub(crate) sent_call_rings: Arc<Mutex<Vec<(Snowflake, Option<Vec<Snowflake>>)>>>,
+    #[cfg(test)]
+    pub(crate) sent_call_stop_rings: Arc<Mutex<Vec<(Snowflake, Option<Vec<Snowflake>>)>>>,
     /// Recorded `GET /discovery/guilds` requests (tests).
     #[cfg(test)]
     pub(crate) sent_discovery_searches: Arc<Mutex<Vec<DiscoveryGuildQuery>>>,
@@ -444,6 +446,8 @@ impl Backend {
             sent_personal_notes_purges: Arc::default(),
             #[cfg(test)]
             sent_call_rings: Arc::default(),
+            #[cfg(test)]
+            sent_call_stop_rings: Arc::default(),
             #[cfg(test)]
             sent_discovery_searches: Arc::default(),
             #[cfg(test)]

@@ -36,6 +36,7 @@ pub use embed_model::{
     is_duplicate, is_useful_media_size, media_proxy_url, normalize_url, spoiler_urls, static_proxy_url,
     strip_proxy_params, toggled_suppress_embeds, url_hostname, valid_media,
 };
+pub use handlers::calls::ActiveCall;
 pub use handlers::emojis::GuildEmoji;
 pub use handlers::member_list::{
     ListPresence, MemberList, MemberListEntry, MemberListGroup, MemberListRow, MemberLists,

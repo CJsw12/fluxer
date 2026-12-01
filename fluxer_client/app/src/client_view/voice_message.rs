@@ -49,6 +49,7 @@ pub(crate) const PLAYBACK_RATES: [f32; 4] = [0.75, 1.0, 1.5, 2.0];
 const MAX_CACHED_TRACKS: usize = 16;
 /// Maximum audio download size (25 MiB).
 const MAX_AUDIO_BYTES: usize = 25 * 1024 * 1024;
+const MAX_DECODED_SAMPLES: usize = 8 * 1024 * 1024;
 
 /// Formats seconds as `m:ss` (e.g. `0:05`, `1:23`).
 pub(crate) fn format_duration(secs: f32) -> String {
@@ -617,33 +618,15 @@ fn run_player_thread(rx: mpsc::Receiver<PlayerCmd>, status: Arc<PlaybackStatus>)
     }
 }
 
-fn download_and_decode_audio(url: &str) -> Result<DecodedAudio, String> {
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("FluxerRust/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("HTTP client error: {e}"))?;
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| format!("Runtime error: {e}"))?;
-    let bytes = rt.block_on(async {
-        let resp = client.get(url).send().await.map_err(|e| format!("Download failed: {e}"))?;
-        if !resp.status().is_success() {
-            return Err(format!("Download HTTP {}", resp.status()));
-        }
-        let data = resp.bytes().await.map_err(|e| format!("Read failed: {e}"))?;
-        if data.len() > MAX_AUDIO_BYTES {
-            return Err("Audio file is too large".to_owned());
-        }
-        Ok(data.to_vec())
-    })?;
-
+fn decode_audio(bytes: Vec<u8>) -> Result<DecodedAudio, String> {
     // Write to a temporary file so rodio's Decoder can seek/sniff if needed.
     let mut temp = tempfile::NamedTempFile::new().map_err(|e| format!("Temp file error: {e}"))?;
     std::io::Write::write_all(&mut temp, &bytes).map_err(|e| format!("Temp write error: {e}"))?;
 
     if let Ok((channels, sample_rate, samples)) = parse_pcm_wav(&bytes) {
+        if samples.len() > MAX_DECODED_SAMPLES {
+            return Err(l10n::tr("Audio file is too large"));
+        }
         let frames = samples.len() / channels.max(1) as usize;
         let duration_secs = frames as f32 / sample_rate.max(1) as f32;
         return Ok(DecodedAudio { channels, sample_rate, samples, duration_secs });
@@ -654,7 +637,10 @@ fn download_and_decode_audio(url: &str) -> Result<DecodedAudio, String> {
         .map_err(|e| format!("Unsupported audio format: {e}"))?;
     let channels = decoder.channels().get();
     let sample_rate = decoder.sample_rate().get();
-    let samples: Vec<f32> = decoder.collect();
+    let samples: Vec<f32> = decoder.take(MAX_DECODED_SAMPLES + 1).collect();
+    if samples.len() > MAX_DECODED_SAMPLES {
+        return Err(l10n::tr("Audio file is too large"));
+    }
     let frames = samples.len() / channels.max(1) as usize;
     let duration_secs = frames as f32 / sample_rate.max(1) as f32;
     Ok(DecodedAudio { channels, sample_rate, samples, duration_secs })
@@ -1293,10 +1279,13 @@ impl ClientView {
         self.voice_message_player.error = None;
         let id_bg = id.clone();
         self.voice_message_player._download_task = Some(cx.spawn(async move |this, cx| {
-            let decoded = cx
-                .background_executor()
-                .spawn(async move { download_and_decode_audio(&url) })
-                .await;
+            let decoded = match crate::http::preview_bytes(url, MAX_AUDIO_BYTES).await {
+                Ok(bytes) => cx.background_executor().spawn(async move { decode_audio(bytes) }).await,
+                Err(error) => {
+                    tracing::debug!(%error, "could not fetch audio attachment");
+                    Err(l10n::tr("Could not load audio."))
+                }
+            };
             let _ = this.update(cx, |v, cx| {
                 if v.voice_message_player.loading_id.as_deref() != Some(&id_bg) {
                     return;

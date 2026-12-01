@@ -159,6 +159,30 @@ pub enum DownloadError {
     Refused,
 }
 
+/// Reads an attachment for in-app preview using the download client's URL policy.
+pub async fn preview_bytes(url: String, limit: usize) -> Result<Vec<u8>> {
+    let downloader = DOWNLOADER.get().context("attachment HTTP client unavailable")?;
+    let url = Url::parse(&url)?;
+    if !url_allowed(&url, downloader.allow_insecure_loopback) {
+        bail!("attachment URL is not allowed");
+    }
+    let client = downloader.client.clone();
+    downloader.runtime.spawn(async move {
+        let mut response = client.get(url).timeout(Duration::from_secs(30)).send().await?.error_for_status()?;
+        if response.content_length().is_some_and(|len| len > limit as u64) {
+            bail!("attachment exceeds the preview size limit");
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if chunk.len() > limit - body.len() {
+                bail!("attachment exceeds the preview size limit");
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    }).await?
+}
+
 /// Downloads `url` to a fresh file; `open` creates the destination only after
 /// the response headers are accepted. A partial file is removed on failure.
 pub async fn download_to_file(

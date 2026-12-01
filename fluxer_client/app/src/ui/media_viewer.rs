@@ -22,7 +22,7 @@ use crate::theme::Theme;
 use crate::ui::l10n;
 use crate::ui::media_context_menu::{self, MediaContextMenu, MediaContextMenuTarget, MediaMenuKind};
 use crate::ui::overlay::Overlay;
-use crate::view_model::ImagePreview;
+use crate::view_model::{FileAttachmentRow, ImagePreview};
 
 pub const CONTEXT: &str = "MediaViewerModal";
 const MAX_STAGE_WIDTH: f32 = 960.;
@@ -44,6 +44,7 @@ pub struct MediaViewerItem {
     pub height: f32,
     pub animated: bool,
     pub label: Option<SharedString>,
+    file: Option<FileAttachmentRow>,
 }
 
 pub struct MediaViewerModal {
@@ -114,6 +115,7 @@ pub fn from_attachment(image: &ImagePreview, scale: f32) -> MediaViewerItem {
         height: css_h,
         animated: image.animated,
         label: None,
+        file: None,
     }
 }
 
@@ -147,7 +149,21 @@ pub fn from_embed_media(media: &MediaView, scale: f32) -> Option<MediaViewerItem
         height: css_h,
         animated,
         label: media.label.clone(),
+        file: None,
     })
+}
+
+pub(super) fn from_file(file: &FileAttachmentRow) -> MediaViewerItem {
+    MediaViewerItem {
+        url: file.url.clone().into(),
+        preview_url: "".into(),
+        fallback_url: None,
+        width: 0.,
+        height: 0.,
+        animated: false,
+        label: Some(file.filename.clone().into()),
+        file: Some(file.clone()),
+    }
 }
 
 impl ClientView {
@@ -211,9 +227,13 @@ impl ClientView {
     pub(crate) fn open_media_viewer_context_menu(&mut self, anchor: Point<Pixels>, cx: &mut Context<Self>) {
         let Overlay::MediaViewer(modal) = &mut self.overlay else { return };
         let Some(item) = modal.items.get(modal.index) else { return };
-        let kind = if item.animated { MediaMenuKind::Gif } else { MediaMenuKind::Image };
+        let kind = match &item.file {
+            Some(file) => super::message_row::file_menu_kind(file.content_type.as_deref()),
+            None if item.animated => MediaMenuKind::Gif,
+            None => MediaMenuKind::Image,
+        };
         let target = MediaContextMenuTarget::new(kind, item.url.clone())
-            .with_proxy(Some(item.preview_url.clone()))
+            .with_proxy(item.file.is_none().then(|| item.preview_url.clone()))
             .with_name(item.label.clone());
         modal.context_menu = Some((MediaContextMenu { target }, anchor));
         cx.notify();
@@ -230,6 +250,7 @@ impl ClientView {
 }
 
 pub fn render(
+    client: &ClientView,
     modal: &MediaViewerModal,
     theme: &Theme,
     window: &mut Window,
@@ -242,6 +263,7 @@ pub fn render(
     let has_prev = modal.index > 0;
     let has_next = modal.index + 1 < count;
     let zoomed = modal.zoomed;
+    let is_file = item.file.is_some();
     let copy_url = item.url.clone();
     let open_url = item.url.clone();
 
@@ -263,7 +285,24 @@ pub fn render(
     };
     let scale = if zoomed { 2. } else { 1. };
     let (width, height) = (px(item.width * scale), px(item.height * scale));
-    let image_el = if let Some(image) = animation {
+    let image_el = if let Some(file) = &item.file {
+        let kind = super::message_row::file_menu_kind(file.content_type.as_deref());
+        let target = MediaContextMenuTarget::new(kind, item.url.clone()).with_name(item.label.clone());
+        let view = cx.weak_entity();
+        div().flex().flex_col().gap_2().p_4().min_w(px(240.))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(file.filename.clone()))
+            .child(div().text_sm().text_color(muted_fg).child(file.size_label.clone()))
+            .children(file.content_type.clone())
+            .when(kind == MediaMenuKind::Audio, |d| {
+                let id = format!("audio-attachment-{}", file.id);
+                let snapshot = client.voice_message_snapshot(&id, 0.0);
+                d.child(super::message_row::audio_attachment_control(file, &view, theme, Some(snapshot)))
+            })
+            .child(Button::new("media-viewer-download").ghost().small()
+                .label(media_context_menu::action_label(media_context_menu::MediaMenuAction::DownloadMedia, kind))
+                .on_click(cx.listener(move |view, _, _, cx| view.download_media(&target, cx))))
+            .into_any_element()
+    } else if let Some(image) = animation {
         let mut playback = modal.playback.get();
         let active = window.is_window_active();
         let frame = playback.tick(Instant::now(), image.frame_count(), active, |frame| image.delay(frame).into());
@@ -351,7 +390,7 @@ pub fn render(
     }
 
     toolbar = toolbar
-        .child(
+        .when(!is_file, |toolbar| toolbar.child(
             div().debug_selector(|| "media-viewer-zoom".to_owned()).child(
                 Button::new("media-viewer-zoom")
                     .ghost()
@@ -359,7 +398,7 @@ pub fn render(
                     .label(if zoomed { l10n::tr("Zoom out") } else { l10n::tr("Zoom in") })
                     .on_click(cx.listener(|this, _, _, cx| this.media_viewer_toggle_zoom(cx))),
             ),
-        )
+        ))
         .child(
             div().debug_selector(|| "media-viewer-copy".to_owned()).child(
                 Button::new("media-viewer-copy")
@@ -403,7 +442,8 @@ pub fn render(
         .border_color(theme.border)
         .bg(theme.background)
         .p_2()
-        .cursor_pointer()
+        .when(!is_file, |stage| stage.cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| this.media_viewer_toggle_zoom(cx))))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(
             MouseButton::Right,
@@ -412,7 +452,6 @@ pub fn render(
                 this.open_media_viewer_context_menu(ev.position, cx);
             }),
         )
-        .on_click(cx.listener(|this, _, _, cx| this.media_viewer_toggle_zoom(cx)))
         .child(image_el);
 
     let context_menu_el = modal.context_menu.as_ref().map(|(menu, anchor)| {

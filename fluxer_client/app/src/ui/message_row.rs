@@ -8,7 +8,7 @@ use fluxer_client_core::state::{MessageState, Snowflake};
 use fluxer_client_markdown::{MarkdownStyle, MessageMarkdown, SpoilerReveals};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, Global, Hsla, ObjectFit, SharedString,
     StyledImage as _, WeakEntity, div, img, prelude::*, px, rgb,
@@ -72,6 +72,96 @@ fn file_extension_badge(filename: &str) -> String {
         .map(|(_, ext)| ext.to_ascii_uppercase())
         .filter(|ext| !ext.is_empty() && ext.len() <= 5)
         .unwrap_or_else(|| l10n::tr("File"))
+}
+
+pub(super) fn file_menu_kind(content_type: Option<&str>) -> MediaMenuKind {
+    match content_type {
+        Some(t) if t.starts_with("video/") => MediaMenuKind::Video,
+        Some(t) if t.starts_with("audio/") => MediaMenuKind::Audio,
+        _ => MediaMenuKind::File,
+    }
+}
+
+pub(super) fn audio_attachment_control(
+    file: &crate::view_model::FileAttachmentRow,
+    view: &WeakEntity<ClientView>,
+    theme: &Theme,
+    snapshot: Option<crate::client_view::voice_message::PlaybackSnapshot>,
+) -> AnyElement {
+    let id = format!("audio-attachment-{}", file.id);
+    let playing = snapshot.as_ref().is_some_and(|s| s.is_playing);
+    let loading = snapshot.as_ref().is_some_and(|s| s.is_loading);
+    let label = if loading { l10n::tr("Loading…") } else if playing { l10n::tr("Pause") } else { l10n::tr("Play") };
+    let url = file.url.clone();
+    let view = view.clone();
+    div().flex().items_center().gap_2()
+        .child(Button::new(SharedString::from(id.clone())).ghost().small().label(label).disabled(loading)
+            .on_click(move |_, _, cx| {
+                let _ = view.update(cx, |v, cx| v.toggle_voice_message_play(id.clone(), url.clone(), 0.0, cx));
+            }))
+        .when_some(snapshot.and_then(|s| s.error), |d, error| {
+            d.child(div().text_xs().text_color(theme.danger).child(error))
+        })
+        .into_any_element()
+}
+
+const TEXT_PREVIEW_BYTES: usize = 128 * 1024;
+
+#[derive(Default)]
+struct TextAttachmentPreview {
+    url: String,
+    content: Option<SharedString>,
+    loading: bool,
+}
+
+impl Global for TextAttachmentPreview {}
+
+fn preview_text(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    let mut shown = String::new();
+    for (index, line) in lines.by_ref().take(100).enumerate() {
+        if index > 0 {
+            shown.push('\n');
+        }
+        let mut chars = line.chars().filter(|c| !c.is_control() || *c == '\t');
+        shown.extend(chars.by_ref().take(300));
+        if chars.next().is_some() {
+            shown.push('…');
+        }
+    }
+    if lines.next().is_some() {
+        shown.push_str("\n…");
+    }
+    shown
+}
+
+impl ClientView {
+    fn toggle_text_attachment_preview(&mut self, url: String, cx: &mut gpui_kit::Context<Self>) {
+        let preview = cx.default_global::<TextAttachmentPreview>();
+        if preview.loading {
+            return;
+        }
+        if preview.url == url {
+            *preview = TextAttachmentPreview::default();
+            cx.notify();
+            return;
+        }
+        *preview = TextAttachmentPreview { url: url.clone(), content: None, loading: true };
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let content = match crate::http::preview_bytes(url, TEXT_PREVIEW_BYTES).await {
+                Ok(bytes) => preview_text(&bytes),
+                Err(_) => l10n::tr("Could not load attachment preview."),
+            };
+            let _ = view.update(cx, |_, cx| {
+                let preview = cx.default_global::<TextAttachmentPreview>();
+                preview.content = Some(content.into());
+                preview.loading = false;
+                cx.notify();
+            });
+        }).detach();
+    }
 }
 
 /// `ExpiryFootnote.module.css .footnote`: inline-flex inside `.mosaicContainerWrapper`'s
@@ -844,6 +934,12 @@ pub fn render(
         let mut list = div().flex().flex_col().gap_1().mt_1();
         for (ix, file) in row.file_attachments.iter().enumerate() {
             let ext = file_extension_badge(&file.filename);
+            let kind = file_menu_kind(file.content_type.as_deref());
+            let preview = cx.try_global::<TextAttachmentPreview>().filter(|p| p.url == file.url);
+            let text_preview = !file.spoiler && !file.url.is_empty() && file.size_bytes <= TEXT_PREVIEW_BYTES as u64
+                && (matches!(ext.as_str(), "TXT" | "CSV" | "JSON" | "MD" | "LOG")
+                    || file.content_type.as_deref().is_some_and(|t| t.starts_with("text/")));
+            let preview_body = preview.map(|p| p.content.clone().unwrap_or_else(|| l10n::tr("Loading…").into()));
             let a11y = format!("{} ({})", file.filename, file.size_label);
             let card_id = SharedString::from(format!("file-attachment-{}-{ix}", row.id.0));
             let debug_id = card_id.clone();
@@ -903,7 +999,7 @@ pub fn render(
                         ),
                 );
             if !url.is_empty() {
-                let target = MediaContextMenuTarget::new(MediaMenuKind::File, url.clone())
+                let target = MediaContextMenuTarget::new(kind, url.clone())
                     .with_name(Some(file.filename.clone().into()));
                 card = card.on_click(move |_, _window, cx| {
                     let _ = view_file.update(cx, |v, cx| v.download_media(&target, cx));
@@ -912,17 +1008,57 @@ pub fn render(
             let file_url = file.url.clone();
             let file_name = file.filename.clone();
             let view_file_rclick = view.clone();
+            let view_preview = view.clone();
+            let view_file_info = view.clone();
+            let file_info = (!file.spoiler && !url.is_empty()).then(|| media_viewer::from_file(file));
+            let controls = (kind == MediaMenuKind::Audio && file_info.is_some())
+                .then(|| {
+                    let id = format!("audio-attachment-{}", file.id);
+                    let snapshot = view.upgrade().map(|view| view.read(cx).voice_message_snapshot(&id, 0.0));
+                    audio_attachment_control(file, &view, theme, snapshot)
+                });
+            let preview_url = file.url.clone();
+            let preview_button = Button::new(SharedString::from(format!("file-preview-{}-{ix}", row.id.0)))
+                .ghost()
+                .small()
+                .label(if preview.is_some() { l10n::tr("Hide preview") } else { l10n::tr("Preview") })
+                .on_click(move |_, _, cx| {
+                    let _ = view_preview.update(cx, |v, cx| v.toggle_text_attachment_preview(preview_url.clone(), cx));
+                });
             list = list.child(
                 div()
                     .debug_selector(move || debug_id.to_string())
                     .on_mouse_down(gpui_kit::MouseButton::Right, move |ev, window, cx| {
                         cx.stop_propagation();
                         let pos = ev.position;
-                        let target = MediaContextMenuTarget::new(MediaMenuKind::File, file_url.clone())
+                        let target = MediaContextMenuTarget::new(kind, file_url.clone())
                             .with_name(Some(file_name.clone().into()));
                         let _ = view_file_rclick.update(cx, |v, cx| v.open_media_context_menu_at(target, pos, window, cx));
                     })
-                    .child(card)
+                    .child(div().flex().items_center().child(card)
+                        .when(text_preview, |d| d.child(preview_button))
+                        .children(controls)
+                        .when_some(file_info, |d, item| d.child(
+                            Button::new(SharedString::from(format!("file-info-{}-{ix}", row.id.0)))
+                                .ghost().small().label(l10n::tr("File information"))
+                                .on_click(move |_, window, cx| {
+                                    let _ = view_file_info.update(cx, |v, cx| {
+                                        v.open_media_viewer(vec![item.clone()], 0, window, cx);
+                                    });
+                                })
+                        )))
+                    .when_some(preview_body.filter(|_| text_preview), |d, body| {
+                        d.child(div()
+                            .id(SharedString::from(format!("file-preview-body-{}-{ix}", row.id.0)))
+                            .max_w(px(480.))
+                            .max_h(px(144.))
+                            .overflow_scroll()
+                            .rounded(px(6.))
+                            .bg(theme.background_secondary)
+                            .p_2()
+                            .text_xs()
+                            .child(body))
+                    })
                     .children(file.expiry.clone().map(|label| expiry_footnote(label, theme))),
             );
         }
@@ -1196,6 +1332,21 @@ mod tests {
     use crate::view_model::message_pane_at;
 
     #[test]
+    fn file_context_menu_uses_media_type() {
+        assert_eq!(file_menu_kind(Some("audio/ogg")), MediaMenuKind::Audio);
+        assert_eq!(file_menu_kind(Some("video/mp4")), MediaMenuKind::Video);
+        assert_eq!(file_menu_kind(Some("application/pdf")), MediaMenuKind::File);
+        assert_eq!(file_menu_kind(None), MediaMenuKind::File);
+    }
+
+    #[test]
+    fn text_attachment_preview_limits_lines_and_ignores_control_bytes() {
+        assert_eq!(preview_text(b"one\r\ntw\x00o"), "one\ntwo");
+        assert_eq!(preview_text("x".repeat(301).as_bytes()), format!("{}…", "x".repeat(300)));
+        assert!(preview_text("x\n".repeat(101).as_bytes()).ends_with("\n…"));
+    }
+
+    #[test]
     fn code_block_uses_official_code_block_tokens() {
         use crate::theme::ThemeKind;
         let rgb = |c: Hsla| {
@@ -1395,6 +1546,8 @@ mod tests {
             id: "99".to_owned(),
             filename: "archive.zip".to_owned(),
             size_label: "12.4 KB".to_owned(),
+            size_bytes: 12_698,
+            content_type: Some("application/zip".to_owned()),
             url: "https://cdn/archive.zip".to_owned(),
             spoiler: false,
             expiry: None,

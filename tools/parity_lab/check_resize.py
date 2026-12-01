@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -134,13 +135,21 @@ def check_eq(checks: list[dict], name: str, got, want, tol: int = 2) -> None:
 
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    if argv == ["--selftest"]:
+    parser = argparse.ArgumentParser(
+        description="Live resize parity check (sidebar, emoji picker, voice split) against official CDP measurements. "
+        "The voice-split scene starts from the 320px default and restores the saved height on voice-leave.",
+    )
+    parser.add_argument("--selftest", action="store_true", help="run the offline selftest and exit")
+    parser.add_argument("--out", default="Logs/parity/m93_after", help="report output directory")
+    parser.add_argument("--spec", default="Logs/parity/m93_official/resize_spec.json", help="official resize spec JSON")
+    parser.add_argument("--launch-rust", default=None, metavar="EXE", help="launch this Rust client exe for the run")
+    args = parser.parse_args(argv)
+    if args.selftest:
         selftest()
         return 0
-    opts = dict(zip(argv[0::2], argv[1::2]))
-    out = Path(opts.get("--out", "Logs/parity/m93_after"))
-    spec_path = Path(opts.get("--spec", "Logs/parity/m93_official/resize_spec.json"))
-    exe = opts.get("--launch-rust")
+    out = Path(args.out)
+    spec_path = Path(args.spec)
+    exe = args.launch_rust
     out.mkdir(parents=True, exist_ok=True)
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
 

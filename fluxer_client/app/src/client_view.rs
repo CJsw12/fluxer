@@ -481,6 +481,8 @@ pub struct ClientView {
     /// Persisted interactive layout sizes and active resize drag state.
     pub(crate) sidebar_width: f32,
     pub(crate) voice_call_height: f32,
+    /// Saved `voice_call_height` stashed by the `voice-split` scene deep link so measurement drags do not clobber it.
+    pub(crate) voice_split_saved_height: Option<u16>,
     pub(crate) emoji_picker_width: f32,
     pub(crate) emoji_picker_height: f32,
     pub(crate) pins_popout_width: f32,
@@ -816,6 +818,7 @@ impl ClientView {
             _streamer_detect_task: None,
             sidebar_width: SIDEBAR_WIDTH_DEFAULT as f32,
             voice_call_height: VOICE_CALL_HEIGHT_DEFAULT as f32,
+            voice_split_saved_height: None,
             emoji_picker_width: EMOJI_PICKER_WIDTH_DEFAULT as f32,
             emoji_picker_height: EMOJI_PICKER_HEIGHT_DEFAULT as f32,
             pins_popout_width: crate::ui::channel_popouts::PINS_POPOUT_WIDTH_DEFAULT,

@@ -196,6 +196,12 @@ impl ClientView {
                 if self.place != Place::Guild(g) {
                     self.select_place(Place::Guild(g), cx);
                 }
+                // Measurement scene: start from the official default height and remember the
+                // user's saved value so `voice-leave` can restore it after drags/key presses.
+                if self.voice_split_saved_height.is_none() {
+                    self.voice_split_saved_height = Some(self.prefs.data.voice_call_height);
+                }
+                self.voice_call_height = VOICE_CALL_HEIGHT_DEFAULT as f32;
                 self.join_voice_channel(c, cx);
                 self.voice_stage_open = true;
                 self.voice_stage_expanded = false;
@@ -216,6 +222,9 @@ impl ClientView {
             }
             ["voice-leave"] => {
                 self.close_overlay(window, cx);
+                if let Some(saved) = self.voice_split_saved_height.take() {
+                    self.prefs.set_voice_call_height(saved);
+                }
                 self.voice_call_height = self.prefs.data.voice_call_height as f32;
                 self.leave_voice_channel(cx);
                 true

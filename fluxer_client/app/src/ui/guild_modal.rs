@@ -59,6 +59,44 @@ pub struct LeaveGuildModal {
     pub focus: FocusHandle,
 }
 
+/// Maps server `ApiErrorCodes` from `POST /invites/{code}` to user-facing
+/// guidance (`InviteCommands.tsx:110-190`, `InvitesDisabledModal.tsx:9-20`).
+pub fn format_invite_accept_error(err: &crate::backend::InviteAcceptError) -> String {
+    match err.code.as_deref() {
+        Some("INVITES_DISABLED") => {
+            l10n::tr("Invites paused — Admins paused invites. You can't join right now.")
+        }
+        Some("FEATURE_TEMPORARILY_DISABLED") => {
+            l10n::tr("Invites are temporarily disabled. Please try again later.")
+        }
+        Some("MAX_GUILD_MEMBERS") => {
+            l10n::tr("This community has reached its maximum number of members.")
+        }
+        Some("MAX_GUILDS") => {
+            l10n::tr("You have reached the maximum number of communities you can join.")
+        }
+        Some("TEMPORARY_INVITE_REQUIRES_PRESENCE") => {
+            l10n::tr("This temporary invite requires you to be online to join.")
+        }
+        Some("GUILD_VISIT_AGE_RESTRICTED") => {
+            l10n::tr("This community is age-restricted and cannot be joined.")
+        }
+        Some("USER_BANNED_FROM_GUILD") => {
+            l10n::tr("You are banned from this community.")
+        }
+        Some("USER_IP_BANNED_FROM_GUILD") => {
+            l10n::tr("Your IP address is banned from this community.")
+        }
+        Some("ACCOUNT_LIMITED") => {
+            l10n::tr("Your account is currently limited and cannot accept invites.")
+        }
+        Some("UNKNOWN_INVITE") => {
+            l10n::tr("This invite is invalid or has expired.")
+        }
+        _ => err.message.clone(),
+    }
+}
+
 impl ClientView {
     pub(crate) fn current_guild_is_owner(&self) -> bool {
         let crate::view_model::Place::Guild(guild_id) = self.place else {

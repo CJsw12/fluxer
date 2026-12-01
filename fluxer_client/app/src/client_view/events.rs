@@ -206,11 +206,12 @@ impl ClientView {
                             }
                         }
                         Err(err) => {
+                            let formatted = ui::guild_modal::format_invite_accept_error(&err);
                             if let Overlay::JoinGuild(modal) = &mut self.overlay {
                                 modal.loading = false;
-                                modal.error = Some(err);
+                                modal.error = Some(formatted);
                             } else {
-                                self.error = Some(err.into());
+                                self.error = Some(formatted.into());
                             }
                         }
                     }
@@ -663,6 +664,51 @@ impl ClientView {
                             Err(err) => {
                                 modal.error = Some(err);
                             }
+                        }
+                    }
+                }
+                UiEvent::GuildInvitesLoaded { seq, guild_id, result } => {
+                    if let Overlay::GuildInvites(modal) = &mut self.overlay
+                        && modal.seq == seq
+                        && modal.guild_id == guild_id
+                    {
+                        modal.loading = false;
+                        match result {
+                            Ok(invites) => {
+                                modal.invites = invites;
+                                modal.error = None;
+                            }
+                            Err(err) => {
+                                modal.error = Some(err);
+                            }
+                        }
+                    }
+                }
+                UiEvent::GuildInviteDeleted { seq: _, guild_id, code, error } => {
+                    if let Overlay::GuildInvites(modal) = &mut self.overlay
+                        && modal.guild_id == guild_id
+                    {
+                        modal.revoking.remove(&code);
+                        match error {
+                            None => {
+                                modal.invites.retain(|i| i.code != code);
+                                modal.error = None;
+                            }
+                            Some(err) => {
+                                modal.error = Some(err);
+                            }
+                        }
+                    }
+                }
+                UiEvent::GuildInvitesPausedUpdated { seq, guild_id, disabled: _, error } => {
+                    if let Overlay::GuildInvites(modal) = &mut self.overlay
+                        && modal.guild_id == guild_id
+                        && modal.pause_seq == Some(seq)
+                    {
+                        modal.pausing = false;
+                        modal.pause_seq = None;
+                        if let Some(err) = error {
+                            modal.error = Some(err);
                         }
                     }
                 }

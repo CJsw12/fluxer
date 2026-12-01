@@ -51,7 +51,9 @@ pub use guilds::{
 pub use guild_discovery::{
     DiscoveryCategory, DiscoveryCategoryCount, DiscoveryGuild, DiscoveryGuildList, DiscoveryGuildQuery,
 };
-pub use invites::CreateInviteRequest;
+pub use invites::{
+    CreateInviteRequest, GuildInviteMetadata, MAX_INVITE_AGE_SECONDS, MAX_INVITE_USES, parse_guild_invites,
+};
 pub use relationships::parse_user_tag;
 pub use settings::{
     ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MuteConfig,

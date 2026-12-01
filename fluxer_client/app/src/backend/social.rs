@@ -36,6 +36,14 @@ pub struct AcceptedInvite {
     pub channel_id: Option<Snowflake>,
 }
 
+/// Structured failure from `POST /invites/{code}` so the UI can show
+/// reason-specific guidance (`InviteCommands.tsx:110-190`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteAcceptError {
+    pub code: Option<String>,
+    pub message: String,
+}
+
 /// Destination returned by `POST /guilds` when creating a community.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CreatedGuild {
@@ -335,7 +343,10 @@ impl Backend {
                         .and_then(Value::as_str)
                         .and_then(Snowflake::parse),
                 })
-                .map_err(|err| err.to_string());
+                .map_err(|err| InviteAcceptError {
+                    code: err.code().map(str::to_owned),
+                    message: err.to_string(),
+                });
             let _ = events.send(UiEvent::InviteAccepted { code, result });
         });
     }
@@ -427,6 +438,71 @@ impl Backend {
                     Ok(CreatedInvite { code, max_age, max_uses, temporary })
                 });
             let _ = events.send(UiEvent::InviteCreated { seq, channel_id, result });
+        });
+    }
+
+    /// Loads active invites for a guild (`GET /guilds/{g}/invites`).
+    pub fn list_guild_invites(&self, seq: u64, guild_id: Snowflake) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .list_guild_invites(&guild_id.to_string())
+                .await
+                .map(|val| fluxer_client_core::rest::parse_guild_invites(&val))
+                .map_err(|err| err.to_string());
+            let _ = events.send(UiEvent::GuildInvitesLoaded { seq, guild_id, result });
+        });
+    }
+
+    /// Revokes an invite code (`DELETE /invites/{code}`).
+    pub fn delete_invite(&self, seq: u64, guild_id: Snowflake, code: String) {
+        #[cfg(test)]
+        super::lock_sent(&self.sent_invite_deletes).push((guild_id, code.clone()));
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let error = rest.delete_invite(&code).await.err().map(|err| err.to_string());
+            let _ = events.send(UiEvent::GuildInviteDeleted { seq, guild_id, code, error });
+        });
+    }
+
+    /// Pauses or enables community invites (`PATCH /guilds/{g}` with `features`).
+    pub fn set_guild_invites_disabled(&self, seq: u64, guild_id: Snowflake, disabled: bool) {
+        let mut features: Vec<String> = Vec::new();
+        if disabled {
+            features.push("INVITES_DISABLED".to_owned());
+        }
+        let patch = fluxer_client_core::rest::GuildPatch {
+            features: Some(features),
+            ..Default::default()
+        };
+        #[cfg(test)]
+        super::lock_sent(&self.sent_guild_patches).push((guild_id, patch.clone()));
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            match rest.update_guild(&guild_id.to_string(), &patch).await {
+                Ok(val) => {
+                    lock(&state).apply(&Dispatch { t: "GUILD_UPDATE".to_owned(), s: 0, d: val });
+                    let _ = events.send(UiEvent::StateChanged);
+                    let _ = events.send(UiEvent::GuildInvitesPausedUpdated {
+                        seq,
+                        guild_id,
+                        disabled,
+                        error: None,
+                    });
+                }
+                Err(err) => {
+                    let _ = events.send(UiEvent::GuildInvitesPausedUpdated {
+                        seq,
+                        guild_id,
+                        disabled,
+                        error: Some(err.to_string()),
+                    });
+                }
+            }
         });
     }
 

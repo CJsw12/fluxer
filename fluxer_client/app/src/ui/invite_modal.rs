@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fluxer_client_core::rest::CreateInviteRequest;
+use fluxer_client_core::rest::{CreateInviteRequest, MAX_INVITE_AGE_SECONDS, MAX_INVITE_USES};
 use fluxer_client_core::state::{ChannelKind, ClientState, Snowflake};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
@@ -30,13 +30,13 @@ const DEFAULT_MAX_AGE: u32 = 604_800; // 7 days
 const DEFAULT_MAX_USES: u32 = 0; // unlimited
 
 const AGE_PRESETS: &[(u32, &str)] = &[
+    (0, "Never"),
     (1800, "30m"),
     (3600, "1h"),
     (21_600, "6h"),
     (43_200, "12h"),
     (86_400, "1d"),
     (604_800, "7d"),
-    (0, "Never"),
 ];
 
 const USES_PRESETS: &[(u32, &str)] = &[
@@ -56,6 +56,8 @@ pub struct InviteMembersModal {
     pub guild_name: SharedString,
     pub channel_name: SharedString,
     pub query: Entity<InputState>,
+    pub age_input: Entity<InputState>,
+    pub uses_input: Entity<InputState>,
     pub invite: Option<CreatedInvite>,
     pub loading: bool,
     pub copied: bool,
@@ -63,6 +65,8 @@ pub struct InviteMembersModal {
     sending: HashSet<Snowflake>,
     sent_recipients: HashSet<Snowflake>,
     pub editing_settings: bool,
+    pub age_custom: bool,
+    pub uses_custom: bool,
     pub max_age: u32,
     pub max_uses: u32,
     pub temporary: bool,
@@ -89,10 +93,7 @@ pub fn invitable_channel_id(
     guild_id: Snowflake,
     preferred: Option<Snowflake>,
 ) -> Option<Snowflake> {
-    let guild = state.guilds.get(&guild_id)?;
-    if guild.invites_disabled {
-        return None;
-    }
+    let _guild = state.guilds.get(&guild_id)?;
     if let Some(cid) = preferred
         && is_invitable_channel(state, guild_id, cid)
     {
@@ -115,17 +116,25 @@ pub fn can_invite_in_guild(state: &ClientState, guild_id: Snowflake, preferred: 
     invitable_channel_id(state, guild_id, preferred).is_some()
 }
 
-fn age_summary(max_age: u32) -> &'static str {
+fn age_summary(max_age: u32) -> String {
     match max_age {
-        1800 => "30 minutes",
-        3600 => "1 hour",
-        21_600 => "6 hours",
-        43_200 => "12 hours",
-        86_400 => "1 day",
-        604_800 => "7 days",
-        0 => "never",
-        _ => "custom duration",
+        1800 => "30 minutes".to_owned(),
+        3600 => "1 hour".to_owned(),
+        21_600 => "6 hours".to_owned(),
+        43_200 => "12 hours".to_owned(),
+        86_400 => "1 day".to_owned(),
+        604_800 => "7 days".to_owned(),
+        0 => "never".to_owned(),
+        s => format!("{s} seconds"),
     }
+}
+
+pub(crate) fn parse_clamped_u32(raw: &str, max: u32) -> u32 {
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return 0;
+    }
+    digits.parse::<u64>().unwrap_or(max as u64).min(max as u64) as u32
 }
 
 fn recipients(state: &ClientState, guild_id: Snowflake) -> Vec<(Snowflake, Option<Snowflake>, String, String)> {
@@ -192,6 +201,30 @@ impl ClientView {
                 cx.notify();
             }
         });
+        let age_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(l10n::tr("Seconds (0 = never, max 604800)"))
+        });
+        let sub_age = cx.subscribe_in(&age_input, window, |this: &mut Self, input, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change)
+                && let Overlay::InviteMembers(modal) = &mut this.overlay
+                && modal.age_custom
+            {
+                modal.max_age = parse_clamped_u32(input.read(cx).value().as_ref(), MAX_INVITE_AGE_SECONDS);
+                cx.notify();
+            }
+        });
+        let uses_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(l10n::tr("Uses (0 = no limit, max 100)"))
+        });
+        let sub_uses = cx.subscribe_in(&uses_input, window, |this: &mut Self, input, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change)
+                && let Overlay::InviteMembers(modal) = &mut this.overlay
+                && modal.uses_custom
+            {
+                modal.max_uses = parse_clamped_u32(input.read(cx).value().as_ref(), MAX_INVITE_USES);
+                cx.notify();
+            }
+        });
         let seq = self.next_invite_seq();
         let focus = query.read(cx).focus_handle(cx);
         self.overlay = Overlay::InviteMembers(InviteMembersModal {
@@ -201,6 +234,8 @@ impl ClientView {
             guild_name,
             channel_name: ch_name,
             query,
+            age_input,
+            uses_input,
             invite: None,
             loading: channel_id.is_some(),
             copied: false,
@@ -208,10 +243,12 @@ impl ClientView {
             sending: HashSet::new(),
             sent_recipients: HashSet::new(),
             editing_settings: false,
+            age_custom: false,
+            uses_custom: false,
             max_age: DEFAULT_MAX_AGE,
             max_uses: DEFAULT_MAX_USES,
             temporary: false,
-            _subscriptions: vec![sub_q],
+            _subscriptions: vec![sub_q, sub_age, sub_uses],
         });
         window.focus(&focus, cx);
         if let Some(channel_id) = channel_id {
@@ -283,13 +320,39 @@ impl ClientView {
 
     pub(crate) fn set_invite_max_age(&mut self, max_age: u32, cx: &mut Context<Self>) {
         let Overlay::InviteMembers(modal) = &mut self.overlay else { return };
-        modal.max_age = max_age;
+        modal.age_custom = false;
+        modal.max_age = max_age.min(MAX_INVITE_AGE_SECONDS);
+        cx.notify();
+    }
+
+    pub(crate) fn set_invite_age_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (age_input, current) = {
+            let Overlay::InviteMembers(modal) = &mut self.overlay else { return };
+            modal.age_custom = true;
+            (modal.age_input.clone(), modal.max_age)
+        };
+        age_input.update(cx, |s, cx| s.set_value(current.to_string(), window, cx));
+        let focus = age_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
         cx.notify();
     }
 
     pub(crate) fn set_invite_max_uses(&mut self, max_uses: u32, cx: &mut Context<Self>) {
         let Overlay::InviteMembers(modal) = &mut self.overlay else { return };
-        modal.max_uses = max_uses;
+        modal.uses_custom = false;
+        modal.max_uses = max_uses.min(MAX_INVITE_USES);
+        cx.notify();
+    }
+
+    pub(crate) fn set_invite_uses_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (uses_input, current) = {
+            let Overlay::InviteMembers(modal) = &mut self.overlay else { return };
+            modal.uses_custom = true;
+            (modal.uses_input.clone(), modal.max_uses)
+        };
+        uses_input.update(cx, |s, cx| s.set_value(current.to_string(), window, cx));
+        let focus = uses_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -333,8 +396,13 @@ pub fn render(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let unavailable = modal.channel_id.is_none()
-        || invitable_channel_id(&view.backend.state(), modal.guild_id, modal.channel_id) != modal.channel_id;
+    let (unavailable, invites_paused) = {
+        let state = view.backend.state();
+        let unavailable = modal.channel_id.is_none()
+            || invitable_channel_id(&state, modal.guild_id, modal.channel_id) != modal.channel_id;
+        let paused = state.guilds.get(&modal.guild_id).is_some_and(|g| g.invites_disabled);
+        (unavailable, paused)
+    };
     let header_title = if unavailable {
         l10n::tr("Invite friends")
     } else if modal.editing_settings {
@@ -390,7 +458,7 @@ pub fn render(
     } else if modal.editing_settings {
         let mut age_row = div().flex().flex_row().flex_wrap().gap_1();
         for &(secs, label) in AGE_PRESETS {
-            let selected = modal.max_age == secs;
+            let selected = !modal.age_custom && modal.max_age == secs;
             let sel = format!("invite-age-{secs}");
             age_row = age_row.child(
                 div().debug_selector(move || sel.clone()).child(
@@ -403,10 +471,20 @@ pub fn render(
                 ),
             );
         }
+        age_row = age_row.child(
+            div().debug_selector(|| "invite-age-custom".to_owned()).child(
+                Button::new("invite-age-custom")
+                    .ghost()
+                    .small()
+                    .selected(modal.age_custom)
+                    .label(l10n::tr("Custom"))
+                    .on_click(cx.listener(|this, _, window, cx| this.set_invite_age_custom(window, cx))),
+            ),
+        );
 
         let mut uses_row = div().flex().flex_row().flex_wrap().gap_1();
         for &(uses, label) in USES_PRESETS {
-            let selected = modal.max_uses == uses;
+            let selected = !modal.uses_custom && modal.max_uses == uses;
             let sel = format!("invite-uses-{uses}");
             uses_row = uses_row.child(
                 div().debug_selector(move || sel.clone()).child(
@@ -419,6 +497,16 @@ pub fn render(
                 ),
             );
         }
+        uses_row = uses_row.child(
+            div().debug_selector(|| "invite-uses-custom".to_owned()).child(
+                Button::new("invite-uses-custom")
+                    .ghost()
+                    .small()
+                    .selected(modal.uses_custom)
+                    .label(l10n::tr("Custom"))
+                    .on_click(cx.listener(|this, _, window, cx| this.set_invite_uses_custom(window, cx))),
+            ),
+        );
 
         div()
             .flex()
@@ -436,7 +524,31 @@ pub fn render(
                             .text_color(theme.muted_foreground)
                             .child(l10n::tr("Expire after")),
                     )
-                    .child(age_row),
+                    .child(age_row)
+                    .when(modal.age_custom, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .pt_1()
+                                .child(
+                                    div()
+                                        .debug_selector(|| "invite-age-custom-input".to_owned())
+                                        .child(Input::new(&modal.age_input).small()),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(format!(
+                                            "{}: {} (0–{MAX_INVITE_AGE_SECONDS}s)",
+                                            l10n::tr("Effective duration"),
+                                            age_summary(modal.max_age)
+                                        )),
+                                ),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -450,7 +562,31 @@ pub fn render(
                             .text_color(theme.muted_foreground)
                             .child(l10n::tr("Max number of uses")),
                     )
-                    .child(uses_row),
+                    .child(uses_row)
+                    .when(modal.uses_custom, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .pt_1()
+                                .child(
+                                    div()
+                                        .debug_selector(|| "invite-uses-custom-input".to_owned())
+                                        .child(Input::new(&modal.uses_input).small()),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(if modal.max_uses == 0 {
+                                            format!("{}: {} (0–{MAX_INVITE_USES})", l10n::tr("Effective limit"), l10n::tr("No limit"))
+                                        } else {
+                                            format!("{}: {} (0–{MAX_INVITE_USES})", l10n::tr("Effective limit"), modal.max_uses)
+                                        }),
+                                ),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -616,6 +752,31 @@ pub fn render(
             .flex()
             .flex_col()
             .gap_3()
+            .when(invites_paused, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "invite-paused-banner".to_owned())
+                        .px_3()
+                        .py_2()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(theme.alert_warning)
+                        .bg(theme.background_secondary)
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(Icon::new(AppIcon::WarningFill).small().text_color(theme.alert_warning))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_xs()
+                                .text_color(theme.foreground)
+                                .child(l10n::tr("Invites are paused in this community by an admin. You can still create links, but they cannot be used until invites are enabled.")),
+                        ),
+                )
+            })
             .child(div().debug_selector(|| "invite-search-input".to_owned()).child(Input::new(&modal.query).small()))
             .child(dm_list)
             .child(

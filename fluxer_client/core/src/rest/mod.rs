@@ -33,6 +33,7 @@ pub use api::{
 };
 pub use api::{
     AckRequest, BanMemberRequest, ChannelOverride, ChannelTypingIndicatorMode, CreateGuildChannelRequest, CreateGuildRequest, CreateInviteRequest,
+    GuildInviteMetadata, MAX_INVITE_AGE_SECONDS, MAX_INVITE_USES, parse_guild_invites,
     CreateThreadFromMessageRequest, CustomStatus, DiscoveryCategory, DiscoveryCategoryCount,
     DiscoveryGuild, DiscoveryGuildList, DiscoveryGuildQuery, DmMessagePreviewMode, EditMessageRequest, ExistingAttachment, GroupDmPatch, GuildBanEntry,
     GuildChannelPatch, GuildMemberPatch, GuildMemberSearchHit, GuildMemberSearchRequest,

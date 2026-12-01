@@ -68,7 +68,7 @@ pub enum UiEvent {
     /// `GET /invites/{code}` preview finished.
     InvitePreviewLoaded { code: String, result: Result<InvitePreview, String> },
     /// `POST /invites/{code}` accept finished; `Ok(AcceptedInvite)`.
-    InviteAccepted { code: String, result: Result<AcceptedInvite, String> },
+    InviteAccepted { code: String, result: Result<AcceptedInvite, InviteAcceptError> },
     /// `POST /guilds` community creation finished; `Ok(CreatedGuild)`.
     GuildCreated { seq: u64, result: Result<CreatedGuild, String> },
     /// `DELETE /users/@me/guilds/{id}` finished.
@@ -124,6 +124,16 @@ pub enum UiEvent {
     ThreadCreated { seq: u64, result: Result<Snowflake, String> },
     /// `POST /channels/{c}/invites` finished.
     InviteCreated { seq: u64, channel_id: Snowflake, result: Result<CreatedInvite, String> },
+    /// `GET /guilds/{g}/invites` finished.
+    GuildInvitesLoaded {
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<Vec<fluxer_client_core::rest::GuildInviteMetadata>, String>,
+    },
+    /// `DELETE /invites/{code}` finished.
+    GuildInviteDeleted { seq: u64, guild_id: Snowflake, code: String, error: Option<String> },
+    /// `PATCH /guilds/{g}` toggling `INVITES_DISABLED` finished.
+    GuildInvitesPausedUpdated { seq: u64, guild_id: Snowflake, disabled: bool, error: Option<String> },
     /// `POST /users/@me/guilds/{g}/messages/bulk-delete-mine` finished.
     GuildMessagesBulkDeleted { seq: u64, guild_id: Snowflake, error: Option<String> },
     /// `POST /channels/{c}/messages/purge` finished for personal notes.
@@ -216,7 +226,7 @@ pub use group_dm::GroupDmCall;
 pub use moderation::ModerationCall;
 #[cfg(test)]
 pub use social::SocialCall;
-pub use social::{AcceptedInvite, CreatedGuild, CreatedInvite, InvitePreview, extract_invite_code};
+pub use social::{AcceptedInvite, CreatedGuild, CreatedInvite, InviteAcceptError, InvitePreview, extract_invite_code};
 
 /// A logged-in session. Cloning shares the same connection and state.
 #[derive(Clone)]
@@ -301,6 +311,12 @@ pub struct Backend {
     /// Recorded `POST /channels/{c}/invites` requests (tests).
     #[cfg(test)]
     pub(crate) sent_invites: Arc<Mutex<Vec<(Snowflake, CreateInviteRequest)>>>,
+    /// Recorded `DELETE /invites/{code}` requests `(guild_id, code)` (tests).
+    #[cfg(test)]
+    pub(crate) sent_invite_deletes: Arc<Mutex<Vec<(Snowflake, String)>>>,
+    /// Recorded `PATCH /guilds/{g}` payloads (tests).
+    #[cfg(test)]
+    pub(crate) sent_guild_patches: Arc<Mutex<Vec<(Snowflake, fluxer_client_core::rest::GuildPatch)>>>,
     /// Recorded `POST /users/@me/guilds/{g}/messages/bulk-delete-mine` calls `(guild_id, had_password)` (tests).
     #[cfg(test)]
     pub(crate) sent_guild_bulk_deletes: Arc<Mutex<Vec<(Snowflake, bool)>>>,
@@ -444,6 +460,10 @@ impl Backend {
             sent_thread_creates: Arc::default(),
             #[cfg(test)]
             sent_invites: Arc::default(),
+            #[cfg(test)]
+            sent_invite_deletes: Arc::default(),
+            #[cfg(test)]
+            sent_guild_patches: Arc::default(),
             #[cfg(test)]
             sent_guild_bulk_deletes: Arc::default(),
             #[cfg(test)]

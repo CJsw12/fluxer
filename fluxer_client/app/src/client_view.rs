@@ -162,6 +162,8 @@ pub struct ClientView {
     /// Success toast (official `ToastCommands.createToast`), cleared by `_toast_timer`.
     pub(crate) toast: Option<SharedString>,
     _toast_timer: Option<Task<()>>,
+    /// Sound ids (`"message"`, `"mute"`, ...) that currently have a local custom audio file.
+    pub(crate) custom_sounds: std::collections::HashSet<String>,
     /// Active desktop Voice Message composer modal (recording / review).
     pub(crate) voice_message_modal: Option<voice_message::VoiceMessageModal>,
     _voice_record_timer: Option<Task<()>>,
@@ -557,6 +559,7 @@ impl ClientView {
             _ack_timer: None,
             toast: None,
             _toast_timer: None,
+            custom_sounds: std::collections::HashSet::new(),
             voice_message_modal: None,
             _voice_record_timer: None,
             voice_message_player: voice_message::VoiceMessagePlayer::default(),
@@ -734,6 +737,10 @@ impl ClientView {
         self.notifier.enabled = prefs.data.notifications;
         self.notifier.sounds_enabled = prefs.data.sounds;
         self.notifier.disabled_sounds = prefs.data.disabled_sounds.iter().cloned().collect();
+        if let Some(dir) = prefs.dir() {
+            crate::notify::custom_sounds::set_base_dir(dir.to_path_buf());
+            self.custom_sounds = crate::notify::custom_sounds::list_custom_sounds(dir);
+        }
         crate::notify::set_master_volume(prefs.data.notification_volume);
         crate::tray::set_close_to_tray(prefs.data.close_to_tray);
         crate::tray::set_minimize_to_tray(prefs.data.minimize_to_tray);

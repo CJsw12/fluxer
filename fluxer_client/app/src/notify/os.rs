@@ -2,11 +2,13 @@
 //! is used by tests.
 
 use std::io::Cursor;
+use std::num::NonZero;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
 
+use rodio::buffer::SamplesBuffer;
 use rodio::{Decoder, DeviceSinkBuilder, Source as _};
 use tokio::sync::mpsc;
 
@@ -159,13 +161,17 @@ fn show_wait(_: notify_rust::NotificationHandle, _: mpsc::UnboundedSender<UiEven
 static SOUND_REQUESTS: AtomicU32 = AtomicU32::new(0);
 static SOUND_PLAYED: AtomicU32 = AtomicU32::new(0);
 static SOUND_FAILED: AtomicU32 = AtomicU32::new(0);
+static SOUND_CUSTOM_PLAYED: AtomicU32 = AtomicU32::new(0);
 static SOUND_LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static SOUND_LAST_SOURCE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Counters of the real player (measurement probe): requests queued, played to the end, failed to open/decode.
 pub struct SoundStats {
     pub requested: u32,
     pub played: u32,
     pub failed: u32,
+    pub custom_played: u32,
+    pub last_source: Option<String>,
     pub last_error: Option<String>,
 }
 
@@ -174,6 +180,8 @@ pub fn sound_stats() -> SoundStats {
         requested: SOUND_REQUESTS.load(Ordering::Relaxed),
         played: SOUND_PLAYED.load(Ordering::Relaxed),
         failed: SOUND_FAILED.load(Ordering::Relaxed),
+        custom_played: SOUND_CUSTOM_PLAYED.load(Ordering::Relaxed),
+        last_source: SOUND_LAST_SOURCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
         last_error: SOUND_LAST_ERROR.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
     }
 }
@@ -266,7 +274,7 @@ fn sound_loop(receiver: std_mpsc::Receiver<Sound>) {
 
 fn sound_bytes(sound: Sound) -> &'static [u8] {
     match sound {
-        Sound::Message => MESSAGE_SOUND,
+        Sound::Message | Sound::DirectMessage => MESSAGE_SOUND,
         Sound::SameChannel => SAME_CHANNEL_SOUND,
         Sound::Mute => MUTE_SOUND,
         Sound::Unmute => UNMUTE_SOUND,
@@ -283,13 +291,64 @@ fn sound_bytes(sound: Sound) -> &'static [u8] {
     }
 }
 
+enum DecodedSound {
+    Pcm(SamplesBuffer),
+    Rodio(Decoder<Cursor<Vec<u8>>>),
+}
+
+impl DecodedSound {
+    fn from_bytes(bytes: Vec<u8>) -> anyhow::Result<Self> {
+        if let Ok((ch, sr, samples)) = crate::tts::parse_pcm_wav(&bytes)
+            && let (Some(ch), Some(sr)) = (NonZero::new(ch), NonZero::new(sr))
+            && !samples.is_empty()
+        {
+            return Ok(Self::Pcm(SamplesBuffer::new(ch, sr, samples)));
+        }
+        Ok(Self::Rodio(Decoder::try_from(Cursor::new(bytes))?))
+    }
+
+    fn duration(&self) -> Option<Duration> {
+        match self {
+            Self::Pcm(buf) => buf.total_duration(),
+            Self::Rodio(dec) => dec.total_duration(),
+        }
+    }
+}
+
+fn decode_sound(sound: Sound) -> anyhow::Result<(DecodedSound, bool)> {
+    let custom_id = sound.custom_sound_id();
+    if let Some((path, bytes)) = super::custom_sounds::load_custom_sound_bytes(custom_id) {
+        match DecodedSound::from_bytes(bytes) {
+            Ok(decoded) => {
+                tracing::info!(?sound, custom_path = %path.display(), "playing custom notification sound");
+                *SOUND_LAST_SOURCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(format!("custom:{custom_id}"));
+                return Ok((decoded, true));
+            }
+            Err(err) => {
+                tracing::warn!(%err, ?sound, custom_path = %path.display(), "custom sound decode failed; falling back to bundled");
+            }
+        }
+    }
+    let decoded = DecodedSound::from_bytes(sound_bytes(sound).to_vec())?;
+    *SOUND_LAST_SOURCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some(format!("bundled:{custom_id}"));
+    Ok((decoded, false))
+}
+
 fn play_once(sound: Sound) -> anyhow::Result<()> {
-    let source = Decoder::try_from(Cursor::new(sound_bytes(sound)))?;
-    let length = source.total_duration().unwrap_or(MAX_SOUND).min(MAX_SOUND);
+    let (source, is_custom) = decode_sound(sound)?;
+    if is_custom {
+        SOUND_CUSTOM_PLAYED.fetch_add(1, Ordering::Relaxed);
+    }
+    let length = source.duration().unwrap_or(MAX_SOUND).min(MAX_SOUND);
     let mut sink = DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
     let gain = MASTER_VOLUME_PERCENT.load(Ordering::Relaxed) as f32 / 100.0;
-    sink.mixer().add(source.amplify(gain));
+    match source {
+        DecodedSound::Pcm(buf) => sink.mixer().add(buf.amplify(gain)),
+        DecodedSound::Rodio(dec) => sink.mixer().add(dec.amplify(gain)),
+    }
     std::thread::sleep(length + Duration::from_millis(150));
     Ok(())
 }
@@ -300,11 +359,17 @@ fn play_looping(
     active: &AtomicBool,
     generation: &AtomicU32,
 ) -> anyhow::Result<()> {
-    let source = Decoder::try_from(Cursor::new(sound_bytes(sound)))?.repeat_infinite();
+    let (source, is_custom) = decode_sound(sound)?;
+    if is_custom {
+        SOUND_CUSTOM_PLAYED.fetch_add(1, Ordering::Relaxed);
+    }
     let mut sink = DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
     let gain = MASTER_VOLUME_PERCENT.load(Ordering::Relaxed) as f32 / 100.0;
-    sink.mixer().add(source.amplify(gain));
+    match source {
+        DecodedSound::Pcm(buf) => sink.mixer().add(buf.repeat_infinite().amplify(gain)),
+        DecodedSound::Rodio(dec) => sink.mixer().add(dec.repeat_infinite().amplify(gain)),
+    }
     while active.load(Ordering::Acquire) && generation.load(Ordering::Acquire) == my_generation {
         std::thread::sleep(Duration::from_millis(80));
     }

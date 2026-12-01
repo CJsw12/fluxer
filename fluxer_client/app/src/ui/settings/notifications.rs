@@ -237,6 +237,7 @@ fn render_sound_row(
     entry: &SoundEntry,
     all_disabled: bool,
     enabled: bool,
+    has_custom: bool,
     is_last: bool,
     theme: &Theme,
     cx: &mut Context<ClientView>,
@@ -247,6 +248,7 @@ fn render_sound_row(
     let switch_id: SharedString = format!("settings-sound-toggle-{sound_id}").into();
     let preview_id: SharedString = format!("settings-sound-preview-{sound_id}").into();
     let upload_id: SharedString = format!("settings-sound-upload-{sound_id}").into();
+    let delete_id: SharedString = format!("settings-sound-delete-{sound_id}").into();
 
     div()
         .w_full()
@@ -283,7 +285,23 @@ fn render_sound_row(
                                 .truncate()
                                 .flx("user.notifications-tab.sounds.span")
                                 .child(label),
-                        ),
+                        )
+                        .when(has_custom, |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .px(px(6.))
+                                    .py(px(1.))
+                                    .rounded(px(4.))
+                                    .bg(theme.brand)
+                                    .text_size(px(11.))
+                                    .line_height(px(14.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.on_fill)
+                                    .flx("user.notifications-tab.sounds.custom-badge")
+                                    .child(l10n::tr("Custom")),
+                            )
+                        }),
                 )
                 .child(
                     div()
@@ -323,10 +341,9 @@ fn render_sound_row(
                         .when(!all_disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover_bg)))
                         .when(all_disabled, |d| d.opacity(0.5))
                         .flx("user.notifications-tab.sounds.icon-button.upload-click")
-                        .on_click(cx.listener(move |_this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             if !all_disabled {
-                                // TODO(backlog): open custom audio upload picker for `sound_id`
-                                cx.notify();
+                                this.settings_pick_custom_sound(sound_id, cx);
                             }
                         }))
                         .child(
@@ -339,6 +356,35 @@ fn render_sound_row(
                                 .child(Icon::new(AppIcon::UploadFill).size(px(16.)).text_color(theme.foreground)),
                         ),
                 )
+                .when(has_custom, |d| {
+                    d.child(
+                        div()
+                            .id(delete_id)
+                            .role(gpui_kit::Role::Button)
+                            .size(px(28.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(!all_disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover_bg)))
+                            .when(all_disabled, |d| d.opacity(0.5))
+                            .flx("user.notifications-tab.sounds.icon-button.custom-sound-delete")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !all_disabled {
+                                    this.settings_delete_custom_sound(sound_id, cx);
+                                }
+                            }))
+                            .child(
+                                div()
+                                    .size(px(16.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flx("user.notifications-tab.sounds.delete-icon")
+                                    .child(Icon::new(AppIcon::Trash).size(px(16.)).text_color(theme.danger)),
+                            ),
+                    )
+                })
                 .child(
                     Switch::new(switch_id)
                         .checked(if all_disabled { false } else { enabled })
@@ -749,7 +795,8 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             .enumerate()
             .map(|(i, entry)| {
                 let enabled = !disabled_sounds.contains(entry.id);
-                render_sound_row(entry, all_disabled, enabled, i + 1 == total, theme, cx)
+                let has_custom = view.custom_sounds.contains(entry.id);
+                render_sound_row(entry, all_disabled, enabled, has_custom, i + 1 == total, theme, cx)
             })
             .collect()
     };

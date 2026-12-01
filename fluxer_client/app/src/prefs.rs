@@ -706,6 +706,11 @@ pub struct PrefsStore {
 }
 
 impl PrefsStore {
+    /// App data directory containing `prefs.json`, if file-backed.
+    pub fn dir(&self) -> Option<&Path> {
+        self.path.as_deref().and_then(Path::parent)
+    }
+
     /// Loads `path` (a missing or corrupt file falls back to the defaults)
     /// and keeps saving there. The locale is normalized to a supported code.
     pub fn open(path: PathBuf) -> Self {

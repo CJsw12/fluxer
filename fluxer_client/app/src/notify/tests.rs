@@ -220,7 +220,7 @@ fn message_sound_switches_gate_only_the_sound() {
     let mut dm = notification(NotificationKind::DirectMessage, 2);
     dm.guild_id = None;
     notifier.handle(&dm);
-    assert_eq!(*rec.sounds.borrow(), [Sound::Message], "direct messages have their own switch");
+    assert_eq!(*rec.sounds.borrow(), [Sound::DirectMessage], "direct messages have their own switch");
     notifier.set_sound_enabled("same_channel_message", false);
     assert_eq!(notifier.handle(&notification(NotificationKind::SameChannelSound, 3)), Outcome::Nothing);
     notifier.preview(Sound::SameChannel);

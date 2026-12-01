@@ -1247,6 +1247,80 @@ impl ClientView {
         }
     }
 
+    /// Opens the OS file picker to choose a custom notification sound for `sound_id`.
+    pub(crate) fn settings_pick_custom_sound(&mut self, sound_id: &'static str, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(l10n::tr("Select audio file").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Some(path) = (match picked.await {
+                Ok(Ok(Some(mut paths))) => paths.pop(),
+                Ok(Ok(None)) | Err(_) => None,
+                Ok(Err(err)) => {
+                    tracing::warn!(%err, "custom sound file picker failed");
+                    None
+                }
+            }) else {
+                return;
+            };
+            let _ = this.update(cx, |view, cx| {
+                let _ = view.settings_upload_custom_sound(sound_id, &path, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Validates, decodes, and stores a custom notification sound file for `sound_id`.
+    pub(crate) fn settings_upload_custom_sound(
+        &mut self,
+        sound_id: &str,
+        source_path: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(base_dir) = self.prefs.dir().map(std::path::Path::to_path_buf).or_else(crate::notify::custom_sounds::base_dir) else {
+            let msg = l10n::tr("Failed to upload custom sound").to_string();
+            self.show_toast(msg.clone(), cx);
+            return Err(msg);
+        };
+        crate::notify::custom_sounds::set_base_dir(base_dir.clone());
+        match crate::notify::custom_sounds::save_custom_sound(&base_dir, sound_id, source_path) {
+            Ok(_) => {
+                self.custom_sounds.insert(sound_id.to_owned());
+                self.show_toast(l10n::tr("Custom sound uploaded successfully"), cx);
+                cx.notify();
+                Ok(())
+            }
+            Err(err) => {
+                let msg = err.to_string();
+                self.show_toast(msg.clone(), cx);
+                cx.notify();
+                Err(msg)
+            }
+        }
+    }
+
+    /// Removes the custom notification sound for `sound_id` so playback falls back to the bundled sound.
+    pub(crate) fn settings_delete_custom_sound(&mut self, sound_id: &str, cx: &mut Context<Self>) {
+        let Some(base_dir) = self.prefs.dir().map(std::path::Path::to_path_buf).or_else(crate::notify::custom_sounds::base_dir) else {
+            return;
+        };
+        match crate::notify::custom_sounds::remove_custom_sound(&base_dir, sound_id) {
+            Ok(_) => {
+                self.custom_sounds.remove(sound_id);
+                self.show_toast(l10n::tr("Custom sound removed"), cx);
+                cx.notify();
+            }
+            Err(err) => {
+                tracing::warn!(%err, sound_id, "failed to remove custom sound");
+                self.show_toast(l10n::tr("Failed to remove custom sound"), cx);
+                cx.notify();
+            }
+        }
+    }
+
     pub(crate) fn settings_set_autostart(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if let Err(err) = crate::platform::set_autostart_enabled(enabled) {
             tracing::warn!(error = %format!("{err:#}"), "could not update autostart setting");

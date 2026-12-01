@@ -587,6 +587,8 @@ pub fn render(
                     position_secs: 0.0,
                     duration_secs: vm.duration_secs as f32,
                     rate: 1.0,
+                    volume: 1.0,
+                    muted: false,
                     error: None,
                 });
             let progress = if snap.duration_secs > 0.0 {
@@ -708,12 +710,82 @@ pub fn render(
                 })
                 .child(rate_label);
 
+            let display_vol = if snap.muted { 0.0 } else { snap.volume.clamp(0.0, 1.0) };
+            let vol_icon = if display_vol <= 0.001 {
+                AppIcon::SpeakerSlash
+            } else {
+                AppIcon::SpeakerHigh
+            };
+            let mute_id = SharedString::from(format!("voice-msg-mute-{}-{ix}", row.id.0));
+            let view_mute = view.clone();
+            let vol_steps = 5usize;
+            let volume_control = div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .flx("channel.embeds.media.voice-message-player.volume-control")
+                .child(
+                    div()
+                        .id(mute_id)
+                        .size(px(24.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .hover(|s| s.bg(theme.hover_bg))
+                        .flx("channel.embeds.media.voice-message-player.volume-button")
+                        .on_click(move |_, _, cx| {
+                            let _ = view_mute.update(cx, |v, cx| v.toggle_voice_message_mute(cx));
+                        })
+                        .child(
+                            Icon::new(vol_icon)
+                                .size(px(16.))
+                                .text_color(if display_vol <= 0.001 { theme.danger } else { theme.foreground }),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(44.))
+                        .h(px(16.))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(2.))
+                        .flx("channel.embeds.media.voice-message-player.volume-slider")
+                        .children((1..=vol_steps).map(|step| {
+                            let level = step as f32 / vol_steps as f32;
+                            let active = display_vol >= level - 0.05;
+                            let step_id = SharedString::from(format!("voice-msg-vol-{}-{ix}-{step}", row.id.0));
+                            let view_vol = view.clone();
+                            div()
+                                .id(step_id)
+                                .flex_1()
+                                .h(px(14.))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .on_click(move |_, _, cx| {
+                                    let _ = view_vol.update(cx, |v, cx| v.set_voice_message_volume(level, cx));
+                                })
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .h(px(4.))
+                                        .rounded(px(2.))
+                                        .bg(if active { theme.brand } else { theme.text_tertiary }),
+                                )
+                        })),
+                );
+
             let card = div()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_3()
-                .w(px(340.))
+                .gap_2()
+                .w(px(408.))
                 .px_3()
                 .py_2()
                 .rounded(px(12.))
@@ -731,7 +803,8 @@ pub fn render(
                         .text_color(muted_fg)
                         .child(time_label),
                 )
-                .child(speed_btn);
+                .child(speed_btn)
+                .child(volume_control);
 
             list = list.child(
                 div()

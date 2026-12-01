@@ -42,7 +42,7 @@ impl Group {
             Sound::ScreenShareStart | Sound::ScreenShareStop => Some(Self::Media),
             Sound::VoiceDisconnect => Some(Self::Disconnect),
             Sound::ViewerJoin | Sound::ViewerLeave => Some(Self::Viewer),
-            Sound::Message | Sound::SameChannel | Sound::IncomingRing => None,
+            Sound::Message | Sound::DirectMessage | Sound::SameChannel | Sound::IncomingRing => None,
         }
     }
 

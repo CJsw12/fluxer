@@ -225,6 +225,7 @@ fn resolve_token(state: &ClientState, guild_id: Option<Snowflake>, message: &Mes
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
     Message,
+    DirectMessage,
     SameChannel,
     Mute,
     Unmute,
@@ -255,15 +256,37 @@ impl Sound {
             Self::ViewerJoin => "viewer_join",
             Self::ViewerLeave => "viewer_leave",
             Self::IncomingRing => "incoming_ring",
-            Self::Message | Self::SameChannel | Self::VoiceDisconnect => return None,
+            Self::Message | Self::DirectMessage | Self::SameChannel | Self::VoiceDisconnect => return None,
         })
+    }
+
+    /// Stable identifier used as the filename stem in `custom_sounds/<id>.<ext>`.
+    pub fn custom_sound_id(self) -> &'static str {
+        match self {
+            Self::Message => "message",
+            Self::DirectMessage => "direct_message",
+            Self::SameChannel => "same_channel_message",
+            Self::Mute => "mute",
+            Self::Unmute => "unmute",
+            Self::Deaf => "deaf",
+            Self::Undeaf => "undeaf",
+            Self::UserJoin => "user_join",
+            Self::UserLeave => "user_leave",
+            Self::VoiceDisconnect => "voice_disconnect",
+            Self::ScreenShareStart => "stream_start",
+            Self::ScreenShareStop => "stream_end",
+            Self::ViewerJoin => "viewer_join",
+            Self::ViewerLeave => "viewer_leave",
+            Self::IncomingRing => "incoming_ring",
+        }
     }
 }
 
 /// The bundled sound behind a notification settings row id, if there is one.
 pub fn sound_for_setting_id(id: &str) -> Option<Sound> {
     Some(match id {
-        "message" | "direct_message" => Sound::Message,
+        "message" => Sound::Message,
+        "direct_message" => Sound::DirectMessage,
         "same_channel_message" => Sound::SameChannel,
         "mute" => Sound::Mute,
         "unmute" => Sound::Unmute,
@@ -428,9 +451,13 @@ impl Notifier {
             self.play(Sound::SameChannel);
             return Outcome::SoundOnly;
         }
-        let message_sound = if n.guild_id.is_none() { "direct_message" } else { "message" };
+        let (message_sound, sound_kind) = if n.guild_id.is_none() {
+            ("direct_message", Sound::DirectMessage)
+        } else {
+            ("message", Sound::Message)
+        };
         if self.sounds_enabled && !self.disabled_sounds.contains(message_sound) {
-            self.play(Sound::Message);
+            self.play(sound_kind);
         }
         self.toaster.show(Toast {
             guild_id: n.guild_id,
@@ -442,6 +469,7 @@ impl Notifier {
     }
 }
 
+pub mod custom_sounds;
 pub mod voice_sounds;
 
 #[cfg(test)]

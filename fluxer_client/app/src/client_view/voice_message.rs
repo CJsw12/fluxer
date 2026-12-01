@@ -16,7 +16,10 @@ use fluxer_client_core::rest::{UploadFile, UploadSource};
 use fluxer_client_core::state::message_flags;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Task, Window, div, prelude::*, px};
+use gpui_kit::{
+    AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, Task,
+    Window, div, prelude::*, px,
+};
 use rodio::Source as _;
 use rodio::buffer::SamplesBuffer;
 use rodio::{Decoder, DeviceSinkBuilder, Player};
@@ -30,6 +33,10 @@ use crate::ui::{l10n, overlay};
 
 /// Minimum voice message duration (`VoiceMessageConstants.ts`).
 pub(crate) const MIN_DURATION_MS: u64 = 500;
+/// Minimum trimmed selection duration in seconds.
+pub(crate) const MIN_SELECTION_SECS: f32 = 0.5;
+/// Fixed pixel width of the review-phase trim waveform track.
+const TRIM_TRACK_WIDTH: f32 = 280.0;
 /// Maximum waveform points sent in `attachments[].waveform` (`VoiceMessageRecordingUtils.ts`).
 pub(crate) const MAX_WAVEFORM_POINTS: usize = 256;
 /// Sampling interval for waveform RMS buckets (0.1 s).
@@ -279,17 +286,38 @@ where
 // Recording Modal State
 // ---------------------------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrimHandle {
+    Start,
+    End,
+}
+
+/// Slices mono PCM samples to `[start_secs, end_secs]` clamped to valid bounds.
+pub(crate) fn slice_pcm_samples(samples: &[f32], sample_rate: u32, start_secs: f32, end_secs: f32) -> &[f32] {
+    if samples.is_empty() || sample_rate == 0 {
+        return samples;
+    }
+    let start_idx = ((start_secs.max(0.0) * sample_rate as f32).round() as usize).min(samples.len());
+    let end_idx = ((end_secs.max(0.0) * sample_rate as f32).round() as usize).clamp(start_idx, samples.len());
+    if start_idx >= end_idx {
+        return samples;
+    }
+    &samples[start_idx..end_idx]
+}
+
 pub(crate) enum VoiceModalPhase {
     Recording {
         recorder: VoiceRecorder,
         started_at: Instant,
     },
     Review {
-        wav_bytes: Vec<u8>,
-        duration_secs: u32,
+        samples: Vec<f32>,
+        sample_rate: u32,
         exact_duration: f32,
-        waveform_b64: String,
         bars: Vec<f32>,
+        trim_start: f32,
+        trim_end: f32,
+        dragging: Option<(TrimHandle, f32, f32)>,
     },
     Error(String),
 }
@@ -312,10 +340,11 @@ struct DecodedAudio {
 }
 
 enum PlayerCmd {
-    Play { audio: Arc<DecodedAudio>, start_secs: f32, speed: f32 },
+    Play { audio: Arc<DecodedAudio>, start_secs: f32, speed: f32, volume: f32 },
     Pause,
     Resume,
     SetSpeed(f32),
+    SetVolume(f32),
     Stop,
 }
 
@@ -327,6 +356,8 @@ pub(crate) struct PlaybackSnapshot {
     pub(crate) position_secs: f32,
     pub(crate) duration_secs: f32,
     pub(crate) rate: f32,
+    pub(crate) volume: f32,
+    pub(crate) muted: bool,
     pub(crate) error: Option<SharedString>,
 }
 
@@ -341,6 +372,8 @@ pub(crate) struct VoiceMessagePlayer {
     loading_id: Option<String>,
     duration_secs: f32,
     rate_index: usize,
+    volume: f32,
+    muted: bool,
     error: Option<SharedString>,
     cache: HashMap<String, Arc<DecodedAudio>>,
     cmd_tx: Option<mpsc::Sender<PlayerCmd>>,
@@ -356,6 +389,8 @@ impl Default for VoiceMessagePlayer {
             loading_id: None,
             duration_secs: 0.0,
             rate_index: 1, // 1.0x
+            volume: 1.0,
+            muted: false,
             error: None,
             cache: HashMap::new(),
             cmd_tx: None,
@@ -375,6 +410,18 @@ impl VoiceMessagePlayer {
         PLAYBACK_RATES[self.rate_index % PLAYBACK_RATES.len()]
     }
 
+    pub(crate) fn volume(&self) -> f32 {
+        self.volume
+    }
+
+    pub(crate) fn is_muted(&self) -> bool {
+        self.muted
+    }
+
+    pub(crate) fn effective_volume(&self) -> f32 {
+        if self.muted { 0.0 } else { self.volume.clamp(0.0, 1.0) }
+    }
+
     pub(crate) fn snapshot(&self, id: &str, fallback_duration: f32) -> PlaybackSnapshot {
         let is_active = self.active_id.as_deref() == Some(id);
         let is_loading = self.loading_id.as_deref() == Some(id);
@@ -386,6 +433,8 @@ impl VoiceMessagePlayer {
                 position_secs: 0.0,
                 duration_secs: fallback_duration,
                 rate: self.rate(),
+                volume: self.volume,
+                muted: self.muted,
                 error: None,
             };
         }
@@ -402,6 +451,8 @@ impl VoiceMessagePlayer {
             position_secs: pos,
             duration_secs: duration,
             rate: self.rate(),
+            volume: self.volume,
+            muted: self.muted,
             error: if is_active { self.error.clone() } else { None },
         }
     }
@@ -443,8 +494,9 @@ impl VoiceMessagePlayer {
         self.status.pos_ms.store((start_secs.max(0.0) * 1000.0) as u32, Ordering::Relaxed);
         self.status.is_playing.store(true, Ordering::Relaxed);
         let speed = self.rate();
+        let volume = self.effective_volume();
         if let Some(tx) = self.ensure_worker() {
-            let _ = tx.send(PlayerCmd::Play { audio, start_secs, speed });
+            let _ = tx.send(PlayerCmd::Play { audio, start_secs, speed, volume });
         }
     }
 }
@@ -473,13 +525,14 @@ fn run_player_thread(rx: mpsc::Receiver<PlayerCmd>, status: Arc<PlaybackStatus>)
     let mut current_pos_secs: f32 = 0.0;
     let mut current_duration: f32 = 0.0;
     let mut current_speed: f32 = 1.0;
+    let mut current_volume: f32 = 1.0;
     let mut is_paused = false;
     let mut last_tick = Instant::now();
 
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(cmd) => match cmd {
-                PlayerCmd::Play { audio, start_secs, speed } => {
+                PlayerCmd::Play { audio, start_secs, speed, volume } => {
                     if let Some(p) = player.take() {
                         p.stop();
                     }
@@ -491,12 +544,14 @@ fn run_player_thread(rx: mpsc::Receiver<PlayerCmd>, status: Arc<PlaybackStatus>)
                     let slice = audio.samples[start_idx..].to_vec();
                     let p = Player::connect_new(sink.mixer());
                     p.set_speed(speed);
+                    p.set_volume(volume);
                     p.append(SamplesBuffer::new(ch, sr, slice));
                     p.play();
                     player = Some(p);
                     current_pos_secs = start;
                     current_duration = audio.duration_secs;
                     current_speed = speed;
+                    current_volume = volume;
                     is_paused = false;
                     last_tick = Instant::now();
                     status.finished.store(false, Ordering::Relaxed);
@@ -522,6 +577,12 @@ fn run_player_thread(rx: mpsc::Receiver<PlayerCmd>, status: Arc<PlaybackStatus>)
                     current_speed = speed;
                     if let Some(p) = &player {
                         p.set_speed(speed);
+                    }
+                }
+                PlayerCmd::SetVolume(volume) => {
+                    current_volume = volume.clamp(0.0, 1.0);
+                    if let Some(p) = &player {
+                        p.set_volume(current_volume);
                     }
                 }
                 PlayerCmd::Stop => {
@@ -689,18 +750,19 @@ impl ClientView {
                 } else {
                     (samples, sample_rate)
                 };
-                let wav_bytes = encode_mono_pcm16_wav(&final_samples, final_sr);
                 let exact_duration = final_samples.len() as f32 / final_sr.max(1) as f32;
-                let (duration_secs, waveform_b64, _) = compute_waveform(&final_samples, final_sr);
+                let (_, waveform_b64, _) = compute_waveform(&final_samples, final_sr);
                 let bars = decode_waveform_bars(&waveform_b64, PLAYER_BAR_COUNT);
                 self.voice_message_modal = Some(VoiceMessageModal {
                     channel_id: modal.channel_id,
                     phase: VoiceModalPhase::Review {
-                        wav_bytes,
-                        duration_secs,
+                        samples: final_samples,
+                        sample_rate: final_sr,
                         exact_duration,
-                        waveform_b64,
                         bars,
+                        trim_start: 0.0,
+                        trim_end: exact_duration,
+                        dragging: None,
                     },
                 });
             }
@@ -708,13 +770,33 @@ impl ClientView {
         cx.notify();
     }
 
-    /// Uploads the recorded WAV with `VOICE_MESSAGE` flag, `waveform`, and `duration`.
+    /// Sets the review-phase trim window `[start_secs, end_secs]`, clamping to `[0, exact_duration]`
+    /// and enforcing `MIN_SELECTION_SECS`.
+    pub(crate) fn set_voice_message_trim(&mut self, start_secs: f32, end_secs: f32, cx: &mut Context<Self>) -> bool {
+        let Some(modal) = self.voice_message_modal.as_mut() else { return false };
+        let VoiceModalPhase::Review { exact_duration, trim_start, trim_end, .. } = &mut modal.phase else {
+            return false;
+        };
+        let total = *exact_duration;
+        let min_len = MIN_SELECTION_SECS.min(total);
+        let s = start_secs.clamp(0.0, (total - min_len).max(0.0));
+        let e = end_secs.clamp(s + min_len, total);
+        *trim_start = s;
+        *trim_end = e;
+        cx.notify();
+        true
+    }
+
+    /// Uploads the trimmed WAV with `VOICE_MESSAGE` flag, `waveform`, and `duration`.
     pub(crate) fn send_voice_message_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(modal) = self.voice_message_modal.take() else { return };
-        let VoiceModalPhase::Review { wav_bytes, duration_secs, waveform_b64, .. } = modal.phase else {
+        let VoiceModalPhase::Review { samples, sample_rate, trim_start, trim_end, .. } = modal.phase else {
             self.voice_message_modal = Some(modal);
             return;
         };
+        let trimmed = slice_pcm_samples(&samples, sample_rate, trim_start, trim_end);
+        let wav_bytes = encode_mono_pcm16_wav(trimmed, sample_rate);
+        let (duration_secs, waveform_b64, _) = compute_waveform(trimmed, sample_rate);
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -835,47 +917,168 @@ impl ClientView {
                     footer,
                 )
             }
-            VoiceModalPhase::Review { exact_duration, bars, .. } => {
-                let body = div()
+            VoiceModalPhase::Review { exact_duration, bars, trim_start, trim_end, .. } => {
+                let total = exact_duration.max(0.01);
+                let start_frac = (*trim_start / total).clamp(0.0, 1.0);
+                let end_frac = (*trim_end / total).clamp(start_frac, 1.0);
+                let selected_dur = (*trim_end - *trim_start).max(0.0);
+                let bar_count = bars.len().max(1);
+                let start_px = start_frac * TRIM_TRACK_WIDTH;
+                let end_px = end_frac * TRIM_TRACK_WIDTH;
+                let start_val = *trim_start;
+                let end_val = *trim_end;
+
+                let waveform_track = div()
+                    .id("voice-msg-trim-track")
+                    .relative()
+                    .w(px(TRIM_TRACK_WIDTH))
+                    .h(px(40.))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_3()
-                    .px_3()
-                    .py_3()
-                    .rounded(px(8.))
-                    .bg(theme.background_tertiary)
-                    .border_1()
-                    .border_color(theme.border)
-                    .flx("voice.voice-message-composer-modal.waveform")
+                    .gap(px(2.))
+                    .on_mouse_move(cx.listener(move |v, ev: &MouseMoveEvent, _, cx| {
+                        let Some(modal) = v.voice_message_modal.as_mut() else { return };
+                        let VoiceModalPhase::Review {
+                            exact_duration,
+                            trim_start,
+                            trim_end,
+                            dragging,
+                            ..
+                        } = &mut modal.phase
+                        else {
+                            return;
+                        };
+                        let Some((handle, start_x, init_sec)) = *dragging else { return };
+                        let x: f32 = ev.position.x.into();
+                        let delta_secs = ((x - start_x) / TRIM_TRACK_WIDTH) * exact_duration.max(0.01);
+                        let min_len = MIN_SELECTION_SECS.min(*exact_duration);
+                        match handle {
+                            TrimHandle::Start => {
+                                *trim_start = (init_sec + delta_secs).clamp(0.0, (*trim_end - min_len).max(0.0));
+                            }
+                            TrimHandle::End => {
+                                *trim_end = (init_sec + delta_secs).clamp(*trim_start + min_len, *exact_duration);
+                            }
+                        }
+                        cx.notify();
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|v, _: &MouseUpEvent, _, _| {
+                            if let Some(modal) = v.voice_message_modal.as_mut()
+                                && let VoiceModalPhase::Review { dragging, .. } = &mut modal.phase
+                            {
+                                *dragging = None;
+                            }
+                        }),
+                    )
+                    .children(bars.iter().enumerate().map(|(bi, &amp)| {
+                        let h = (amp * 30.0).clamp(4.0, 30.0);
+                        let frac = (bi as f32 + 0.5) / bar_count as f32;
+                        let in_range = frac >= start_frac && frac <= end_frac;
+                        div()
+                            .flex_1()
+                            .h(px(h))
+                            .rounded(px(2.))
+                            .bg(if in_range { theme.brand } else { theme.text_tertiary })
+                            .when(!in_range, |d| d.opacity(0.35))
+                    }))
                     .child(
-                        Icon::new(AppIcon::MicrophoneBold)
-                            .with_size(px(16.))
-                            .text_color(theme.brand),
+                        div()
+                            .id("voice-msg-trim-start")
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px((start_px - 4.0).max(0.0)))
+                            .w(px(8.))
+                            .rounded(px(3.))
+                            .bg(theme.foreground)
+                            .border_1()
+                            .border_color(theme.brand)
+                            .cursor_ew_resize()
+                            .flx("voice.voice-message-composer-modal.trim-handle-start")
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |v, ev: &MouseDownEvent, _, cx| {
+                                    if let Some(modal) = v.voice_message_modal.as_mut()
+                                        && let VoiceModalPhase::Review { dragging, .. } = &mut modal.phase
+                                    {
+                                        let x: f32 = ev.position.x.into();
+                                        *dragging = Some((TrimHandle::Start, x, start_val));
+                                        cx.stop_propagation();
+                                    }
+                                }),
+                            ),
                     )
                     .child(
                         div()
-                            .flex_1()
-                            .h(px(36.))
+                            .id("voice-msg-trim-end")
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px((end_px - 4.0).clamp(0.0, TRIM_TRACK_WIDTH - 8.0)))
+                            .w(px(8.))
+                            .rounded(px(3.))
+                            .bg(theme.foreground)
+                            .border_1()
+                            .border_color(theme.brand)
+                            .cursor_ew_resize()
+                            .flx("voice.voice-message-composer-modal.trim-handle-end")
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |v, ev: &MouseDownEvent, _, cx| {
+                                    if let Some(modal) = v.voice_message_modal.as_mut()
+                                        && let VoiceModalPhase::Review { dragging, .. } = &mut modal.phase
+                                    {
+                                        let x: f32 = ev.position.x.into();
+                                        *dragging = Some((TrimHandle::End, x, end_val));
+                                        cx.stop_propagation();
+                                    }
+                                }),
+                            ),
+                    );
+
+                let body = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(2.))
-                            .children(bars.iter().map(|&amp| {
-                                let h = (amp * 30.0).clamp(4.0, 30.0);
+                            .gap_3()
+                            .px_3()
+                            .py_3()
+                            .rounded(px(8.))
+                            .bg(theme.background_tertiary)
+                            .border_1()
+                            .border_color(theme.border)
+                            .flx("voice.voice-message-composer-modal.waveform")
+                            .child(
+                                Icon::new(AppIcon::MicrophoneBold)
+                                    .with_size(px(16.))
+                                    .text_color(theme.brand),
+                            )
+                            .child(waveform_track)
+                            .child(
                                 div()
-                                    .flex_1()
-                                    .h(px(h))
-                                    .rounded(px(2.))
-                                    .bg(theme.brand)
-                            })),
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.foreground)
+                                    .child(format!("{selected_dur:.2}s")),
+                            ),
                     )
                     .child(
                         div()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.foreground)
-                            .child(format_duration(*exact_duration)),
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(format!("{:.2}s – {:.2}s", *trim_start, *trim_end))
+                            .child(format_duration(total)),
                     )
                     .into_any_element();
                 let footer = div()
@@ -1031,6 +1234,30 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Sets voice message player volume (`0.0..=1.0`) and unmutes when `volume > 0`.
+    pub(crate) fn set_voice_message_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
+        let clamped = volume.clamp(0.0, 1.0);
+        self.voice_message_player.volume = clamped;
+        if clamped > 0.0 {
+            self.voice_message_player.muted = false;
+        }
+        let eff = self.voice_message_player.effective_volume();
+        if let Some(tx) = &self.voice_message_player.cmd_tx {
+            let _ = tx.send(PlayerCmd::SetVolume(eff));
+        }
+        cx.notify();
+    }
+
+    /// Toggles voice message player mute state.
+    pub(crate) fn toggle_voice_message_mute(&mut self, cx: &mut Context<Self>) {
+        self.voice_message_player.muted = !self.voice_message_player.muted;
+        let eff = self.voice_message_player.effective_volume();
+        if let Some(tx) = &self.voice_message_player.cmd_tx {
+            let _ = tx.send(PlayerCmd::SetVolume(eff));
+        }
+        cx.notify();
+    }
+
     /// Stops any active voice message playback.
     #[allow(dead_code)]
     pub(crate) fn stop_voice_message_playback(&mut self, cx: &mut Context<Self>) {
@@ -1168,5 +1395,18 @@ mod tests {
         assert_eq!(format_duration(0.0), "0:00");
         assert_eq!(format_duration(5.9), "0:05");
         assert_eq!(format_duration(65.0), "1:05");
+    }
+
+    #[test]
+    fn trim_slice_reduces_duration_and_waveform_length() {
+        let sr = 16_000u32;
+        let samples = vec![0.4f32; sr as usize * 3]; // 3.0s
+        let (full_dur, full_wf, _) = compute_waveform(&samples, sr);
+        let trimmed = slice_pcm_samples(&samples, sr, 1.0, 2.0);
+        assert_eq!(trimmed.len(), sr as usize);
+        let (trim_dur, trim_wf, _) = compute_waveform(trimmed, sr);
+        assert_eq!(full_dur, 3);
+        assert_eq!(trim_dur, 1);
+        assert!(trim_wf.len() < full_wf.len());
     }
 }

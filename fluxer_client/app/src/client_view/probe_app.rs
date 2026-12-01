@@ -477,6 +477,78 @@ impl ClientView {
                 self.window_activation_changed(active, cx);
                 json!({"ok": true, "window_active": self.window_active})
             }
+            "set_custom_sound" => {
+                let (Some(sound_id), Some(path)) = (
+                    args.get("sound_id").and_then(Value::as_str),
+                    args.get("path").and_then(Value::as_str),
+                ) else {
+                    return json!({"ok": false, "error": "sound_id and path required"});
+                };
+                match self.settings_upload_custom_sound(sound_id, std::path::Path::new(path), cx) {
+                    Ok(()) => {
+                        let mut list: Vec<&String> = self.custom_sounds.iter().collect();
+                        list.sort();
+                        json!({"ok": true, "custom_sounds": list})
+                    }
+                    Err(err) => json!({"ok": false, "error": err}),
+                }
+            }
+            "reset_custom_sound" => {
+                let Some(sound_id) = args.get("sound_id").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "sound_id required"});
+                };
+                self.settings_delete_custom_sound(sound_id, cx);
+                let mut list: Vec<&String> = self.custom_sounds.iter().collect();
+                list.sort();
+                json!({"ok": true, "custom_sounds": list})
+            }
+            "voice_message_open" => {
+                self.open_voice_message_modal(cx);
+                json!({"ok": self.voice_message_modal.is_some()})
+            }
+            "voice_message_stop" => {
+                self.stop_voice_message_recording(cx);
+                json!({"ok": true, "open": self.voice_message_modal.is_some()})
+            }
+            "voice_message_trim" => {
+                let (Some(start), Some(end)) = (
+                    args.get("start").and_then(Value::as_f64).map(|v| v as f32),
+                    args.get("end").and_then(Value::as_f64).map(|v| v as f32),
+                ) else {
+                    return json!({"ok": false, "error": "start and end required"});
+                };
+                let ok = self.set_voice_message_trim(start, end, cx);
+                let info = match self.voice_message_modal.as_ref().map(|m| &m.phase) {
+                    Some(crate::client_view::voice_message::VoiceModalPhase::Review {
+                        trim_start,
+                        trim_end,
+                        exact_duration,
+                        ..
+                    }) => json!({"ok": ok, "trim_start": trim_start, "trim_end": trim_end, "exact_duration": exact_duration}),
+                    _ => json!({"ok": false, "error": "not in review phase"}),
+                };
+                info
+            }
+            "voice_message_send" => {
+                self.send_voice_message_recording(window, cx);
+                json!({"ok": true})
+            }
+            "voice_message_volume" => {
+                if let Some(vol) = args.get("volume").and_then(Value::as_f64) {
+                    self.set_voice_message_volume(vol as f32, cx);
+                }
+                if let Some(muted) = args.get("muted").and_then(Value::as_bool)
+                    && self.voice_message_player.is_muted() != muted
+                {
+                    self.toggle_voice_message_mute(cx);
+                }
+                json!({
+                    "ok": true,
+                    "volume": self.voice_message_player.volume(),
+                    "muted": self.voice_message_player.is_muted(),
+                    "effective": self.voice_message_player.effective_volume(),
+                })
+            }
             _ => json!({"ok": false, "error": "unknown probe_app command"}),
         }
     }
@@ -513,6 +585,11 @@ impl ClientView {
                             "author": m.author.username,
                             "content": m.content,
                             "attachments": m.attachments.iter().map(|a| a.filename.as_str()).collect::<Vec<_>>(),
+                            "voice_attachments": m.attachments.iter().filter(|a| a.duration.is_some() || a.waveform.is_some()).map(|a| json!({
+                                "filename": a.filename,
+                                "duration": a.duration,
+                                "waveform_len": a.waveform.as_ref().map(String::len),
+                            })).collect::<Vec<_>>(),
                             "reactions": m.reactions.iter().map(|r| json!({"emoji": r.emoji.name, "count": r.count, "me": r.me})).collect::<Vec<_>>(),
                         })
                     })
@@ -723,7 +800,7 @@ impl ClientView {
             "voice": voice_info,
             "voice_input_device": self.prefs.data.voice_input_device,
             "voice_output_device": self.prefs.data.voice_output_device,
-            "sounds": sound_json(&self.notifier),
+            "sounds": sound_json(&self.notifier, &self.custom_sounds),
             "mic_test": json!({
                 "active": self.mic_test_active,
                 "level": self.mic_meter_level(),
@@ -751,6 +828,25 @@ impl ClientView {
             "overlay_info": overlay_info(&self.overlay, cx),
         });
         out["incoming_call"] = json!(incoming_call_info);
+        out["voice_message"] = json!({
+            "modal": match self.voice_message_modal.as_ref().map(|m| &m.phase) {
+                Some(crate::client_view::voice_message::VoiceModalPhase::Recording { .. }) => json!({"phase": "recording"}),
+                Some(crate::client_view::voice_message::VoiceModalPhase::Review { trim_start, trim_end, exact_duration, .. }) => json!({
+                    "phase": "review",
+                    "trim_start": trim_start,
+                    "trim_end": trim_end,
+                    "exact_duration": exact_duration,
+                }),
+                Some(crate::client_view::voice_message::VoiceModalPhase::Error(e)) => json!({"phase": "error", "error": e}),
+                None => Value::Null,
+            },
+            "player": {
+                "rate": self.voice_message_player.rate(),
+                "volume": self.voice_message_player.volume(),
+                "muted": self.voice_message_player.is_muted(),
+                "effective_volume": self.voice_message_player.effective_volume(),
+            }
+        });
         out
     }
 }
@@ -776,18 +872,28 @@ fn with_os_result(mut record: Value) -> Value {
 }
 
 /// Notification sound counters: the notifier's requests plus the real player's outcome (not in tests).
-fn sound_json(notifier: &crate::notify::Notifier) -> Value {
+fn sound_json(notifier: &crate::notify::Notifier, custom_sounds: &std::collections::HashSet<String>) -> Value {
     #[cfg(not(test))]
     let os = {
         let s = crate::notify::os::sound_stats();
-        json!({"requested": s.requested, "played": s.played, "failed": s.failed, "last_error": s.last_error})
+        json!({
+            "requested": s.requested,
+            "played": s.played,
+            "failed": s.failed,
+            "custom_played": s.custom_played,
+            "last_source": s.last_source,
+            "last_error": s.last_error,
+        })
     };
     #[cfg(test)]
     let os = Value::Null;
+    let mut custom_list: Vec<&String> = custom_sounds.iter().collect();
+    custom_list.sort();
     json!({
         "enabled": notifier.sounds_enabled,
         "requested": notifier.sounds_requested,
         "last": notifier.last_sound.map(|s| format!("{s:?}")),
+        "custom_sounds": custom_list,
         "os": os,
     })
 }

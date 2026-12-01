@@ -534,7 +534,7 @@ impl ClientView {
         self.set_voice(self.backend.voice_snapshot());
         self.voice_stage_open = false;
         self.voice_popout = None;
-        self.close_call_popout(cx);
+        self.close_connection_bound_popouts(cx);
         self.sync_watched_video_frame();
         cx.notify();
     }
@@ -865,7 +865,7 @@ impl ClientView {
     ) {
         self.voice_context_menu = None;
         self.voice_popout = None;
-        self.close_call_popout(cx);
+        self.close_connection_bound_popouts(cx);
         self.close_stream_hover(cx);
         if self.selected_channel != Some(channel_id) {
             self.select_channel(channel_id, cx);

@@ -52,17 +52,48 @@ impl ClientView {
         cx.notify();
     }
 
-    /// Window title: "Fluxer", or "Fluxer - #channel" with a channel open;
-    /// "(N) " in front while there are N unread mentions.
+    /// Window title (`DocumentTitle.ts` + `AppNotificationBadge.ts` + `GuildChannelView.tsx` / `DMChannelView.tsx`):
+    /// `"Fluxer"`, `"Fluxer | #channel | Server"`, or `"Fluxer | @User"`;
+    /// prefixed with `"(N) "` when mentions + pending friend requests > 0, else `"• "` when unread
+    /// and `unread_badge_enabled` is on.
     pub(crate) fn title_text(&self) -> String {
-        let base = if self.selected_channel.is_none() || self.channel_title.is_empty() {
-            "Fluxer".to_owned()
+        let mut parts: Vec<String> = vec!["Fluxer".to_owned()];
+        if self.selected_channel.is_some() && !self.channel_title.is_empty() {
+            match self.place {
+                crate::view_model::Place::Guild(guild_id) => {
+                    // Voice channels omit the `#` / emoji prefix in the document title.
+                    let chan = if self.channel_glyph == "🔊" {
+                        self.channel_title.to_string()
+                    } else {
+                        format!("{}{}", self.channel_glyph, self.channel_title)
+                    };
+                    parts.push(chan);
+                    if let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id)
+                        && !guild.name.is_empty()
+                    {
+                        parts.push(guild.name.to_string());
+                    }
+                }
+                crate::view_model::Place::Home => {
+                    let dm = if self.channel_glyph == "@" || self.channel_title.starts_with('@') {
+                        format!("{}{}", self.channel_glyph, self.channel_title)
+                    } else {
+                        format!("@{}", self.channel_title)
+                    };
+                    parts.push(dm);
+                }
+                crate::view_model::Place::Explore => {}
+            }
+        }
+        let base = parts.join(" | ");
+        let badge_count = self.mention_total.saturating_add(self.pending_incoming);
+        let has_unread = self.home_unread.unread || self.guilds.iter().any(|g| g.unread.unread);
+        if badge_count > 0 {
+            format!("({badge_count}) {base}")
+        } else if has_unread && self.prefs.data.unread_badge_enabled {
+            format!("• {base}")
         } else {
-            format!("Fluxer - {}{}", self.channel_glyph, self.channel_title)
-        };
-        match self.mention_total {
-            0 => base,
-            n => format!("({n}) {base}"),
+            base
         }
     }
 

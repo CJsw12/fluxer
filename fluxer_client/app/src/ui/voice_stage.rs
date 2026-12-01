@@ -334,6 +334,7 @@ fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx:
 }
 
 /// 16:9 media tile (`VoiceParticipantTile.tsx`) used when video or screen share is active in the room.
+#[inline(never)]
 fn render_participant_tile(
     view: &ClientView,
     participant: &StageParticipant,
@@ -604,6 +605,12 @@ fn render_participant_tile(
                         ),
                 ),
         );
+
+    if let Some(popout) = view.tile_popout_for_user(uid) {
+        return tile
+            .child(render_tile_popped_out_overlay(popout.key, compact, theme, cx))
+            .into_any_element();
+    }
 
     if let Some(track) = participant.watch_track.clone() {
         let is_watching = watched_sid == Some(track.track_sid.as_str());
@@ -1076,6 +1083,123 @@ fn render_popped_out_overlay(theme: &Theme, cx: &mut Context<ClientView>) -> Any
         .into_any_element()
 }
 
+/// `PoppedOutOverlay.tsx` for a single participant/stream tile.
+#[inline(never)]
+fn render_tile_popped_out_overlay(
+    key: crate::ui::call_popout::TilePopoutKey,
+    compact: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let back_label = l10n::tr("Pop back in");
+    let uid = key.user_id.0;
+    div()
+        .id(("voice-tile-popped-out-overlay", uid))
+        .debug_selector(move || format!("voice-tile-popped-out-overlay-{uid}"))
+        .absolute()
+        .inset_0()
+        .bg(theme.vc_surface_bg)
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(if compact { px(4.) } else { px(8.) })
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .flx("voice.popped-out-overlay.tile-root")
+        .child(
+            Icon::new(AppIcon::ArrowSquareOut)
+                .with_size(px(if compact { 18. } else { 24. }))
+                .text_color(theme.vc_control_fg),
+        )
+        .child(
+            div()
+                .text_size(px(if compact { 11. } else { 13. }))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.vc_control_fg)
+                .child(l10n::tr("Popped out")),
+        )
+        .child(
+            div()
+                .id(("voice-tile-popped-out-focus", uid))
+                .role(Role::Button)
+                .debug_selector(move || format!("voice-tile-popped-out-focus-{uid}"))
+                .px(if compact { px(8.) } else { px(12.) })
+                .h(px(if compact { 24. } else { 30. }))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme.vc_separator_bg)
+                .bg(theme.vc_surface_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.border_color(theme.vc_corner_hover_border))
+                .text_size(px(if compact { 11. } else { 12. }))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.vc_control_fg)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.focus_tile_popout(key, cx);
+                }))
+                .flx("voice.popped-out-overlay.focus-button")
+                .child(l10n::tr("Focus window")),
+        )
+        .child(
+            div()
+                .id(("voice-tile-popped-out-close", uid))
+                .role(Role::Button)
+                .aria_label(back_label.clone())
+                .tooltip({
+                    let tip = back_label.clone();
+                    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .debug_selector(move || format!("voice-tile-popped-out-close-{uid}"))
+                .absolute()
+                .top(px(6.))
+                .right(px(6.))
+                .size(px(if compact { 22. } else { 28. }))
+                .rounded(px(7.))
+                .border_1()
+                .border_color(theme.vc_separator_bg)
+                .bg(theme.vc_surface_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.border_color(theme.vc_corner_hover_border))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.close_tile_popout(key, cx);
+                }))
+                .flx("voice.popped-out-overlay.pop-back-in-button")
+                .child(
+                    Icon::new(AppIcon::X)
+                        .with_size(px(if compact { 12. } else { 15. }))
+                        .text_color(theme.vc_control_fg),
+                ),
+        )
+        .into_any_element()
+}
+
+#[inline(never)]
+fn wrap_main_tile_popout(
+    viewer: AnyElement,
+    popout_key: crate::ui::call_popout::TilePopoutKey,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(viewer)
+        .child(render_tile_popped_out_overlay(popout_key, false, theme, cx))
+        .into_any_element()
+}
+
 /// Renders the central Voice/Video Call Stage (`CompactVoiceCallView` / `VoiceCallView`).
 pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Context<ClientView>) -> AnyElement {
     render_stage(view, theme, split_height, false, cx)
@@ -1087,6 +1211,7 @@ pub fn render_popout(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVi
     render_stage(view, theme, 0., true, cx)
 }
 
+#[inline(never)]
 fn render_stage(
     view: &ClientView,
     theme: &Theme,
@@ -1326,7 +1451,17 @@ fn render_stage(
                 crate::backend::voice::parse_participant_user_id(&track.participant_identity) == Some(u.id)
             });
         let frame = if pause_own_preview { None } else { view.watched_video_frame.clone() };
-        stage_body = stage_body.child(video_viewer::render_stage(
+        let main_tile_popout = crate::backend::voice::parse_participant_user_id(&track.participant_identity)
+            .and_then(|uid| {
+                let src = match track.source {
+                    VoiceTrackSource::ScreenShare => crate::ui::call_popout::TilePopoutSource::ScreenShare,
+                    VoiceTrackSource::Camera => crate::ui::call_popout::TilePopoutSource::Camera,
+                    _ => return None,
+                };
+                view.tile_popout(crate::ui::call_popout::TilePopoutKey { user_id: uid, source: src })
+            })
+            .map(|h| h.key);
+        let viewer = video_viewer::render_stage(
             view,
             track,
             label,
@@ -1335,7 +1470,12 @@ fn render_stage(
             view.voice_screen_share_pip_enabled,
             theme,
             cx,
-        ));
+        );
+        if let Some(popout_key) = main_tile_popout {
+            stage_body = stage_body.child(wrap_main_tile_popout(viewer.into_any_element(), popout_key, theme, cx));
+        } else {
+            stage_body = stage_body.child(viewer);
+        }
     }
 
     if local_focus {

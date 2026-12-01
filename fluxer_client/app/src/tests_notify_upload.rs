@@ -463,3 +463,36 @@ fn pasted_clipboard_image_joins_the_tray_with_per_paste_names_and_bmp_becomes_pn
     });
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn window_title_matches_document_title_rules(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_general(cx, backend, events);
+
+    // Mentions + pending incoming friend requests sum into "(N) ".
+    view.update(cx, |v, _| {
+        v.mention_total = 2;
+        v.pending_incoming = 1;
+        assert_eq!(v.title_text(), "(3) Fluxer | #general | Rust Port");
+        // Zero mentions/requests with unread + unread_badge_enabled => "• " prefix.
+        v.mention_total = 0;
+        v.pending_incoming = 0;
+        v.home_unread.unread = true;
+        v.prefs.data.unread_badge_enabled = true;
+        assert_eq!(v.title_text(), "• Fluxer | #general | Rust Port");
+        // Disabling unread_badge_enabled removes "• ".
+        v.prefs.data.unread_badge_enabled = false;
+        assert_eq!(v.title_text(), "Fluxer | #general | Rust Port");
+        // Voice channel omits "#" / emoji prefix.
+        v.channel_glyph = "🔊";
+        v.channel_title = "Lounge".into();
+        assert_eq!(v.title_text(), "Fluxer | Lounge | Rust Port");
+        // DM uses "@Name" without server name.
+        v.place = crate::view_model::Place::Home;
+        v.channel_glyph = "@";
+        v.channel_title = "Alice".into();
+        assert_eq!(v.title_text(), "Fluxer | @Alice");
+    });
+    drop(rt);
+}

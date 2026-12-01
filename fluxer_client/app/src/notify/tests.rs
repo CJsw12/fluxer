@@ -77,7 +77,7 @@ fn focus(focused: bool, viewing: Option<u64>) -> NotifyFocus {
 }
 
 fn apply_dispatch(state: &Mutex<ClientState>, d: &Dispatch, focus: &NotifyFocus, now: i64) -> (bool, Option<Notification>) {
-    let (changed, toast, _) = apply_with_speech(state, d, focus, now);
+    let (changed, toast, _, _) = apply_with_speech(state, d, focus, now);
     (changed, toast)
 }
 
@@ -86,22 +86,22 @@ fn incoming_speech_obeys_mode_and_explicit_command_setting() {
     use TtsNotificationMode::{All, Current, Never};
     let state = state();
     let mut message = message_create(5100, GENERAL, ALICE, "hello");
-    let (_, _, speech) = apply_with_speech(&state, &message, &focus(false, Some(DM)), NOW);
+    let (_, _, speech, _) = apply_with_speech(&state, &message, &focus(false, Some(DM)), NOW);
     let speech = speech.expect("other channel");
     assert!(speech.should_play(All));
     assert!(!speech.should_play(Current) && !speech.should_play(Never));
 
-    let (_, _, speech) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
+    let (_, _, speech, _) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
     assert!(speech.expect("viewed channel").should_play(Current));
     message.d["tts"] = json!(true);
-    let (_, _, speech) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
+    let (_, _, speech, _) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
     assert!(speech.expect("explicit command").should_play(Never));
 
     let mut locked = state.lock().expect("lock");
     let patch = UserSettingsPatch::with_enable_tts_command(&locked.user_settings.raw, false).expect("patch");
     locked.apply(&dispatch("USER_SETTINGS_UPDATE", serde_json::to_value(patch).expect("serialize")));
     drop(locked);
-    let (_, _, speech) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
+    let (_, _, speech, _) = apply_with_speech(&state, &message, &focus(true, Some(GENERAL)), NOW);
     assert!(!speech.expect("plain message with command disabled").should_play(Never));
 }
 
@@ -286,4 +286,71 @@ fn streamer_mode_gates_sounds_and_toasts() {
     notifier.sync_streamer_mode(&sm);
     assert_eq!(notifier.handle(&notification(NotificationKind::Message, 13)), Outcome::Toast);
     assert_eq!(rec.toasts.borrow().len(), 1);
+}
+
+#[test]
+fn modal_open_plays_regular_sound_without_toast_and_respects_dnd() {
+    let state = state();
+    let f = focus(true, Some(GENERAL));
+    f.set_modal_open(true);
+    let d = message_create(5200, GENERAL, ALICE, "modal open");
+    let (_, n) = apply_dispatch(&state, &d, &f, NOW);
+    let n = n.expect("obscured notification");
+    assert_eq!(n.kind, NotificationKind::ObscuredMessage);
+
+    let rec = Recorder::default();
+    let mut notifier = Notifier::new(Box::new(rec.clone()), Box::new(rec.clone()));
+    assert_eq!(notifier.handle(&n), Outcome::SoundOnly);
+    assert!(rec.toasts.borrow().is_empty(), "modal open must not show a toast");
+    assert_eq!(*rec.sounds.borrow(), [Sound::Message]);
+
+    // DM while modal open plays DirectMessage sound, no toast.
+    let f_dm = focus(true, Some(DM));
+    f_dm.set_modal_open(true);
+    let d_dm = message_create(5201, DM, ALICE, "dm modal open");
+    let (_, n_dm) = apply_dispatch(&state, &d_dm, &f_dm, NOW);
+    let n_dm = n_dm.expect("obscured dm notification");
+    assert_eq!(n_dm.kind, NotificationKind::ObscuredDirectMessage);
+    assert_eq!(notifier.handle(&n_dm), Outcome::SoundOnly);
+    assert!(rec.toasts.borrow().is_empty());
+    assert_eq!(rec.sounds.borrow().last(), Some(&Sound::DirectMessage));
+}
+
+#[test]
+fn relationship_add_notifies_incoming_request_and_friend_accept_with_dedupe() {
+    let state = state();
+    let f = focus(false, None);
+    let incoming = dispatch(
+        "RELATIONSHIP_ADD",
+        json!({
+            "id": "200",
+            "type": 3,
+            "user": { "id": "200", "username": "alice", "global_name": "Alice" }
+        }),
+    );
+    let (_, _, _, rel) = apply_with_speech(&state, &incoming, &f, NOW);
+    let rel = rel.expect("incoming friend request notification");
+    assert_eq!(rel.title, "Friend request");
+    assert_eq!(rel.body, "Alice sent you a friend request");
+
+    let rec = Recorder::default();
+    let mut notifier = Notifier::new(Box::new(rec.clone()), Box::new(rec.clone()));
+    assert_eq!(notifier.handle_relationship(&rel), Outcome::Toast);
+    assert_eq!(notifier.handle_relationship(&rel), Outcome::Nothing, "duplicate relationship key deduped");
+    assert_eq!(rec.toasts.borrow().len(), 1);
+    assert_eq!(*rec.sounds.borrow(), [Sound::Message]);
+
+    let accepted = dispatch(
+        "RELATIONSHIP_ADD",
+        json!({
+            "id": "200",
+            "type": 1,
+            "user": { "id": "200", "username": "alice", "global_name": "Alice" }
+        }),
+    );
+    let (_, _, _, rel2) = apply_with_speech(&state, &accepted, &f, NOW);
+    let rel2 = rel2.expect("friend accepted notification");
+    assert_eq!(rel2.title, "Alice is now your friend!");
+    assert_eq!(notifier.handle_relationship(&rel2), Outcome::Toast);
+    assert_eq!(rec.toasts.borrow().len(), 2);
 }

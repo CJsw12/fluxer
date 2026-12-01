@@ -86,6 +86,19 @@ impl Overlay {
     pub fn is_open(&self) -> bool {
         !matches!(self, Self::None)
     }
+
+    /// True only for true modal dialogs (`Modal.hasModalOpen()`), excluding popouts, pickers,
+    /// and the quick switcher.
+    pub fn is_modal(&self) -> bool {
+        !matches!(
+            self,
+            Self::None
+                | Self::QuickSwitcher(_)
+                | Self::EmojiPicker(_)
+                | Self::ChannelPopout(_)
+                | Self::Profile(_)
+        )
+    }
 }
 
 /// Official `Modal.module.css` root widths and minimum heights.

@@ -12,6 +12,7 @@ use rodio::buffer::SamplesBuffer;
 use rodio::{Decoder, DeviceSinkBuilder, Source as _};
 use tokio::sync::mpsc;
 
+use fluxer_client_core::state::Snowflake;
 use super::{Sound, SoundPlayer, Toast, Toaster};
 use crate::backend::UiEvent;
 
@@ -112,8 +113,13 @@ impl Drop for Slot {
     }
 }
 
-impl Toaster for OsToaster {
-    fn show(&self, toast: Toast) {
+enum ToastClick {
+    Message { guild_id: Option<Snowflake>, channel_id: Snowflake, message_id: Snowflake },
+    Relationship { open_pending: bool },
+}
+
+impl OsToaster {
+    fn show_inner(&self, title: String, body: String, click: ToastClick) {
         let taken = self
             .in_flight
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_TOASTS_IN_FLIGHT).then_some(n + 1));
@@ -131,16 +137,16 @@ impl Toaster for OsToaster {
             // the Start menu shortcut carry the same value (see platform.rs).
             #[cfg(target_os = "windows")]
             notification.app_id(crate::platform::APP_USER_MODEL_ID);
-            let shown = notification.summary(&toast.title).body(&toast.body).show();
+            let shown = notification.summary(&title).body(&body).show();
             let handle = match shown {
                 Ok(handle) => {
-                    record_toast_result(ToastResult { title: toast.title.clone(), body: toast.body.clone(), ok: true, error: None });
+                    record_toast_result(ToastResult { title: title.clone(), body: body.clone(), ok: true, error: None });
                     handle
                 }
                 Err(err) => {
                     record_toast_result(ToastResult {
-                        title: toast.title.clone(),
-                        body: toast.body.clone(),
+                        title: title.clone(),
+                        body: body.clone(),
                         ok: false,
                         error: Some(err.to_string()),
                     });
@@ -148,7 +154,7 @@ impl Toaster for OsToaster {
                     return;
                 }
             };
-            show_wait(handle, events, toast);
+            show_wait(handle, events, click);
         });
         if let Err(err) = spawned {
             tracing::warn!(%err, "could not start the notification thread");
@@ -156,16 +162,40 @@ impl Toaster for OsToaster {
     }
 }
 
-#[cfg(target_os = "windows")]
-fn show_wait(handle: notify_rust::NotificationHandle, events: mpsc::UnboundedSender<UiEvent>, toast: Toast) {
-    use notify_rust::NotificationResponse;
-    let result = handle.wait_for_response(move |response: &NotificationResponse| {
-        if matches!(response, NotificationResponse::Default | NotificationResponse::Action(_)) {
-            let _ = events.send(UiEvent::NotificationClicked {
+impl Toaster for OsToaster {
+    fn show(&self, toast: Toast) {
+        self.show_inner(
+            toast.title,
+            toast.body,
+            ToastClick::Message {
                 guild_id: toast.guild_id,
                 channel_id: toast.channel_id,
                 message_id: toast.message_id,
-            });
+            },
+        );
+    }
+
+    fn show_relationship(&self, title: String, body: String, open_pending: bool) {
+        self.show_inner(title, body, ToastClick::Relationship { open_pending });
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn show_wait(handle: notify_rust::NotificationHandle, events: mpsc::UnboundedSender<UiEvent>, click: ToastClick) {
+    use notify_rust::NotificationResponse;
+    let result = handle.wait_for_response(move |response: &NotificationResponse| {
+        if matches!(response, NotificationResponse::Default | NotificationResponse::Action(_)) {
+            let event = match click {
+                ToastClick::Message { guild_id, channel_id, message_id } => UiEvent::NotificationClicked {
+                    guild_id,
+                    channel_id,
+                    message_id,
+                },
+                ToastClick::Relationship { open_pending } => {
+                    UiEvent::RelationshipNotificationClicked { open_pending }
+                }
+            };
+            let _ = events.send(event);
         }
     });
     if let Err(err) = result {
@@ -175,7 +205,7 @@ fn show_wait(handle: notify_rust::NotificationHandle, events: mpsc::UnboundedSen
 
 /// Click activation is only wired on Windows.
 #[cfg(not(target_os = "windows"))]
-fn show_wait(_: notify_rust::NotificationHandle, _: mpsc::UnboundedSender<UiEvent>, _: Toast) {}
+fn show_wait(_: notify_rust::NotificationHandle, _: mpsc::UnboundedSender<UiEvent>, _: ToastClick) {}
 
 static SOUND_REQUESTS: AtomicU32 = AtomicU32::new(0);
 static SOUND_PLAYED: AtomicU32 = AtomicU32::new(0);

@@ -1,15 +1,13 @@
-//! Voice call pop-out window (`voice/state/PopoutWindowManager.ts`, `voice/components/popout/*`).
+//! Voice call & per-tile pop-out windows (`voice/state/PopoutWindowManager.ts`, `voice/components/popout/*`).
 //!
-//! "Pop out call" opens a second OS window (960x600, minimum 360x240) that draws the same call view
-//! as the main window. The window root is not a second `ClientView`: it observes the single
-//! `ClientView`, so both windows read the same voice snapshot and decoded video frame and no event
-//! receiver is split. The original call view shows the "Call is popped out" overlay with a
-//! "Focus window" button while the window is open. The window closes on disconnect, when the call
-//! channel changes and when a stream is watched from the sidebar (`closeConnectionBoundPopouts`).
+//! - "Pop out call" opens a 960x600 OS window (minimum 360x240) showing the call stage.
+//! - "Pop out stream" / "Pop out video" / "Pop out user" opens an 854x480 OS window (minimum 360x240)
+//!   showing a single participant tile (`ui/stream_popout.rs`).
 //!
-//! The "Stay on top" pin (share 35) toggles `HWND_TOPMOST` through Win32 (GPUI has no runtime API).
-//!
-//! TODO(backlog): per-tile pop-outs (share 34, 854x480 windows opened from the tile menus).
+//! Every pop-out root observes the single `ClientView` (no second `ClientView` or split event receiver),
+//! supports "Stay on top" via Win32 `HWND_TOPMOST`, and obeys the `VOICE_POPOUTS_MAX = 8` cap.
+//! Connection-bound pop-outs (call, camera, screen share) close on disconnect; user-tile pop-outs
+//! stay open (`PopoutWindowManager.ts` `closeConnectionBoundPopouts`).
 
 use fluxer_client_core::state::Snowflake;
 use gpui_kit::{
@@ -17,15 +15,44 @@ use gpui_kit::{
     prelude::*, px, size,
 };
 
-use crate::backend::voice::VoiceConnectionState;
+use crate::backend::voice::{VoiceConnectionState, VoiceTrackSource, parse_participant_user_id};
 use crate::client_view::ClientView;
 use crate::theme::{self, Theme};
+use crate::ui::stream_popout::StreamPopout;
 use crate::ui::voice_stage;
 
 /// Default call pop-out size (`PopoutWindowManager.ts` `CALL_POPOUT_WIDTH/HEIGHT`).
 pub(crate) const CALL_POPOUT_SIZE: (f32, f32) = (960., 600.);
+/// Default per-tile pop-out size (`PopoutWindowManager.ts` `VOICE_TILE_POPOUT_DEFAULT_WIDTH/HEIGHT`).
+pub(crate) const TILE_POPOUT_SIZE: (f32, f32) = (854., 480.);
 /// Minimum pop-out size (`Window.ts` `POPOUT_MIN_WIDTH/HEIGHT`).
 pub(crate) const POPOUT_MIN_SIZE: (f32, f32) = (360., 240.);
+/// Maximum simultaneous pop-out windows (`PopoutWindowManager.ts` `VOICE_POPOUTS_MAX`).
+pub(crate) const VOICE_POPOUTS_MAX: usize = 8;
+
+/// Which media source a per-tile pop-out displays (`PopoutWindowManager.ts` `source`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TilePopoutSource {
+    User,
+    Camera,
+    ScreenShare,
+}
+
+/// Unique key identifying a per-tile pop-out (`getVoiceTilePopoutKey`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TilePopoutKey {
+    pub(crate) user_id: Snowflake,
+    pub(crate) source: TilePopoutSource,
+}
+
+/// An open per-tile pop-out window, kept on `ClientView`.
+pub(crate) struct TilePopoutHandle {
+    /// `None` while the window is still being opened.
+    pub(crate) window: Option<AnyWindowHandle>,
+    pub(crate) key: TilePopoutKey,
+    pub(crate) channel_id: Snowflake,
+    pub(crate) always_on_top: bool,
+}
 
 /// The open call pop-out, kept on `ClientView`.
 pub(crate) struct CallPopoutHandle {
@@ -101,6 +128,9 @@ impl ClientView {
                 return;
             }
             self.close_call_popout(cx);
+        }
+        if self.total_popout_count() >= VOICE_POPOUTS_MAX {
+            return;
         }
         let title = SharedString::from(self.voice_channel_name(channel_id));
         let client = cx.entity();
@@ -183,11 +213,233 @@ impl ClientView {
         }
     }
 
-    /// Connection-bound pop-outs close once the call ends or moves to another channel.
+    /// Connection-bound pop-outs close once the call ends or moves to another channel,
+    /// and media tile pop-outs close when their target track stops being live.
     pub(crate) fn sync_call_popout(&mut self, cx: &mut Context<Self>) {
         let channel = call_channel(self);
         if self.call_popout.as_ref().is_some_and(|p| Some(p.channel_id) != channel) {
             self.close_call_popout(cx);
+        }
+        let to_close: Vec<TilePopoutKey> = self
+            .tile_popouts
+            .iter()
+            .filter(|p| {
+                if p.key.source == TilePopoutSource::User {
+                    // Official `PopoutWindowManager.ts`: user-tile pop-outs stay open on disconnect.
+                    return false;
+                }
+                if Some(p.channel_id) != channel {
+                    return true;
+                }
+                !self.tile_popout_source_is_live(p.key)
+            })
+            .map(|p| p.key)
+            .collect();
+        for key in to_close {
+            self.close_tile_popout(key, cx);
+        }
+    }
+
+    pub(crate) fn total_popout_count(&self) -> usize {
+        usize::from(self.call_popout.is_some()) + self.tile_popouts.len()
+    }
+
+    pub(crate) fn tile_popout(&self, key: TilePopoutKey) -> Option<&TilePopoutHandle> {
+        self.tile_popouts.iter().find(|p| p.key == key)
+    }
+
+    pub(crate) fn tile_popout_for_user(&self, user_id: Snowflake) -> Option<&TilePopoutHandle> {
+        // Prefer screen share, then camera, then user tile when a participant has multiple pop-outs.
+        self.tile_popouts
+            .iter()
+            .find(|p| p.key.user_id == user_id && p.key.source == TilePopoutSource::ScreenShare)
+            .or_else(|| {
+                self.tile_popouts
+                    .iter()
+                    .find(|p| p.key.user_id == user_id && p.key.source == TilePopoutSource::Camera)
+            })
+            .or_else(|| self.tile_popouts.iter().find(|p| p.key.user_id == user_id))
+    }
+
+    fn tile_popout_source_is_live(&self, key: TilePopoutKey) -> bool {
+        let is_self = self.user.as_ref().is_some_and(|u| u.id == key.user_id);
+        match key.source {
+            TilePopoutSource::User => true,
+            TilePopoutSource::Camera => {
+                if is_self {
+                    self.voice.self_video
+                } else {
+                    self.voice.published_tracks.iter().any(|t| {
+                        t.source == VoiceTrackSource::Camera
+                            && parse_participant_user_id(&t.participant_identity) == Some(key.user_id)
+                    })
+                }
+            }
+            TilePopoutSource::ScreenShare => {
+                if is_self {
+                    self.voice.self_stream
+                } else {
+                    self.voice.published_tracks.iter().any(|t| {
+                        t.source == VoiceTrackSource::ScreenShare
+                            && parse_participant_user_id(&t.participant_identity) == Some(key.user_id)
+                    }) || self
+                        .voice
+                        .channel_members
+                        .values()
+                        .any(|m| m.user_id == key.user_id && m.self_stream)
+                }
+            }
+        }
+    }
+
+    /// "Pop out stream" / "Pop out video" / "Pop out user": opens an 854x480 window for one tile,
+    /// or focuses it if already open.
+    #[inline(never)]
+    pub(crate) fn open_tile_popout(
+        &mut self,
+        user_id: Snowflake,
+        source: TilePopoutSource,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(channel_id) = call_channel(self) else {
+            return;
+        };
+        let key = TilePopoutKey { user_id, source };
+        if self.tile_popout(key).is_some() {
+            self.focus_tile_popout(key, cx);
+            return;
+        }
+        if self.total_popout_count() >= VOICE_POPOUTS_MAX {
+            return;
+        }
+        // If popping out a remote screen share or camera, ensure its track is subscribed so frames arrive.
+        let is_self = self.user.as_ref().is_some_and(|u| u.id == user_id);
+        if !is_self {
+            let wanted_track_source = match source {
+                TilePopoutSource::ScreenShare => Some(VoiceTrackSource::ScreenShare),
+                TilePopoutSource::Camera => Some(VoiceTrackSource::Camera),
+                TilePopoutSource::User => None,
+            };
+            if let Some(track_source) = wanted_track_source
+                && let Some(track) = self
+                    .voice
+                    .published_tracks
+                    .iter()
+                    .find(|t| {
+                        t.source == track_source
+                            && parse_participant_user_id(&t.participant_identity) == Some(user_id)
+                    })
+                    .cloned()
+            {
+                let already_watched = self.voice.watched_video_track.as_ref() == Some(&track)
+                    || self.voice.watched_video_tracks.iter().any(|w| w.track_sid == track.track_sid);
+                if !already_watched {
+                    self.add_watch_video_track(track, cx);
+                }
+            }
+        }
+
+        let title = self.voice_member_name(self.voice.guild_id, user_id);
+        let client = cx.entity();
+        self.tile_popouts.push(TilePopoutHandle {
+            window: None,
+            key,
+            channel_id,
+            always_on_top: false,
+        });
+        cx.notify();
+        cx.defer(move |cx| {
+            let still_wanted = client
+                .read(cx)
+                .tile_popouts
+                .iter()
+                .any(|p| p.key == key && p.window.is_none());
+            if !still_wanted {
+                return;
+            }
+            let bounds = Bounds::centered(None, size(px(TILE_POPOUT_SIZE.0), px(TILE_POPOUT_SIZE.1)), cx);
+            let mut options = gpui_kit::WindowOptions {
+                window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(POPOUT_MIN_SIZE.0), px(POPOUT_MIN_SIZE.1))),
+                ..Default::default()
+            };
+            if let Some(titlebar) = options.titlebar.as_mut() {
+                titlebar.title = Some(title);
+            }
+            let kind = theme::kind(cx);
+            let root_client = client.clone();
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+                theme::apply(kind, window, cx);
+                let close_client = root_client.clone();
+                window.on_window_should_close(cx, move |_, cx| {
+                    close_client.update(cx, |view, cx| view.tile_popout_closed(key, cx));
+                    true
+                });
+                cx.new(|cx| StreamPopout::new(root_client, key, cx))
+            });
+            client.update(cx, |view, cx| match opened {
+                Ok((handle, _)) => {
+                    if let Some(popout) = view.tile_popouts.iter_mut().find(|p| p.key == key) {
+                        popout.window = Some(handle.into());
+                    }
+                    cx.notify();
+                }
+                Err(err) => {
+                    tracing::warn!("could not open the tile pop-out window: {err:#}");
+                    view.tile_popouts.retain(|p| p.key != key);
+                    cx.notify();
+                }
+            });
+        });
+    }
+
+    pub(crate) fn focus_tile_popout(&mut self, key: TilePopoutKey, cx: &mut Context<Self>) {
+        if let Some(window) = self.tile_popout(key).and_then(|p| p.window) {
+            let _ = window.update(cx, |_, window, _| window.activate_window());
+        }
+    }
+
+    pub(crate) fn toggle_tile_popout_on_top(&mut self, key: TilePopoutKey, cx: &mut Context<Self>) {
+        let Some(popout) = self.tile_popouts.iter_mut().find(|p| p.key == key) else {
+            return;
+        };
+        let Some(window) = popout.window else { return };
+        let on = !popout.always_on_top;
+        popout.always_on_top = on;
+        let _ = window.update(cx, |_, window, _| set_topmost(window, on));
+        cx.notify();
+    }
+
+    pub(crate) fn close_tile_popout(&mut self, key: TilePopoutKey, cx: &mut Context<Self>) {
+        if let Some(idx) = self.tile_popouts.iter().position(|p| p.key == key) {
+            let popout = self.tile_popouts.remove(idx);
+            if let Some(window) = popout.window {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            }
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn tile_popout_closed(&mut self, key: TilePopoutKey, cx: &mut Context<Self>) {
+        let before = self.tile_popouts.len();
+        self.tile_popouts.retain(|p| p.key != key);
+        if self.tile_popouts.len() != before {
+            cx.notify();
+        }
+    }
+
+    /// Closes call, camera and screen-share pop-outs; user-tile pop-outs remain open
+    /// (`PopoutWindowManager.ts` `closeConnectionBoundPopouts`).
+    pub(crate) fn close_connection_bound_popouts(&mut self, cx: &mut Context<Self>) {
+        self.close_call_popout(cx);
+        let to_close: Vec<TilePopoutKey> = self
+            .tile_popouts
+            .iter()
+            .filter(|p| p.key.source != TilePopoutSource::User)
+            .map(|p| p.key)
+            .collect();
+        for key in to_close {
+            self.close_tile_popout(key, cx);
         }
     }
 }

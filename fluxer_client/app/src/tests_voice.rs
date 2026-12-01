@@ -1307,3 +1307,84 @@ fn call_popout_opens_overlays_the_call_view_and_closes_with_the_call(cx: &mut Te
     view.update(vcx, |v, cx| v.leave_voice_channel(cx));
     assert!(view.read_with(vcx, |v, _| v.call_popout.is_none()), "pop-out closes on disconnect");
 }
+
+#[gpui_kit::test]
+fn tile_popout_opens_dedupes_and_disconnect_preserves_user_tile(cx: &mut TestAppContext) {
+    use crate::ui::call_popout::{TilePopoutKey, TilePopoutSource};
+
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    let perms = (bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK).to_string();
+    let peer = Snowflake(200);
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-tile-popout",
+            "user": { "id": ME.to_string(), "username": "me", "global_name": "Me" },
+            "users": [],
+            "guilds": [{
+                "id": GUILD.to_string(),
+                "properties": { "name": "Popout Guild", "owner_id": OWNER.to_string() },
+                "roles": [{ "id": GUILD.to_string(), "name": "@everyone", "permissions": perms, "position": 0 }],
+                "members": [
+                    { "user": { "id": ME.to_string(), "username": "me" }, "roles": [] },
+                    { "user": { "id": peer.0.to_string(), "username": "peer", "global_name": "Peer" }, "roles": [] }
+                ],
+                "channels": [
+                    { "id": "11", "guild_id": GUILD.to_string(), "type": 0, "name": "general", "position": 0 },
+                    { "id": VOICE_OPEN.to_string(), "guild_id": GUILD.to_string(), "type": 2, "name": "Lounge", "position": 1 }
+                ]
+            }]
+        }),
+    });
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let _room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    vcx.run_until_parked();
+
+    // Seed a live screen share for self so sync_call_popout keeps the ScreenShare popout open
+    // without triggering a remote track subscription against the offline test backend.
+    let me = ME;
+    view.update(vcx, |v, _| {
+        v.voice.self_stream = true;
+    });
+
+    // Open a screen-share tile popout and a user tile popout.
+    view.update(vcx, |v, cx| {
+        v.open_tile_popout(me, TilePopoutSource::ScreenShare, cx);
+        v.open_tile_popout(me, TilePopoutSource::ScreenShare, cx); // duplicate focuses, no second entry
+        v.open_tile_popout(peer, TilePopoutSource::User, cx);
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.tile_popouts.len()),
+        2,
+        "duplicate key does not open a second window"
+    );
+    assert!(
+        view.read_with(vcx, |v, _| v.tile_popouts.iter().all(|p| p.window.is_some())),
+        "both tile pop-out windows opened"
+    );
+
+    // Leaving voice closes screen-share tile popout, keeps user tile popout (PopoutWindowManager.ts).
+    view.update(vcx, |v, cx| v.leave_voice_channel(cx));
+    assert!(
+        view.read_with(vcx, |v, _| v
+            .tile_popout(TilePopoutKey { user_id: me, source: TilePopoutSource::ScreenShare })
+            .is_none()),
+        "screen-share popout closes on disconnect"
+    );
+    assert!(
+        view.read_with(vcx, |v, _| v
+            .tile_popout(TilePopoutKey { user_id: peer, source: TilePopoutSource::User })
+            .is_some()),
+        "user tile popout stays open on disconnect"
+    );
+
+    // Closing user tile popout explicitly removes it.
+    view.update(vcx, |v, cx| {
+        v.close_tile_popout(TilePopoutKey { user_id: peer, source: TilePopoutSource::User }, cx);
+    });
+    assert!(view.read_with(vcx, |v, _| v.tile_popouts.is_empty()));
+}

@@ -460,6 +460,8 @@ pub struct ClientView {
     pub(crate) voice_popout: Option<VoicePopoutKind>,
     /// Open call pop-out window (`ui/call_popout.rs`).
     pub(crate) call_popout: Option<crate::ui::call_popout::CallPopoutHandle>,
+    /// Open per-tile pop-out windows (`ui/call_popout.rs`, `ui/stream_popout.rs`).
+    pub(crate) tile_popouts: Vec<crate::ui::call_popout::TilePopoutHandle>,
     /// Enumerated OS audio input/output devices for the settings modal.
     pub(crate) audio_devices: crate::audio_devices::AudioDeviceLists,
     /// Server-side entrance sound library and scope overrides.
@@ -814,6 +816,7 @@ impl ClientView {
             _mic_meter_task: None,
             voice_popout: None,
             call_popout: None,
+            tile_popouts: Vec::new(),
             audio_devices: crate::audio_devices::AudioDeviceLists::default(),
             entrance_sound_library: fluxer_client_core::rest::EntranceSoundLibrary::default(),
             entrance_sound_scope_tab: fluxer_client_core::rest::EntranceSoundScope::Global,
@@ -1197,6 +1200,7 @@ impl Render for ClientView {
         }
         self.sync_local_screen_preview(window, cx);
         self.sync_local_camera_preview(window, cx);
+        self.backend.notify_focus().set_modal_open(self.overlay.is_modal());
         let title = self.title_text();
         if title != self.window_title {
             window.set_window_title(&title);

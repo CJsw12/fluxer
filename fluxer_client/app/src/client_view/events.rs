@@ -94,6 +94,7 @@ impl ClientView {
                 }
                 UiEvent::DmOpened { channel_id } => self.open_channel(None, channel_id, cx),
                 UiEvent::Notify(notification) => self.notify(&notification, cx),
+                UiEvent::NotifyRelationship(rel) => self.notify_relationship(&rel, cx),
                 UiEvent::Narrate(speech) => {
                     if !self.voice.effective_deafened() && speech.should_play(self.prefs.data.tts_notification_mode) {
                         match self.tts.narrate(speech.message_id, speech.text, self.prefs.data.notification_volume) {
@@ -105,6 +106,9 @@ impl ClientView {
                 }
                 UiEvent::NotificationClicked { guild_id, channel_id, message_id } => {
                     self.notification_clicked(guild_id, channel_id, message_id, cx);
+                }
+                UiEvent::RelationshipNotificationClicked { open_pending } => {
+                    self.relationship_notification_clicked(open_pending, cx);
                 }
                 UiEvent::UploadProgress { nonce, percent } => {
                     self.uploads.insert(nonce, percent);

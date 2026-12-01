@@ -199,7 +199,7 @@ fn client_layout_renders_fixture_state(cx: &mut TestAppContext) {
         let at = DateTime::parse_from_rfc3339("2026-11-18T10:20:30+00:00").expect("ts").with_timezone(&Local);
         assert_eq!(rows[0].time.as_ref(), format_message_time(&at, &Local::now()));
         assert!(rows.iter().all(|r| r.group_start), "alternating authors each start a group");
-        assert_eq!(v.window_title, "(2) Fluxer - #general", "two unread mentions");
+        assert_eq!(v.window_title, "(2) Fluxer | #general | Rust Port", "two unread mentions");
         assert!(rows.iter().all(|r| r.state == MessageState::Sent));
     });
 

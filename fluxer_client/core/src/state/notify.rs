@@ -18,8 +18,12 @@ use super::model::{ChannelKind, Message};
 /// What the app should do for an incoming message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotificationKind {
-    /// The window is focused on that channel: play the in-channel sound only.
+    /// The window is focused on that channel (and no modal covers it): play the in-channel sound only.
     SameChannelSound,
+    /// The window is focused on that channel, but a modal is open: play the regular message sound, no toast.
+    ObscuredMessage,
+    /// The window is focused on that DM channel, but a modal is open: play the DM sound, no toast.
+    ObscuredDirectMessage,
     /// Sound and toast for a guild channel message.
     Message,
     /// Sound (DM variant) and toast for a DM or group DM message.
@@ -94,6 +98,20 @@ pub fn should_notify(
     app_focused: bool,
     viewing_channel: Option<Snowflake>,
 ) -> Option<NotificationKind> {
+    should_notify_with_modal(state, message, now_ms, app_focused, viewing_channel, false)
+}
+
+/// Like [`should_notify`], but accounts for an open modal obscuring the focused channel
+/// (`Notification.ts:374-403`: skips `SameChannelSound`, applies DND/mute/level filters, and plays
+/// the regular message/DM sound without a toast).
+pub fn should_notify_with_modal(
+    state: &ClientState,
+    message: &Message,
+    now_ms: i64,
+    app_focused: bool,
+    viewing_channel: Option<Snowflake>,
+    modal_open: bool,
+) -> Option<NotificationKind> {
     let me = state.current_user_id()?;
     let channel = state.channels.get(&message.channel_id)?;
     let guild_id = channel.guild_id;
@@ -106,7 +124,8 @@ pub fn should_notify(
     if own || blocked {
         return None;
     }
-    if app_focused && viewing_channel == Some(message.channel_id) {
+    let viewing_same_channel = app_focused && viewing_channel == Some(message.channel_id);
+    if viewing_same_channel && !modal_open {
         return Some(NotificationKind::SameChannelSound);
     }
     if Status::parse(state.user_settings.status.as_deref()) == Status::Dnd {
@@ -131,6 +150,13 @@ pub fn should_notify(
     let private = channel.kind.is_private();
     if lvl != level::ALL_MESSAGES && !private && !is_mentioned(state, me, message, guild_id, channel.kind) {
         return None;
+    }
+    if viewing_same_channel && modal_open {
+        return Some(if private {
+            NotificationKind::ObscuredDirectMessage
+        } else {
+            NotificationKind::ObscuredMessage
+        });
     }
     Some(if private { NotificationKind::DirectMessage } else { NotificationKind::Message })
 }

@@ -15,7 +15,10 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use fluxer_client_core::rest::UserSettingsPatch;
-use fluxer_client_core::state::{ChannelKind, ClientState, Message, NotificationKind, Snowflake, should_notify};
+use fluxer_client_core::state::{
+    ChannelKind, ClientState, Message, NotificationKind, RelationshipKind, Snowflake, Status,
+    should_notify_with_modal,
+};
 use serde_json::Value;
 
 use crate::ui::l10n;
@@ -56,13 +59,15 @@ const BODY_CHARS: usize = 200;
 /// Message ids remembered so a replayed `MESSAGE_CREATE` does not notify twice.
 const RECENT_IDS: usize = 200;
 
-/// Window focus and the channel on screen, written by the UI thread and
+/// Window focus, viewed channel, and modal state, written by the UI thread and
 /// read by the gateway task for every `MESSAGE_CREATE`.
 #[derive(Debug, Default)]
 pub struct NotifyFocus {
     focused: AtomicBool,
     /// Viewed channel id; 0 = none.
     viewing: AtomicU64,
+    /// Whether a true modal dialog is open (`Modal.hasModalOpen()`).
+    modal_open: AtomicBool,
 }
 
 impl NotifyFocus {
@@ -72,6 +77,10 @@ impl NotifyFocus {
 
     pub fn set_viewing(&self, channel_id: Option<Snowflake>) {
         self.viewing.store(channel_id.map_or(0, |id| id.0), Ordering::Relaxed);
+    }
+
+    pub fn set_modal_open(&self, modal_open: bool) {
+        self.modal_open.store(modal_open, Ordering::Relaxed);
     }
 
     pub fn focused(&self) -> bool {
@@ -84,6 +93,61 @@ impl NotifyFocus {
             id => Some(Snowflake(id)),
         }
     }
+
+    pub fn modal_open(&self) -> bool {
+        self.modal_open.load(Ordering::Relaxed)
+    }
+}
+
+/// Incoming friend request or accepted friend notification (`Notification.ts:467-527`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelationshipNotification {
+    pub user_id: Snowflake,
+    pub kind: RelationshipKind,
+    pub title: String,
+    pub body: String,
+}
+
+/// Decides on a `RELATIONSHIP_ADD` payload `d` that was just applied to `state`.
+pub fn relationship_notification_for(state: &ClientState, d: &Value) -> Option<RelationshipNotification> {
+    if Status::parse(state.user_settings.status.as_deref()) == Status::Dnd {
+        return None;
+    }
+    let user_id = d
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(Snowflake::parse)
+        .or_else(|| d.get("user").and_then(|u| u.get("id")).and_then(Value::as_str).and_then(Snowflake::parse))?;
+    let kind_raw = d.get("type").and_then(Value::as_u64)? as u8;
+    let kind = RelationshipKind::from_raw(kind_raw);
+    if !matches!(kind, RelationshipKind::IncomingRequest | RelationshipKind::Friend) {
+        return None;
+    }
+    let display_name = state
+        .users
+        .get(&user_id)
+        .map(|u| {
+            u.global_name
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&u.username)
+                .to_owned()
+        })
+        .or_else(|| {
+            let user = d.get("user")?;
+            let gn = user.get("global_name").and_then(Value::as_str).filter(|s| !s.is_empty());
+            let un = user.get("username").and_then(Value::as_str).filter(|s| !s.is_empty());
+            gn.or(un).map(str::to_owned)
+        })?;
+    let (title, body) = match kind {
+        RelationshipKind::IncomingRequest => (
+            l10n::tr("Friend request").to_owned(),
+            format!("{display_name} sent you a friend request"),
+        ),
+        RelationshipKind::Friend => (format!("{display_name} is now your friend!"), String::new()),
+        _ => return None,
+    };
+    Some(RelationshipNotification { user_id, kind, title, body })
 }
 
 /// What to show for one incoming message.
@@ -113,7 +177,15 @@ pub fn notification_for(
         }
     };
     let guild_id = state.channels.get(&message.channel_id).and_then(|c| c.guild_id);
-    let toast = should_notify(state, &message, now_ms, focus.focused(), focus.viewing()).map(|kind| Notification {
+    let toast = should_notify_with_modal(
+        state,
+        &message,
+        now_ms,
+        focus.focused(),
+        focus.viewing(),
+        focus.modal_open(),
+    )
+    .map(|kind| Notification {
         kind,
         guild_id,
         channel_id: message.channel_id,
@@ -389,6 +461,15 @@ pub struct Toast {
 /// Shows desktop toasts (`os::OsToaster` in the app).
 pub trait Toaster {
     fn show(&self, toast: Toast);
+    fn show_relationship(&self, title: String, body: String, _open_pending: bool) {
+        self.show(Toast {
+            guild_id: None,
+            channel_id: Snowflake(0),
+            message_id: Snowflake(0),
+            title,
+            body,
+        });
+    }
 }
 
 /// Plays a notification sound (`os::RodioPlayer` in the app).
@@ -448,6 +529,7 @@ pub struct Notifier {
     ringing: bool,
     voice_gate: voice_sounds::CooldownGate,
     recent: VecDeque<Snowflake>,
+    recent_relationships: VecDeque<String>,
 }
 
 impl Notifier {
@@ -466,6 +548,7 @@ impl Notifier {
             ringing: false,
             voice_gate: voice_sounds::CooldownGate::default(),
             recent: VecDeque::new(),
+            recent_relationships: VecDeque::new(),
         }
     }
 
@@ -567,7 +650,11 @@ impl Notifier {
             self.play(Sound::SameChannel);
             return Outcome::SoundOnly;
         }
-        let (message_sound, sound_kind) = if n.guild_id.is_none() {
+        let (message_sound, sound_kind) = if matches!(
+            n.kind,
+            NotificationKind::DirectMessage | NotificationKind::ObscuredDirectMessage
+        ) || n.guild_id.is_none()
+        {
             ("direct_message", Sound::DirectMessage)
         } else {
             ("message", Sound::Message)
@@ -576,7 +663,11 @@ impl Notifier {
         if played_sound {
             self.play(sound_kind);
         }
-        if self.streamer_disable_notifications {
+        if matches!(
+            n.kind,
+            NotificationKind::ObscuredMessage | NotificationKind::ObscuredDirectMessage
+        ) || self.streamer_disable_notifications
+        {
             return if played_sound { Outcome::SoundOnly } else { Outcome::Nothing };
         }
         self.toaster.show(Toast {
@@ -586,6 +677,33 @@ impl Notifier {
             title: n.title.clone(),
             body: n.body.clone(),
         });
+        Outcome::Toast
+    }
+
+    /// Plays `Sound::Message` and shows an OS toast for an incoming friend request or acceptance.
+    pub fn handle_relationship(&mut self, n: &RelationshipNotification) -> Outcome {
+        if !self.enabled {
+            return Outcome::Nothing;
+        }
+        let cache_key = format!("relationship_{:?}_{}", n.kind, n.user_id.0);
+        if self.recent_relationships.contains(&cache_key) {
+            return Outcome::Nothing;
+        }
+        if self.recent_relationships.len() == RECENT_IDS {
+            self.recent_relationships.pop_front();
+        }
+        self.recent_relationships.push_back(cache_key);
+        let allow_sounds = self.sounds_enabled && !self.streamer_disable_sounds;
+        let played_sound = allow_sounds && !self.disabled_sounds.contains("message");
+        if played_sound {
+            self.play(Sound::Message);
+        }
+        if self.streamer_disable_notifications {
+            return if played_sound { Outcome::SoundOnly } else { Outcome::Nothing };
+        }
+        let open_pending = n.kind == RelationshipKind::IncomingRequest;
+        self.toaster
+            .show_relationship(n.title.clone(), n.body.clone(), open_pending);
         Outcome::Toast
     }
 }

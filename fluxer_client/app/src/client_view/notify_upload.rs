@@ -9,7 +9,7 @@ use gpui_kit::{ClipboardEntry, ClipboardItem, Context, PathPromptOptions, Window
 
 use super::ClientView;
 use crate::backend::{Backend, ErrorModalKind, UploadFailure};
-use crate::notify::{Notification, Notifier, Outcome};
+use crate::notify::{Notification, Notifier, Outcome, RelationshipNotification};
 use crate::ui::attachments::{self, NewFile, PendingAttachment};
 use crate::ui::composer::ComposerMode;
 use crate::ui::l10n;
@@ -56,6 +56,29 @@ impl ClientView {
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, _| window.request_attention());
             });
+        }
+    }
+
+    /// A relationship event (`RELATIONSHIP_ADD`) raised a friend request or acceptance toast.
+    pub(super) fn notify_relationship(&mut self, notification: &RelationshipNotification, cx: &mut Context<Self>) {
+        let outcome = self.notifier.handle_relationship(notification);
+        if outcome == Outcome::Toast && !self.window_active {
+            let handle = self.window_handle;
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.request_attention());
+            });
+        }
+    }
+
+    /// A friend request / friend accepted toast was clicked: bring the window forward and open Friends.
+    pub(super) fn relationship_notification_clicked(&mut self, open_pending: bool, cx: &mut Context<Self>) {
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+        });
+        self.select_place(crate::view_model::Place::Home, cx);
+        if open_pending {
+            self.set_friends_tab(crate::ui::friends::FriendsTab::Pending, cx);
         }
     }
 

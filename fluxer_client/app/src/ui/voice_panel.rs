@@ -220,6 +220,40 @@ impl RenderOnce for EntranceSoundVolumeSlider {
     }
 }
 
+#[inline(never)]
+fn popout_menu_row(
+    id: &'static str,
+    tag: &'static str,
+    label: &'static str,
+    user_id: Snowflake,
+    source: crate::ui::call_popout::TilePopoutSource,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(l10n::tr(label))
+        .min_h(px(30.))
+        .px_2()
+        .py_1()
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.control_hover_bg))
+        .flx(tag)
+        .child(div().min_w_0().child(l10n::tr(label)))
+        .on_click(cx.listener(move |view, _, _, cx| {
+            close_context_menu(view, cx);
+            view.open_tile_popout(user_id, source, cx);
+        }))
+        .into_any_element()
+}
+
+#[inline(never)]
 pub(crate) fn render_context_menu(
     view: &ClientView,
     viewport: Size<Pixels>,
@@ -411,451 +445,13 @@ pub(crate) fn render_context_menu(
                 })
         }
         VoiceMenuKind::ParticipantTile(user_id) | VoiceMenuKind::ParticipantAvatar(user_id) => {
-            let is_self = view.user.as_ref().is_some_and(|user| user.id == user_id);
-            let guild_id = view.voice.guild_id;
-            let member = view
-                .voice
-                .channel_members
-                .values()
-                .find(|m| m.user_id == user_id);
-            let member_present = member.is_some();
-            let member_mute = member.is_some_and(|m| m.mute);
-            let member_deaf = member.is_some_and(|m| m.deaf);
-            let member_connection_id = member.and_then(|m| m.connection_id.clone());
-            let member_channel_id = member.map(|m| m.channel_id).or(view.voice.channel_id);
-            let (can_server_mute, can_server_deafen, can_move, move_targets, dm_ring_state) = {
-                let state = view.backend.state();
-                if let Some(gid) = guild_id
-                    && member_present
-                {
-                    let can_mute = state.can_mute_member(gid, user_id);
-                    let can_deaf = state.can_deafen_member(gid, user_id);
-                    let can_mv = state.can_move_member(gid, user_id);
-                    let targets = if is_self || can_mv {
-                        let mut list: Vec<(i32, Snowflake, String)> = state
-                            .channels
-                            .values()
-                            .filter(|ch| {
-                                ch.guild_id == Some(gid)
-                                    && ch.kind == ChannelKind::GuildVoice
-                                    && Some(ch.id) != member_channel_id
-                            })
-                            .map(|ch| {
-                                (
-                                    ch.position,
-                                    ch.id,
-                                    ch.name.clone().unwrap_or_else(|| ch.id.to_string()),
-                                )
-                            })
-                            .collect();
-                        list.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-                        list
-                    } else {
-                        Vec::new()
-                    };
-                    (can_mute, can_deaf, can_mv, targets, None)
-                } else if guild_id.is_none() && !is_self && !member_present {
-                    let ring_state = member_channel_id
-                        .or(view.selected_channel)
-                        .and_then(|ch_id| {
-                            let ch = state.channels.get(&ch_id)?;
-                            if !matches!(ch.kind, ChannelKind::Dm | ChannelKind::GroupDm) {
-                                return None;
-                            }
-                            let is_ringing = state
-                                .calls
-                                .get(&ch_id)
-                                .is_some_and(|call| call.ringing.contains(&user_id));
-                            Some((ch_id, is_ringing))
-                        });
-                    (false, false, false, Vec::new(), ring_state)
-                } else {
-                    (false, false, false, Vec::new(), None)
-                }
-            };
-            let entrance_muted = view.prefs.is_entrance_sound_muted(user_id);
-            let entrance_volume = view.prefs.entrance_sound_volume(user_id);
-            let conn_id_for_move = member_connection_id.clone();
-            let conn_id_for_disconnect = member_connection_id;
-            let member_streaming = if is_self {
-                view.voice.self_stream
-            } else {
-                member.is_some_and(|m| m.self_stream)
-            };
-            let stream_track = view.voice.published_tracks.iter().find(|t| {
-                matches!(
-                    t.source,
-                    crate::backend::voice::VoiceTrackSource::ScreenShare
-                        | crate::backend::voice::VoiceTrackSource::Camera
-                ) && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
-            }).cloned();
-            let has_camera_track = view.voice.published_tracks.iter().any(|t| {
-                t.source == crate::backend::voice::VoiceTrackSource::Camera
-                    && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
-            });
-            let is_watching = stream_track
-                .as_ref()
-                .is_some_and(|t| {
-                    view.voice.watched_video_track.as_ref() == Some(t)
-                        || view.voice.watched_video_tracks.iter().any(|w| w.track_sid == t.track_sid)
-                });
-            let can_add_stream = !is_self
-                && !is_watching
-                && view.voice.watched_video_track.is_some()
-                && stream_track.is_some();
-            let is_focused = if is_self {
-                view.voice_focus_local_screen
-            } else {
-                is_watching && !view.voice_stream_grid && !view.voice_focus_local_screen
-            };
-            let track_for_watch = stream_track.clone();
-            let track_for_add = stream_track.clone();
-            let track_for_focus = stream_track.clone();
-            content
-                .flx(match menu.kind {
-                    VoiceMenuKind::ParticipantTile(_) => "voice.voice-participant-tile.handle-context-menu.voice-participant-context-menu",
-                    _ => "voice.voice-participant-avatar-list.handle-context-menu.voice-participant-context-menu",
-                })
-                .child(row("voice-participant-profile", "voice.participant-context-menu.view-profile", "View Profile", None)
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        close_context_menu(view, cx);
-                        view.open_profile(user_id, guild_id, anchor, window, cx);
-                    })))
-                .when(!is_self && (member_streaming || stream_track.is_some()), |content| {
-                    content
-                        .child(row(
-                            "voice-stream-watch-toggle",
-                            "voice.stream-context-menu.watch-toggle",
-                            if is_watching { "Stop watching" } else { "Watch stream" },
-                            None,
-                        ).on_click(cx.listener(move |view, _, _, cx| {
-                            close_context_menu(view, cx);
-                            if is_watching {
-                                if let Some(track) = track_for_watch.clone() {
-                                    if view.voice.watched_video_track.as_ref() == Some(&track) {
-                                        view.toggle_watch_video_track(track, cx);
-                                    } else {
-                                        view.backend.remove_watched_video_track(&track.track_sid);
-                                        view.extra_video_frames.remove(&track.track_sid);
-                                        view.set_voice(view.backend.voice_snapshot());
-                                        cx.notify();
-                                    }
-                                }
-                            } else if let Some(ch_id) = member_channel_id {
-                                view.watch_and_focus_member_stream(ch_id, user_id, cx);
-                            } else if let Some(track) = track_for_watch.clone() {
-                                view.focus_stream_tile(track, cx);
-                            }
-                        })))
-                        .when(can_add_stream, |c| {
-                            c.child(row(
-                                "voice-stream-add-watch",
-                                "voice.stream-context-menu.add-stream",
-                                "Keep watching and add stream",
-                                None,
-                            ).on_click(cx.listener(move |view, _, _, cx| {
-                                close_context_menu(view, cx);
-                                if let Some(track) = track_for_add.clone() {
-                                    view.add_watch_video_track(track, cx);
-                                }
-                            })))
-                        })
-                        .child(row(
-                            "voice-stream-focus-toggle",
-                            "voice.stream-context-menu.focus",
-                            if is_focused { "Unfocus" } else { "Focus this person" },
-                            None,
-                        ).on_click(cx.listener(move |view, _, _, cx| {
-                            close_context_menu(view, cx);
-                            if let Some(track) = track_for_focus.clone() {
-                                view.focus_stream_tile(track, cx);
-                            } else if let Some(ch_id) = member_channel_id {
-                                view.watch_and_focus_member_stream(ch_id, user_id, cx);
-                            }
-                        })))
-                })
-                .when(is_self, |content| {
-                    content
-                        .child(row("voice-participant-mic", "voice.participant-context-menu.mute-microphone", "Mute microphone", Some(view.voice.effective_muted()))
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                close_context_menu(view, cx);
-                                view.toggle_voice_mute(cx);
-                            })))
-                        .child(row("voice-participant-deafen", "voice.participant-context-menu.deafen", "Deafen", Some(view.voice.effective_deafened()))
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                close_context_menu(view, cx);
-                                view.toggle_voice_deaf(cx);
-                            })))
-                        .when(view.voice.self_stream, |c| {
-                            c.child(row(
-                                "voice-self-stream-focus",
-                                "voice.stream-context-menu.focus",
-                                if is_focused { "Unfocus" } else { "Focus this screen" },
-                                None,
-                            ).on_click(cx.listener(|view, _, _, cx| {
-                                close_context_menu(view, cx);
-                                view.toggle_local_screen_focus(cx);
-                            })))
-                            .child(row(
-                                "voice-self-stream-show",
-                                "voice.stream-context-menu.show-my-screen-share",
-                                "Show my screen share",
-                                Some(view.voice_show_my_screen_share),
-                            ).on_click(cx.listener(|view, _, _, cx| {
-                                view.voice_show_my_screen_share = !view.voice_show_my_screen_share;
-                                close_context_menu(view, cx);
-                            })))
-                            .child(row(
-                                "voice-self-stream-pause",
-                                "voice.stream-context-menu.pause-preview-inactive",
-                                "Pause preview when inactive",
-                                Some(view.prefs.data.pause_own_screen_share_preview_on_unfocus),
-                            ).on_click(cx.listener(|view, _, _, cx| {
-                                let next = !view.prefs.data.pause_own_screen_share_preview_on_unfocus;
-                                view.prefs.set_pause_own_screen_share_preview_on_unfocus(next);
-                                close_context_menu(view, cx);
-                            })))
-                            .child(row("voice-self-stream-change", "voice.active-screen-share-menu.change", "Change stream", None)
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    close_context_menu(view, cx);
-                                    view.open_screen_share_picker(cx);
-                                })))
-                            .child(row("voice-self-stream-stop", "voice.active-screen-share-menu.stop", "Stop streaming", None)
-                                .text_color(theme.danger)
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    close_context_menu(view, cx);
-                                    if view.voice.self_stream {
-                                        view.handle_screen_share_button(cx);
-                                    }
-                                })))
-                        })
-                        .when(view.voice.self_video, |c| {
-                            c.child(row(
-                                "voice-self-hide-camera",
-                                "voice.stream-context-menu.hide-camera",
-                                if view.voice_hide_my_camera { "Show camera" } else { "Hide camera" },
-                                Some(view.voice_hide_my_camera),
-                            ).on_click(cx.listener(|view, _, _, cx| {
-                                view.voice_hide_my_camera = !view.voice_hide_my_camera;
-                                close_context_menu(view, cx);
-                            })))
-                        })
-                })
-                .when(!is_self, |content| {
-                    content
-                        // Per-user gain is applied by the native mixer. PlatformAudio has no
-                        // remote-track volume API, so only mute works there.
-                        .child(
-                            div()
-                                .w_full()
-                                .px_2()
-                                .flx("voice.participant-context-menu.user-volume")
-                                .child(div().pt_1().text_sm().child(l10n::tr(if member_streaming {
-                                    "Stream volume"
-                                } else {
-                                    "User volume"
-                                })))
-                                .child(SettingsSlider {
-                                    id: "voice-participant-volume",
-                                    label: l10n::tr(if member_streaming { "Stream volume" } else { "User volume" }),
-                                    value: view.voice.user_volumes.get(&user_id).copied().unwrap_or(100),
-                                    range: 0..=200,
-                                    marks: (&[0, 100, 200][..]).into(),
-                                    mark_suffix: "%",
-                                    highlight_mark: Some(100),
-                                    live: false,
-                                    step: 10,
-                                    theme: theme.clone(),
-                                    view: cx.entity().downgrade(),
-                                    effect: SettingsEffect::VoiceUserVolumeChanged,
-                                }),
-                        )
-                        .child(row("voice-participant-playback", "voice.participant-context-menu.mute-playback", "Mute playback", Some(view.voice.playback_muted_users.contains(&user_id)))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                close_context_menu(view, cx);
-                                view.toggle_user_playback_mute(user_id, cx);
-                            })))
-                        .child(row("voice-participant-mute-entrance", "voice.participant-context-menu.mute-entrance-sound", "Mute entrance sound", Some(entrance_muted))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.prefs.set_entrance_sound_muted(user_id, !entrance_muted);
-                                close_context_menu(view, cx);
-                            })))
-                        .child(
-                            div()
-                                .w_full()
-                                .px_2()
-                                .flx("voice.participant-context-menu.entrance-sound-volume")
-                                .child(div().pt_1().text_sm().child(l10n::tr("Entrance sound volume")))
-                                .child(EntranceSoundVolumeSlider {
-                                    user_id,
-                                    label: l10n::tr("Entrance sound volume"),
-                                    value: entrance_volume,
-                                    theme: theme.clone(),
-                                    view: cx.entity().downgrade(),
-                                }),
-                        )
-                        .when(has_camera_track || stream_track.is_some(), |c| {
-                            c.child(row(
-                                "voice-participant-disable-video",
-                                "voice.stream-context-menu.disable-video-locally",
-                                "Disable video locally",
-                                Some(view.voice_locally_disabled_videos.contains(&user_id)),
-                            ).on_click(cx.listener(move |view, _, _, cx| {
-                                close_context_menu(view, cx);
-                                view.toggle_local_video_disable(user_id, cx);
-                            })))
-                        })
-                        .when(member_streaming || stream_track.is_some(), |c| {
-                            c.child(row("voice-stream-copy-stats", "voice.stream-context-menu.copy-stats", "Copy stats JSON", None)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    close_context_menu(view, cx);
-                                    view.copy_stream_stats_json(user_id, cx);
-                                })))
-                        })
-                })
-                .when_some(dm_ring_state, |content, (dm_ch_id, is_ringing)| {
-                    content.child(
-                        row(
-                            "voice-participant-ring-toggle",
-                            "voice.participant-context-menu.ring-toggle",
-                            if is_ringing { "Stop ringing" } else { "Ring" },
-                            None,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            close_context_menu(view, cx);
-                            if is_ringing {
-                                view.stop_ringing_dm_user(dm_ch_id, user_id, cx);
-                            } else {
-                                view.ring_dm_user(dm_ch_id, user_id, cx);
-                            }
-                        })),
-                    )
-                })
-                .when_some(guild_id, |content, gid| {
-                    content
-                        .when(can_server_mute, |c| {
-                            c.child(
-                                row(
-                                    "voice-participant-server-mute",
-                                    "voice.participant-context-menu.server-mute",
-                                    "Server mute",
-                                    Some(member_mute),
-                                )
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    close_context_menu(view, cx);
-                                    let seq = view.next_moderation_seq();
-                                    let patch = GuildMemberPatch {
-                                        mute: Some(!member_mute),
-                                        ..Default::default()
-                                    };
-                                    view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
-                                })),
-                            )
-                        })
-                        .when(can_server_deafen, |c| {
-                            c.child(
-                                row(
-                                    "voice-participant-server-deafen",
-                                    "voice.participant-context-menu.server-deafen",
-                                    "Server deafen",
-                                    Some(member_deaf),
-                                )
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    close_context_menu(view, cx);
-                                    let seq = view.next_moderation_seq();
-                                    let patch = GuildMemberPatch {
-                                        deaf: Some(!member_deaf),
-                                        ..Default::default()
-                                    };
-                                    view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
-                                })),
-                            )
-                        })
-                        .when(!move_targets.is_empty(), |c| {
-                            let mut move_section = div()
-                                .w_full()
-                                .flex()
-                                .flex_col()
-                                .pt_1()
-                                .flx("voice.participant-context-menu.move-to")
-                                .child(
-                                    div()
-                                        .px_2()
-                                        .py(px(2.))
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme.muted_foreground)
-                                        .child(l10n::tr("Move to")),
-                                );
-                            for (idx, (_, target_ch_id, target_name)) in move_targets.iter().enumerate() {
-                                let target_ch_id = *target_ch_id;
-                                let conn_id = conn_id_for_move.clone();
-                                move_section = move_section.child(
-                                    div()
-                                        .id(("voice-participant-move-target", idx))
-                                        .role(Role::Button)
-                                        .aria_label(target_name.clone())
-                                        .min_h(px(28.))
-                                        .px_2()
-                                        .py_1()
-                                        .rounded(px(4.))
-                                        .flex()
-                                        .items_center()
-                                        .cursor_pointer()
-                                        .hover(|style| style.bg(theme.control_hover_bg))
-                                        .child(div().min_w_0().truncate().child(target_name.clone()))
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            close_context_menu(view, cx);
-                                            if is_self {
-                                                view.join_voice_channel(target_ch_id, cx);
-                                            } else {
-                                                let seq = view.next_moderation_seq();
-                                                let patch = GuildMemberPatch {
-                                                    channel_id: Some(Some(target_ch_id)),
-                                                    connection_id: conn_id.clone(),
-                                                    ..Default::default()
-                                                };
-                                                view.backend.update_guild_member_moderation(
-                                                    seq, gid, user_id, false, patch, None,
-                                                );
-                                            }
-                                        })),
-                                );
-                            }
-                            c.child(move_section)
-                        })
-                        .when(!is_self && can_move, |c| {
-                            let conn_id = conn_id_for_disconnect.clone();
-                            c.child(
-                                row(
-                                    "voice-participant-disconnect",
-                                    "voice.participant-context-menu.disconnect",
-                                    "Disconnect",
-                                    None,
-                                )
-                                .text_color(theme.danger)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    close_context_menu(view, cx);
-                                    let seq = view.next_moderation_seq();
-                                    let patch = GuildMemberPatch {
-                                        channel_id: Some(None),
-                                        connection_id: conn_id.clone(),
-                                        ..Default::default()
-                                    };
-                                    view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
-                                })),
-                            )
-                        })
-                })
-                .child(row(
-                    "voice-show-non-video",
-                    "voice.stream-context-menu.show-non-video",
-                    "Show non-video participants",
-                    Some(view.voice_show_non_video_participants),
-                ).on_click(cx.listener(|view, _, _, cx| {
-                    view.voice_show_non_video_participants = !view.voice_show_non_video_participants;
-                    close_context_menu(view, cx);
-                })))
+            let is_tile = matches!(menu.kind, VoiceMenuKind::ParticipantTile(_));
+            return Some(overlay::popover(
+                render_participant_context_menu(view, is_tile, user_id, anchor, content, theme, cx),
+                anchor,
+                theme,
+                dismiss,
+            ));
         }
         VoiceMenuKind::DisableScreenSharePopouts => content
             .flx("voice.pi-p-overlay.context-menu.menu-group")
@@ -897,6 +493,540 @@ pub(crate) fn render_context_menu(
         }
     };
     Some(overlay::popover(content, anchor, theme, dismiss))
+}
+
+#[inline(never)]
+fn render_participant_context_menu(
+    view: &ClientView,
+    is_tile: bool,
+    user_id: Snowflake,
+    anchor: Point<Pixels>,
+    content: Stateful<Div>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let row = |id: &'static str, tag, label, checked: Option<bool>| {
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(l10n::tr(label))
+            .min_h(px(30.))
+            .px_2()
+            .py_1()
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.control_hover_bg))
+            .flx(tag)
+            .child(div().min_w_0().child(l10n::tr(label)))
+            .when_some(checked, |d, checked| {
+                d.child(if checked { "☑" } else { "☐" })
+            })
+    };
+    let is_self = view.user.as_ref().is_some_and(|user| user.id == user_id);
+    let guild_id = view.voice.guild_id;
+    let member = view
+        .voice
+        .channel_members
+        .values()
+        .find(|m| m.user_id == user_id);
+    let member_present = member.is_some();
+    let member_mute = member.is_some_and(|m| m.mute);
+    let member_deaf = member.is_some_and(|m| m.deaf);
+    let member_connection_id = member.and_then(|m| m.connection_id.clone());
+    let member_channel_id = member.map(|m| m.channel_id).or(view.voice.channel_id);
+    let (can_server_mute, can_server_deafen, can_move, move_targets, dm_ring_state) = {
+        let state = view.backend.state();
+        if let Some(gid) = guild_id
+            && member_present
+        {
+            let can_mute = state.can_mute_member(gid, user_id);
+            let can_deaf = state.can_deafen_member(gid, user_id);
+            let can_mv = state.can_move_member(gid, user_id);
+            let targets = if is_self || can_mv {
+                let mut list: Vec<(i32, Snowflake, String)> = state
+                    .channels
+                    .values()
+                    .filter(|ch| {
+                        ch.guild_id == Some(gid)
+                            && ch.kind == ChannelKind::GuildVoice
+                            && Some(ch.id) != member_channel_id
+                    })
+                    .map(|ch| {
+                        (
+                            ch.position,
+                            ch.id,
+                            ch.name.clone().unwrap_or_else(|| ch.id.to_string()),
+                        )
+                    })
+                    .collect();
+                list.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+                list
+            } else {
+                Vec::new()
+            };
+            (can_mute, can_deaf, can_mv, targets, None)
+        } else if guild_id.is_none() && !is_self && !member_present {
+            let ring_state = member_channel_id
+                .or(view.selected_channel)
+                .and_then(|ch_id| {
+                    let ch = state.channels.get(&ch_id)?;
+                    if !matches!(ch.kind, ChannelKind::Dm | ChannelKind::GroupDm) {
+                        return None;
+                    }
+                    let is_ringing = state
+                        .calls
+                        .get(&ch_id)
+                        .is_some_and(|call| call.ringing.contains(&user_id));
+                    Some((ch_id, is_ringing))
+                });
+            (false, false, false, Vec::new(), ring_state)
+        } else {
+            (false, false, false, Vec::new(), None)
+        }
+    };
+    let entrance_muted = view.prefs.is_entrance_sound_muted(user_id);
+    let entrance_volume = view.prefs.entrance_sound_volume(user_id);
+    let conn_id_for_move = member_connection_id.clone();
+    let conn_id_for_disconnect = member_connection_id;
+    let member_streaming = if is_self {
+        view.voice.self_stream
+    } else {
+        member.is_some_and(|m| m.self_stream)
+    };
+    let stream_track = view.voice.published_tracks.iter().find(|t| {
+        matches!(
+            t.source,
+            crate::backend::voice::VoiceTrackSource::ScreenShare
+                | crate::backend::voice::VoiceTrackSource::Camera
+        ) && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+    }).cloned();
+    let has_camera_track = view.voice.published_tracks.iter().any(|t| {
+        t.source == crate::backend::voice::VoiceTrackSource::Camera
+            && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+    });
+    let has_screen_share_track = view.voice.published_tracks.iter().any(|t| {
+        t.source == crate::backend::voice::VoiceTrackSource::ScreenShare
+            && crate::backend::voice::parse_participant_user_id(&t.participant_identity) == Some(user_id)
+    });
+    let can_popout = view.voice.channel_id.is_some()
+        && view.voice.state != crate::backend::voice::VoiceConnectionState::Disconnected
+        && member_channel_id.is_some();
+    let camera_live = (is_self && view.voice.self_video) || has_camera_track;
+    let tile_popout_source = if camera_live {
+        crate::ui::call_popout::TilePopoutSource::Camera
+    } else {
+        crate::ui::call_popout::TilePopoutSource::User
+    };
+    let tile_popout_label = if camera_live { "Pop out video" } else { "Pop out user" };
+    let is_watching = stream_track
+        .as_ref()
+        .is_some_and(|t| {
+            view.voice.watched_video_track.as_ref() == Some(t)
+                || view.voice.watched_video_tracks.iter().any(|w| w.track_sid == t.track_sid)
+        });
+    let can_add_stream = !is_self
+        && !is_watching
+        && view.voice.watched_video_track.is_some()
+        && stream_track.is_some();
+    let is_focused = if is_self {
+        view.voice_focus_local_screen
+    } else {
+        is_watching && !view.voice_stream_grid && !view.voice_focus_local_screen
+    };
+    let track_for_watch = stream_track.clone();
+    let track_for_add = stream_track.clone();
+    let track_for_focus = stream_track.clone();
+    content
+        .flx(if is_tile {
+            "voice.voice-participant-tile.handle-context-menu.voice-participant-context-menu"
+        } else {
+            "voice.voice-participant-avatar-list.handle-context-menu.voice-participant-context-menu"
+        })
+        .child(row("voice-participant-profile", "voice.participant-context-menu.view-profile", "View Profile", None)
+            .on_click(cx.listener(move |view, _, window, cx| {
+                close_context_menu(view, cx);
+                view.open_profile(user_id, guild_id, anchor, window, cx);
+            })))
+        .when(!is_self && (member_streaming || stream_track.is_some()), |content| {
+            content
+                .child(row(
+                    "voice-stream-watch-toggle",
+                    "voice.stream-context-menu.watch-toggle",
+                    if is_watching { "Stop watching" } else { "Watch stream" },
+                    None,
+                ).on_click(cx.listener(move |view, _, _, cx| {
+                    close_context_menu(view, cx);
+                    if is_watching {
+                        if let Some(track) = track_for_watch.clone() {
+                            if view.voice.watched_video_track.as_ref() == Some(&track) {
+                                view.toggle_watch_video_track(track, cx);
+                            } else {
+                                view.backend.remove_watched_video_track(&track.track_sid);
+                                view.extra_video_frames.remove(&track.track_sid);
+                                view.set_voice(view.backend.voice_snapshot());
+                                cx.notify();
+                            }
+                        }
+                    } else if let Some(ch_id) = member_channel_id {
+                        view.watch_and_focus_member_stream(ch_id, user_id, cx);
+                    } else if let Some(track) = track_for_watch.clone() {
+                        view.focus_stream_tile(track, cx);
+                    }
+                })))
+                .when(can_add_stream, |c| {
+                    c.child(row(
+                        "voice-stream-add-watch",
+                        "voice.stream-context-menu.add-stream",
+                        "Keep watching and add stream",
+                        None,
+                    ).on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        if let Some(track) = track_for_add.clone() {
+                            view.add_watch_video_track(track, cx);
+                        }
+                    })))
+                })
+                .child(row(
+                    "voice-stream-focus-toggle",
+                    "voice.stream-context-menu.focus",
+                    if is_focused { "Unfocus" } else { "Focus this person" },
+                    None,
+                ).on_click(cx.listener(move |view, _, _, cx| {
+                    close_context_menu(view, cx);
+                    if let Some(track) = track_for_focus.clone() {
+                        view.focus_stream_tile(track, cx);
+                    } else if let Some(ch_id) = member_channel_id {
+                        view.watch_and_focus_member_stream(ch_id, user_id, cx);
+                    }
+                })))
+                .when(can_popout && (member_streaming || has_screen_share_track), |c| {
+                    c.child(popout_menu_row(
+                        "voice-stream-pop-out",
+                        "voice.stream-context-menu.pop-out-stream",
+                        "Pop out stream",
+                        user_id,
+                        crate::ui::call_popout::TilePopoutSource::ScreenShare,
+                        theme,
+                        cx,
+                    ))
+                })
+        })
+        .when(is_self, |content| {
+            content
+                .child(row("voice-participant-mic", "voice.participant-context-menu.mute-microphone", "Mute microphone", Some(view.voice.effective_muted()))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.toggle_voice_mute(cx);
+                    })))
+                .child(row("voice-participant-deafen", "voice.participant-context-menu.deafen", "Deafen", Some(view.voice.effective_deafened()))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.toggle_voice_deaf(cx);
+                    })))
+                .when(view.voice.self_stream, |c| {
+                    c.child(row(
+                        "voice-self-stream-focus",
+                        "voice.stream-context-menu.focus",
+                        if is_focused { "Unfocus" } else { "Focus this screen" },
+                        None,
+                    ).on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.toggle_local_screen_focus(cx);
+                    })))
+                    .child(row(
+                        "voice-self-stream-show",
+                        "voice.stream-context-menu.show-my-screen-share",
+                        "Show my screen share",
+                        Some(view.voice_show_my_screen_share),
+                    ).on_click(cx.listener(|view, _, _, cx| {
+                        view.voice_show_my_screen_share = !view.voice_show_my_screen_share;
+                        close_context_menu(view, cx);
+                    })))
+                    .child(row(
+                        "voice-self-stream-pause",
+                        "voice.stream-context-menu.pause-preview-inactive",
+                        "Pause preview when inactive",
+                        Some(view.prefs.data.pause_own_screen_share_preview_on_unfocus),
+                    ).on_click(cx.listener(|view, _, _, cx| {
+                        let next = !view.prefs.data.pause_own_screen_share_preview_on_unfocus;
+                        view.prefs.set_pause_own_screen_share_preview_on_unfocus(next);
+                        close_context_menu(view, cx);
+                    })))
+                    .child(row("voice-self-stream-change", "voice.active-screen-share-menu.change", "Change stream", None)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.open_screen_share_picker(cx);
+                        })))
+                    .child(row("voice-self-stream-stop", "voice.active-screen-share-menu.stop", "Stop streaming", None)
+                        .text_color(theme.danger)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            if view.voice.self_stream {
+                                view.handle_screen_share_button(cx);
+                            }
+                        })))
+                })
+                .when(can_popout, |c| {
+                    c.child(popout_menu_row(
+                        "voice-self-pop-out",
+                        "voice.participant-context-menu.pop-out",
+                        tile_popout_label,
+                        user_id,
+                        tile_popout_source,
+                        theme,
+                        cx,
+                    ))
+                })
+                .when(view.voice.self_video, |c| {
+                    c.child(row(
+                        "voice-self-hide-camera",
+                        "voice.stream-context-menu.hide-camera",
+                        if view.voice_hide_my_camera { "Show camera" } else { "Hide camera" },
+                        Some(view.voice_hide_my_camera),
+                    ).on_click(cx.listener(|view, _, _, cx| {
+                        view.voice_hide_my_camera = !view.voice_hide_my_camera;
+                        close_context_menu(view, cx);
+                    })))
+                })
+        })
+        .when(!is_self, |content| {
+            content
+                .child(
+                    div()
+                        .w_full()
+                        .px_2()
+                        .flx("voice.participant-context-menu.user-volume")
+                        .child(div().pt_1().text_sm().child(l10n::tr(if member_streaming {
+                            "Stream volume"
+                        } else {
+                            "User volume"
+                        })))
+                        .child(SettingsSlider {
+                            id: "voice-participant-volume",
+                            label: l10n::tr(if member_streaming { "Stream volume" } else { "User volume" }),
+                            value: view.voice.user_volumes.get(&user_id).copied().unwrap_or(100),
+                            range: 0..=200,
+                            marks: (&[0, 100, 200][..]).into(),
+                            mark_suffix: "%",
+                            highlight_mark: Some(100),
+                            live: false,
+                            step: 10,
+                            theme: theme.clone(),
+                            view: cx.entity().downgrade(),
+                            effect: SettingsEffect::VoiceUserVolumeChanged,
+                        }),
+                )
+                .child(row("voice-participant-playback", "voice.participant-context-menu.mute-playback", "Mute playback", Some(view.voice.playback_muted_users.contains(&user_id)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.toggle_user_playback_mute(user_id, cx);
+                    })))
+                .child(row("voice-participant-mute-entrance", "voice.participant-context-menu.mute-entrance-sound", "Mute entrance sound", Some(entrance_muted))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.prefs.set_entrance_sound_muted(user_id, !entrance_muted);
+                        close_context_menu(view, cx);
+                    })))
+                .child(
+                    div()
+                        .w_full()
+                        .px_2()
+                        .flx("voice.participant-context-menu.entrance-sound-volume")
+                        .child(div().pt_1().text_sm().child(l10n::tr("Entrance sound volume")))
+                        .child(EntranceSoundVolumeSlider {
+                            user_id,
+                            label: l10n::tr("Entrance sound volume"),
+                            value: entrance_volume,
+                            theme: theme.clone(),
+                            view: cx.entity().downgrade(),
+                        }),
+                )
+                .when(can_popout, |c| {
+                    c.child(popout_menu_row(
+                        "voice-participant-pop-out",
+                        "voice.participant-context-menu.pop-out",
+                        tile_popout_label,
+                        user_id,
+                        tile_popout_source,
+                        theme,
+                        cx,
+                    ))
+                })
+                .when(has_camera_track || stream_track.is_some(), |c| {
+                    c.child(row(
+                        "voice-participant-disable-video",
+                        "voice.stream-context-menu.disable-video-locally",
+                        "Disable video locally",
+                        Some(view.voice_locally_disabled_videos.contains(&user_id)),
+                    ).on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.toggle_local_video_disable(user_id, cx);
+                    })))
+                })
+                .when(member_streaming || stream_track.is_some(), |c| {
+                    c.child(row("voice-stream-copy-stats", "voice.stream-context-menu.copy-stats", "Copy stats JSON", None)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            let stats = serde_json::json!({
+                                "user_id": user_id.0.to_string(),
+                                "streaming": member_streaming,
+                                "watching": is_watching,
+                                "focused": is_focused,
+                                "fps": view.watched_video_fps,
+                                "track_sid": stream_track.as_ref().map(|t| t.track_sid.as_str()),
+                            });
+                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(stats.to_string()));
+                            close_context_menu(view, cx);
+                        })))
+                })
+        })
+        .when_some(dm_ring_state, |content, (dm_ch_id, is_ringing)| {
+            let ring_label = if is_ringing { "Stop ringing" } else { "Ring" };
+            content.child(
+                row(
+                    "voice-participant-dm-ring",
+                    "voice.participant-context-menu.ring",
+                    ring_label,
+                    None,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    close_context_menu(view, cx);
+                    if is_ringing {
+                        view.stop_ringing_dm_user(dm_ch_id, user_id, cx);
+                    } else {
+                        view.ring_dm_user(dm_ch_id, user_id, cx);
+                    }
+                })),
+            )
+        })
+        .when_some(guild_id, |content, gid| {
+            content
+                .when(can_server_mute, |c| {
+                    c.child(
+                        row(
+                            "voice-participant-server-mute",
+                            "voice.participant-context-menu.server-mute",
+                            "Server mute",
+                            Some(member_mute),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            let seq = view.next_moderation_seq();
+                            let patch = GuildMemberPatch {
+                                mute: Some(!member_mute),
+                                ..Default::default()
+                            };
+                            view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
+                        })),
+                    )
+                })
+                .when(can_server_deafen, |c| {
+                    c.child(
+                        row(
+                            "voice-participant-server-deafen",
+                            "voice.participant-context-menu.server-deafen",
+                            "Server deafen",
+                            Some(member_deaf),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            let seq = view.next_moderation_seq();
+                            let patch = GuildMemberPatch {
+                                deaf: Some(!member_deaf),
+                                ..Default::default()
+                            };
+                            view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
+                        })),
+                    )
+                })
+                .when(!move_targets.is_empty(), |c| {
+                    let mut move_section = div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .pt_1()
+                        .flx("voice.participant-context-menu.move-to")
+                        .child(
+                            div()
+                                .px_2()
+                                .py(px(2.))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Move to")),
+                        );
+                    for (idx, (_, target_ch_id, target_name)) in move_targets.iter().enumerate() {
+                        let target_ch_id = *target_ch_id;
+                        let conn_id = conn_id_for_move.clone();
+                        move_section = move_section.child(
+                            div()
+                                .id(("voice-participant-move-target", idx))
+                                .role(Role::Button)
+                                .aria_label(target_name.clone())
+                                .min_h(px(28.))
+                                .px_2()
+                                .py_1()
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .cursor_pointer()
+                                .hover(|style| style.bg(theme.control_hover_bg))
+                                .child(div().min_w_0().truncate().child(target_name.clone()))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    close_context_menu(view, cx);
+                                    if is_self {
+                                        view.join_voice_channel(target_ch_id, cx);
+                                    } else {
+                                        let seq = view.next_moderation_seq();
+                                        let patch = GuildMemberPatch {
+                                            channel_id: Some(Some(target_ch_id)),
+                                            connection_id: conn_id.clone(),
+                                            ..Default::default()
+                                        };
+                                        view.backend.update_guild_member_moderation(
+                                            seq, gid, user_id, false, patch, None,
+                                        );
+                                    }
+                                })),
+                        );
+                    }
+                    c.child(move_section)
+                })
+                .when(!is_self && can_move, |c| {
+                    let conn_id = conn_id_for_disconnect.clone();
+                    c.child(
+                        row(
+                            "voice-participant-disconnect",
+                            "voice.participant-context-menu.disconnect",
+                            "Disconnect",
+                            None,
+                        )
+                        .text_color(theme.danger)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            let seq = view.next_moderation_seq();
+                            let patch = GuildMemberPatch {
+                                channel_id: Some(None),
+                                connection_id: conn_id.clone(),
+                                ..Default::default()
+                            };
+                            view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
+                        })),
+                    )
+                })
+        })
+        .child(row(
+            "voice-show-non-video",
+            "voice.stream-context-menu.show-non-video",
+            "Show non-video participants",
+            Some(view.voice_show_non_video_participants),
+        ).on_click(cx.listener(|view, _, _, cx| {
+            view.voice_show_non_video_participants = !view.voice_show_non_video_participants;
+            close_context_menu(view, cx);
+        })))
+        .into_any_element()
 }
 
 /// Renders the 3-bar signal strength indicator (`SignalStrengthIcon.tsx`).

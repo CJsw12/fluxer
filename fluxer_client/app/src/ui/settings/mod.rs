@@ -740,6 +740,7 @@ impl ClientView {
         cx: &mut Context<Self>,
     ) {
         self.prefs.set_custom_keybind_action(id, action);
+        self.sync_ptt_gate();
         if let Overlay::Settings(modal) = &mut self.overlay {
             modal.keybinds_open_action_menu = None;
         }
@@ -754,6 +755,7 @@ impl ClientView {
     ) {
         let normalized = shortcuts::normalize_combo(&combo);
         self.prefs.set_custom_keybind_combo(id, normalized);
+        self.sync_ptt_gate();
         cx.notify();
     }
 
@@ -764,11 +766,13 @@ impl ClientView {
         cx: &mut Context<Self>,
     ) {
         self.prefs.set_custom_keybind_enabled(id, enabled);
+        self.sync_ptt_gate();
         cx.notify();
     }
 
     pub(crate) fn settings_remove_custom_keybind(&mut self, id: &str, cx: &mut Context<Self>) {
         self.prefs.remove_custom_keybind(id);
+        self.sync_ptt_gate();
         if let Overlay::Settings(modal) = &mut self.overlay {
             if modal.keybinds_recording_id.as_deref() == Some(id) {
                 modal.keybinds_recording_id = None;
@@ -782,6 +786,7 @@ impl ClientView {
 
     pub(crate) fn settings_remove_custom_keybinds_for_action(&mut self, action: &str, cx: &mut Context<Self>) {
         self.prefs.remove_custom_keybinds_for_action(action);
+        self.sync_ptt_gate();
         if let Overlay::Settings(modal) = &mut self.overlay {
             modal.keybinds_open_default_menu = None;
         }

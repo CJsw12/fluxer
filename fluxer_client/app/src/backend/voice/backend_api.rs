@@ -211,7 +211,7 @@ impl Backend {
         let _ = self.events.send(UiEvent::VoiceChanged);
     }
 
-    /// Sets the push-to-talk gate (`None` = voice activity mode, `Some(true)` = key held).
+    /// Sets the keyboard microphone gate (`None` = no override, `Some(false)` = close).
     pub fn set_voice_ptt_gate(&self, gate: Option<bool>) {
         let mut mgr = lock(&self.voice);
         if mgr.ptt_gate == gate {
@@ -219,6 +219,10 @@ impl Backend {
         }
         mgr.ptt_gate = gate;
         mgr.apply_audio_mute_flags();
+    }
+
+    pub(crate) fn voice_microphone_gated_off(&self) -> bool {
+        lock(&self.voice).microphone_gated_off()
     }
 
     #[cfg(test)]

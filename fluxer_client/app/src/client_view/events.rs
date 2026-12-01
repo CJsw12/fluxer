@@ -302,6 +302,15 @@ impl ClientView {
                     if matches!(&self.overlay, Overlay::MemberModeration(m) if m.seq == seq) {
                         match error {
                             None => {
+                                if let Overlay::MemberModeration(modal) = &self.overlay
+                                    && modal.kind == ui::moderation_modal::ModerationKind::RemoveTimeout
+                                {
+                                    let toast = l10n::tr_args(
+                                        "Removed timeout from {targetUserTag}",
+                                        &[("targetUserTag", modal.display_name.as_ref())],
+                                    );
+                                    self.show_toast(toast, cx);
+                                }
                                 self.profile_cache.remove(&(user_id, Some(guild_id)));
                                 // Opened from the member menu over the Members modal: return to it.
                                 match self.overlay_parent.take() {
@@ -862,7 +871,7 @@ impl ClientView {
                         || !match &m.kind {
                             ui::moderation_modal::ModerationKind::Kick => state.can_kick_member(m.guild_id, m.user_id),
                             ui::moderation_modal::ModerationKind::Ban => state.can_ban_member(m.guild_id, m.user_id),
-                            ui::moderation_modal::ModerationKind::Timeout { .. } => {
+                            ui::moderation_modal::ModerationKind::Timeout | ui::moderation_modal::ModerationKind::RemoveTimeout => {
                                 state.can_timeout_member(m.guild_id, m.user_id)
                             }
                             ui::moderation_modal::ModerationKind::Nickname { .. } => {

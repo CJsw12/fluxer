@@ -19,6 +19,7 @@ use gpui_kit::{
 
 use crate::client_view::ClientView;
 use crate::css_generated::modal as modal_css;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::overlay::Overlay;
 use crate::ui::{l10n, overlay};
@@ -55,7 +56,8 @@ pub const TIMEOUT_DURATION_OPTIONS: &[(u32, &str)] = &[
 pub enum ModerationKind {
     Kick,
     Ban,
-    Timeout { currently_timed_out: bool },
+    Timeout,
+    RemoveTimeout,
     Nickname { is_self: bool, original_nick: String },
 }
 
@@ -133,13 +135,19 @@ impl ClientView {
             match kind {
                 ModerationKind::Kick => (state.can_kick_member(guild_id, user_id), name, ModerationKind::Kick),
                 ModerationKind::Ban => (state.can_ban_member(guild_id, user_id), name, ModerationKind::Ban),
-                ModerationKind::Timeout { .. } => {
-                    let timed_out = member.is_some_and(|m| m.is_timed_out(now));
-                    (
-                        state.can_timeout_member(guild_id, user_id),
-                        name,
-                        ModerationKind::Timeout { currently_timed_out: timed_out },
-                    )
+                ModerationKind::Timeout => (state.can_timeout_member(guild_id, user_id), name, kind),
+                ModerationKind::RemoveTimeout => {
+                    let tag = member
+                        .map(|m| &m.user)
+                        .or_else(|| state.users.get(&user_id))
+                        .map(|user| match user.discriminator.as_deref() {
+                            Some(discriminator) if !discriminator.is_empty() && discriminator != "0" => {
+                                format!("{}#{discriminator}", user.username)
+                            }
+                            _ => user.username.clone(),
+                        })
+                        .unwrap_or(name);
+                    (state.can_timeout_member(guild_id, user_id), tag, kind)
                 }
                 ModerationKind::Nickname { .. } => {
                     let is_self = state.current_user_id() == Some(user_id);
@@ -200,6 +208,8 @@ impl ClientView {
             },
         );
         let focus_input = primary_input.read(cx).focus_handle(cx);
+        let focus = cx.focus_handle();
+        let initial_focus = if resolved_kind == ModerationKind::RemoveTimeout { focus.clone() } else { focus_input };
         self.overlay = Overlay::MemberModeration(MemberModerationModal {
             seq,
             guild_id,
@@ -212,10 +222,10 @@ impl ClientView {
             primary_input,
             submitting: false,
             error: None,
-            focus: cx.focus_handle(),
+            focus,
             _subscription: subscription,
         });
-        window.focus(&focus_input, cx);
+        window.focus(&initial_focus, cx);
         cx.notify();
     }
 
@@ -241,7 +251,7 @@ impl ClientView {
 
     pub(crate) fn set_timeout_seconds(&mut self, secs: u32, cx: &mut Context<Self>) {
         let Overlay::MemberModeration(modal) = &mut self.overlay else { return };
-        if modal.submitting || !matches!(modal.kind, ModerationKind::Timeout { .. }) {
+        if modal.submitting || modal.kind != ModerationKind::Timeout {
             return;
         }
         modal.timeout_seconds = secs.clamp(60, MAX_TIMEOUT_DURATION_SECONDS);
@@ -263,7 +273,9 @@ impl ClientView {
                 match &modal.kind {
                     ModerationKind::Kick => state.can_kick_member(modal.guild_id, modal.user_id),
                     ModerationKind::Ban => state.can_ban_member(modal.guild_id, modal.user_id),
-                    ModerationKind::Timeout { .. } => state.can_timeout_member(modal.guild_id, modal.user_id),
+                    ModerationKind::Timeout | ModerationKind::RemoveTimeout => {
+                        state.can_timeout_member(modal.guild_id, modal.user_id)
+                    }
                     ModerationKind::Nickname { .. } => state.can_edit_member_nickname(modal.guild_id, modal.user_id, now),
                 }
             };
@@ -315,7 +327,12 @@ impl ClientView {
                 }
                 PendingAction::Ban(req)
             }
-            ModerationKind::Timeout { .. } => {
+            ModerationKind::RemoveTimeout => PendingAction::Patch {
+                is_self: false,
+                patch: GuildMemberPatch { communication_disabled_until: Some(None), ..Default::default() },
+                reason: None,
+            },
+            ModerationKind::Timeout => {
                 if let Err(err) = validate_audit_log_reason(&trimmed) {
                     if let Overlay::MemberModeration(modal) = &mut self.overlay {
                         modal.error = Some(friendly_moderation_error(err));
@@ -375,45 +392,6 @@ impl ClientView {
                 self.backend.update_guild_member_moderation(seq, guild_id, user_id, is_self, patch, reason);
             }
         }
-        cx.notify();
-    }
-
-    pub(crate) fn submit_clear_timeout(&mut self, cx: &mut Context<Self>) {
-        let (guild_id, user_id, trimmed) = {
-            let Overlay::MemberModeration(modal) = &mut self.overlay else { return };
-            if modal.submitting || !matches!(modal.kind, ModerationKind::Timeout { currently_timed_out: true }) {
-                return;
-            }
-            if !self.backend.state().can_timeout_member(modal.guild_id, modal.user_id) {
-                modal.error = Some("Missing permission for this action.".to_owned());
-                cx.notify();
-                return;
-            }
-            let raw = modal.primary_input.read(cx).value().to_string();
-            (modal.guild_id, modal.user_id, raw.trim().to_owned())
-        };
-        if let Err(err) = validate_audit_log_reason(&trimmed) {
-            if let Overlay::MemberModeration(modal) = &mut self.overlay {
-                modal.error = Some(friendly_moderation_error(err));
-                cx.notify();
-            }
-            return;
-        }
-        let reason = (!trimmed.is_empty()).then_some(trimmed);
-        let patch = GuildMemberPatch {
-            communication_disabled_until: Some(None),
-            timeout_reason: reason.clone(),
-            ..Default::default()
-        };
-        let seq = self.next_moderation_seq();
-        if let Overlay::MemberModeration(modal) = &mut self.overlay {
-            modal.seq = seq;
-            modal.submitting = true;
-            modal.error = None;
-        } else {
-            return;
-        }
-        self.backend.update_guild_member_moderation(seq, guild_id, user_id, false, patch, reason);
         cx.notify();
     }
 
@@ -542,10 +520,14 @@ impl ClientView {
 }
 
 pub fn render_action(modal: &MemberModerationModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let remove_timeout = modal.kind == ModerationKind::RemoveTimeout;
+    let remove_failed = remove_timeout && modal.error.is_some();
     let title = match &modal.kind {
         ModerationKind::Kick => format!("{} — {}", l10n::tr("Kick member"), modal.display_name),
         ModerationKind::Ban => format!("{} — {}", l10n::tr("Ban member"), modal.display_name),
-        ModerationKind::Timeout { .. } => format!("{} — {}", l10n::tr("Timeout"), modal.display_name),
+        ModerationKind::Timeout => format!("{} — {}", l10n::tr("Timeout"), modal.display_name),
+        ModerationKind::RemoveTimeout if remove_failed => l10n::tr("Something went wrong"),
+        ModerationKind::RemoveTimeout => l10n::tr("Remove timeout"),
         ModerationKind::Nickname { .. } => format!("{} — {}", l10n::tr("Change nickname"), modal.display_name),
     };
 
@@ -587,7 +569,7 @@ pub fn render_action(modal: &MemberModerationModal, theme: &Theme, cx: &mut Cont
     });
 
     let timeout_options = match modal.kind {
-        ModerationKind::Timeout { currently_timed_out } => {
+        ModerationKind::Timeout => {
             let mut row = div().flex().flex_row().flex_wrap().gap_1();
             for &(secs, label) in TIMEOUT_DURATION_OPTIONS {
                 let sel = format!("mod-timeout-{secs}");
@@ -607,19 +589,7 @@ pub fn render_action(modal: &MemberModerationModal, theme: &Theme, cx: &mut Cont
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().flex().flex_col().gap_1().child(section_label(l10n::tr("Duration"), theme)).child(row))
-                    .when(currently_timed_out, |d| {
-                        d.child(
-                            div().debug_selector(|| "mod-timeout-clear".to_owned()).child(
-                                Button::new("mod-timeout-clear")
-                                    .ghost()
-                                    .small()
-                                    .disabled(modal.submitting)
-                                    .label(l10n::tr("Remove timeout"))
-                                    .on_click(cx.listener(|this, _, _, cx| this.submit_clear_timeout(cx))),
-                            ),
-                        )
-                    }),
+                    .child(div().flex().flex_col().gap_1().child(section_label(l10n::tr("Duration"), theme)).child(row)),
             )
         }
         _ => None,
@@ -638,7 +608,8 @@ pub fn render_action(modal: &MemberModerationModal, theme: &Theme, cx: &mut Cont
     let (submit_label, is_danger) = match &modal.kind {
         ModerationKind::Kick => (l10n::tr("Kick"), true),
         ModerationKind::Ban => (l10n::tr("Ban"), true),
-        ModerationKind::Timeout { .. } => (l10n::tr("Timeout"), false),
+        ModerationKind::Timeout => (l10n::tr("Timeout"), false),
+        ModerationKind::RemoveTimeout => (l10n::tr("Remove timeout"), true),
         ModerationKind::Nickname { .. } => (l10n::tr("Save"), false),
     };
 
@@ -649,9 +620,29 @@ pub fn render_action(modal: &MemberModerationModal, theme: &Theme, cx: &mut Cont
         .on_click(cx.listener(|this, _, _, cx| this.submit_member_moderation(cx)));
     submit_btn = if is_danger { submit_btn.danger() } else { submit_btn.primary() };
 
+    let remove_description = remove_timeout.then(|| {
+        let (description, bold) = if remove_failed {
+            (l10n::tr("Failed to remove timeout. Try again."), None)
+        } else {
+            let text = l10n::tr_args(
+                "Removing the timeout will allow <0>{targetUserTag}</0> to send messages, react, and join voice channels again.",
+                &[("targetUserTag", modal.display_name.as_ref())],
+            );
+            let bold = text.find("<0>").map(|start| {
+                let style = gpui_kit::HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
+                (start..start + modal.display_name.len(), style)
+            });
+            (text.replace("<0>", "").replace("</0>", ""), bold)
+        };
+        div()
+            .flx("moderation.remove-timeout-modal.description")
+            .child(gpui_kit::StyledText::new(description).with_highlights(bold))
+    });
     let content = div()
         .id("moderation-modal")
         .debug_selector(|| "moderation-modal".to_owned())
+        .when(remove_timeout && !remove_failed, |d| d.flx("moderation.remove-timeout-modal.modal-root"))
+        .when(remove_failed, |d| d.flx("moderation.remove-timeout-modal.remove-error-modal"))
         .key_context(ACTION_CONTEXT)
         .track_focus(&modal.focus)
         .p(px(modal_css::LAYOUT_PADDING))
@@ -662,18 +653,21 @@ pub fn render_action(modal: &MemberModerationModal, theme: &Theme, cx: &mut Cont
             cx.stop_propagation();
             this.close_overlay(window, cx);
         }))
-        .child(div().text_lg().font_weight(FontWeight::BOLD).child(title))
+        .child(div().text_lg().font_weight(FontWeight::BOLD)
+            .when(remove_timeout && !remove_failed, |d| d.flx("moderation.remove-timeout-modal.modal-header"))
+            .child(title))
         .children(ban_options)
         .children(timeout_options)
-        .child(
+        .children(remove_description)
+        .when(!remove_timeout, |d| d.child(
             div()
                 .flex()
                 .flex_col()
                 .gap_1()
                 .child(section_label(input_label, theme))
                 .child(Input::new(&modal.primary_input).small()),
-        )
-        .when_some(modal.error.clone(), |d, err| {
+        ))
+        .when_some(modal.error.clone().filter(|_| !remove_timeout), |d, err| {
             d.child(div().text_xs().text_color(theme.danger).child(err))
         })
         .child(
@@ -687,11 +681,15 @@ pub fn render_action(modal: &MemberModerationModal, theme: &Theme, cx: &mut Cont
                         Button::new("moderation-cancel")
                             .ghost()
                             .small()
-                            .label(l10n::tr("Cancel"))
+                            .disabled(remove_timeout && modal.submitting)
+                            .label(if remove_failed { l10n::tr("OK") } else { l10n::tr("Cancel") })
                             .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
                     ),
                 )
-                .child(div().debug_selector(|| "moderation-submit".to_owned()).child(submit_btn)),
+                .when(!remove_failed, |d| {
+                    let selector = if remove_timeout { "mod-timeout-clear" } else { "moderation-submit" };
+                    d.child(div().debug_selector(move || selector.to_owned()).child(submit_btn))
+                }),
         );
 
     let view = cx.weak_entity();

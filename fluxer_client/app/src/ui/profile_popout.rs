@@ -716,7 +716,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                                 this.open_member_moderation(
                                     guild_id,
                                     user_id,
-                                    ModerationKind::Timeout { currently_timed_out: is_timed_out },
+                                    if is_timed_out { ModerationKind::RemoveTimeout } else { ModerationKind::Timeout },
                                     window,
                                     cx,
                                 );

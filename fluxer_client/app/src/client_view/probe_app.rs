@@ -384,6 +384,16 @@ impl ClientView {
                 }
                 json!({"ok": true, "muted": self.voice.playback_muted_users.contains(&user_id)})
             }
+            "voice_ptm" => {
+                if let Some(held) = args.get("held").and_then(Value::as_bool) {
+                    if held {
+                        self.trigger_voice_push_to_mute(cx);
+                    } else {
+                        self.release_push_to_mute();
+                    }
+                }
+                json!({"ok": true, "held": self.ptm_held, "mic_gated_off": self.backend.voice_microphone_gated_off()})
+            }
             "voice_ptt" => {
                 // `mode` switches push-to-talk on/off (Settings input mode); `held` simulates the key hold.
                 if let Some(mode) = args.get("mode").and_then(Value::as_bool) {

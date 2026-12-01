@@ -249,16 +249,28 @@ impl ClientView {
 
     /// Mirrors the PTT preference and key state into the voice backend's mic gate.
     pub(crate) fn sync_ptt_gate(&mut self) {
-        let gate = self.prefs.data.voice_push_to_talk.then_some(self.ptt_held);
-        if !self.prefs.data.voice_push_to_talk {
+        let bindings_changed = crate::global_ptt::configure(
+            crate::global_ptt::bindings_from_prefs(&self.prefs.data),
+            !self.prefs.data.voice_push_to_talk,
+        );
+        if !self.prefs.data.voice_push_to_talk || bindings_changed {
             self.ptt_held = false;
             self._ptt_release_task = None;
         }
+        if self.prefs.data.voice_push_to_talk || bindings_changed {
+            self.ptm_held = false;
+            self.ptm_local_key = None;
+        }
+        self.update_voice_key_gate();
+    }
+
+    fn update_voice_key_gate(&self) {
+        let gate = if self.prefs.data.voice_push_to_talk {
+            Some(self.ptt_held)
+        } else {
+            self.ptm_held.then_some(false)
+        };
         self.backend.set_voice_ptt_gate(gate);
-        // System-wide key hook only while push-to-talk is the input mode.
-        crate::global_ptt::configure(
-            self.prefs.data.voice_push_to_talk.then(|| crate::global_ptt::bindings_from_prefs(&self.prefs.data)),
-        );
     }
 
     /// Starts draining key events from the system-wide hook (once).
@@ -283,6 +295,8 @@ impl ClientView {
         match event {
             crate::global_ptt::PttEvent::Down => self.open_ptt_gate(),
             crate::global_ptt::PttEvent::Up => self.schedule_ptt_release(cx),
+            crate::global_ptt::PttEvent::MuteDown => self.trigger_voice_push_to_mute(cx),
+            crate::global_ptt::PttEvent::MuteUp => self.release_push_to_mute(),
         }
     }
 
@@ -294,26 +308,32 @@ impl ClientView {
         self._ptt_release_task = None;
         if !self.ptt_held {
             self.ptt_held = true;
-            self.sync_ptt_gate();
+            self.update_voice_key_gate();
         }
     }
 
     /// Key release: closes the gate after the configured release delay unless the key is pressed again.
     pub(crate) fn handle_ptt_key_up(&mut self, keystroke: &gpui_kit::Keystroke, cx: &mut Context<Self>) {
-        if !self.ptt_held || !self.prefs.data.voice_push_to_talk {
+        if !self.ptt_held && !self.ptm_held {
             return;
         }
         let Some(key) = shortcuts::canonical_key_token(&keystroke.key) else {
             return;
         };
-        let is_ptt_key = ["voice_push_to_talk", "voice_push_to_talk_priority"].iter().any(|action| {
+        if self.ptm_held {
+            if self.ptm_local_key.as_ref() == Some(&key) {
+                self.release_push_to_mute();
+            }
+            return;
+        }
+        let is_hold_key = ["voice_push_to_talk", "voice_push_to_talk_priority"].iter().any(|action| {
             self.prefs.data.custom_keybinds.iter().any(|entry| {
                 entry.enabled
                     && entry.action.as_deref() == Some(*action)
                     && shortcuts::combo_main_key(&entry.combo).is_some_and(|main| main == key)
             })
         });
-        if !is_ptt_key {
+        if !is_hold_key {
             return;
         }
         self.schedule_ptt_release(cx);
@@ -330,7 +350,7 @@ impl ClientView {
             let _ = this.update(cx, |view, cx| {
                 if view.ptt_release_generation == generation && view.ptt_held {
                     view.ptt_held = false;
-                    view.sync_ptt_gate();
+                    view.update_voice_key_gate();
                     cx.notify();
                 }
             });
@@ -338,7 +358,18 @@ impl ClientView {
     }
 
     pub(crate) fn trigger_voice_push_to_mute(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): global push-to-mute keybind hold is not implemented yet.
+        if !self.prefs.data.voice_push_to_talk && !self.ptm_held {
+            self.ptm_held = true;
+            self.update_voice_key_gate();
+        }
+    }
+
+    pub(crate) fn release_push_to_mute(&mut self) {
+        if self.ptm_held {
+            self.ptm_held = false;
+            self.ptm_local_key = None;
+            self.update_voice_key_gate();
+        }
     }
 
     pub(crate) fn trigger_voice_priority_vad(&mut self, _cx: &mut Context<Self>) {
@@ -399,6 +430,9 @@ impl ClientView {
         let Some(action) = shortcuts::matching_custom_action(&self.prefs.data, &combo).map(str::to_owned) else {
             return false;
         };
+        if action == "voice_push_to_mute" && !self.prefs.data.voice_push_to_talk && !self.ptm_held {
+            self.ptm_local_key = shortcuts::canonical_key_token(&keystroke.key);
+        }
         self.dispatch_keybind_action(&action, window, cx)
     }
 

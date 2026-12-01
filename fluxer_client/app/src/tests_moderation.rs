@@ -382,6 +382,7 @@ fn timeout_and_nickname_set_clear_self_vs_other_routes(cx: &mut TestAppContext) 
     cx.run_until_parked();
     draw(cx);
     let clear_btn = cx.debug_bounds("mod-timeout-clear").expect("remove timeout shown").center();
+    assert!(cx.debug_bounds("mod-timeout-3600").is_none());
     cx.simulate_click(clear_btn, Modifiers::default());
     cx.run_until_parked();
     assert_eq!(
@@ -962,7 +963,7 @@ fn member_menu_items_open_their_own_modals_and_timeout_toggles_to_remove(cx: &mu
     let expected = [
         ("member-menu-kick", ModerationKind::Kick),
         ("member-menu-ban", ModerationKind::Ban),
-        ("member-menu-timeout", ModerationKind::Timeout { currently_timed_out: false }),
+        ("member-menu-timeout", ModerationKind::Timeout),
         ("member-menu-change-nickname", ModerationKind::Nickname { is_self: false, original_nick: "Ally".to_owned() }),
     ];
     for (id, kind) in expected {
@@ -987,7 +988,7 @@ fn member_menu_items_open_their_own_modals_and_timeout_toggles_to_remove(cx: &mu
     });
     open_member_menu(&view, cx, LOW_USER);
     click_item(cx, "member-menu-timeout");
-    assert_eq!(kind_of(&view, cx), Some(ModerationKind::Timeout { currently_timed_out: true }));
+    assert_eq!(kind_of(&view, cx), Some(ModerationKind::RemoveTimeout));
     assert!(cx.debug_bounds("mod-timeout-clear").is_some());
     assert!(lock_sent(&backend.sent_moderation).is_empty());
 }

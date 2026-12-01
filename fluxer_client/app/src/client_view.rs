@@ -416,6 +416,8 @@ pub struct ClientView {
     focus: FocusHandle,
     /// Push-to-talk key state while the app window has focus (the gate lives in the voice backend).
     pub(crate) ptt_held: bool,
+    pub(crate) ptm_held: bool,
+    ptm_local_key: Option<String>,
     ptt_release_generation: u64,
     _ptt_release_task: Option<Task<()>>,
     _global_ptt_task: Option<Task<()>>,
@@ -689,6 +691,8 @@ impl ClientView {
             emoji_resize_focus: cx.focus_handle(),
             focus: cx.focus_handle(),
             ptt_held: false,
+            ptm_held: false,
+            ptm_local_key: None,
             ptt_release_generation: 0,
             _ptt_release_task: None,
             _global_ptt_task: None,

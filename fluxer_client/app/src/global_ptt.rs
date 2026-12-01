@@ -1,7 +1,7 @@
-//! System-wide push-to-talk key detection (`WH_KEYBOARD_LL`).
+//! System-wide voice hold key detection (`WH_KEYBOARD_LL`).
 //!
-//! The GPUI key handlers only see keys while the app window has focus. While
-//! push-to-talk is the input mode, one dedicated thread owns a low-level
+//! The GPUI key handlers only see keys while the app window has focus. When
+//! a voice hold shortcut is configured, one dedicated thread owns a low-level
 //! keyboard hook so the key also works in a game. The hook never swallows keys
 //! (it always calls `CallNextHookEx`), ignores injected input, and skips keys
 //! while this process owns the foreground window (the GPUI path handles them,
@@ -22,6 +22,8 @@ use crate::shortcuts;
 pub(crate) enum PttEvent {
     Down,
     Up,
+    MuteDown,
+    MuteUp,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -55,6 +57,7 @@ pub(crate) struct HookState {
     bindings: Vec<PttBinding>,
     /// Key whose `Down` was reported and whose release has not been reported yet.
     held: Option<u32>,
+    mute_mode: bool,
 }
 
 impl HookState {
@@ -69,23 +72,25 @@ impl HookState {
         }
         if key.down {
             // Key repeat, or the window path owns the key.
-            if self.held == Some(key.vk) || key.app_foreground {
+            if self.held.is_some() || (key.app_foreground && !self.mute_mode) {
                 return None;
             }
             let hit = self.bindings.iter().any(|b| b.vk == key.vk && b.mods == key.mods);
             if hit {
                 self.held = Some(key.vk);
-                return Some(PttEvent::Down);
+                if !key.app_foreground {
+                    return Some(if self.mute_mode { PttEvent::MuteDown } else { PttEvent::Down });
+                }
             }
             return None;
         }
         if self.held == Some(key.vk) {
             self.held = None;
-            return Some(PttEvent::Up);
+            return Some(if self.mute_mode { PttEvent::MuteUp } else { PttEvent::Up });
         }
         // Pressed in the app window, released after switching away: the UI side
         // ignores the release when the gate is not held.
-        if !key.app_foreground && self.bindings.iter().any(|b| b.vk == key.vk) {
+        if !self.mute_mode && self.held.is_none() && !key.app_foreground && self.bindings.iter().any(|b| b.vk == key.vk) {
             return Some(PttEvent::Up);
         }
         None
@@ -141,10 +146,11 @@ pub(crate) fn vk_for_token(token: &str) -> Option<u32> {
 pub(crate) fn bindings_from_prefs(prefs: &Prefs) -> Vec<PttBinding> {
     let mut out = Vec::new();
     for entry in &prefs.custom_keybinds {
-        let is_ptt = matches!(
-            entry.action.as_deref(),
-            Some("voice_push_to_talk" | "voice_push_to_talk_priority")
-        );
+        let is_ptt = if prefs.voice_push_to_talk {
+            matches!(entry.action.as_deref(), Some("voice_push_to_talk" | "voice_push_to_talk_priority"))
+        } else {
+            entry.action.as_deref() == Some("voice_push_to_mute")
+        };
         if !entry.enabled || !is_ptt {
             continue;
         }
@@ -169,7 +175,7 @@ pub(crate) fn bindings_from_prefs(prefs: &Prefs) -> Vec<PttBinding> {
     out
 }
 
-static STATE: Mutex<HookState> = Mutex::new(HookState { bindings: Vec::new(), held: None });
+static STATE: Mutex<HookState> = Mutex::new(HookState { bindings: Vec::new(), held: None, mute_mode: false });
 static SENDER: Mutex<Option<UnboundedSender<PttEvent>>> = Mutex::new(None);
 
 /// Creates the event stream the UI thread drains. Call once; later calls replace the stream.
@@ -197,24 +203,32 @@ pub(crate) fn is_installed() -> bool {
     }
 }
 
-/// Installs the hook with `bindings` (`Some`), updates them while installed, or
-/// removes the hook (`None`, or no usable binding). A no-op under test.
-pub(crate) fn configure(bindings: Option<Vec<PttBinding>>) {
+/// Installs or refreshes the hook while there are usable bindings. A no-op under test.
+/// Returns whether the bindings changed.
+pub(crate) fn configure(bindings: Vec<PttBinding>, mute_mode: bool) -> bool {
     #[cfg(test)]
-    let _ = &bindings;
+    {
+        let _ = (bindings, mute_mode);
+        false
+    }
     #[cfg(not(test))]
     {
-        let bindings = bindings.filter(|b| !b.is_empty());
-        match bindings {
-            Some(bindings) => {
-                STATE.lock().unwrap_or_else(PoisonError::into_inner).set_bindings(bindings);
-                imp::install();
+        let install = !bindings.is_empty();
+        let changed = {
+            let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+            let changed = state.bindings != bindings || state.mute_mode != mute_mode;
+            if changed {
+                state.set_bindings(bindings);
+                state.mute_mode = mute_mode;
             }
-            None => {
-                imp::uninstall();
-                STATE.lock().unwrap_or_else(PoisonError::into_inner).set_bindings(Vec::new());
-            }
+            changed
+        };
+        if install {
+            imp::install();
+        } else {
+            imp::uninstall();
         }
+        changed
     }
 }
 
@@ -424,6 +438,20 @@ mod tests {
     }
 
     #[test]
+    fn push_to_mute_tracks_the_exact_key_across_focus_changes() {
+        let mut s = state(&[PttBinding { vk: V, mods: ctrl() }, PttBinding { vk: T, mods: ctrl() }]);
+        s.mute_mode = true;
+        let mut app_down = key(V, true, ctrl());
+        app_down.app_foreground = true;
+        assert_eq!(s.process(app_down), None);
+        assert_eq!(s.process(key(T, false, ctrl())), None);
+        assert_eq!(s.process(key(V, false, Mods::default())), Some(PttEvent::MuteUp));
+        assert_eq!(s.process(key(T, true, ctrl())), Some(PttEvent::MuteDown));
+        assert_eq!(s.process(key(V, false, ctrl())), None);
+        assert_eq!(s.process(key(T, false, ctrl())), Some(PttEvent::MuteUp));
+    }
+
+    #[test]
     fn injected_input_and_empty_bindings_are_ignored() {
         let mut s = state(&[PttBinding { vk: V, mods: ctrl() }]);
         let mut input = key(V, true, ctrl());
@@ -467,6 +495,7 @@ mod tests {
             enabled,
         };
         let mut prefs = Prefs::default();
+        prefs.voice_push_to_talk = true;
         prefs.custom_keybinds = vec![
             entry("a", "voice_push_to_talk", "ctrl-shift-t", true),
             entry("b", "voice_push_to_talk_priority", "f9", true),

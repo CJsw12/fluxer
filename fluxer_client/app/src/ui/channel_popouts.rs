@@ -1088,7 +1088,7 @@ fn render_member_menu(
                         .when(!timed_out, |item| item.text_color(theme.danger))
                         .child(if timed_out { l10n::tr("Remove timeout") } else { l10n::tr("Timeout") })
                         .on_click(cx.listener(move |view, _, window, cx| {
-                            let kind = ModerationKind::Timeout { currently_timed_out: timed_out };
+                            let kind = if timed_out { ModerationKind::RemoveTimeout } else { ModerationKind::Timeout };
                             view.open_member_moderation(guild, user_id, kind, window, cx);
                         })),
                 )

@@ -748,10 +748,19 @@ pub fn render(
         // The budgeted embed cache (decoded images are dropped when off
         // screen); the id lets GPUI animate GIFs.
         let cache = embed::image_cache(cx);
+        let can_delete_attachments = row.actions.own && row.actions.sent;
         let viewer_items: Arc<Vec<MediaViewerItem>> = Arc::new(
             row.images
                 .iter()
-                .map(|image| media_viewer::from_attachment(image, scale))
+                .map(|image| {
+                    media_viewer::from_attachment_in_message(
+                        image,
+                        scale,
+                        row.actions.channel_id,
+                        row.id,
+                        can_delete_attachments,
+                    )
+                })
                 .collect(),
         );
         // Official `AttachmentMosaic`: a block at most 550px wide; one media keeps its fitted
@@ -804,7 +813,13 @@ pub fn render(
                 if image.animated { MediaMenuKind::Gif } else { MediaMenuKind::Image },
                 image.url.clone(),
             )
-            .with_proxy(image.proxy_url.clone());
+            .with_proxy(image.proxy_url.clone())
+            .with_message_attachment(
+                Some(row.actions.channel_id),
+                Some(row.id),
+                image.id.clone(),
+                can_delete_attachments,
+            );
             let items_for_click = viewer_items.clone();
             let interaction = image.animated && playback.active && !playback.gif;
             let animate = image.animated && playback.active
@@ -824,6 +839,7 @@ pub fn render(
             let mut badge_bg: Hsla = rgb(0x000000).into();
             badge_bg.a = 0.6;
             let download_target = media_target.clone();
+            let fav_target = media_target.clone();
             let download_tip = if image.animated { l10n::tr("Download GIF") } else { l10n::tr("Download image") };
             let favorite_tip = l10n::tr("Add to favorites");
             let view_download = view.clone();
@@ -898,6 +914,7 @@ pub fn render(
                                 .flx("channel.embeds.media.media-container.download-simple-icon")
                                 .child(Icon::new(AppIcon::DownloadSimple).with_size(px(18.)).text_color(toolbar_icon)),
                         );
+                    let view_fav = view.clone();
                     let favorite_btn = div()
                         .id(SharedString::from(format!("attachment-favorite-{}-{ix}", row.id.0)))
                         .flx("channel.embeds.media.media-container.button.favorite-click")
@@ -910,8 +927,9 @@ pub fn render(
                         .cursor_pointer()
                         .tooltip(move |window, cx| Tooltip::new(favorite_tip.clone()).build(window, cx))
                         .on_click(move |_, _, cx| {
-                            // TODO(backlog): favorite media
                             cx.stop_propagation();
+                            let target = fav_target.clone();
+                            let _ = view_fav.update(cx, |v, cx| v.toggle_media_favorite(&target, cx));
                         })
                         .child(
                             div()
@@ -1854,6 +1872,7 @@ mod tests {
         row.id = Snowflake(4242);
         row.images = vec![
             crate::view_model::ImagePreview {
+                id: None,
                 url: "https://cdn/s.png".into(),
                 proxy_url: None,
                 animated: false,
@@ -1861,6 +1880,7 @@ mod tests {
                 height: 160.,
             },
             crate::view_model::ImagePreview {
+                id: None,
                 url: "https://cdn/n.png".into(),
                 proxy_url: None,
                 animated: false,
@@ -1910,6 +1930,7 @@ mod tests {
         row.id = Snowflake(4243);
         row.images = vec![
             crate::view_model::ImagePreview {
+                id: None,
                 url: "https://cdn/a.gif".into(),
                 proxy_url: None,
                 animated: true,
@@ -1917,6 +1938,7 @@ mod tests {
                 height: 100.,
             },
             crate::view_model::ImagePreview {
+                id: None,
                 url: "https://cdn/b.png".into(),
                 proxy_url: None,
                 animated: false,

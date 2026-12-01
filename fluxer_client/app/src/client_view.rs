@@ -167,6 +167,8 @@ pub struct ClientView {
     pub(crate) toast_error: bool,
     pub(crate) toast_reveal: Option<std::path::PathBuf>,
     _toast_timer: Option<Task<()>>,
+    /// Session-tracked favorite memes saved from media viewer / context menu (`POST .../memes`).
+    pub(crate) favorite_memes: Vec<ui::media_viewer::SavedFavoriteMeme>,
     /// Sound ids (`"message"`, `"mute"`, ...) that currently have a local custom audio file.
     pub(crate) custom_sounds: std::collections::HashSet<String>,
     /// Active desktop Voice Message composer modal (recording / review).
@@ -638,6 +640,7 @@ impl ClientView {
             toast_error: false,
             toast_reveal: None,
             _toast_timer: None,
+            favorite_memes: Vec::new(),
             custom_sounds: std::collections::HashSet::new(),
             voice_message_modal: None,
             _voice_record_timer: None,

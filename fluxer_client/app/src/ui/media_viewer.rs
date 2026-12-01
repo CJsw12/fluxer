@@ -7,10 +7,12 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use fluxer_client_core::state::{animated_proxy_url, static_proxy_url};
+use fluxer_client_core::rest::SaveMessageMemeRequest;
+use fluxer_client_core::state::{Snowflake, animated_proxy_url, static_proxy_url};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::Escape;
 use gpui_kit::component::Icon;
 use gpui_kit::{
@@ -46,6 +48,25 @@ pub const ZOOM_EPSILON: f32 = 0.015;
 pub const TAP_MOVE_THRESHOLD: f32 = 20.0;
 const WHEEL_LINE_PX: f32 = 40.0;
 
+/// Session-tracked favorite meme record returned by `POST /channels/{c}/messages/{m}/memes`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedFavoriteMeme {
+    /// Meme id used for `DELETE /users/@me/memes/{id}`.
+    pub id: String,
+    /// Source message attachment id the meme was saved from.
+    pub attachment_id: Option<String>,
+    pub url: String,
+}
+
+/// Default meme name for a media URL: last path segment without its extension (max 100 chars).
+pub fn default_meme_name(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let file = path.rsplit('/').next().unwrap_or_default();
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    let name: String = if stem.trim().is_empty() { "media".to_owned() } else { stem.trim().chars().take(100).collect() };
+    name
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaViewerItem {
     /// Original URL copied to clipboard or opened externally.
@@ -58,7 +79,48 @@ pub struct MediaViewerItem {
     pub height: f32,
     pub animated: bool,
     pub label: Option<SharedString>,
+    pub channel_id: Option<Snowflake>,
+    pub message_id: Option<Snowflake>,
+    pub attachment_id: Option<SharedString>,
+    pub can_delete: bool,
     file: Option<FileAttachmentRow>,
+}
+
+impl MediaViewerItem {
+    pub fn can_favorite(&self) -> bool {
+        self.file.is_none()
+            && self.channel_id.is_some()
+            && self.message_id.is_some()
+            && self.attachment_id.as_deref().is_some_and(|id| !id.is_empty())
+    }
+
+    pub fn can_delete_attachment(&self) -> bool {
+        self.can_delete
+            && self.channel_id.is_some()
+            && self.message_id.is_some()
+            && self.attachment_id.as_deref().is_some_and(|id| !id.is_empty())
+    }
+
+    fn menu_kind(&self) -> MediaMenuKind {
+        match &self.file {
+            Some(file) => super::message_row::file_menu_kind(file.content_type.as_deref()),
+            None if self.animated => MediaMenuKind::Gif,
+            None => MediaMenuKind::Image,
+        }
+    }
+
+    fn context_target(&self, is_favorited: bool) -> MediaContextMenuTarget {
+        MediaContextMenuTarget::new(self.menu_kind(), self.url.clone())
+            .with_proxy(self.file.is_none().then(|| self.preview_url.clone()))
+            .with_name(self.label.clone())
+            .with_message_attachment(
+                self.channel_id,
+                self.message_id,
+                self.attachment_id.clone(),
+                self.can_delete,
+            )
+            .with_favorited(is_favorited)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -278,6 +340,26 @@ fn fit_viewer_sizes(width: f32, height: f32, scale: f32, animated: bool) -> (f32
 }
 
 pub fn from_attachment(image: &ImagePreview, scale: f32) -> MediaViewerItem {
+    from_attachment_with_message(image, scale, None, None, false)
+}
+
+pub fn from_attachment_in_message(
+    image: &ImagePreview,
+    scale: f32,
+    channel_id: Snowflake,
+    message_id: Snowflake,
+    can_delete: bool,
+) -> MediaViewerItem {
+    from_attachment_with_message(image, scale, Some(channel_id), Some(message_id), can_delete)
+}
+
+fn from_attachment_with_message(
+    image: &ImagePreview,
+    scale: f32,
+    channel_id: Option<Snowflake>,
+    message_id: Option<Snowflake>,
+    can_delete: bool,
+) -> MediaViewerItem {
     let (css_w, css_h, dev_w, dev_h) = fit_viewer_sizes(image.width, image.height, scale, image.animated);
     let preview_url: SharedString = match &image.proxy_url {
         Some(proxy) if image.animated => animated_proxy_url(proxy, dev_w, dev_h).into(),
@@ -297,6 +379,10 @@ pub fn from_attachment(image: &ImagePreview, scale: f32) -> MediaViewerItem {
         height: css_h,
         animated: image.animated,
         label: None,
+        channel_id,
+        message_id,
+        attachment_id: image.id.clone(),
+        can_delete,
         file: None,
     }
 }
@@ -331,6 +417,10 @@ pub fn from_embed_media(media: &MediaView, scale: f32) -> Option<MediaViewerItem
         height: css_h,
         animated,
         label: media.label.clone(),
+        channel_id: None,
+        message_id: None,
+        attachment_id: None,
+        can_delete: false,
         file: None,
     })
 }
@@ -344,6 +434,10 @@ pub(super) fn from_file(file: &FileAttachmentRow) -> MediaViewerItem {
         height: 0.,
         animated: false,
         label: Some(file.filename.clone().into()),
+        channel_id: None,
+        message_id: None,
+        attachment_id: Some(file.id.clone().into()),
+        can_delete: false,
         file: Some(file.clone()),
     }
 }
@@ -479,18 +573,142 @@ impl ClientView {
     }
 
     pub(crate) fn open_media_viewer_context_menu(&mut self, anchor: Point<Pixels>, cx: &mut Context<Self>) {
-        let Overlay::MediaViewer(modal) = &mut self.overlay else { return };
+        let Overlay::MediaViewer(modal) = &self.overlay else { return };
         let Some(item) = modal.items.get(modal.index) else { return };
-        let kind = match &item.file {
-            Some(file) => super::message_row::file_menu_kind(file.content_type.as_deref()),
-            None if item.animated => MediaMenuKind::Gif,
-            None => MediaMenuKind::Image,
-        };
-        let target = MediaContextMenuTarget::new(kind, item.url.clone())
-            .with_proxy(item.file.is_none().then(|| item.preview_url.clone()))
-            .with_name(item.label.clone());
+        let target = item.context_target(self.is_media_favorited(item.attachment_id.as_deref(), item.url.as_ref()));
+        let Overlay::MediaViewer(modal) = &mut self.overlay else { return };
         modal.context_menu = Some((MediaContextMenu { target }, anchor));
         cx.notify();
+    }
+
+    /// Whether the session already saved this attachment/url as a favorite meme.
+    pub(crate) fn is_media_favorited(&self, attachment_id: Option<&str>, url: &str) -> bool {
+        self.favorite_memes
+            .iter()
+            .any(|m| attachment_id.is_some_and(|a| m.attachment_id.as_deref() == Some(a)) || m.url == url)
+    }
+
+    /// Official `MediaControls` favorite button / `Add to favorites`: saves an unsaved message
+    /// attachment (`POST .../memes`) or removes an already saved one (`DELETE /users/@me/memes/{id}`).
+    pub(crate) fn toggle_media_favorite(&mut self, target: &MediaContextMenuTarget, cx: &mut Context<Self>) {
+        let attachment_id = target.attachment_id.as_deref();
+        if let Some(saved) = self
+            .favorite_memes
+            .iter()
+            .find(|m| attachment_id.is_some_and(|a| m.attachment_id.as_deref() == Some(a)) || m.url == target.url.as_ref())
+        {
+            self.backend.delete_favorite_meme(saved.id.clone());
+            return;
+        }
+        // TODO(backlog): embed media (`embed_index`) and name/alt/tags form (`AddFavoriteMemeModal`).
+        let (Some(channel_id), Some(message_id), Some(attachment_id)) =
+            (target.channel_id, target.message_id, attachment_id.filter(|id| !id.is_empty()))
+        else {
+            return;
+        };
+        let name = target
+            .default_name
+            .as_ref()
+            .map(|n| default_meme_name(n))
+            .filter(|n| n != "media")
+            .unwrap_or_else(|| default_meme_name(target.download_url()));
+        let req = SaveMessageMemeRequest { attachment_id: Some(attachment_id.to_owned()), name, ..Default::default() };
+        self.backend.save_favorite_meme(channel_id, message_id, req, target.url.to_string());
+        cx.notify();
+    }
+
+    pub(crate) fn finish_favorite_meme_saved(
+        &mut self,
+        meme_id: String,
+        attachment_id: Option<String>,
+        url: String,
+        error: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        match error {
+            Some(err) => self.show_error_toast(err, cx),
+            None => {
+                self.favorite_memes.retain(|m| m.id != meme_id);
+                self.favorite_memes.push(SavedFavoriteMeme { id: meme_id, attachment_id, url });
+                self.show_toast(l10n::tr("Added to saved media"), cx);
+            }
+        }
+    }
+
+    pub(crate) fn finish_favorite_meme_deleted(&mut self, meme_id: String, error: Option<String>, cx: &mut Context<Self>) {
+        match error {
+            Some(err) => self.show_error_toast(err, cx),
+            None => {
+                self.favorite_memes.retain(|m| m.id != meme_id);
+                self.show_toast(l10n::tr("Removed from saved media"), cx);
+            }
+        }
+    }
+
+    /// Official `MediaControls` delete / `Delete attachment`: confirms (`Delete Attachment`) unless
+    /// `skip_confirm` (Shift+click), then `DELETE .../attachments/{id}`.
+    pub(crate) fn request_delete_media_attachment(
+        &mut self,
+        target: &MediaContextMenuTarget,
+        skip_confirm: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !target.can_delete_attachment() {
+            return;
+        }
+        let (Some(channel_id), Some(message_id), Some(attachment_id)) =
+            (target.channel_id, target.message_id, target.attachment_id.as_ref().map(ToString::to_string))
+        else {
+            return;
+        };
+        if skip_confirm {
+            self.backend.delete_message_attachment(channel_id, message_id, attachment_id);
+            return;
+        }
+        let view = cx.weak_entity();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let view = view.clone();
+            let attachment_id = attachment_id.clone();
+            alert
+                .confirm()
+                .title(l10n::tr("Delete Attachment"))
+                .description(l10n::tr(
+                    "Are you sure you want to delete this attachment? This action cannot be undone.",
+                ))
+                .ok_text(l10n::tr("Delete Attachment"))
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, _, cx| {
+                    let attachment_id = attachment_id.clone();
+                    let _ = view.update(cx, |v, _| {
+                        v.backend.delete_message_attachment(channel_id, message_id, attachment_id);
+                    });
+                    true
+                })
+        });
+    }
+
+    pub(crate) fn finish_attachment_deleted(
+        &mut self,
+        _channel_id: Snowflake,
+        _message_id: Snowflake,
+        _attachment_id: String,
+        error: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        match error {
+            Some(err) => self.show_error_toast(err, cx),
+            None => {
+                // Official viewer closes after a successful delete.
+                if matches!(self.overlay, Overlay::MediaViewer(_)) {
+                    self.prepare_overlay_replace(cx);
+                    self.overlay = Overlay::None;
+                    self.focus_composer_later(cx);
+                }
+                self.refresh(cx);
+                cx.notify();
+            }
+        }
     }
 
     pub(crate) fn close_media_viewer_context_menu(&mut self, cx: &mut Context<Self>) {
@@ -525,6 +743,10 @@ pub fn render(
     let is_file = item.file.is_some();
     let copy_url = item.url.clone();
     let open_url = item.url.clone();
+    let is_favorited = client.is_media_favorited(item.attachment_id.as_deref(), item.url.as_ref());
+    let can_favorite = item.can_favorite();
+    let can_delete = item.can_delete_attachment();
+    let action_target = item.context_target(is_favorited);
 
     let cache = embed::image_cache(cx);
     let fallback_url = item.fallback_url.clone().unwrap_or_else(|| item.url.clone());
@@ -792,6 +1014,48 @@ pub fn render(
                     }),
             ),
         )
+        .when(can_favorite, |toolbar| {
+            let target = action_target.clone();
+            toolbar.child(
+                div()
+                    .debug_selector(|| "media-viewer-favorite".to_owned())
+                    .flx("messaging.media-controls.favorite")
+                    .child(
+                        Button::new("media-viewer-favorite")
+                            .ghost()
+                            .small()
+                            .icon(
+                                Icon::new(if is_favorited { AppIcon::StarBold } else { AppIcon::Star })
+                                    .with_size(px(14.)),
+                            )
+                            .tooltip(if is_favorited {
+                                l10n::tr("Remove from favorites")
+                            } else {
+                                l10n::tr("Add to favorites")
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_media_favorite(&target, cx))),
+                    ),
+            )
+        })
+        .when(can_delete, |toolbar| {
+            let target = action_target.clone();
+            toolbar.child(
+                div()
+                    .debug_selector(|| "media-viewer-delete".to_owned())
+                    .flx("messaging.media-controls.delete")
+                    .child(
+                        Button::new("media-viewer-delete")
+                            .ghost()
+                            .small()
+                            .icon(Icon::new(AppIcon::Trash).with_size(px(14.)))
+                            .tooltip(l10n::tr("Delete attachment"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let skip_confirm = window.modifiers().shift;
+                                this.request_delete_media_attachment(&target, skip_confirm, window, cx);
+                            })),
+                    ),
+            )
+        })
         .child(
             div().debug_selector(|| "media-viewer-open".to_owned()).child(
                 Button::new("media-viewer-open")
@@ -1026,6 +1290,34 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_meme_name_uses_file_stem() {
+        assert_eq!(default_meme_name("https://cdn/a/b/cat.photo.png?size=2"), "cat.photo");
+        assert_eq!(default_meme_name("https://cdn/a/"), "media");
+        assert_eq!(default_meme_name(&format!("https://cdn/{}.gif", "x".repeat(150))).chars().count(), 100);
+    }
+
+    #[test]
+    fn viewer_item_favorite_and_delete_need_message_ids() {
+        let image = ImagePreview {
+            id: Some("77".into()),
+            url: "https://cdn/a.png".into(),
+            proxy_url: None,
+            animated: false,
+            width: 100.,
+            height: 100.,
+        };
+        let plain = from_attachment(&image, 1.0);
+        assert!(!plain.can_favorite() && !plain.can_delete_attachment());
+        let own = from_attachment_in_message(&image, 1.0, Snowflake(1), Snowflake(2), true);
+        assert!(own.can_favorite() && own.can_delete_attachment());
+        let theirs = from_attachment_in_message(&image, 1.0, Snowflake(1), Snowflake(2), false);
+        assert!(theirs.can_favorite() && !theirs.can_delete_attachment());
+        let target = own.context_target(true);
+        assert!(target.is_favorited && target.can_delete_attachment());
+        assert_eq!(target.attachment_id.as_deref(), Some("77"));
+    }
 
     #[test]
     fn media_viewer_plays_selected_frames_and_pauses_without_focus() {

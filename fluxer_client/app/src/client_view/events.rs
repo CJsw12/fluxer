@@ -347,6 +347,15 @@ impl ClientView {
                     }
                 }
                 UiEvent::AccessChanged { seq, error } => self.finish_access_change(seq, error, cx),
+                UiEvent::FavoriteMemeSaved { meme_id, attachment_id, url, error } => {
+                    self.finish_favorite_meme_saved(meme_id, attachment_id, url, error, cx);
+                }
+                UiEvent::FavoriteMemeDeleted { meme_id, error } => {
+                    self.finish_favorite_meme_deleted(meme_id, error, cx);
+                }
+                UiEvent::AttachmentDeleted { channel_id, message_id, attachment_id, error } => {
+                    self.finish_attachment_deleted(channel_id, message_id, attachment_id, error, cx);
+                }
                 UiEvent::ChannelDeleted { seq, channel_id, error } => {
                     match error {
                         Some(err) => {

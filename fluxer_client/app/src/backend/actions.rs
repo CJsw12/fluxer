@@ -10,8 +10,8 @@ use std::time::Instant;
 
 use fluxer_client_core::Dispatch;
 use fluxer_client_core::rest::{
-    EditMessageRequest, ExistingAttachment, MessageReference, ReactionEmoji, RestError, SavedMessagesQuery, SendMessageRequest,
-    TypingPlan, TypingThrottle,
+    EditMessageRequest, ExistingAttachment, MessageReference, ReactionEmoji, RestError, SaveMessageMemeRequest,
+    SavedMessagesQuery, SendMessageRequest, TypingPlan, TypingThrottle,
 };
 use fluxer_client_core::state::{
     ClientState, Message, MessageState, PartialEmoji, SavedMessageEntry, Snowflake, toggled_suppress_embeds,
@@ -80,6 +80,39 @@ fn content_patch(channel_id: Snowflake, message_id: Snowflake, content: &str) ->
         "MESSAGE_UPDATE",
         json!({ "id": message_id.to_string(), "channel_id": channel_id.to_string(), "content": content }),
     )
+}
+
+/// Removes a single attachment from a cached message via a local `MESSAGE_UPDATE` patch.
+pub(crate) fn remove_message_attachment_locally(
+    state: &mut ClientState,
+    channel_id: Snowflake,
+    message_id: Snowflake,
+    attachment_id: &str,
+) -> bool {
+    let Some(remaining) = state.messages.message(channel_id, message_id).and_then(|message| {
+        let before = message.attachments.len();
+        let kept: Vec<_> = message
+            .attachments
+            .iter()
+            .filter(|a| a.id.to_string() != attachment_id)
+            .cloned()
+            .collect();
+        (kept.len() < before).then_some(kept)
+    }) else {
+        return false;
+    };
+    let Ok(attachments) = serde_json::to_value(&remaining) else {
+        return false;
+    };
+    state.apply(&local_dispatch(
+        "MESSAGE_UPDATE",
+        json!({
+            "id": message_id.to_string(),
+            "channel_id": channel_id.to_string(),
+            "attachments": attachments,
+        }),
+    ));
+    true
 }
 
 impl Backend {
@@ -315,6 +348,107 @@ impl Backend {
                 }
             }
             let _ = events.send(UiEvent::StateChanged);
+        });
+    }
+
+    /// Saves a message attachment or embed as a favorite meme (`POST /channels/{c}/messages/{m}/memes`).
+    pub fn save_favorite_meme(
+        &self,
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        req: SaveMessageMemeRequest,
+        url: String,
+    ) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        let attachment_id = req.attachment_id.clone();
+        self.runtime.spawn(async move {
+            match rest.save_message_meme(&channel_id.to_string(), &message_id.to_string(), &req).await {
+                Ok(body) => {
+                    let meme_id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                    // The source message attachment id (not the meme's own copy), used for favorite state.
+                    let saved_attachment_id = attachment_id;
+                    if meme_id.is_empty() {
+                        let _ = events.send(UiEvent::FavoriteMemeSaved {
+                            meme_id: String::new(),
+                            attachment_id: saved_attachment_id,
+                            url,
+                            error: Some("Saved media response did not include an id.".to_owned()),
+                        });
+                    } else {
+                        let _ = events.send(UiEvent::FavoriteMemeSaved {
+                            meme_id,
+                            attachment_id: saved_attachment_id,
+                            url,
+                            error: None,
+                        });
+                    }
+                }
+                Err(err) => {
+                    let _ = events.send(UiEvent::FavoriteMemeSaved {
+                        meme_id: String::new(),
+                        attachment_id,
+                        url,
+                        error: Some(format!("Could not save media to favorites: {err}")),
+                    });
+                }
+            }
+        });
+    }
+
+    /// Removes a saved favorite meme (`DELETE /users/@me/memes/{meme_id}`).
+    pub fn delete_favorite_meme(&self, meme_id: String) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            match rest.delete_favorite_meme(&meme_id).await {
+                Ok(()) => {
+                    let _ = events.send(UiEvent::FavoriteMemeDeleted { meme_id, error: None });
+                }
+                Err(err) => {
+                    let _ = events.send(UiEvent::FavoriteMemeDeleted {
+                        meme_id,
+                        error: Some(format!("Could not remove media from favorites: {err}")),
+                    });
+                }
+            }
+        });
+    }
+
+    /// Deletes a single attachment from a sent message (`DELETE /channels/{c}/messages/{m}/attachments/{a}`).
+    pub fn delete_message_attachment(
+        &self,
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        attachment_id: String,
+    ) {
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            match rest
+                .delete_message_attachment(&channel_id.to_string(), &message_id.to_string(), &attachment_id)
+                .await
+            {
+                Ok(()) => {
+                    remove_message_attachment_locally(&mut lock(&state), channel_id, message_id, &attachment_id);
+                    let _ = events.send(UiEvent::AttachmentDeleted {
+                        channel_id,
+                        message_id,
+                        attachment_id,
+                        error: None,
+                    });
+                    let _ = events.send(UiEvent::StateChanged);
+                }
+                Err(err) => {
+                    let _ = events.send(UiEvent::AttachmentDeleted {
+                        channel_id,
+                        message_id,
+                        attachment_id,
+                        error: Some(format!("Could not delete attachment: {err}")),
+                    });
+                }
+            }
         });
     }
 
@@ -748,5 +882,36 @@ mod tests {
         assert_eq!(typing.throttle().start(&CHANNEL.to_string(), Instant::now()), TypingPlan::Throttled);
         typing.stopped(CHANNEL);
         assert!(!typing.throttle().take_due(&CHANNEL.to_string()), "stopped before it fired");
+    }
+
+    #[test]
+    fn remove_message_attachment_locally_drops_only_target_attachment() {
+        let mut state = ClientState::new();
+        let msg: Message = serde_json::from_value(json!({
+            "id": "500",
+            "channel_id": "10",
+            "content": "photos",
+            "timestamp": "2026-11-18T10:00:00+00:00",
+            "author": { "id": "1", "username": "me" },
+            "attachments": [
+                { "id": "701", "filename": "a.png", "content_type": "image/png", "url": "https://cdn/a.png" },
+                { "id": "702", "filename": "b.png", "content_type": "image/png", "url": "https://cdn/b.png" }
+            ]
+        }))
+        .expect("message");
+        state.messages.load(CHANNEL, vec![msg], fluxer_client_core::state::LoadMode::Replace);
+
+        assert!(remove_message_attachment_locally(&mut state, CHANNEL, Snowflake(500), "701"));
+        let remaining: Vec<String> = state
+            .messages
+            .message(CHANNEL, Snowflake(500))
+            .expect("message still present")
+            .attachments
+            .iter()
+            .map(|a| a.id.to_string())
+            .collect();
+        assert_eq!(remaining, vec!["702".to_owned()]);
+        assert!(!remove_message_attachment_locally(&mut state, CHANNEL, Snowflake(500), "701"));
+        assert!(!remove_message_attachment_locally(&mut state, CHANNEL, Snowflake(999), "702"));
     }
 }

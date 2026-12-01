@@ -380,6 +380,7 @@ fn display_settings_zoom_font_and_compact_density(cx: &mut TestAppContext) {
 
     // Media viewer scale factor: 1x uses 800x600 max device size while 2x uses 1600x1200
     let preview = crate::view_model::ImagePreview {
+        id: None,
         url: "https://cdn.fluxer.app/a.png".into(),
         proxy_url: Some("https://media.fluxer.app/a.png".into()),
         animated: false,

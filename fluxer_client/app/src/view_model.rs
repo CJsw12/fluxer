@@ -120,6 +120,8 @@ pub struct ChannelItem {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImagePreview {
+    /// Attachment snowflake id when the image comes from a message attachment.
+    pub id: Option<SharedString>,
     pub url: SharedString,
     /// Media proxy URL of the attachment; drawn instead of `url` at the
     /// drawn size (`getOptimizedMediaURL`), so a large original is never
@@ -737,6 +739,7 @@ impl RowContext<'_> {
                 let animated =
                     a.content_type.as_deref() == Some("image/gif") || a.flags & ATTACHMENT_FLAG_ANIMATED != 0;
                 images.push(ImagePreview {
+                    id: Some(a.id.to_string().into()),
                     url: url.clone().into(),
                     proxy_url: a.proxy_url.clone().map(Into::into),
                     animated,
@@ -1060,6 +1063,7 @@ mod tests {
     #[test]
     fn attachment_images_use_proxy_variants() {
         let gif = ImagePreview {
+            id: None,
             url: "https://cdn/a.gif".into(),
             proxy_url: Some("https://media/attachments/1/2/a.gif".into()),
             animated: true,
@@ -1155,6 +1159,7 @@ mod tests {
         assert_eq!(
             rows[1].images,
             [ImagePreview {
+                id: Some("1".into()),
                 url: "https://cdn/a.png".into(),
                 proxy_url: None,
                 animated: false,

@@ -525,11 +525,12 @@ impl ClientView {
     /// Opens the media context menu at cursor coordinates (right click on an attachment or embed).
     pub(crate) fn open_media_context_menu_at(
         &mut self,
-        target: MediaContextMenuTarget,
+        mut target: MediaContextMenuTarget,
         anchor: Point<Pixels>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        target.is_favorited = self.is_media_favorited(target.attachment_id.as_deref(), target.url.as_ref());
         self.dismissed_channel_popout = None;
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
@@ -686,7 +687,7 @@ pub fn render(
             let target_for_cb = menu.target.clone();
             (
                 208.,
-                media_context_menu::menu_height(menu.target.kind),
+                media_context_menu::menu_height_for_target(&menu.target),
                 "ui.action-menu.context-menu.popup",
                 media_context_menu::render_menu_body(
                     &menu.target,

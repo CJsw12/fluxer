@@ -6,6 +6,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
+use fluxer_client_core::state::Snowflake;
 use futures::AsyncReadExt as _;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::http_client::{AsyncBody, HttpClient, Request};
@@ -44,6 +45,11 @@ pub struct MediaContextMenuTarget {
     pub url: SharedString,
     pub proxy_url: Option<SharedString>,
     pub default_name: Option<SharedString>,
+    pub channel_id: Option<Snowflake>,
+    pub message_id: Option<Snowflake>,
+    pub attachment_id: Option<SharedString>,
+    pub can_delete: bool,
+    pub is_favorited: bool,
 }
 
 impl MediaContextMenuTarget {
@@ -53,6 +59,11 @@ impl MediaContextMenuTarget {
             url: url.into(),
             proxy_url: None,
             default_name: None,
+            channel_id: None,
+            message_id: None,
+            attachment_id: None,
+            can_delete: false,
+            is_favorited: false,
         }
     }
 
@@ -66,6 +77,33 @@ impl MediaContextMenuTarget {
         self
     }
 
+    pub fn with_message_attachment(
+        mut self,
+        channel_id: Option<Snowflake>,
+        message_id: Option<Snowflake>,
+        attachment_id: Option<SharedString>,
+        can_delete: bool,
+    ) -> Self {
+        self.channel_id = channel_id;
+        self.message_id = message_id;
+        self.attachment_id = attachment_id;
+        self.can_delete = can_delete;
+        self
+    }
+
+    pub fn with_favorited(mut self, is_favorited: bool) -> Self {
+        self.is_favorited = is_favorited;
+        self
+    }
+
+    /// True when this target refers to a deletable message attachment.
+    pub fn can_delete_attachment(&self) -> bool {
+        self.can_delete
+            && self.channel_id.is_some()
+            && self.message_id.is_some()
+            && self.attachment_id.as_deref().is_some_and(|id| !id.is_empty())
+    }
+
     /// Best URL for saving/downloading (`proxy_url` if present, else `url`).
     pub fn download_url(&self) -> &str {
         self.proxy_url
@@ -75,7 +113,7 @@ impl MediaContextMenuTarget {
     }
 }
 
-/// Non-T3 actions exposed by `MediaContextMenu` (`MediaMenuData.tsx`).
+/// Actions exposed by `MediaContextMenu` (`MediaMenuData.tsx`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaMenuAction {
     AddToFavorites,
@@ -83,6 +121,7 @@ pub enum MediaMenuAction {
     DownloadMedia,
     CopyLink,
     OpenLink,
+    DeleteAttachment,
 }
 
 /// Menu groups in official order (`MediaMenuData.tsx` `groups`).
@@ -93,6 +132,15 @@ pub fn menu_groups(kind: MediaMenuKind) -> Vec<Vec<MediaMenuAction>> {
     }
     media_group.push(MediaMenuAction::OpenLink);
     vec![vec![MediaMenuAction::AddToFavorites], media_group]
+}
+
+/// Menu groups specialized for `target` (adds `DeleteAttachment` for own message attachments).
+pub fn menu_groups_for_target(target: &MediaContextMenuTarget) -> Vec<Vec<MediaMenuAction>> {
+    let mut groups = menu_groups(target.kind);
+    if target.can_delete_attachment() {
+        groups.push(vec![MediaMenuAction::DeleteAttachment]);
+    }
+    groups
 }
 
 /// Localized label for `action` specialized by `kind` (`MediaMenuData.tsx`).
@@ -127,7 +175,16 @@ pub fn action_label(action: MediaMenuAction, kind: MediaMenuKind) -> String {
             MediaMenuKind::Audio => l10n::tr("Open audio link"),
             MediaMenuKind::File => l10n::tr("Open file link"),
         },
+        MediaMenuAction::DeleteAttachment => l10n::tr("Delete attachment"),
     }
+}
+
+/// Localized label for `action` taking `target.is_favorited` into account.
+pub fn action_label_for_target(action: MediaMenuAction, target: &MediaContextMenuTarget) -> String {
+    if action == MediaMenuAction::AddToFavorites && target.is_favorited {
+        return l10n::tr("Remove from favorites");
+    }
+    action_label(action, target.kind)
 }
 
 pub fn action_icon(action: MediaMenuAction) -> AppIcon {
@@ -137,7 +194,15 @@ pub fn action_icon(action: MediaMenuAction) -> AppIcon {
         MediaMenuAction::DownloadMedia => AppIcon::Image,
         MediaMenuAction::CopyLink => AppIcon::LinkSimple,
         MediaMenuAction::OpenLink => AppIcon::ArrowSquareOut,
+        MediaMenuAction::DeleteAttachment => AppIcon::Trash,
     }
+}
+
+pub fn action_icon_for_target(action: MediaMenuAction, target: &MediaContextMenuTarget) -> AppIcon {
+    if action == MediaMenuAction::AddToFavorites && target.is_favorited {
+        return AppIcon::StarBold;
+    }
+    action_icon(action)
 }
 
 pub fn action_flx(action: MediaMenuAction) -> &'static str {
@@ -147,6 +212,7 @@ pub fn action_flx(action: MediaMenuAction) -> &'static str {
         MediaMenuAction::DownloadMedia => "ui.action-menu.items.media-menu-data.groups.download-media-icon",
         MediaMenuAction::CopyLink => "ui.action-menu.items.media-menu-data.groups.copy-link-icon",
         MediaMenuAction::OpenLink => "ui.action-menu.items.media-menu-data.groups.open-media-link-icon",
+        MediaMenuAction::DeleteAttachment => "ui.action-menu.items.media-menu-data.groups.delete-attachment-icon",
     }
 }
 
@@ -156,8 +222,13 @@ pub fn menu_height(kind: MediaMenuKind) -> f32 {
     14. + (item_count as f32) * 32. + 9. * groups.len().saturating_sub(1) as f32
 }
 
-/// Executes a `MediaContextMenu` action. Each item has its own dedicated handler;
-/// items without backend support yet close the menu and are marked `TODO(backlog)`.
+pub fn menu_height_for_target(target: &MediaContextMenuTarget) -> f32 {
+    let groups = menu_groups_for_target(target);
+    let item_count: usize = groups.iter().map(Vec::len).sum();
+    14. + (item_count as f32) * 32. + 9. * groups.len().saturating_sub(1) as f32
+}
+
+/// Executes a `MediaContextMenu` action.
 pub fn execute_action(
     view: &mut ClientView,
     action: MediaMenuAction,
@@ -166,16 +237,30 @@ pub fn execute_action(
     cx: &mut gpui_kit::Context<ClientView>,
 ) {
     match action {
-        MediaMenuAction::AddToFavorites => handle_add_to_favorites(),
+        MediaMenuAction::AddToFavorites => handle_add_to_favorites(view, target, cx),
         MediaMenuAction::CopyMedia => handle_copy_media(target, cx),
         MediaMenuAction::DownloadMedia => handle_download_media(view, target, window, cx),
         MediaMenuAction::CopyLink => handle_copy_link(target, cx),
         MediaMenuAction::OpenLink => handle_open_link(view, target, window, cx),
+        MediaMenuAction::DeleteAttachment => handle_delete_attachment(view, target, window, cx),
     }
 }
 
-fn handle_add_to_favorites() {
-    // TODO(backlog): wire favorite meme / GIF persistence once backend support lands.
+fn handle_add_to_favorites(
+    view: &mut ClientView,
+    target: &MediaContextMenuTarget,
+    cx: &mut gpui_kit::Context<ClientView>,
+) {
+    view.toggle_media_favorite(target, cx);
+}
+
+fn handle_delete_attachment(
+    view: &mut ClientView,
+    target: &MediaContextMenuTarget,
+    window: &mut Window,
+    cx: &mut gpui_kit::Context<ClientView>,
+) {
+    view.request_delete_media_attachment(target, false, window, cx);
 }
 
 /// How `Copy media` is performed per [`MediaMenuKind`] (`copyMediaToClipboard`
@@ -430,7 +515,7 @@ pub fn render_menu_body(
             .flx("ui.action-menu.context-menu.separator")
     };
     let mut body = div().flex().flex_col().flx("ui.action-menu.context-menu.menu-scroller");
-    for (gi, group) in menu_groups(target.kind).into_iter().enumerate() {
+    for (gi, group) in menu_groups_for_target(target).into_iter().enumerate() {
         if gi > 0 {
             body = body.child(separator());
         }
@@ -439,9 +524,19 @@ pub fn render_menu_body(
             .flex_col()
             .flx("ui.action-menu.context-menu.menu-group.group");
         for action in group {
-            let label = action_label(action, target.kind);
-            let icon = action_icon(action);
+            let label = action_label_for_target(action, target);
+            let icon = action_icon_for_target(action, target);
             let flx_icon = action_flx(action);
+            let is_danger = action == MediaMenuAction::DeleteAttachment;
+            let is_active_favorite = action == MediaMenuAction::AddToFavorites && target.is_favorited;
+            let text_color = if is_danger { theme.danger } else { theme.foreground };
+            let icon_color = if is_danger {
+                theme.danger
+            } else if is_active_favorite {
+                theme.brand
+            } else {
+                theme.muted_foreground
+            };
             let on_select = on_select.clone();
             let id = format!("media-menu-{action:?}");
             let selector = id.clone();
@@ -465,7 +560,7 @@ pub fn render_menu_body(
                 .text_size(px(13.))
                 .line_height(px(18.))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.foreground)
+                .text_color(text_color)
                 .on_click(move |_, window, cx| on_select(&action, window, cx))
                 .flx_text("ui.action-menu.context-menu.menu-item.item", label.clone())
                 .child(
@@ -485,7 +580,7 @@ pub fn render_menu_body(
                             div()
                                 .size(px(18.))
                                 .flx(flx_icon)
-                                .child(Icon::new(icon).with_size(px(18.)).text_color(theme.muted_foreground)),
+                                .child(Icon::new(icon).with_size(px(18.)).text_color(icon_color)),
                         ),
                 );
             col = col.child(row);
@@ -505,7 +600,7 @@ pub fn render_floating(
     on_dismiss: impl Fn(&gpui_kit::MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let width = 208.0_f32;
-    let height = menu_height(target.kind);
+    let height = menu_height_for_target(target);
     let vw = f32::from(viewport.width);
     let vh = f32::from(viewport.height);
     let left = f32::from(anchor.x).clamp(12., (vw - width - 12.).max(12.));
@@ -546,6 +641,37 @@ pub fn render_floating(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delete_attachment_item_only_for_own_message_attachments() {
+        let base = MediaContextMenuTarget::new(MediaMenuKind::Image, "https://cdn/a.png");
+        assert_eq!(menu_groups_for_target(&base), menu_groups(MediaMenuKind::Image));
+        let own = base.clone().with_message_attachment(Some(Snowflake(1)), Some(Snowflake(2)), Some("3".into()), true);
+        let groups = menu_groups_for_target(&own);
+        assert_eq!(groups.last().unwrap(), &vec![MediaMenuAction::DeleteAttachment]);
+        assert!(menu_height_for_target(&own) > menu_height_for_target(&base));
+        let other = base.with_message_attachment(Some(Snowflake(1)), Some(Snowflake(2)), Some("3".into()), false);
+        assert!(!other.can_delete_attachment());
+        let no_id = MediaContextMenuTarget::new(MediaMenuKind::Image, "u").with_message_attachment(
+            Some(Snowflake(1)),
+            Some(Snowflake(2)),
+            None,
+            true,
+        );
+        assert!(!no_id.can_delete_attachment());
+    }
+
+    #[test]
+    fn favorite_label_and_icon_follow_saved_state() {
+        let t = MediaContextMenuTarget::new(MediaMenuKind::Gif, "u");
+        assert_eq!(action_icon_for_target(MediaMenuAction::AddToFavorites, &t), action_icon(MediaMenuAction::AddToFavorites));
+        let saved = t.with_favorited(true);
+        assert_eq!(action_icon_for_target(MediaMenuAction::AddToFavorites, &saved), AppIcon::StarBold);
+        assert_eq!(
+            action_label_for_target(MediaMenuAction::AddToFavorites, &saved),
+            l10n::tr("Remove from favorites")
+        );
+    }
 
     #[test]
     fn menu_groups_exclude_copy_link_for_files_and_include_for_media() {

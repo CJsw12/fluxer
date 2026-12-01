@@ -295,6 +295,7 @@ fn build_search_images(msg: &Message) -> Vec<ImagePreview> {
             let animated =
                 a.content_type.as_deref() == Some("image/gif") || a.flags & ATTACHMENT_FLAG_ANIMATED != 0;
             images.push(ImagePreview {
+                id: Some(a.id.to_string().into()),
                 url: url.clone().into(),
                 proxy_url: a.proxy_url.clone().map(Into::into),
                 animated,

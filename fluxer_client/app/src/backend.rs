@@ -88,6 +88,25 @@ pub enum UiEvent {
     /// `DELETE /channels/{channel_id}` finished for a guild channel or category.
     ChannelDeleted { seq: u64, channel_id: Snowflake, error: Option<String> },
     AccessChanged { seq: u64, error: Option<String> },
+    /// `POST /channels/{c}/messages/{m}/memes` finished.
+    FavoriteMemeSaved {
+        meme_id: String,
+        attachment_id: Option<String>,
+        url: String,
+        error: Option<String>,
+    },
+    /// `DELETE /users/@me/memes/{id}` finished.
+    FavoriteMemeDeleted {
+        meme_id: String,
+        error: Option<String>,
+    },
+    /// `DELETE /channels/{c}/messages/{m}/attachments/{a}` finished.
+    AttachmentDeleted {
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        attachment_id: String,
+        error: Option<String>,
+    },
     /// Kick / ban / timeout / nickname update finished for a guild member.
     MemberModerated { seq: u64, guild_id: Snowflake, user_id: Snowflake, error: Option<String> },
     /// `POST /guilds/{guild_id}/members-search` finished.

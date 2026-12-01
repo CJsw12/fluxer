@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::collections::BTreeMap;
 
 use fluxer_client_core::rest::{
     MessageReference, RestError, SendMessageRequest, UploadFile, UploadOptions, UploadProgress,
@@ -27,6 +28,7 @@ pub(crate) struct SentUpload {
 static SEQUENTIAL_FILE_SEND: AtomicBool = AtomicBool::new(false);
 /// Completion signal of the most recently queued sequential upload (dropped when that upload ends).
 static UPLOAD_CHAIN: Mutex<Option<tokio::sync::oneshot::Receiver<()>>> = Mutex::new(None);
+static UPLOAD_CANCEL: Mutex<Option<BTreeMap<(usize, Snowflake), tokio::sync::oneshot::Sender<()>>>> = Mutex::new(None);
 
 /// Turns ordered (one at a time) file-message uploads on or off.
 pub(crate) fn set_sequential_file_send(enabled: bool) {
@@ -37,6 +39,12 @@ pub(crate) fn set_sequential_file_send(enabled: bool) {
 pub type ReplyTo = (Snowflake, bool);
 
 impl Backend {
+    pub(crate) fn cancel_upload(&self, nonce: Snowflake) {
+        let key = (Arc::as_ptr(&self.state) as usize, nonce);
+        if let Some(cancel) = UPLOAD_CANCEL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&key)) {
+            let _ = cancel.send(());
+        }
+    }
     /// Optimistic send of `content` plus `files` (1..=10): a pending row
     /// now ("Uploading… N%" while `UiEvent::UploadProgress` arrives), then
     /// the multipart POST. Returns the pending row's nonce; `None` before
@@ -127,6 +135,9 @@ impl Backend {
         let _ = self.events.send(UiEvent::StateChanged);
         let (rest, state, events) = (self.rest.clone(), self.state.clone(), self.events.clone());
         let options = UploadOptions { max_file_size, progress: Some(progress_events(nonce, events.clone())) };
+        let key = (Arc::as_ptr(&self.state) as usize, nonce);
+        let (cancel, cancelled) = tokio::sync::oneshot::channel();
+        UPLOAD_CANCEL.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(BTreeMap::new).insert(key, cancel);
         // Sequential mode chains this upload behind the previous one in call order.
         let (previous, done) = if SEQUENTIAL_FILE_SEND.load(Ordering::Relaxed) {
             let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -137,13 +148,20 @@ impl Backend {
         };
         self.runtime.spawn(async move {
             let _done = done;
-            if let Some(previous) = previous {
-                // Resolves with `Err` once the previous upload's sender is dropped.
-                let _ = previous.await;
-            }
-            let result = rest.send_message_with_files(&channel_id.to_string(), &request, &files, &options).await;
+            if let Some(previous) = previous { let _ = previous.await; }
+            let channel = channel_id.to_string();
+            let result = tokio::select! {
+                biased;
+                _ = cancelled => None,
+                result = rest.send_message_with_files(&channel, &request, &files, &options) => Some(result),
+            };
+            if let Some(map) = UPLOAD_CANCEL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { map.remove(&key); }
             let failure = match result {
-                Ok(body) => {
+                None => {
+                    lock(&state).messages.mark_failed(nonce);
+                    Some(UploadFailure { message: "Upload cancelled.".to_owned(), uncertain: true })
+                }
+                Some(Ok(body)) => {
                     match serde_json::from_value::<Message>(body) {
                         Ok(message) => {
                             lock(&state).messages.apply_incoming(message);
@@ -152,7 +170,7 @@ impl Backend {
                     }
                     None
                 }
-                Err(err) => {
+                Some(Err(err)) => {
                     let mut state = lock(&state);
                     if state.messages.has_confirmed_nonce(channel_id, author_id, nonce) {
                         None

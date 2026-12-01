@@ -148,6 +148,39 @@ impl ClientView {
         }
     }
 
+    pub(crate) fn drop_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::WindowExt as _;
+        let Some(channel_id) = self.selected_channel else { return };
+        if !self.can_send || !self.backend.state().can_attach_files(channel_id) {
+            window.open_alert_dialog(cx, |alert, _, _| {
+                alert.title(l10n::tr("Upload"))
+                    .description(l10n::tr("You do not have permission to attach files in this channel."))
+            });
+            return;
+        }
+        let direct = window.modifiers().shift
+            && self.backend.state().channel_slowmode_seconds(channel_id) == 0
+            && self.attachments.files(channel_id).is_empty()
+            && self.composer.read(cx).value().is_empty();
+        self.add_paths(paths, cx);
+        if let Some(error) = self.error.take() {
+            window.open_alert_dialog(cx, move |alert, _, _| {
+                alert.title(l10n::tr("Upload")).description(error.clone())
+            });
+        } else if direct && !self.attachments.files(channel_id).is_empty() {
+            self.submit(window, cx);
+        }
+    }
+
+    pub(crate) fn cancel_channel_uploads(&mut self, cx: &mut Context<Self>) {
+        for (nonce, (channel, _)) in &self.sent_files {
+            if Some(*channel) == self.selected_channel {
+                self.backend.cancel_upload(*nonce);
+            }
+        }
+        cx.notify();
+    }
+
     /// The composer's + button: the system file picker.
     pub(crate) fn pick_files(&mut self, cx: &mut Context<Self>) {
         if self.selected_channel.is_none() || !self.can_send {
@@ -311,7 +344,7 @@ impl ClientView {
             return;
         }
         if channel_retained {
-            self.attachments.restore(channel_id, files);
+            self.attachments.restore_failed(channel_id, files);
         }
         let title = if error.uncertain {
             l10n::tr("The message may have been sent. Check the channel before retrying.")

@@ -247,7 +247,9 @@ impl ClientView {
                     // OutlineFrame.module.css: the pane sits inside the 1px frame border.
                     .pt(px(1.))
                     .pb(px(1.))
-                    .on_drop(cx.listener(|v, paths: &ExternalPaths, _, cx| v.add_paths(paths.paths(), cx)))
+                    .relative()
+                    .group("attachment-drop-target")
+                    .on_drop(cx.listener(|v, paths: &ExternalPaths, window, cx| v.drop_paths(paths.paths(), window, cx)))
                     .child(ui::header::render(self, theme, cx))
                     .child(ui::voice_stage::render(self, theme, split_height, cx))
                     .child(
@@ -274,10 +276,12 @@ impl ClientView {
                                     .when(self.has_more_after && self.selected_channel.is_some(), |d| {
                                         d.child(self.render_jump_to_present(theme, cx))
                                     })
+                                    .children(ui::attachments::tray::render_progress(self, theme, cx))
                                     .child(composer),
                             )
                             .children(search_panel),
                     )
+                    .child(self.attachment_drop_overlay(theme))
                     .into_any_element()
             } else {
                 let _ = right_panel.take();
@@ -324,8 +328,10 @@ impl ClientView {
                 .h_full()
                 .bg(theme.background_secondary_lighter)
                 .flx("channel.channel-view.channel-view-scaffold.channel-grid")
+                .relative()
+                .group("attachment-drop-target")
                 // Files dropped anywhere on the message pane go to the tray.
-                .on_drop(cx.listener(|v, paths: &ExternalPaths, _, cx| v.add_paths(paths.paths(), cx)))
+                .on_drop(cx.listener(|v, paths: &ExternalPaths, window, cx| v.drop_paths(paths.paths(), window, cx)))
                 .child(
                     div()
                         .w_full()
@@ -376,12 +382,49 @@ impl ClientView {
                                 .when(self.has_more_after && self.selected_channel.is_some(), |d| {
                                     d.child(self.render_jump_to_present(theme, cx))
                                 })
+                                .children(ui::attachments::tray::render_progress(self, theme, cx))
                                 .child(composer),
                         )
                         .children(right_panel.take()),
                 )
+                .child(self.attachment_drop_overlay(theme))
                 .into_any_element()
         }
+    }
+
+    fn attachment_drop_overlay(&self, theme: &Theme) -> AnyElement {
+        let channel = self.selected_channel.and_then(|id| {
+            self.backend.state().channels.get(&id).and_then(|channel| channel.name.clone())
+        }).unwrap_or_default();
+        let can_upload = self.can_send && self.selected_channel
+            .is_some_and(|id| self.backend.state().can_attach_files(id));
+        let title = if can_upload && !channel.is_empty() {
+            l10n::tr_args("Upload to {displayName}", &[("displayName", &channel)])
+        } else if can_upload {
+            l10n::tr("Upload")
+        } else {
+            l10n::tr("You do not have permission to attach files in this channel.")
+        };
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme.background.opacity(0.75))
+            .opacity(0.)
+            .group_drag_over::<ExternalPaths>("attachment-drop-target", |s| s.opacity(1.))
+            .child(div()
+                .p_6()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme.brand)
+                .bg(theme.background_secondary)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .child(title))
+            .into_any_element()
     }
 
     /// The composer with its mode bar (reply / edit), the typing row and

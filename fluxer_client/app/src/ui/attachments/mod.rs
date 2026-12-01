@@ -126,6 +126,7 @@ pub struct PendingAttachment {
     pub spoiler: bool,
     /// Trimmed alt text; never `Some("")`.
     pub description: Option<String>,
+    pub failed: bool,
 }
 
 /// Where a dragged file lands relative to the file under the pointer
@@ -272,7 +273,7 @@ impl AttachmentTray {
         let list = self.by_channel.entry(channel_id).or_default();
         for file in new {
             let spoiler = file.name.starts_with(SPOILER_PREFIX);
-            list.push(PendingAttachment { id: self.next_id, file, spoiler, description: None });
+            list.push(PendingAttachment { id: self.next_id, file, spoiler, description: None, failed: false });
             self.next_id += 1;
         }
         Ok(())
@@ -360,6 +361,11 @@ impl AttachmentTray {
         let list = self.by_channel.entry(channel_id).or_default();
         files.append(list);
         *list = files;
+    }
+
+    pub fn restore_failed(&mut self, channel_id: Snowflake, mut files: Vec<PendingAttachment>) {
+        for file in &mut files { file.failed = true; }
+        self.restore(channel_id, files);
     }
 
     /// Drops the trays of channels that no longer exist (their bytes would
@@ -537,6 +543,18 @@ mod tests {
         assert_eq!(names.last(), Some(&"new8"));
         tray.retain_channels(|id| id != ch);
         assert!(tray.files(ch).is_empty());
+    }
+
+    #[test]
+    fn failed_restore_marks_only_returned_files() {
+        let mut tray = AttachmentTray::default();
+        let ch = Snowflake(1);
+        tray.add(ch, vec![file("failed", 1)]).unwrap();
+        let failed = tray.take(ch);
+        tray.add(ch, vec![file("new", 1)]).unwrap();
+        tray.restore_failed(ch, failed);
+        assert!(tray.files(ch)[0].failed);
+        assert!(!tray.files(ch)[1].failed);
     }
 
     #[test]

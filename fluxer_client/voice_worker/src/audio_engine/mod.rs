@@ -549,9 +549,9 @@ fn send_frame(st: &mut EngineState, frame: &mut [i16; FRAME], pcm_tx: &mpsc::Sen
 }
 
 fn write_diag(path: &str, st: &EngineState, mixer: &Arc<Mutex<Mixer>>) {
-    let (mix_levels, mixer_stats) = match mixer.lock() {
-        Ok(mut mixer) => (mixer.take_peaks(), mixer.stats()),
-        Err(_) => (HashMap::new(), (0, 0, 0)),
+    let (mix_levels, mixer_stats, mixer_tracks) = match mixer.lock() {
+        Ok(mut mixer) => (mixer.take_peaks(), mixer.stats(), serde_json::json!(mixer.track_diag())),
+        Err(_) => (HashMap::new(), (0, 0, 0), serde_json::json!({})),
     };
     let (out_rms, loopback_open) = match &st.loopback {
         Some(p) => (p.rms(), p.is_open()),
@@ -571,6 +571,7 @@ fn write_diag(path: &str, st: &EngineState, mixer: &Arc<Mutex<Mixer>>) {
         "output_volume": st.settings.output_volume,
         "user_peaks": mix_levels,
         "tracks": mixer_stats.0,
+        "mixer_tracks": mixer_tracks,
         "buffered_samples": mixer_stats.1,
         "pushed_samples": mixer_stats.2,
         "delay_ms": st.delay.delay_ms(),

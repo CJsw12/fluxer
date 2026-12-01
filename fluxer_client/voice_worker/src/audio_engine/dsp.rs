@@ -417,13 +417,103 @@ pub fn f32_to_i16(x: f32) -> i16 {
 
 /// Frames a participant ring needs before playback starts (jitter absorption).
 const PRIME_FRAMES: usize = 2;
-/// Ring cap; older audio is dropped beyond this to keep latency bounded.
-const MAX_BUFFER_FRAMES: usize = 20;
+/// Aim for 30 ms before a pull (20 ms left afterwards) to absorb packet and callback jitter.
+const TARGET_BUFFER_FRAMES: usize = 3;
+const MAX_BUFFER_FRAMES: usize = 8;
+const MIXER_RATE_LIMIT: f64 = 0.005;
+const FADE_SAMPLES: usize = FRAME / 10; // 1 ms
 
 struct TrackBuf {
     user_id: String,
     ring: VecDeque<f32>,
     primed: bool,
+    phase: f64,
+    integral: f64,
+    ratio: f64,
+    last: f32,
+    fade_in: usize,
+    fade_from: f32,
+    dropped_samples: u64,
+    underruns: u64,
+}
+
+impl TrackBuf {
+    fn mix_into(&mut self, mix: &mut [f32; FRAME], gain: f32) -> f32 {
+        if !self.primed {
+            if self.ring.len() < PRIME_FRAMES * FRAME {
+                return 0.0;
+            }
+            self.primed = true;
+            self.fade_in = FADE_SAMPLES;
+            self.fade_from = 0.0;
+        }
+
+        let error = self.ring.len() as f64 / FRAME as f64 - TARGET_BUFFER_FRAMES as f64;
+        let proportional = 0.002 * error;
+        // Integrate every 10 ms. Stop winding up when the output ratio saturates.
+        let wanted = 1.0 + proportional + self.integral;
+        if (wanted < 1.0 + MIXER_RATE_LIMIT || error < 0.0)
+            && (wanted > 1.0 - MIXER_RATE_LIMIT || error > 0.0)
+        {
+            self.integral = (self.integral + 0.000_001 * error)
+                .clamp(-MIXER_RATE_LIMIT, MIXER_RATE_LIMIT);
+        }
+        self.ratio = (1.0 + proportional + self.integral)
+            .clamp(1.0 - MIXER_RATE_LIMIT, 1.0 + MIXER_RATE_LIMIT);
+
+        let available = self.ring.len() as f64;
+        let fade_start = if self.phase + self.ratio * FRAME as f64 >= available {
+            let playable = ((available - self.phase) / self.ratio).ceil() as usize;
+            playable.min(FRAME).saturating_sub(FADE_SAMPLES)
+        } else {
+            FRAME
+        };
+        let mut raw = self.last;
+        let mut level = 0.0_f64;
+        for (i, slot) in mix.iter_mut().enumerate() {
+            let remaining = self.ring.len();
+            if let Some(&a) = self.ring.front() {
+                let b = self.ring.get(1).copied().unwrap_or(a);
+                raw = a + (b - a) * self.phase as f32;
+                self.phase += self.ratio;
+                let consumed = (self.phase as usize).min(remaining);
+                for _ in 0..consumed {
+                    self.ring.pop_front();
+                }
+                self.phase -= consumed as f64;
+            }
+            let mut sample = raw;
+            if self.fade_in > 0 {
+                self.fade_in -= 1;
+                let weight = self.fade_in as f32 / FADE_SAMPLES as f32;
+                sample += (self.fade_from - sample) * weight;
+            }
+            if i >= fade_start {
+                let left = (fade_start + FADE_SAMPLES).saturating_sub(i + 1);
+                sample *= left as f32 / FADE_SAMPLES as f32;
+            }
+            self.last = sample;
+            let value = sample * gain;
+            *slot += value;
+            level += f64::from(value * value);
+        }
+        if self.ring.is_empty() {
+            self.primed = false;
+            self.phase = 0.0;
+            self.integral = 0.0;
+            self.ratio = 1.0;
+            self.underruns += 1;
+        }
+        (level / FRAME as f64).sqrt() as f32
+    }
+}
+
+#[derive(serde::Serialize)]
+pub(super) struct TrackDiag {
+    buffer_frames: f64,
+    resample_ratio: f64,
+    dropped_samples: u64,
+    underruns: u64,
 }
 
 /// Sums remote participants with per-user volume, applies output volume and a limiter.
@@ -457,7 +547,19 @@ impl Mixer {
     pub fn add_track(&mut self, sid: &str, user_id: &str) {
         self.tracks.insert(
             sid.to_owned(),
-            TrackBuf { user_id: user_id.to_owned(), ring: VecDeque::new(), primed: false },
+            TrackBuf {
+                user_id: user_id.to_owned(),
+                ring: VecDeque::new(),
+                primed: false,
+                phase: 0.0,
+                integral: 0.0,
+                ratio: 1.0,
+                last: 0.0,
+                fade_in: 0,
+                fade_from: 0.0,
+                dropped_samples: 0,
+                underruns: 0,
+            },
         );
     }
 
@@ -489,8 +591,12 @@ impl Mixer {
         track.ring.extend(samples.iter().map(|s| f32::from(*s) / 32768.0));
         let cap = MAX_BUFFER_FRAMES * FRAME;
         if track.ring.len() > cap {
-            let excess = track.ring.len() - cap;
+            let excess = track.ring.len() - TARGET_BUFFER_FRAMES * FRAME;
             track.ring.drain(..excess);
+            track.dropped_samples += excess as u64;
+            track.phase = 0.0;
+            track.fade_from = track.last;
+            track.fade_in = FADE_SAMPLES;
         }
     }
 
@@ -498,25 +604,8 @@ impl Mixer {
     pub fn pull_frame(&mut self) -> [f32; FRAME] {
         let mut mix = [0.0_f32; FRAME];
         for track in self.tracks.values_mut() {
-            if !track.primed {
-                if track.ring.len() >= PRIME_FRAMES * FRAME {
-                    track.primed = true;
-                } else {
-                    continue;
-                }
-            }
             let gain = self.user_gains.get(&track.user_id).copied().unwrap_or(1.0);
-            let mut level_acc = 0.0_f64;
-            for slot in mix.iter_mut() {
-                let Some(s) = track.ring.pop_front() else {
-                    track.primed = false;
-                    break;
-                };
-                let v = s * gain;
-                level_acc += f64::from(v * v);
-                *slot += v;
-            }
-            let level = (level_acc / FRAME as f64).sqrt() as f32;
+            let level = track.mix_into(&mut mix, gain);
             let peak = self.peaks.entry(track.user_id.clone()).or_insert(0.0);
             *peak = peak.max(level);
             self.user_levels.insert(track.user_id.clone(), level);
@@ -531,6 +620,20 @@ impl Mixer {
     /// (track count, buffered samples, total samples ever pushed) for diagnostics.
     pub fn stats(&self) -> (usize, usize, u64) {
         (self.tracks.len(), self.tracks.values().map(|t| t.ring.len()).sum(), self.pushed)
+    }
+
+    pub(super) fn track_diag(&self) -> HashMap<&str, TrackDiag> {
+        self.tracks
+            .iter()
+            .map(|(sid, track)| {
+                (sid.as_str(), TrackDiag {
+                    buffer_frames: track.ring.len() as f64 / FRAME as f64,
+                    resample_ratio: track.ratio,
+                    dropped_samples: track.dropped_samples,
+                    underruns: track.underruns,
+                })
+            })
+            .collect()
     }
 
     pub fn take_peaks(&mut self) -> HashMap<String, f32> {
@@ -755,8 +858,55 @@ mod tests {
     fn mixer_bounds_buffered_latency() {
         let mut mixer = Mixer::default();
         mixer.add_track("t", "u1");
-        mixer.push("t", &sine(0.1, FRAME * 100));
-        assert_eq!(mixer.tracks["t"].ring.len(), MAX_BUFFER_FRAMES * FRAME);
+        let audio = [16_000; FRAME * 4];
+        mixer.push("t", &audio);
+        let before_drop = mixer.pull_frame()[FRAME - 1];
+        mixer.push("t", &[-16_000; FRAME * MAX_BUFFER_FRAMES]);
+        let track = &mixer.tracks["t"];
+        assert_eq!(track.ring.len(), TARGET_BUFFER_FRAMES * FRAME);
+        assert!(track.dropped_samples > 0);
+        let after_drop = mixer.pull_frame();
+        assert!((after_drop[0] - before_drop).abs() < 0.03);
+        assert!(after_drop[FADE_SAMPLES] < -0.4);
+
+        // With no more input, playout fades to zero before the ring re-primes.
+        mixer.pull_frame();
+        mixer.pull_frame();
+        let underflow = mixer.pull_frame();
+        assert!(underflow.windows(2).all(|s| (s[1] - s[0]).abs() < 0.03));
+        assert_eq!(underflow[FRAME - 1], 0.0);
+        assert_eq!(mixer.tracks["t"].underruns, 1);
+        assert_eq!(mixer.pull_frame(), [0.0; FRAME]);
+    }
+
+    #[test]
+    fn mixer_converges_for_opposing_track_clocks_over_ten_minutes() {
+        let mut mixer = Mixer::default();
+        mixer.add_track("fast", "u1");
+        mixer.add_track("slow", "u2");
+        let packet = [1_000; FRAME];
+        // Packet delivery is quantized to 10 ms, with one extra or missing packet every 20 s.
+        for tick in 0..60_000 {
+            mixer.push("fast", &packet);
+            if tick % 2_000 == 0 {
+                mixer.push("fast", &packet);
+            }
+            if tick % 2_000 != 1_999 {
+                mixer.push("slow", &packet);
+            }
+            mixer.pull_frame();
+            if tick >= 48_000 {
+                for track in mixer.tracks.values() {
+                    assert!((FRAME..=FRAME * 3).contains(&track.ring.len()));
+                }
+            }
+        }
+        for (sid, ppm) in [("fast", 500.0), ("slow", -500.0)] {
+            let track = &mixer.tracks[sid];
+            assert_eq!(track.underruns, 0, "{sid}");
+            assert_eq!(track.dropped_samples, 0, "{sid}");
+            assert!(((track.integral - ppm / 1e6) * 1e6).abs() < 150.0, "{sid}");
+        }
     }
 
     #[test]

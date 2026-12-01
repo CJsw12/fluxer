@@ -16,6 +16,8 @@ pub(super) struct GroupItem {
     pub id: &'static str,
     pub label: &'static str,
     pub checked: bool,
+    /// Greyed switch that ignores input (`SwitchGroupItem disabled`).
+    pub disabled: bool,
     pub on_toggle: Toggle,
 }
 
@@ -130,6 +132,10 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let scroll_on_send = fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(&state.user_settings.raw);
     let show_favorites = fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw);
     let developer_mode = state.user_settings.developer_mode();
+    let voice_join_double_click =
+        fluxer_client_core::rest::UserSettingsPatch::voice_channel_join_requires_double_click(&state.user_settings.raw);
+    let voice_join_confirm =
+        fluxer_client_core::rest::UserSettingsPatch::confirm_before_joining_voice_channels(&state.user_settings.raw);
     let unread_customization = state.current_user_id()
         .is_some_and(|id| prefs.unread_badge_customization_accounts.contains(&id));
     drop(state);
@@ -151,6 +157,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                             id: "advanced-pause-screen-share-preview",
                             label: "Pause my screen share preview in the background",
                             checked: prefs.pause_own_screen_share_preview_on_unfocus,
+                            disabled: false,
                             on_toggle: |view, checked, _, cx| {
                                 view.prefs.set_pause_own_screen_share_preview_on_unfocus(checked);
                                 cx.notify();
@@ -160,6 +167,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                             id: "advanced-disable-screen-share-popout",
                             label: "Disable picture-in-picture popout for screen shares",
                             checked: prefs.disable_screen_share_pip_popout,
+                            disabled: false,
                             on_toggle: |view, checked, _, cx| {
                                 view.prefs.set_disable_screen_share_pip_popout(checked);
                                 view.voice_screen_share_pip_enabled = !checked;
@@ -170,6 +178,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                             id: "advanced-hide-stream-preview-thumbnail",
                             label: "Hide my stream preview thumbnail",
                             checked: prefs.disable_stream_previews,
+                            disabled: false,
                             on_toggle: |view, checked, _, cx| {
                                 view.prefs.set_disable_stream_previews(checked);
                                 cx.notify();
@@ -295,20 +304,46 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "Voice channel join behavior",
                     "Confirmation or double-click for community voice joins",
                     AdvControl::SwitchGroup(vec![
-                        // TODO(backlog): Persist `accessibility.voiceChannelJoinRequiresDoubleClick` (F3-2).
                         GroupItem {
                             id: "advanced-voice-join-double-click",
                             label: "Require double-click to join voice channels",
-                            checked: false,
-                            on_toggle: |_, _, _, _| {},
+                            checked: voice_join_double_click,
+                            disabled: false,
+                            on_toggle: |view, checked, _, cx| {
+                                let patch = {
+                                    let state = view.backend.state();
+                                    fluxer_client_core::rest::UserSettingsPatch::with_voice_channel_join_requires_double_click(
+                                        &state.user_settings.raw,
+                                        checked,
+                                    )
+                                };
+                                if let Some(patch) = patch {
+                                    view.backend.update_user_settings(patch);
+                                    cx.notify();
+                                }
+                            },
                         },
-                        // TODO(backlog): Persist `accessibility.confirmBeforeJoiningVoiceChannels` (F3-2); the
-                        // official row is disabled while double-click is on.
+                        // Official: shown off and disabled while double-click is required.
+                        // TODO(backlog): gate single-click joins on `confirmBeforeJoiningVoiceChannels` (no confirm
+                        // dialog exists yet); the value is only persisted.
                         GroupItem {
                             id: "advanced-voice-join-confirm",
                             label: "Confirm before joining voice channels",
-                            checked: false,
-                            on_toggle: |_, _, _, _| {},
+                            checked: voice_join_confirm && !voice_join_double_click,
+                            disabled: voice_join_double_click,
+                            on_toggle: |view, checked, _, cx| {
+                                let patch = {
+                                    let state = view.backend.state();
+                                    fluxer_client_core::rest::UserSettingsPatch::with_confirm_before_joining_voice_channels(
+                                        &state.user_settings.raw,
+                                        checked,
+                                    )
+                                };
+                                if let Some(patch) = patch {
+                                    view.backend.update_user_settings(patch);
+                                    cx.notify();
+                                }
+                            },
                         },
                     ]),
                 ),

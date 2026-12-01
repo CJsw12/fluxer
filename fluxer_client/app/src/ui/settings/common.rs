@@ -262,6 +262,21 @@ pub(super) fn switch_group_item(
     on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    switch_group_item_with(id, label, checked, false, last, theme, on_change, cx)
+}
+
+/// `switch_group_item` with the official `disabled` state (greyed thumb, no input).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn switch_group_item_with(
+    id: &'static str,
+    label: String,
+    checked: bool,
+    disabled: bool,
+    last: bool,
+    theme: &Theme,
+    on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     div()
         .w_full()
         .h(px(68.))
@@ -313,7 +328,7 @@ pub(super) fn switch_group_item(
                                 .flex_none()
                                 .debug_selector(move || id.to_owned())
                                 .flx("ui.form.switch.switch-root")
-                                .child(official_switch(id, label, checked, false, theme, on_change, cx)),
+                                .child(official_switch(id, label, checked, disabled, theme, on_change, cx)),
                         ),
                 ),
         )

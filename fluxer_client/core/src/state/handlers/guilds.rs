@@ -56,6 +56,7 @@ impl ClientState {
             banner: props.banner,
             splash: props.splash,
             embed_splash: props.embed_splash,
+            splash_card_alignment: props.splash_card_alignment,
             owner_id: props.owner_id,
             mfa_level: props.mfa_level,
             joined_at: g.get("joined_at").and_then(Value::as_str).map(str::to_owned),
@@ -192,6 +193,7 @@ impl ClientState {
         guild.banner = props.banner;
         guild.splash = props.splash;
         guild.embed_splash = props.embed_splash;
+        guild.splash_card_alignment = props.splash_card_alignment;
         guild.owner_id = props.owner_id;
         if props.mfa_level.is_some() {
             guild.mfa_level = props.mfa_level;

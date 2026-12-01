@@ -165,11 +165,12 @@ fn setting_row(
             let items = items
                 .into_iter()
                 .enumerate()
-                .map(|(ix, GroupItem { id, label, checked, on_toggle })| {
-                    switch_group_item(
+                .map(|(ix, GroupItem { id, label, checked, disabled, on_toggle })| {
+                    switch_group_item_with(
                         id,
                         l10n::tr(label),
                         checked,
+                        disabled,
                         ix == last,
                         theme,
                         move |this, checked, window, cx| on_toggle(this, *checked, window, cx),

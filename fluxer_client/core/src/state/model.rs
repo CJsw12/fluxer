@@ -124,6 +124,9 @@ pub struct Guild {
     pub splash: Option<String>,
     #[serde(default)]
     pub embed_splash: Option<String>,
+    /// Invite splash card alignment (`GuildSplashCardAlignment`: CENTER = 0, LEFT = 1, RIGHT = 2).
+    #[serde(default)]
+    pub splash_card_alignment: u8,
     pub owner_id: Option<Snowflake>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mfa_level: Option<u8>,
@@ -224,6 +227,8 @@ pub(crate) struct GuildProperties {
     pub splash: Option<String>,
     #[serde(default)]
     pub embed_splash: Option<String>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub splash_card_alignment: u8,
     #[serde(default)]
     pub owner_id: Option<Snowflake>,
     #[serde(default)]

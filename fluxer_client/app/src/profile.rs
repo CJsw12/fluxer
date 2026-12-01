@@ -494,6 +494,7 @@ mod tests {
             banner: None,
             splash: None,
             embed_splash: None,
+            splash_card_alignment: 0,
             has_banner_feature: false,
             has_invite_splash_feature: false,
             detached_banner: false,

@@ -318,6 +318,9 @@ pub struct GuildPatch {
     /// `Some(Some(data_url))` sets the chat embed splash; `Some(None)` clears it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub embed_splash: Option<Option<String>>,
+    /// Invite splash card alignment (CENTER = 0, LEFT = 1, RIGHT = 2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub splash_card_alignment: Option<u8>,
     /// `Some(Some(id))` sets the system channel; `Some(None)` clears it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_channel_id: Option<Option<String>>,
@@ -353,6 +356,7 @@ pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
         && patch.banner.is_none()
         && patch.splash.is_none()
         && patch.embed_splash.is_none()
+        && patch.splash_card_alignment.is_none()
         && patch.system_channel_id.is_none()
         && patch.system_channel_flags.is_none()
         && patch.afk_channel_id.is_none()
@@ -379,6 +383,11 @@ pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
     }
     if let Some(Some(embed_splash)) = &patch.embed_splash {
         validate_image_data_url(embed_splash, "embed_splash")?;
+    }
+    if let Some(alignment) = patch.splash_card_alignment
+        && alignment > 2
+    {
+        return Err(RestError::InvalidArgument("splash_card_alignment"));
     }
     if let Some(Some(id)) = &patch.system_channel_id {
         check_snowflake(id, "system_channel_id")?;
@@ -435,6 +444,7 @@ impl RestClient {
             banner: patch.banner.clone(),
             splash: patch.splash.clone(),
             embed_splash: patch.embed_splash.clone(),
+            splash_card_alignment: patch.splash_card_alignment,
             system_channel_id: patch.system_channel_id.clone(),
             system_channel_flags: patch.system_channel_flags,
             afk_channel_id: patch.afk_channel_id.clone(),
@@ -788,6 +798,11 @@ mod tests {
             serde_json::to_value(&wide).unwrap(),
             json!({ "banner": valid_icon, "splash": null, "embed_splash": valid_icon })
         );
+        let aligned = GuildPatch { splash_card_alignment: Some(2), ..Default::default() };
+        assert!(validate_guild_patch(&aligned).is_ok());
+        assert_eq!(serde_json::to_value(&aligned).unwrap(), json!({ "splash_card_alignment": 2 }));
+        let bad_alignment = GuildPatch { splash_card_alignment: Some(3), ..Default::default() };
+        assert!(matches!(validate_guild_patch(&bad_alignment), Err(RestError::InvalidArgument("splash_card_alignment"))));
         let bad_banner = GuildPatch { banner: Some(Some("not-a-data-url".into())), ..Default::default() };
         assert!(matches!(validate_guild_patch(&bad_banner), Err(RestError::InvalidArgument("banner"))));
 

@@ -55,6 +55,8 @@ pub struct GuildOverviewModal {
     /// Chat embed background (`embed_splash`, `INVITE_SPLASH` feature).
     pub pending_embed_splash: Option<Option<String>>,
     pub embed_splash_preview: Option<Arc<Image>>,
+    /// Invite splash card alignment draft (`GuildSplashCardAlignment`: CENTER = 0, LEFT = 1, RIGHT = 2).
+    pub splash_card_alignment: u8,
     pub detached_banner: bool,
     pub system_channel_id: Option<Snowflake>,
     pub suppress_join_notifications: bool,
@@ -108,6 +110,9 @@ impl GuildOverviewModal {
         if let Some(embed_splash) = &self.pending_embed_splash {
             patch.embed_splash = Some(embed_splash.clone());
         }
+        if self.splash_card_alignment != guild.splash_card_alignment {
+            patch.splash_card_alignment = Some(self.splash_card_alignment);
+        }
         if self.system_channel_id != guild.system_channel_id {
             patch.system_channel_id = Some(self.system_channel_id.map(|id| id.to_string()));
         }
@@ -153,6 +158,7 @@ impl GuildOverviewModal {
             || patch.banner.is_some()
             || patch.splash.is_some()
             || patch.embed_splash.is_some()
+            || patch.splash_card_alignment.is_some()
             || patch.system_channel_id.is_some()
             || patch.system_channel_flags.is_some()
             || patch.afk_channel_id.is_some()
@@ -217,6 +223,7 @@ impl ClientView {
             splash_preview: None,
             pending_embed_splash: None,
             embed_splash_preview: None,
+            splash_card_alignment: guild_snapshot.splash_card_alignment,
             detached_banner: guild_snapshot.detached_banner,
             system_channel_id: guild_snapshot.system_channel_id,
             suppress_join_notifications: suppress,
@@ -332,6 +339,7 @@ impl ClientView {
             modal.pending_icon = None;
             modal.icon_preview = None;
             modal.clear_wide_asset_drafts();
+            modal.splash_card_alignment = guild.splash_card_alignment;
             modal.detached_banner = guild.detached_banner;
             modal.system_channel_id = guild.system_channel_id;
             modal.suppress_join_notifications =
@@ -494,6 +502,50 @@ struct WideAssetField {
     preview: Option<Arc<Image>>,
     existing_url: Option<String>,
     has_existing: bool,
+}
+
+/// `CardAlignmentControls` (Left / Center / Right) of the invite splash settings; values CENTER = 0, LEFT = 1, RIGHT = 2.
+/// TODO(backlog): the `Invite page` / `Invite modal` preview buttons need new preview overlays (parked, p1_admin 44r).
+#[inline(never)]
+fn card_alignment_field(current: u8, saving: bool, theme: &Theme, cx: &mut Context<ClientView>) -> gpui_kit::Div {
+    let options: [(&'static str, &'static str, u8); 3] = [
+        ("guild-overview-card-alignment-left", "Left", 1),
+        ("guild-overview-card-alignment-center", "Center", 0),
+        ("guild-overview-card-alignment-right", "Right", 2),
+    ];
+    let mut row = div().flex().flex_row().gap_1();
+    for (id, label, value) in options {
+        row = row.child(
+            div().debug_selector(move || id.to_owned()).child(
+                Button::new(id)
+                    .ghost()
+                    .small()
+                    .selected(current == value)
+                    .disabled(saving)
+                    .label(l10n::tr(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Overlay::GuildOverview(m) = &mut this.overlay {
+                            m.splash_card_alignment = value;
+                            m.saved_notice = false;
+                            cx.notify();
+                        }
+                    })),
+            ),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(l10n::tr("Card alignment")),
+        )
+        .child(row)
+        .child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr("Only applies on wide screens.")))
 }
 
 fn wide_asset_field(f: WideAssetField, saving: bool, theme: &Theme, cx: &mut Context<ClientView>) -> gpui_kit::Div {
@@ -798,7 +850,8 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
             theme,
             cx,
         );
-        (splash, embed)
+        let alignment = card_alignment_field(modal.splash_card_alignment, saving, theme, cx);
+        (splash, embed, alignment)
     });
     let detached_banner_row = guild.has_banner_feature.then(|| {
         div()
@@ -909,7 +962,7 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
         )
         .when_some(detached_banner_row, |d, row| d.child(row))
         .when_some(banner_field, |d, field| d.child(field))
-        .when_some(splash_fields, |d, (splash, embed)| d.child(splash).child(embed));
+        .when_some(splash_fields, |d, (splash, embed, alignment)| d.child(splash).child(embed).child(alignment));
 
     // System channel + join notification suppression (scenario 45)
     let mut sys_row = div().flex().flex_row().flex_wrap().gap_1().child(

@@ -212,11 +212,13 @@ fn preference_patch(snapshot: &[u8], group: u64, message: &[u8]) -> Option<UserS
 
 const ACCESSIBILITY: u64 = 1;
 const ALWAYS_UNDERLINE_LINKS: u64 = 2;
+const VOICE_CHANNEL_JOIN_REQUIRES_DOUBLE_CLICK: u64 = 44;
 const SHOW_FAVORITES: u64 = 46;
 const ENABLE_TTS_COMMAND: u64 = 49;
 const CHANNEL_TYPING_INDICATOR_MODE: u64 = 32;
 const DM_MESSAGE_PREVIEW_MODE: u64 = 48;
 const SHOW_FADED_UNREAD_ON_MUTED_CHANNELS: u64 = 51;
+const CONFIRM_BEFORE_JOINING_VOICE_CHANNELS: u64 = 57;
 const SCROLL_ON_SEND: u64 = 61;
 const DIM_STRIKETHROUGH_TEXT: u64 = 62;
 const FAVORITES: u64 = 40;
@@ -363,6 +365,24 @@ impl UserSettingsPatch {
 
     pub fn with_enable_tts_command(raw: &Value, enabled: bool) -> Option<Self> {
         write_varint_pref(raw, ACCESSIBILITY, ENABLE_TTS_COMMAND, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.voice_channel_join_requires_double_click` (default off).
+    pub fn voice_channel_join_requires_double_click(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, VOICE_CHANNEL_JOIN_REQUIRES_DOUBLE_CLICK).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_voice_channel_join_requires_double_click(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, VOICE_CHANNEL_JOIN_REQUIRES_DOUBLE_CLICK, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.confirm_before_joining_voice_channels` (default off).
+    pub fn confirm_before_joining_voice_channels(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, CONFIRM_BEFORE_JOINING_VOICE_CHANNELS).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_confirm_before_joining_voice_channels(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, CONFIRM_BEFORE_JOINING_VOICE_CHANNELS, u64::from(enabled))
     }
 
     pub fn show_favorites(raw: &Value) -> bool {
@@ -653,6 +673,21 @@ mod tests {
         assert!(UserSettingsPatch::always_underline_links(&s6));
         assert!(!UserSettingsPatch::dim_strikethrough_text(&s6));
         assert!(UserSettingsPatch::scroll_on_send(&s6));
+    }
+
+    #[test]
+    fn synced_preferences_round_trip_voice_join_settings() {
+        let raw = |patch: UserSettingsPatch| serde_json::json!({"synced_preferences": patch.synced_preferences.unwrap()});
+        let empty = serde_json::json!({});
+        assert!(!UserSettingsPatch::voice_channel_join_requires_double_click(&empty));
+        assert!(!UserSettingsPatch::confirm_before_joining_voice_channels(&empty));
+        let s1 = raw(UserSettingsPatch::with_voice_channel_join_requires_double_click(&empty, true).unwrap());
+        let s2 = raw(UserSettingsPatch::with_confirm_before_joining_voice_channels(&s1, true).unwrap());
+        assert!(UserSettingsPatch::voice_channel_join_requires_double_click(&s2));
+        assert!(UserSettingsPatch::confirm_before_joining_voice_channels(&s2));
+        let s3 = raw(UserSettingsPatch::with_voice_channel_join_requires_double_click(&s2, false).unwrap());
+        assert!(!UserSettingsPatch::voice_channel_join_requires_double_click(&s3));
+        assert!(UserSettingsPatch::confirm_before_joining_voice_channels(&s3));
     }
 
     #[test]

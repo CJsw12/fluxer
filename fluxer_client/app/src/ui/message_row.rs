@@ -7,7 +7,6 @@ use std::sync::Arc;
 use fluxer_client_core::state::{MessageState, Snowflake};
 use fluxer_client_markdown::{MarkdownStyle, MessageMarkdown, SpoilerReveals};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, Global, Hsla, ObjectFit, SharedString,
@@ -18,6 +17,7 @@ use crate::client_view::ClientView;
 use crate::parity_probe::FlxExt as _;
 use crate::icons::AppIcon;
 use crate::theme::Theme;
+use crate::ui::attachments::hover_toolbar::{AttachmentToolbarArgs, attachment_hover_toolbar};
 use crate::ui::avatar::{AvatarSpec, render_clickable_avatar_tagged};
 use crate::ui::media_context_menu::{MediaContextMenuTarget, MediaMenuKind};
 use crate::ui::media_viewer::{self, MediaViewerItem};
@@ -838,12 +838,7 @@ pub fn render(
             };
             let mut badge_bg: Hsla = rgb(0x000000).into();
             badge_bg.a = 0.6;
-            let download_target = media_target.clone();
-            let fav_target = media_target.clone();
-            let download_tip = if image.animated { l10n::tr("Download GIF") } else { l10n::tr("Download image") };
-            let favorite_tip = l10n::tr("Add to favorites");
-            let view_download = view.clone();
-            let toolbar_icon = theme.text_secondary;
+            let media_target_toolbar = media_target.clone();
             let tile = div()
                 .id(SharedString::from(format!("attachment-open-{}-{ix}", row.id.0)))
                 .group(tile_group.clone())
@@ -891,69 +886,16 @@ pub fn render(
                         })
                         .child(thumb),
                 )
-                .when(image_count == 2, |d| {
-                    // Official hover media toolbar (download, favorite); shown on tile hover.
-                    let download_btn = div()
-                        .id(SharedString::from(format!("attachment-download-{}-{ix}", row.id.0)))
-                        .flx("channel.embeds.media.media-container.button.download-click")
-                        .flx("channel.embeds.media.media-container.tooltip--2")
-                        .size(px(28.))
-                        .rounded(px(6.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .tooltip(move |window, cx| Tooltip::new(download_tip.clone()).build(window, cx))
-                        .on_click(move |_, _window, cx| {
-                            cx.stop_propagation();
-                            let target = download_target.clone();
-                            let _ = view_download.update(cx, |v, cx| v.download_media(&target, cx));
-                        })
-                        .child(
-                            div()
-                                .flx("channel.embeds.media.media-container.download-simple-icon")
-                                .child(Icon::new(AppIcon::DownloadSimple).with_size(px(18.)).text_color(toolbar_icon)),
-                        );
-                    let view_fav = view.clone();
-                    let favorite_btn = div()
-                        .id(SharedString::from(format!("attachment-favorite-{}-{ix}", row.id.0)))
-                        .flx("channel.embeds.media.media-container.button.favorite-click")
-                        .flx("channel.embeds.media.media-container.tooltip--3")
-                        .size(px(28.))
-                        .rounded(px(6.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .tooltip(move |window, cx| Tooltip::new(favorite_tip.clone()).build(window, cx))
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            let target = fav_target.clone();
-                            let _ = view_fav.update(cx, |v, cx| v.toggle_media_favorite(&target, cx));
-                        })
-                        .child(
-                            div()
-                                .flx("channel.embeds.media.media-container.star-icon")
-                                .child(Icon::new(AppIcon::Star).with_size(px(18.)).text_color(toolbar_icon)),
-                        );
-                    d.child(
-                        div()
-                            .absolute()
-                            .top(px(8.))
-                            .right(px(8.))
-                            .w(px(66.))
-                            .h(px(36.))
-                            .px(px(4.))
-                            .gap(px(2.))
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .opacity(0.)
-                            .group_hover(tile_group.clone(), |s| s.opacity(1.))
-                            .child(download_btn)
-                            .child(favorite_btn),
-                    )
-                })
+                .children(attachment_hover_toolbar(AttachmentToolbarArgs {
+                    key: format!("{}-{ix}", row.id.0),
+                    group: tile_group.clone(),
+                    theme,
+                    tile: (tile_w, tile_h),
+                    can_delete: can_delete_attachments,
+                    animated: image.animated,
+                    target: &media_target_toolbar,
+                    view: &view,
+                }))
                 .when(image.animated, |d| {
                     d.child(
                         div()

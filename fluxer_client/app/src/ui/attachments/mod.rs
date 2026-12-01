@@ -26,6 +26,7 @@ use gpui_kit::Image;
 
 use crate::ui::l10n;
 
+pub mod hover_toolbar;
 pub mod tray;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

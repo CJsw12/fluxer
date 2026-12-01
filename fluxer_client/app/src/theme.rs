@@ -239,6 +239,8 @@ pub struct Theme {
     pub background_secondary_alt: Hsla,
     pub popover_shadow: Hsla,
     pub modal_backdrop: Hsla,
+    /// Official `.modalBackdrop` (pure black) at the `default` modal tone opacity 0.85 (`ModalMotion.ts`); drives the gpui-kit alert dialog overlay.
+    pub dialog_overlay: Hsla,
     /// `--background-secondary-lighter` (`OutlineFrame` main content frame:
     /// channel header, chat area, member list, right panels).
     pub background_secondary_lighter: Hsla,
@@ -703,6 +705,7 @@ impl Theme {
             background_secondary_alt: p.surface(if light { 0.78 } else { 0.26 }).color(),
             popover_shadow: hsla(0., 0., 0., 0.24),
             modal_backdrop: hsla(0., 0., 0., 0.55),
+            dialog_overlay: hsla(0., 0., 0., 0.85),
             background_secondary_lighter: lighter.color(),
             background_tertiary: p.surface(p.stops.2).color(),
             form_surface_background: p.surface(p.stops.2).color(),
@@ -893,6 +896,8 @@ pub fn apply(kind: ThemeKind, window: &mut Window, cx: &mut App) {
     kit.tokens.ring = brand.into();
     let switch_off = Theme::from_kind(resolved).switch_off;
     kit.colors.switch = switch_off;
+    let dialog_overlay = Theme::from_kind(resolved).dialog_overlay;
+    kit.colors.overlay = dialog_overlay;
     kit.tokens.switch = switch_off.into();
 }
 

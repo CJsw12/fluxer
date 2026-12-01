@@ -23,6 +23,7 @@ cdp.onReconnect = async (c) => { await c.send('Network.enable').catch(() => {});
 
 let token = null;
 let apiBase = null;
+const accountTokens = new Map();
 cdp.on('Network.requestWillBeSent', (p) => {
 	if (process.env.CDP_REST_DEBUG) console.error('req', JSON.stringify(p.request?.url).replace(/[0-9]{8,}/g,'#'));
 	const m = /^(\S+?)\/(?:channels|users|guilds|read-states)/.exec(p.request?.url ?? '');
@@ -96,9 +97,40 @@ const isSocketError = (e) => /CDP (socket|reconnecting)|not open/.test(String(e?
 
 async function call(req, retried = false) {
 	if (!(await ensureAuth())) return {ok: false, error: 'official page auth not observed'};
+	if (req.op === 'set_token') {
+		if (!req.account || !req.token) return {ok: false, error: 'account and token required'};
+		accountTokens.set(String(req.account), String(req.token));
+		return {ok: true, status: 200};
+	}
+	if (req.op === 'login') {
+		if (!req.account || !req.email || !req.password) return {ok: false, error: 'account, email and password required'};
+		const loginUrl = apiBase + '/auth/login';
+		const expr = `(async () => {
+		  const r = await fetch(${JSON.stringify(loginUrl)}, {
+		    method: 'POST',
+		    headers: {'Content-Type': 'application/json'},
+		    body: JSON.stringify({email: ${JSON.stringify(req.email)}, password: ${JSON.stringify(req.password)}})
+		  });
+		  const text = await r.text();
+		  let json = null; try { json = JSON.parse(text); } catch {}
+		  return {ok: r.ok, status: r.status, token: json?.token ?? null, code: json?.code ?? null};
+		})()`;
+		try {
+			const res = await cdp.eval(expr, 60000);
+			if (res?.ok && res?.token) {
+				accountTokens.set(String(req.account), String(res.token));
+				return {ok: true, status: res.status};
+			}
+			return {ok: false, status: res?.status ?? 0, error: res?.code ? String(res.code) : 'login failed'};
+		} catch (e) {
+			return {ok: false, error: String(e.message ?? e)};
+		}
+	}
+	const activeToken = req.account ? accountTokens.get(String(req.account)) : token;
+	if (!activeToken) return {ok: false, error: `no token for account ${req.account}`};
 	const url = apiBase + req.path;
 	const expr = `(async () => {
-	  const init = {method: ${JSON.stringify(req.method ?? 'GET')}, headers: {Authorization: ${JSON.stringify(token)}}};
+	  const init = {method: ${JSON.stringify(req.method ?? 'GET')}, headers: {Authorization: ${JSON.stringify(activeToken)}}};
 	  const files = ${JSON.stringify(req.files ?? null)};
 	  const body = ${JSON.stringify(req.body ?? null)};
 	  if (files) {
@@ -120,11 +152,11 @@ async function call(req, retried = false) {
 	})()`;
 	try {
 		const res = await cdp.eval(expr, 60000);
-		if (res?.status === 401 && !retried) { token = null; return call(req, true); } // stale token: observe again
+		if (res?.status === 401 && !retried && !req.account) { token = null; return call(req, true); } // stale token: observe again
 		return res;
 	} catch (e) {
 		if (!retried && (isSocketError(e) || cdp.closed) && await reattach()) return call(req, true);
-		return {ok: false, error: token ? String(e.message ?? e).replaceAll(token, '<token>') : String(e.message ?? e)};
+		return {ok: false, error: activeToken ? String(e.message ?? e).replaceAll(activeToken, '<token>') : String(e.message ?? e)};
 	}
 }
 

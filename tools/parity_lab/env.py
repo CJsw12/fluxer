@@ -273,6 +273,108 @@ def redact(text: object, cfg: Config) -> str:
     return out
 
 
+def _extract_account_from_json(data: object, name_lower: str) -> dict | None:
+    if isinstance(data, dict):
+        for key in ("accounts", "test_accounts", "users"):
+            if key in data:
+                found = _extract_account_from_json(data[key], name_lower)
+                if found:
+                    return found
+        for k, v in data.items():
+            if str(k).lower() == name_lower and isinstance(v, dict):
+                return dict(v)
+            if isinstance(v, dict) and str(v.get("username") or v.get("name") or "").lower() == name_lower:
+                return dict(v)
+    elif isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict) and str(item.get("username") or item.get("name") or item.get("account") or "").lower() == name_lower:
+                return dict(item)
+    return None
+
+
+def _extract_account_from_text(text: str, name_lower: str) -> dict | None:
+    # Supports markdown tables (`| tester3 | email | password |`) or line blocks containing email + password.
+    lines = text.splitlines()
+    for idx, line in enumerate(lines):
+        if name_lower not in line.lower():
+            continue
+        if "|" in line:
+            cells = [c.strip().strip("`") for c in line.strip().strip("|").split("|")]
+            email = next((c for c in cells if "@" in c and " " not in c), None)
+            if email:
+                ei = cells.index(email)
+                pw = cells[ei + 1] if ei + 1 < len(cells) and cells[ei + 1] else None
+                if pw and pw != "-":
+                    return {"email": email, "password": pw}
+        block = "\n".join(lines[idx : idx + 6])
+        em = re.search(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})", block)
+        pm = re.search(r"(?:password|pw|pass)\s*[:=]\s*[`'\"]?([^\s`'\",]+)", block, re.I)
+        tm = re.search(r"(?:token)\s*[:=]\s*[`'\"]?([^\s`'\",]+)", block, re.I)
+        if tm:
+            return {"token": tm.group(1)}
+        if em and pm:
+            return {"email": em.group(1), "password": pm.group(1)}
+    return None
+
+
+def load_account_credentials(account: str, explicit: str | None = None, environ: dict | None = None) -> dict:
+    """Loads a test account's credentials/token internally from env.json or sibling files. Never prints secrets."""
+    name_lower = account.strip().lower()
+    if not name_lower:
+        raise ConfigError("account name is required")
+    path = resolve_config_path(explicit, environ)
+    raw: dict = {}
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(parsed, dict):
+            raw = parsed
+    except OSError as exc:
+        raise ConfigError(f"cannot read config {path}: {exc}") from exc
+    except json.JSONDecodeError:
+        pass
+
+    found = _extract_account_from_json(raw, name_lower)
+    if not found:
+        candidates: list[Path] = []
+        if raw.get("accounts_file"):
+            candidates.append(_resolve_path(raw["accounts_file"], path.parent))
+        for base in (path.parent, path.parent.parent):
+            if not base.is_dir():
+                continue
+            for fname in ("accounts.json", "test_accounts.json", "credentials.json", "accounts.md", "accounts.txt"):
+                p = base / fname
+                if p.is_file():
+                    candidates.append(p)
+            for p in sorted(base.iterdir()):
+                if p.is_file() and p.suffix.lower() in (".json", ".md", ".txt", ".env") and p not in candidates and p != path:
+                    candidates.append(p)
+        for cand in candidates:
+            try:
+                text = cand.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if cand.suffix.lower() == ".json":
+                try:
+                    found = _extract_account_from_json(json.loads(text), name_lower)
+                except json.JSONDecodeError:
+                    found = None
+            else:
+                found = _extract_account_from_text(text, name_lower)
+            if found:
+                break
+    if not found:
+        raise ConfigError(f"test account {account!r} not found in config or sibling account files")
+    out: dict[str, str] = {"account": account}
+    if found.get("token"):
+        out["token"] = str(found["token"])
+    email = found.get("email") or found.get("login")
+    if email:
+        out["email"] = str(email)
+    if found.get("password"):
+        out["password"] = str(found["password"])
+    return out
+
+
 def mask_command(cmd: list[str], cfg: Config) -> str:
     parts = []
     for part in cmd:

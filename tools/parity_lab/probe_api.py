@@ -209,10 +209,19 @@ class Rest:
         if '"ready"' not in ready:
             raise RuntimeError("cdp_rest helper did not start (official app on CDP port?)")
 
-    def request(self, method: str, path: str, body: Any = None, files: list[dict] | None = None) -> Reply:
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        files: list[dict] | None = None,
+        account: str | None = None,
+    ) -> Reply:
         with self._lock:
             self._seq += 1
-            req = {"id": self._seq, "method": method, "path": path, "body": body, "files": files}
+            req: dict[str, Any] = {"id": self._seq, "method": method, "path": path, "body": body, "files": files}
+            if account:
+                req["account"] = account
             self._proc.stdin.write(json.dumps(req) + "\n")
             self._proc.stdin.flush()
             line = self._proc.stdout.readline()
@@ -220,6 +229,32 @@ class Rest:
             return Reply(False, None, None, "helper exited")
         d = json.loads(line)
         return Reply(bool(d.get("ok")), d.get("status"), d.get("json"), d.get("error") or d.get("text"))
+
+    def _op(self, payload: dict[str, Any]) -> Reply:
+        with self._lock:
+            self._seq += 1
+            req = {"id": self._seq, **payload}
+            self._proc.stdin.write(json.dumps(req) + "\n")
+            self._proc.stdin.flush()
+            line = self._proc.stdout.readline()
+        if not line:
+            return Reply(False, None, None, "helper exited")
+        d = json.loads(line)
+        return Reply(bool(d.get("ok")), d.get("status"), d.get("json"), d.get("error") or d.get("text"))
+
+    def auth_account(self, account: str) -> None:
+        """Authenticates a named test account inside the helper process without exposing secrets."""
+        import env
+
+        creds = env.load_account_credentials(account)
+        if creds.get("token"):
+            r = self._op({"op": "set_token", "account": account, "token": creds["token"]})
+        elif creds.get("email") and creds.get("password"):
+            r = self._op({"op": "login", "account": account, "email": creds["email"], "password": creds["password"]})
+        else:
+            raise RuntimeError(f"test account {account!r} has neither token nor email+password")
+        if not r.ok:
+            raise RuntimeError(f"auth_account({account!r}) failed: HTTP {r.status} {r.error}")
 
     def get(self, path: str) -> Reply:
         return self.request("GET", path)
@@ -229,6 +264,9 @@ class Rest:
 
     def put(self, path: str, body: Any = None) -> Reply:
         return self.request("PUT", path, body)
+
+    def patch(self, path: str, body: Any = None) -> Reply:
+        return self.request("PATCH", path, body)
 
     def delete(self, path: str) -> Reply:
         return self.request("DELETE", path)
@@ -241,16 +279,55 @@ class Rest:
             self._proc.kill()
 
 
+class AccountRest:
+    """REST client bound to a named test account (e.g. tester1, tester3)."""
+
+    def __init__(self, base: Rest, account: str) -> None:
+        self._base = base
+        self.account = account
+
+    def request(self, method: str, path: str, body: Any = None, files: list[dict] | None = None) -> Reply:
+        return self._base.request(method, path, body, files, account=self.account)
+
+    def get(self, path: str) -> Reply:
+        return self.request("GET", path)
+
+    def post(self, path: str, body: Any = None, files: list[dict] | None = None) -> Reply:
+        return self.request("POST", path, body, files)
+
+    def put(self, path: str, body: Any = None) -> Reply:
+        return self.request("PUT", path, body)
+
+    def patch(self, path: str, body: Any = None) -> Reply:
+        return self.request("PATCH", path, body)
+
+    def delete(self, path: str) -> Reply:
+        return self.request("DELETE", path)
+
+
 _REST: Rest | None = None
+_ACCOUNT_AUTHED: set[str] = set()
 
 
 def rest() -> Rest:
-    global _REST
+    global _REST, _ACCOUNT_AUTHED
     if _REST is None or _REST._proc.poll() is not None:
         import env
 
         _REST = Rest(env.load_config().official_cdp_port)
+        _ACCOUNT_AUTHED = set()
     return _REST
+
+
+def rest_as(account: str) -> Rest | AccountRest:
+    """Returns a REST client for the named test account (`tester1`, `tester2`, `tester3`, ...)."""
+    if account.strip().lower() == "tester2":
+        return rest()
+    base = rest()
+    if account not in _ACCOUNT_AUTHED:
+        base.auth_account(account)
+        _ACCOUNT_AUTHED.add(account)
+    return AccountRest(base, account)
 
 
 def file_part(path: str | Path, mime: str) -> dict:

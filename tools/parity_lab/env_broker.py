@@ -122,8 +122,8 @@ def validate(req: object, now: float) -> tuple[str | None, list[str], str | None
         if raw[i] == "--json":
             extra.append("--json")
             i += 1
-        elif raw[i] == "--dev" and action == "restart-client":
-            extra.append("--dev")
+        elif raw[i] in ("--dev", "--no-route") and action == "restart-client":
+            extra.append(raw[i])
             i += 1
         elif raw[i] == "--restart-rust-on-presence" and action == "heal":
             extra.append("--restart-rust-on-presence")
@@ -140,7 +140,7 @@ def validate(req: object, now: float) -> tuple[str | None, list[str], str | None
 
 
 def default_runner(action: str, extra: list[str]) -> tuple[int, str]:
-    env = {k: v for k, v in os.environ.items() if k != "FLUXER_ENV_FORCE_BROKER"}
+    env = {k: v for k, v in os.environ.items() if k not in ("FLUXER_ENV_FORCE_BROKER", "FLUXER_LANE")}
     timeout = RUN_TIMEOUT
     if action == "shot":
         cmd = [sys.executable, "-I", str(PROBE_PY), "shot", *extra]
@@ -293,7 +293,7 @@ def make_watchdog(broker_dir: Path) -> "Watchdog | None":
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod
         spec.loader.exec_module(mod)
-        cfg = mod.load_config(None)
+        cfg = mod.load_config(None, lane=0)
         host, port = mod.split_host_port(cfg.tunnel_local)
     except Exception as exc:  # noqa: BLE001
         log(broker_dir, f"watchdog disabled: config not loadable ({type(exc).__name__})")

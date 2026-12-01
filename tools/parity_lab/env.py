@@ -67,6 +67,11 @@ DEFAULT_TUNNEL_LOCAL = "127.0.0.1:443"
 DEFAULT_CDP_PORT = 9334
 DEFAULT_RUST_EXE = "dist/fluxer_client/fluxer_client.exe"
 DEFAULT_ROUTE = "1572284491404148736/1572284491404148743"
+LANE_ROUTES = {
+    1: "1577328250802143232/1577328250802143237",
+    2: "1577328250802143240/1577328273510105088",
+}
+LANE_TOKEN_ENV = "FLUXER_PARITY_LANE_TOKEN"
 RUST_STATUS_FLX = "app.user-area.user-area-inner.user-status"
 MEMBER_ONLINE_RE = re.compile(r"Online\s*[—–-]\s*2")
 
@@ -302,7 +307,10 @@ def load_config(explicit: str | None = None, environ: dict | None = None, lane: 
         official_cdp_port=spec.cdp_port,
         rust_exe=rust_exe,
         rust_localappdata=spec.rust_localappdata,
-        markdown_route=str(raw.get("markdown_route") or DEFAULT_ROUTE),
+        markdown_route=(
+            f"/channels/{LANE_ROUTES[spec.lane]}" if spec.lane in LANE_ROUTES
+            else str(raw.get("markdown_route") or DEFAULT_ROUTE)
+        ),
         lane=spec.lane,
         rust_session_dir=spec.rust_session_dir,
         official_user_data_dir=spec.official_user_data_dir,
@@ -480,6 +488,86 @@ def ensure_lane_official_dir(cfg: Config) -> None:
                 import shutil  # noqa: PLC0415
 
                 shutil.copy2(item, dst)
+
+
+def lane_module_stores(cfg: Config) -> list[tuple[Path, Path]]:
+    if not cfg.lane or cfg.official_source_exe is None:
+        return []
+    source_data = cfg.official_source_exe.parent / "data"
+    lane_data = cfg.official_exe.parent / "data"
+    return [
+        (state.parent, lane_data / state.relative_to(source_data).parent)
+        for state in source_data.glob("*/modules/state.json")
+    ]
+
+
+def committed_modules(store: Path) -> dict:
+    state = store / "state.json"
+    return (json.loads(state.read_text(encoding="utf-8"))["committed"] or {}) if state.is_file() else {}
+
+
+def sync_lane_modules(source: Path, destination: Path) -> None:
+    # Publish state after copying the module files. Module stores must remain writable and isolated.
+    if (destination / "store").resolve().is_relative_to(source.resolve()):
+        raise ConfigError("lane module store must be independent of lane 0")
+    shutil.copytree(source / "store", destination / "store", dirs_exist_ok=True)
+    for name in ("manifest.json", "state.json"):
+        orig = source / name
+        if orig.is_file():
+            staged = destination / (name + ".parity-tmp")
+            shutil.copy2(orig, staged)
+            staged.replace(destination / name)
+
+
+def lane_cdp(port: int, action: str, payload: dict | None = None):
+    try:
+        result = subprocess.run(
+            ["node", str(HERE / "lane_session.mjs"), str(port), action],
+            input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", timeout=24,
+        )
+        return json.loads(result.stdout) if result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+
+
+def lane_instance(cfg: Config) -> dict:
+    instance = lane_cdp(cfg.official_cdp_port - cfg.lane, "instance")
+    if not instance or not str(instance["instance"].get("apiEndpoint", "")).startswith("https://"):
+        raise ConfigError("cannot get the test instance from lane 0's official session")
+    return instance
+
+
+def lane_identity(cfg: Config, account: str, instance: dict) -> tuple[str, dict]:
+    token = load_account_credentials(account, str(cfg.path)).get("token")
+    if not token:
+        raise ConfigError(f"no token configured for test account {account}")
+    url = instance["instance"]["apiEndpoint"].rstrip("/") + "/users/@me"
+    req = urllib.request.Request(url)
+    req.add_unredirected_header("Authorization", token)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as response:
+            user = json.load(response)
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"test account {account} identity check failed ({type(exc).__name__})") from None
+    if user.get("username") != account or not str(user.get("id", "")).isdigit():
+        raise ConfigError(f"token does not identify test account {account}")
+    return token, {key: user.get(key) for key in ("id", "username", "discriminator", "avatar")}
+
+
+def route_lane_official(cfg: Config, actions: list[str]) -> bool:
+    try:
+        instance = lane_instance(cfg)
+        token, user = lane_identity(cfg, cfg.official_account, instance)
+        payload = {**instance, "user": user, "token": token, "route": cfg.markdown_route}
+        for _ in range(2):
+            result = lane_cdp(cfg.official_cdp_port, "login", payload)
+            if result in ("ready", "navigate"):
+                actions.append(f"official: {cfg.official_account} session {result}")
+                return True
+        actions.append("official: lane session bootstrap rejected by CDP")
+    except ConfigError as exc:
+        actions.append(f"official: {exc}")
+    return False
 
 
 def official_command(cfg: Config) -> list[str]:
@@ -1061,12 +1149,24 @@ def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
 
 
 def _start_rust(cfg: Config, actions: list[str]) -> Check:
+    if not cfg.rust_exe.is_file():
+        return Check("rust", "down", False, f"missing lane {cfg.lane} executable; build the lane first")
+    command = rust_command(cfg)
+    child_env = rust_env(cfg)
+    if cfg.lane > 0:
+        try:
+            instance = lane_instance(cfg)
+            token, _ = lane_identity(cfg, cfg.rust_account, instance)
+        except ConfigError as exc:
+            return Check("rust", "unhealthy", False, str(exc))
+        child_env[LANE_TOKEN_ENV] = token
+        command += ["--token-env", LANE_TOKEN_ENV, "--instance", instance["instance"]["apiEndpoint"]]
     if cfg.lane > 0 and cfg.rust_session_dir is not None:
         cfg.rust_session_dir.mkdir(parents=True, exist_ok=True)
     cfg.rust_localappdata.mkdir(parents=True, exist_ok=True)
-    pid = launch_detached(rust_command(cfg), cwd=cfg.rust_exe.parent, env=rust_env(cfg))
+    pid = launch_detached(command, cwd=cfg.rust_exe.parent, env=child_env)
     actions.append(f"rust: started pid={pid} (lane={cfg.lane}, cwd {cfg.rust_exe.parent}, FLUXER_PARITY_PROBE=1)")
-    return wait_until(lambda: check_rust(cfg, 1), RUST_WAIT)
+    return wait_until(lambda: check_rust(cfg, 1), 30 if cfg.lane else RUST_WAIT)
 
 
 def _start_tunnel(cfg: Config, actions: list[str], reason: str, wait: float = TUNNEL_WAIT) -> Check:
@@ -1094,6 +1194,8 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
         actions.append(f"tunnel: up, no action ({tunnel.reason})")
     elif dry:
         actions.append(f"tunnel: would start ({tunnel.reason}): {mask_command(tunnel_cmd, cfg)}")
+    elif cfg.lane > 0:
+        return emit(checks, ["tunnel: shared lane 0 tunnel unavailable"], args.json, cfg)
     else:
         tunnel = _start_tunnel(cfg, actions, tunnel.reason)
 
@@ -1101,14 +1203,20 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
     official = checks["official"]
     official_cmd = official_command(cfg)
     start = None
+    module_updates = [
+        (source, dest) for source, dest in lane_module_stores(cfg)
+        if committed_modules(source) != committed_modules(dest)
+    ]
     if official.state == "down":
         start = "not running"
-    elif official.state == "unreachable":
-        start = "CDP unreachable"
+    elif official.state == "unreachable" or module_updates:
+        start = "CDP unreachable" if official.state == "unreachable" else "module store differs from lane 0"
         if not dry:
             procs = [p for p in process_snapshot() if matches_official(p, cfg)]
             killed, remaining = kill_pids([p["pid"] for p in procs])
             actions.append(f"official: stopped pid(s) {killed} before relaunch" + (f", still {remaining}" if remaining else ""))
+            if remaining:
+                return emit(collect_status(cfg, 2), actions, args.json, cfg)
     elif not official.ok:
         actions.append(f"official: running but unhealthy ({official.reason}); heal fixes content, not restarting")
     else:
@@ -1119,14 +1227,17 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
             actions.append(f"official: would start ({start}): {mask_command(official_cmd, cfg)}")
         else:
             ensure_lane_official_dir(cfg)
+            for source, dest in module_updates:
+                sync_lane_modules(source, dest)
             actions.append(f"official: start ({start})")
             pid = launch_detached(official_cmd, cwd=cfg.official_exe.parent, env=official_env(cfg))
             actions.append(f"official: pid={pid} {mask_command(official_cmd, cfg)}")
             official = wait_until(lambda: check_official(cfg, 0), OFFICIAL_WAIT)
             actions.append(f"official: {'ready' if official.ok else 'NOT ready'} ({official.reason})")
+    routed_official = cfg.lane > 0 and official.ok and not dry and route_lane_official(cfg, actions)
 
     # rust
-    rust = checks["rust"]
+    rust = check_rust(cfg, 1) if cfg.lane > 0 and not dry and checks["rust"].ok else checks["rust"]
     rust_cmd = rust_command(cfg)
     if rust.ok:
         actions.append(f"rust: running, no action ({rust.reason})")
@@ -1144,12 +1255,12 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
             killed, remaining = kill_pids([p["pid"] for p in procs + workers])
             actions.append(f"rust: stopped hidden-desktop pid(s) {killed}" + (f", still {remaining}" if remaining else ""))
             rust = Check("rust", "down", False, "stopped before relaunch")
-        elif rust.state == "unhealthy":
+        elif rust.state == "unhealthy" and not cfg.lane:
             actions.append(f"rust: visible but not Online ({rust.reason}); waiting up to {RUST_WAIT}s")
             rust = wait_until(lambda: check_rust(cfg, 1), RUST_WAIT)
             actions.append(f"rust: after wait {rust.state} ({rust.reason})")
-        if rust.state in ("down", "probe-unreachable"):
-            if rust.state == "probe-unreachable":
+        if rust.state in ("down", "probe-unreachable") or (cfg.lane > 0 and not rust.ok):
+            if rust.state != "down":
                 procs = [p for p in process_snapshot() if matches_rust(p, cfg)]
                 killed, remaining = kill_pids([p["pid"] for p in procs])
                 actions.append(
@@ -1158,8 +1269,14 @@ def cmd_up(cfg: Config, args: argparse.Namespace) -> int:
                 )
             rust = _start_rust(cfg, actions)
             actions.append(f"rust: {'Online' if rust.ok else 'NOT Online'} ({rust.reason})")
+        if cfg.lane > 0 and rust.ok:
+            open_markdown_route(cfg, actions)
 
     final = checks if dry else collect_status(cfg, 2)
+    if not dry and cfg.lane > 0 and not rust.ok:
+        final["rust"] = rust
+    if routed_official and rust.ok and not final["official"].ok:
+        final["official"] = wait_until(lambda: check_official(cfg, 2), 20)
     if dry:
         actions.append("dry-run: nothing was started, stopped or reloaded")
     return emit(final, actions, args.json, cfg)
@@ -1244,6 +1361,8 @@ def _restart_rust_keep_kind(cfg: Config, actions: list[str], why: str) -> Check:
 
 
 def cmd_heal(cfg: Config, args: argparse.Namespace) -> int:
+    if cfg.lane > 0:
+        return cmd_up(cfg, args)
     dry = args.dry_run
     actions: list[str] = []
     if cfg.lane == 0:
@@ -1446,8 +1565,8 @@ def on_interactive_desktop() -> bool:
         return False
 
 
-def needs_broker(command: str | None, dry_run: bool, environ: dict | None = None, interactive: bool | None = None, lane: int = 0) -> bool:
-    if command not in BROKER_ACTIONS or dry_run or lane > 0:
+def needs_broker(command: str | None, dry_run: bool, environ: dict | None = None, interactive: bool | None = None) -> bool:
+    if command not in BROKER_ACTIONS or dry_run:
         return False
     environ = os.environ if environ is None else environ
     if environ.get("FLUXER_ENV_FORCE_BROKER") == "1":
@@ -1537,6 +1656,20 @@ def selftest() -> None:
         assert cfg.rust_exe == (REPO / DEFAULT_RUST_EXE).resolve()
         assert cfg.markdown_route == DEFAULT_ROUTE
         assert cfg.rust_localappdata == (REPO.parent / "Logs" / "fluxer_test_profile").resolve()
+        for lane in LANE_ROUTES:
+            lane_cfg = load_config(str(config_path), environ={}, lane=lane)
+            assert lane_cfg.markdown_route == f"/channels/{LANE_ROUTES[lane]}"
+            assert lane_cfg.official_cdp_port == cfg.official_cdp_port + lane
+            assert lane_cfg.ipc_path != cfg.ipc_path
+        source, dest = Path(tmp) / "source", Path(tmp) / "dest"
+        (source / "store").mkdir(parents=True)
+        (source / "store" / "module").write_text("renderer", encoding="utf-8")
+        (source / "state.json").write_text('{"committed": {"fluxer_renderer": "test"}}', encoding="utf-8")
+        assert committed_modules(dest) == {}
+        sync_lane_modules(source, dest)
+        assert committed_modules(dest) == committed_modules(source)
+        (dest / "store" / "module").write_text("different", encoding="utf-8")
+        assert (source / "store" / "module").read_text(encoding="utf-8") == "renderer"
 
         masked = json.dumps(cfg.masked(), ensure_ascii=False)
         assert key not in masked and target not in masked, masked
@@ -1766,7 +1899,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"env: {exc}", file=sys.stderr)
         return 2
-    if needs_broker(args.command, args.dry_run, lane=cfg.lane):
+    args.lane = resolved_lane
+    if needs_broker(args.command, args.dry_run):
         code, out = submit_broker_request(args.command, broker_args(args))
         if code == 3 and args.command == "heal":
             ok, msg = ensure_broker_alive(dry_run=False)

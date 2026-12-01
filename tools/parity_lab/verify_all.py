@@ -478,6 +478,7 @@ def _poll_rust_precheck(
     deep_link_fn: Callable[[str], object],
     escape_fn: Callable[[], object],
     *,
+    route: str = f"fluxer://channels/{PRECHECK_GUILD}/{PRECHECK_CHANNEL}",
     timeout_s: float = PRECHECK_POLL_TIMEOUT_S,
     interval_s: float = PRECHECK_POLL_INTERVAL_S,
     sleep_fn: Callable[[float], None] = time.sleep,
@@ -529,7 +530,7 @@ def _poll_rust_precheck(
                     pass
             if not header and not deep_linked:
                 try:
-                    deep_link_fn(f"fluxer://channels/{PRECHECK_GUILD}/{PRECHECK_CHANNEL}")
+                    deep_link_fn(route)
                     escape_fn()
                 except Exception:  # noqa: BLE001
                     pass
@@ -597,14 +598,20 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
     sys.path.insert(0, str(HERE))
     import rust_probe  # noqa: PLC0415  (module reads the IPC file only when called)
     from compare import WEB_BUILD_RECAPTURE, _extract_web_build, check_version_warning, resolve_expected_web_build
+    import env as parity_env
+    import lanes as _lanes
 
     build_failure = None
+    lane = _lanes.resolve_lane()
+    cfg = parity_env.load_config(lane=lane) if lane else None
+    route = parity_env.route_url(cfg.markdown_route) if cfg else f"fluxer://channels/{PRECHECK_GUILD}/{PRECHECK_CHANNEL}"
 
     inspect, fails, attempts = _poll_rust_precheck(
-        lambda: rust_probe.send("probe_inspect", timeout=2.0),
+        lambda: rust_probe.send("probe_inspect", timeout=2.0, ipc_path=cfg.ipc_path if cfg else None),
         lambda: wake_a11y_for_precheck(rust_probe.wake_a11y),
         rust_probe.deep_link,
         lambda: rust_probe.send("probe_key", keystroke="escape"),
+        route=route,
     )
     if attempts > 1:
         lines.append(f"rust: precheck polled {attempts} attempt(s)")
@@ -618,10 +625,7 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
         if mic_ok:
             lines.append("rust: 'Mute microphone' present in a11y OK (mic on)")
 
-    sys.path.insert(0, str(HERE))
-    import lanes as _lanes  # noqa: PLC0415
-
-    port = _lanes.get_lane().cdp_port
+    port = cfg.official_cdp_port if cfg else _lanes.get_lane().cdp_port
     code, text, timed_out = capture(["node", str(HERE / "mic_state.mjs"), "--attach", str(port)], 30)
     lines.append(f"official mic_state ({port}): {clip(text, 300) or '<no output>'}")
     state = None
@@ -663,10 +667,15 @@ def _precheck_once(args: argparse.Namespace, out_dir: Path) -> Result:
         else:
             fails.append(f"official speaker off (official={state.get('official')})")
 
+    if cfg:
+        dom = parity_env.official_dom(port)
+        if dom.get("pathname") != cfg.markdown_route or not parity_env.member_header_match(dom.get("headers")):
+            fails.append("official lane channel or 'Online — 2' header missing")
+
     lines.extend(f"FAIL {msg}" for msg in fails)
     log.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="replace")
     if fails:
-        return Result("FAIL", clip("; ".join(fails)), log, can_heal=build_failure is None)
+        return Result("FAIL", clip("; ".join(fails)), log, can_heal=build_failure is None or bool(cfg))
     return Result("PASS", "rust Online + member list 2, rust mic on, official mic+speaker on", log)
 
 
@@ -1262,6 +1271,7 @@ def selftest() -> None:
     wakes: list[int] = []
     links: list[str] = []
     escapes: list[int] = []
+    lane_route = "fluxer://channels/10/20"
 
     def _next_probe() -> dict:
         item = next(probe_seq)
@@ -1274,13 +1284,14 @@ def selftest() -> None:
         lambda: wakes.append(1),
         lambda url: links.append(url),
         lambda: escapes.append(1),
+        route=lane_route,
         timeout_s=10.0,
         interval_s=1.0,
         sleep_fn=_fake_sleep,
         monotonic_fn=lambda: clock[0],
     )
     assert poll_fails == [] and poll_attempts == 3, (poll_fails, poll_attempts)
-    assert len(wakes) == 1 and len(links) == 1 and len(escapes) == 1
+    assert len(wakes) == 1 and links == [lane_route] and len(escapes) == 1
 
     clock[0] = 0.0
     _, timeout_fails, timeout_attempts = _poll_rust_precheck(

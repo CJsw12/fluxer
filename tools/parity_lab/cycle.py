@@ -274,7 +274,7 @@ def run_cycle(opts: argparse.Namespace, timing: dict | None = None) -> int:
             exe = target_dir / "debug" / "fluxer_client.exe"
     else:
         exe = dist_exe
-    restart = [sys.executable, "-I", str(REPO / "tools" / "parity_lab" / "env.py"), "restart-client"]
+    restart = [sys.executable, "-I", str(Path(__file__).with_name("env.py")), "restart-client"]
     if spec.lane > 0:
         restart += ["--lane", str(spec.lane)]
     if not opts.release:

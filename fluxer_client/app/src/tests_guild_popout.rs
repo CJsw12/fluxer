@@ -286,7 +286,7 @@ fn guild_popout_invite_members_creates_copies_sends_and_regenerates(cx: &mut Tes
         );
     }
 
-    // An already open modal shows the unavailable state after invites are disabled.
+    // Official behavior: paused invites keep invite creation available and show a warning banner.
     backend.state().apply(&Dispatch {
         t: "GUILD_UPDATE".to_owned(),
         s: 2,
@@ -300,11 +300,11 @@ fn guild_popout_invite_members_creates_copies_sends_and_regenerates(cx: &mut Tes
     view.update(cx, |v, cx| v.handle_events(vec![UiEvent::StateChanged], cx));
     cx.run_until_parked();
     draw(cx);
-    assert!(cx.debug_bounds("invite-unavailable").is_some());
-    assert!(cx.debug_bounds("invite-copy-btn").is_none());
+    assert!(cx.debug_bounds("invite-paused-banner").is_some());
+    assert!(cx.debug_bounds("invite-copy-btn").is_some());
     click_selector(cx, "invite-close-btn");
     click_selector(cx, "guild-header-menu-btn");
-    assert!(cx.debug_bounds("guild-popout-invite").is_none());
+    assert!(cx.debug_bounds("guild-popout-invite").is_some());
 }
 
 #[gpui_kit::test]

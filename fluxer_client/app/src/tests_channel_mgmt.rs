@@ -1004,6 +1004,11 @@ fn role_editor_ui_create_edit_and_delete_submissions(cx: &mut TestAppContext) {
     cx.simulate_click(roles_btn, Modifiers::default());
     cx.run_until_parked();
     draw(cx);
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::GuildOverview(_))));
+    let roles_tab = cx.debug_bounds("guild-settings-tab-roles").unwrap().center();
+    cx.simulate_click(roles_tab, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
     assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::Access(_))));
     assert!(cx.debug_bounds("access-modal").is_some());
 

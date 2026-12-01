@@ -628,6 +628,40 @@ fn per_channel_drafts_keep_tokens_ignore_edits_clear_on_send_and_survive_rapid_s
 }
 
 #[gpui_kit::test]
+fn drafts_are_saved_to_prefs_after_the_debounce_and_restored_without_the_session_map(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend(&rt);
+    let (view, cx) = open(cx, backend, events);
+    let composer = view.read_with(cx, |v, _| v.composer.clone());
+
+    let wire = |cx: &VisualTestContext| composer.read_with(cx, |s, _| crate::ui::composer_text::wire_text(s));
+    typed(cx, "hello @a");
+    keys(cx, "enter");
+    let shown = composer_text(&composer, cx);
+    // Nothing is written before the 400 ms debounce.
+    assert!(view.read_with(cx, |v, _| v.prefs.data.drafts.is_empty()));
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    let saved = view.read_with(cx, |v, _| v.prefs.data.drafts.get(&GENERAL).cloned()).expect("draft saved");
+    assert_eq!(saved.text, shown);
+    assert_eq!(saved.tokens.len(), 1);
+
+    // A restart has no session map: the draft comes back from prefs, token included.
+    view.update(cx, |v, _| v.drafts.clear());
+    keys(cx, "alt-down");
+    assert_eq!(at(&view, cx), (Place::Guild(GUILD), Some(ANNOUNCEMENTS)));
+    assert_eq!(composer_text(&composer, cx), "");
+    keys(cx, "alt-up");
+    assert_eq!(composer_text(&composer, cx), shown);
+    assert_eq!(wire(cx), "hello <@201> ");
+
+    // Sending deletes the saved draft.
+    keys(cx, "enter");
+    assert!(view.read_with(cx, |v, _| !v.prefs.data.drafts.contains_key(&GENERAL)));
+    drop(rt);
+}
+
+#[gpui_kit::test]
 fn history_back_forward_and_toggle_last_guild(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, events) = backend(&rt);

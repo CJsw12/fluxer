@@ -133,8 +133,6 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
             let menu_open = view.guild_header_popout_open;
             let header_row = div()
                 .relative()
-                .mt(px(-1.))
-                .mb(px(1.))
                 .h(px(theme.sizes.header_height))
                 .flex_none()
                 .flex()
@@ -144,7 +142,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
                 .gap_1()
                 .px_4()
                 .border_b_1()
-                .border_color(theme.border)
+                .border_color(theme.user_area_divider)
                 .rounded_tl(px(14.))
                 .hover(|s| s.bg(theme.hover_bg))
                 .id("guild-header")

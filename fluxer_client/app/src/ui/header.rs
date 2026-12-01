@@ -131,7 +131,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         .px_4()
         .bg(theme.background_secondary_lighter)
         .border_b_1()
-        .border_color(theme.border)
+        .border_color(theme.user_area_divider)
         .flx("channel.channel-header.header-wrapper")
         .child(
             div()

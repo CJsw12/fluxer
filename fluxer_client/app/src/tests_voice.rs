@@ -312,7 +312,6 @@ fn voice_screen_share_and_audio_toggle_render_voice_panel(cx: &mut TestAppContex
     let room = connect_voice_in_view(&rt, &backend, &view, vcx);
 
     assert!(vcx.debug_bounds("voice-share-btn").is_some());
-    assert!(vcx.debug_bounds("voice-share-audio-btn").is_none());
 
     // Start screen share (audio off by default).
     view.update(vcx, |v, cx| v.toggle_screen_share(false, cx));
@@ -325,7 +324,6 @@ fn voice_screen_share_and_audio_toggle_render_voice_panel(cx: &mut TestAppContex
     assert!(room.screen_share_active.load(Ordering::SeqCst));
     assert!(!room.screen_share_audio.load(Ordering::SeqCst));
     assert!(vcx.debug_bounds("voice-share-btn").is_some());
-    assert!(vcx.debug_bounds("voice-share-audio-btn").is_some());
 
     // Toggle screen share audio on, then back off.
     view.update(vcx, |v, cx| v.toggle_screen_share_audio(cx));
@@ -352,7 +350,6 @@ fn voice_screen_share_and_audio_toggle_render_voice_panel(cx: &mut TestAppContex
         assert!(!v.voice.screen_share_audio);
     });
     assert!(!room.screen_share_active.load(Ordering::SeqCst));
-    assert!(vcx.debug_bounds("voice-share-audio-btn").is_none());
 }
 
 #[gpui_kit::test]
@@ -428,7 +425,7 @@ fn voice_watch_video_track_toggles_and_renders_watch_button(cx: &mut TestAppCont
     let (view, vcx) = open_client(cx, backend.clone(), rx);
     let room = connect_voice_in_view(&rt, &backend, &view, vcx);
 
-    assert!(vcx.debug_bounds("voice-watch-btn").is_none());
+    assert!(vcx.debug_bounds("voice-stage-watch-TR_screen_peer").is_none());
 
     let remote_screen = TrackSubscriptionKey {
         participant_identity: "peer:conn-peer".into(),
@@ -440,21 +437,21 @@ fn voice_watch_video_track_toggles_and_renders_watch_button(cx: &mut TestAppCont
     view.update(vcx, |v, cx| v.refresh(cx));
     draw(vcx);
 
-    assert!(vcx.debug_bounds("voice-watch-btn").is_some());
+    assert!(vcx.debug_bounds("voice-stage-watch-TR_screen_peer").is_some());
 
     view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_screen.clone(), cx));
     draw(vcx);
     view.read_with(vcx, |v, _| {
         assert_eq!(v.voice.watched_video_track, Some(remote_screen.clone()));
     });
-    assert!(vcx.debug_bounds("voice-watch-btn").is_some());
+    assert!(vcx.debug_bounds("voice-stage-watch-TR_screen_peer").is_some());
 
     view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_screen, cx));
     draw(vcx);
     view.read_with(vcx, |v, _| {
         assert_eq!(v.voice.watched_video_track, None);
     });
-    assert!(vcx.debug_bounds("voice-watch-btn").is_some());
+    assert!(vcx.debug_bounds("voice-stage-watch-TR_screen_peer").is_some());
 }
 
 #[gpui_kit::test]
@@ -571,7 +568,7 @@ fn voice_published_unsubscribed_screen_share_renders_watch_button_and_triggers_w
         assert!(v.voice.subscribed_tracks.is_empty());
         assert_eq!(v.voice.published_tracks, vec![remote_screen.clone()]);
     });
-    assert!(vcx.debug_bounds("voice-watch-btn").is_some());
+    assert!(vcx.debug_bounds("voice-stage-watch-TR_screen_unsub").is_some());
 
     view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_screen.clone(), cx));
     draw(vcx);
@@ -1176,4 +1173,85 @@ fn video_viewer_header_waiting_state_and_kind() {
     assert_eq!(format_stage_header(&track, "Al", None, Some(30)), "Al's screen · 30 FPS");
     assert!(viewer_is_waiting(None));
     assert!(!viewer_is_waiting(Some((1, 1))));
+}
+
+#[gpui_kit::test]
+fn voice_stream_focus_cycles_between_focus_grid_and_local_screen(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    let remote_screen = TrackSubscriptionKey {
+        participant_identity: "peer:conn-peer".into(),
+        participant_sid: "PA_peer".into(),
+        track_sid: "TR_screen_peer".into(),
+        source: VoiceTrackSource::ScreenShare,
+    };
+    room.subscribed_tracks.lock().unwrap().push(remote_screen.clone());
+    view.update(vcx, |v, cx| v.refresh(cx));
+    draw(vcx);
+
+    // First click on an unwatched stream watches it and focuses it.
+    view.update(vcx, |v, cx| v.focus_stream_tile(remote_screen.clone(), cx));
+    draw(vcx);
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.voice.watched_video_track, Some(remote_screen.clone()));
+        assert!(!v.voice_stream_grid && !v.voice_focus_local_screen);
+    });
+    assert!(vcx.debug_bounds("video-viewer").is_some());
+
+    // Clicking the focused stream returns to the grid and keeps watching; another click refocuses.
+    view.update(vcx, |v, cx| v.focus_stream_tile(remote_screen.clone(), cx));
+    draw(vcx);
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.voice.watched_video_track, Some(remote_screen.clone()));
+        assert!(v.voice_stream_grid);
+    });
+    assert!(vcx.debug_bounds("video-viewer").is_none());
+    view.update(vcx, |v, cx| v.focus_stream_tile(remote_screen.clone(), cx));
+    draw(vcx);
+    view.read_with(vcx, |v, _| assert!(!v.voice_stream_grid));
+    assert!(vcx.debug_bounds("video-viewer").is_some());
+
+    // Own screen share focus without an active share is dropped on the next frame.
+    view.update(vcx, |v, cx| v.toggle_local_screen_focus(cx));
+    draw(vcx);
+    view.read_with(vcx, |v, _| assert!(!v.voice_focus_local_screen && !v.voice.self_stream));
+}
+
+#[gpui_kit::test]
+fn watched_stream_floats_as_pip_outside_the_call_view(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    let remote_screen = TrackSubscriptionKey {
+        participant_identity: "peer:conn-peer".into(),
+        participant_sid: "PA_peer".into(),
+        track_sid: "TR_screen_peer".into(),
+        source: VoiceTrackSource::ScreenShare,
+    };
+    room.subscribed_tracks.lock().unwrap().push(remote_screen.clone());
+    view.update(vcx, |v, cx| v.refresh(cx));
+    view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_screen.clone(), cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("pip-overlay").is_none(), "the call view shows the stream, not the PiP");
+
+    view.update(vcx, |v, cx| v.close_voice_stage(cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("pip-overlay").is_some());
+    assert!(vcx.debug_bounds("video-viewer").is_none(), "the frame is drawn once");
+
+    view.update(vcx, |v, cx| v.return_to_call(cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("pip-overlay").is_none());
+    assert!(vcx.debug_bounds("video-viewer").is_some());
+
+    // Closing the stage again and stopping the watch removes the PiP.
+    view.update(vcx, |v, cx| v.close_voice_stage(cx));
+    view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_screen, cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("pip-overlay").is_none());
 }

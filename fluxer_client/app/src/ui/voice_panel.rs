@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use super::avatar::{AvatarSpec, render_avatar};
 use super::{l10n, overlay};
-use crate::backend::voice::{VoiceConnectionState, VoiceTrackSource};
+use crate::backend::voice::VoiceConnectionState;
 use crate::client_view::{ClientView, VoicePopoutKind};
 use crate::css_generated::modal as modal_css;
 use crate::icons::AppIcon;
@@ -377,21 +377,6 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         (_, "none") => "Audio processing (custom, no suppression)",
         _ => "Audio processing (custom)",
     });
-    let share_audio_label = if view.voice.screen_share_audio {
-        l10n::tr("Audio On")
-    } else {
-        l10n::tr("Audio Off")
-    };
-    let watchable_video_track = if is_connected {
-        view.voice
-            .published_tracks
-            .iter()
-            .find(|track| matches!(track.source, VoiceTrackSource::ScreenShare | VoiceTrackSource::Camera))
-            .cloned()
-    } else {
-        None
-    };
-
     let participants = channel_id
         .map(|cid| view.voice.members_in_channel(cid))
         .unwrap_or_default();
@@ -890,54 +875,6 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                 ),
                         )
                     }),
-            )
-            // Active stream audio toggle & remote stream quick-watch pill when applicable.
-            .when(
-                is_connected && (view.voice.self_stream || watchable_video_track.is_some()),
-                |d| {
-                    d.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1()
-                            .when(view.voice.self_stream, |row| {
-                                row.child(
-                                    div().debug_selector(|| "voice-share-audio-btn".to_owned()).child(
-                                        Button::new("voice-share-audio-btn")
-                                            .ghost()
-                                            .xsmall()
-                                            .label(share_audio_label.clone())
-                                            .accessibility_label(share_audio_label)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.toggle_screen_share_audio(cx);
-                                            })),
-                                    ),
-                                )
-                            })
-                            .when_some(watchable_video_track, |row, track| {
-                                let is_watching = view.voice.watched_video_track.as_ref() == Some(&track);
-                                let watch_label = if is_watching {
-                                    l10n::tr("Stop Watching")
-                                } else {
-                                    l10n::tr("Watch Stream")
-                                };
-                                row.child(
-                                    div().debug_selector(|| "voice-watch-btn".to_owned()).child(
-                                        Button::new("voice-watch-btn")
-                                            .ghost()
-                                            .xsmall()
-                                            .label(watch_label.clone())
-                                            .accessibility_label(watch_label)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.toggle_watch_video_track(track.clone(), cx);
-                                            })),
-                                    ),
-                                )
-                            }),
-                    )
-                },
             )
             // Inline `VoiceDetailsPopout` (`VoiceDetailsPopout.tsx` / `NoiseSuppressionPopout.tsx`)
             .when(!is_failed && view.voice_popout == Some(VoicePopoutKind::Details), |d| {

@@ -11,7 +11,7 @@ use fluxer_client_core::voice::DecodedVideoFrame;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
-    AnyView, App, Bounds, Context, Entity, FontWeight, Pixels, ImageSource, MouseButton, ObjectFit, Render, RenderImage,
+    AnyView, App, Bounds, ClickEvent, Context, Entity, FontWeight, Pixels, ImageSource, MouseButton, ObjectFit, Render, RenderImage,
     Role, SharedString, StyledImage as _, Task, Window, div, img, prelude::*, px,
 };
 
@@ -270,16 +270,6 @@ impl Render for StreamPreviewCard {
     }
 }
 
-pub(crate) fn render(
-    track: &TrackSubscriptionKey,
-    participant_label: SharedString,
-    frame_image: Option<(u32, u32, Arc<RenderImage>)>,
-    theme: &Theme,
-    cx: &mut Context<ClientView>,
-) -> impl IntoElement {
-    render_inner(track, participant_label, frame_image, None, false, true, theme, cx)
-}
-
 /// Expanded video viewer embedded inside `ui::voice_stage`.
 pub(crate) fn render_stage(
     track: &TrackSubscriptionKey,
@@ -291,6 +281,68 @@ pub(crate) fn render_stage(
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     render_inner(track, participant_label, frame_image, fps, true, popouts_enabled, theme, cx)
+}
+
+/// Focused view of the user's own screen share inside `ui::voice_stage`; click returns to the grid.
+pub(crate) fn render_local_stage(
+    frame: Option<Arc<RenderImage>>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> impl IntoElement {
+    let header = l10n::tr("Your screen");
+    div()
+        .id("video-viewer")
+        .role(Role::Region)
+        .aria_label(header.clone())
+        .debug_selector(|| "video-viewer".to_owned())
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(120.))
+        .gap_2()
+        .px_3()
+        .py_2()
+        .border_b_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .flx("voice.video-viewer.stage")
+        .child(
+            div()
+                .flx_text("voice.video-viewer.header", header.clone())
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .child(header),
+        )
+        .child(
+            div()
+                .id("video-viewer-body")
+                .debug_selector(|| "video-viewer-local-body".to_owned())
+                .flex_1()
+                .min_h(px(80.))
+                .w_full()
+                .rounded(px(6.))
+                .overflow_hidden()
+                .bg(theme.background)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                    if ev.click_count() < 2 {
+                        this.toggle_local_screen_focus(cx);
+                    }
+                }))
+                .map(|d| match frame {
+                    Some(image) => d.child(img(ImageSource::Render(image)).object_fit(ObjectFit::Contain).size_full()),
+                    None => d.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(l10n::tr("Waiting for video frames...")),
+                    ),
+                }),
+        )
 }
 
 /// Resolves a LiveKit participant identity (e.g. `"user_201_sess"` or `"201:session"`)
@@ -367,7 +419,7 @@ fn render_inner(
         })
         .flex()
         .flex_col()
-        .when(expanded, |d| d.flex_1().min_h(px(320.)))
+        .when(expanded, |d| d.flex_1().min_h(px(120.)))
         .when(!expanded, |d| d.flex_none())
         .gap_2()
         .px_3()
@@ -413,7 +465,16 @@ fn render_inner(
         )
         .child(
             div()
-                .when(expanded, |d| d.flex_1().min_h(px(260.0)))
+                .id("video-viewer-body")
+                .when(expanded, |d| d.flex_1().min_h(px(80.0)).cursor_pointer().on_click({
+                    let track = track.clone();
+                    cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                        // Clicking the focused stream returns to the grid (`handleTileClick`).
+                        if ev.click_count() < 2 {
+                            this.focus_stream_tile(track.clone(), cx);
+                        }
+                    })
+                }))
                 .when(!expanded, |d| d.h(px(260.0)))
                 .when(viewer_is_waiting(dims), |d| d.debug_selector(|| "video-viewer-waiting-body".to_owned()))
                 .w_full()

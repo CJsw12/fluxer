@@ -10,13 +10,15 @@
 //! 3. Official grouped split-button `VoiceControlBar` (`[Mic|▾]`, `[Speaker|▾]`,
 //!    `[Camera|▾]`, `[ScreenShare|▾]`, `[More]`, separator, `[Disconnect]`, `[StopWatching]`).
 
+use std::sync::Arc;
+
 use fluxer_client_core::state::Snowflake;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Hsla, ImageSource, KeyDownEvent, MouseButton, MouseDownEvent,
-    ObjectFit, Role, SharedString, StyledImage as _, div, img, prelude::*, px, rgb,
+    AnyElement, ClickEvent, Context, FontWeight, Hsla, ImageSource, KeyDownEvent, MouseButton, MouseDownEvent,
+    ObjectFit, RenderImage, Role, SharedString, StyledImage as _, div, img, prelude::*, px, rgb,
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
@@ -29,6 +31,13 @@ use crate::client_view::ClientView;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
+
+/// A call stage tile that can take keyboard focus.
+#[derive(Clone)]
+pub(crate) enum StageTile {
+    Local,
+    Stream(TrackSubscriptionKey),
+}
 
 struct StageParticipant {
     user_id: Snowflake,
@@ -255,6 +264,51 @@ fn render_audio_avatar_slot(
         .into_any_element()
 }
 
+/// The user's own screen-share tile: same size as the other tiles, click / Enter / Space focuses it
+/// (`VoiceParticipantTile.tsx` own screen-share track, `useVoiceCallTracksAndLayout.ts`).
+fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let (tile_w, tile_h) = if compact { (168., 112.) } else { (224., 164.) };
+    div()
+        .id("voice-stage-local-screen")
+        .debug_selector(|| "voice-stage-local-screen".to_owned())
+        .relative()
+        .flex_none()
+        .w(px(tile_w))
+        .h(px(tile_h))
+        .rounded(px(12.))
+        .overflow_hidden()
+        .bg(theme.background_secondary)
+        .cursor_pointer()
+        .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+            this.focus_stage_tile(StageTile::Local, window, cx);
+            if ev.click_count() < 2 {
+                this.toggle_local_screen_focus(cx);
+            }
+        }))
+        .flx("voice.voice-stage.local-screen-preview")
+        .children(view.local_screen_preview.as_ref().map(|(_, frame)| {
+            div()
+                .size_full()
+                .flx("voice.voice-stage.local-screen-preview.frame")
+                .child(img(ImageSource::Render(frame.clone())).object_fit(ObjectFit::Contain).size_full())
+        }))
+        .child(
+            div()
+                .absolute()
+                .top_2()
+                .right_2()
+                .px_1p5()
+                .py_0p5()
+                .rounded(px(4.))
+                .bg(theme.danger)
+                .text_color(theme.on_fill)
+                .text_size(px(10.))
+                .font_weight(FontWeight::BOLD)
+                .child("LIVE"),
+        )
+        .into_any_element()
+}
+
 /// 16:9 media tile (`VoiceParticipantTile.tsx`) used when video or screen share is active in the room.
 fn render_participant_tile(
     view: &ClientView,
@@ -262,6 +316,7 @@ fn render_participant_tile(
     compact: bool,
     connected: bool,
     watched_sid: Option<&str>,
+    grid_frame: Option<Arc<RenderImage>>,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -287,11 +342,14 @@ fn render_participant_tile(
     let mut pill_bg: Hsla = rgb(0x000000).into();
     pill_bg.a = 0.55;
 
+    let stream_in_tile = grid_frame.is_some();
+    let stream_ended = !participant.streaming && view.stream_ended.is_some_and(|(owner, _)| owner == uid);
     let local_cam_frame = if participant.is_self && view.voice.self_video {
         view.local_camera_preview.as_ref().map(|(_, frame)| frame.clone())
     } else {
         None
-    };
+    }
+    .or(grid_frame);
 
     let mut tile = div()
         .id(("voice-stage-tile", uid.0))
@@ -331,9 +389,23 @@ fn render_participant_tile(
                     .flx("voice.voice-participant-tile.media-node.video-track")
                     .child(
                         img(ImageSource::Render(frame))
-                            .object_fit(ObjectFit::Cover)
+                            .object_fit(if stream_in_tile { ObjectFit::Contain } else { ObjectFit::Cover })
                             .size_full(),
                     ),
+            )
+        })
+        .when(stream_ended, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_2()
+                    .left_2()
+                    .right_2()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.muted_foreground)
+                    .flx("voice.voice-participant-tile.stream-ended")
+                    .child(l10n::tr("Stream ended")),
             )
         })
         .when(participant.streaming && !participant.is_self, |d| {
@@ -471,6 +543,7 @@ fn render_participant_tile(
             l10n::tr("Watch Stream")
         };
         let track_id_sel = format!("voice-stage-watch-{}", track.track_sid);
+        let tile_track = track.clone();
         tile = tile.child(
             div()
                 .absolute()
@@ -484,10 +557,23 @@ fn render_participant_tile(
                         .xsmall()
                         .label(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_watch_video_track(track.clone(), cx);
+                            cx.stop_propagation();
+                            this.focus_stream_tile(track.clone(), cx);
                         })),
                 ),
         );
+        // `VoiceParticipantTile.tsx` `handleTileClick`/`handleTileKeyDown`: click, Enter and Space
+        // focus the stream (starting to watch it when needed) or return to the grid. A double click
+        // keeps the focus from its first click instead of toggling back.
+        return tile
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                this.focus_stage_tile(StageTile::Stream(tile_track.clone()), window, cx);
+                if ev.click_count() < 2 {
+                    this.focus_stream_tile(tile_track.clone(), cx);
+                }
+            }))
+            .into_any_element();
     }
 
     tile.into_any_element()
@@ -731,6 +817,50 @@ fn render_camera_popout(
         )
 }
 
+/// Corner controls (`VoiceCallCornerControls.tsx`): the fullscreen toggle fades with the HUD.
+#[inline(never)]
+fn render_corner_controls(
+    is_split_view: bool,
+    fullscreen: bool,
+    visible: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let fs_label = if fullscreen { l10n::tr("Exit fullscreen") } else { l10n::tr("Enter fullscreen") };
+    let corner_top = if is_split_view { 12. } else { theme.sizes.header_height + 12. };
+    div()
+        .id("voice-stage-fullscreen-btn")
+        .role(Role::Button)
+        .aria_label(fs_label.clone())
+        .tooltip({
+            let tip = fs_label.clone();
+            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .debug_selector(|| "voice-stage-fullscreen-btn".to_owned())
+        .absolute()
+        .top(px(corner_top))
+        .right_3()
+        .size(px(36.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(theme.vc_separator_bg)
+        .bg(theme.vc_surface_bg)
+        .opacity(if visible { 1.0 } else { 0.0 })
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|s| s.border_color(theme.vc_corner_hover_border))
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_voice_call_fullscreen(window, cx)))
+        .flx("voice.voice-call-view.voice-call-corner-controls.fullscreen-button")
+        .child(
+            Icon::new(if fullscreen { AppIcon::CornersInBold } else { AppIcon::CornersOutBold })
+                .with_size(px(18.))
+                .text_color(theme.vc_control_fg),
+        )
+        .into_any_element()
+}
+
 /// Renders the central Voice/Video Call Stage (`CompactVoiceCallView` / `VoiceCallView`).
 pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Context<ClientView>) -> AnyElement {
     let Some(channel_id) = view.voice.channel_id else {
@@ -753,7 +883,14 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
     let participant_count = participants.len();
     let watched_track = view.voice.watched_video_track.clone();
     let watched_sid = watched_track.as_ref().map(|t| t.track_sid.as_str());
+    // Focus layout (`VoiceCallLayout` pin): the user's own screen share, the watched stream, or the grid.
+    let local_focus = view.voice_focus_local_screen && view.voice.self_stream;
+    let main_track = watched_track.clone().filter(|_| !local_focus && !view.voice_stream_grid);
+    let has_main = main_track.is_some() || local_focus;
+    let hud_visible = view.voice_hud_visible();
+    let fullscreen = view.voice_call_fullscreen;
     let has_renderable_media = watched_track.is_some()
+        || view.stream_ended.is_some()
         || view.voice.self_video
         || participants.iter().any(|p| p.streaming || p.watch_track.is_some())
         || !view.voice.published_tracks.is_empty();
@@ -852,9 +989,9 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
                 ),
         );
 
-    let focus_has_participants = watched_track.is_some() && !participants.is_empty();
+    let focus_has_participants = has_main && !participants.is_empty();
     let focus_participants_expanded = focus_has_participants && view.voice_focus_participants_expanded;
-    let compact_tiles = watched_track.is_some() && !focus_participants_expanded;
+    let compact_tiles = has_main && !focus_participants_expanded;
     let mut tiles_grid = div()
         .id("voice-stage-grid")
         .debug_selector(|| "voice-stage-grid".to_owned())
@@ -865,43 +1002,18 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         .items_center()
         .justify_center();
 
+    // A watched stream the user sent back to the grid plays inside its own tile.
+    let grid_frame_for = |p: &StageParticipant| -> Option<Arc<RenderImage>> {
+        if !view.voice_stream_grid || local_focus {
+            return None;
+        }
+        let sid = watched_sid?;
+        let watch = p.watch_track.as_ref()?;
+        (watch.track_sid == sid).then(|| view.watched_video_frame.as_ref().map(|(_, _, img)| img.clone())).flatten()
+    };
     if has_renderable_media {
-        if view.voice.self_stream {
-            tiles_grid = tiles_grid.child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .w(px(192.))
-                    .h(px(108.))
-                    .rounded(px(12.))
-                    .overflow_hidden()
-                    .bg(theme.background_secondary)
-                    .flx("voice.voice-stage.local-screen-preview")
-                    .children(view.local_screen_preview.as_ref().map(|(_, frame)| {
-                        div()
-                            .size_full()
-                            .flx("voice.voice-stage.local-screen-preview.frame")
-                            .child(
-                                img(ImageSource::Render(frame.clone()))
-                                    .object_fit(ObjectFit::Contain)
-                                    .size_full(),
-                            )
-                    }))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_2()
-                            .right_2()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded(px(4.))
-                            .bg(theme.danger)
-                            .text_color(theme.on_fill)
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::BOLD)
-                            .child("LIVE"),
-                    ),
-            );
+        if view.voice.self_stream && !local_focus {
+            tiles_grid = tiles_grid.child(render_local_screen_tile(view, compact_tiles, theme, cx));
         }
         for p in &participants {
             tiles_grid = tiles_grid.child(render_participant_tile(
@@ -910,6 +1022,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
                 compact_tiles,
                 is_connected,
                 watched_sid,
+                grid_frame_for(p),
                 theme,
                 cx,
             ));
@@ -959,7 +1072,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         .flex_col()
         .bg(rgb(0x000000));
 
-    if let Some(track) = &watched_track {
+    if let Some(track) = &main_track {
         let label = video_viewer::participant_display_name(view, track);
         let pause_own_preview = !view.window_active
             && view.prefs.data.pause_own_screen_share_preview_on_unfocus
@@ -974,6 +1087,14 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
             frame,
             Some(view.watched_video_fps),
             view.voice_screen_share_pip_enabled,
+            theme,
+            cx,
+        ));
+    }
+
+    if local_focus {
+        stage_body = stage_body.child(video_viewer::render_local_stage(
+            view.local_screen_preview.as_ref().map(|(_, frame)| frame.clone()),
             theme,
             cx,
         ));
@@ -1050,6 +1171,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
     let focus_toggles = focus_has_participants.then(|| {
         div()
             .absolute()
+            .opacity(if hud_visible { 1.0 } else { 0.0 })
             .right_3()
             .bottom(px(52.))
             .flex()
@@ -1074,6 +1196,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
                     "voice.voice-call-layout-content.focus-layout-node.members-toggle-button",
                 ).on_click(cx.listener(|view, _, _, cx| {
                     view.voice_focus_members_visible = !view.voice_focus_members_visible;
+                    view.prefs.set_voice_focus_members_hidden(!view.voice_focus_members_visible);
                     cx.notify();
                 })))
             })
@@ -1595,7 +1718,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
                 .child(control_pill),
         );
 
-    let is_split_view = !view.voice_stage_expanded && view.selected_channel.is_some();
+    let is_split_view = !view.voice_stage_expanded && !fullscreen && view.selected_channel.is_some();
     let pill_opacity = if matches!(
         view.active_resize,
         Some(crate::client_view::ActiveResize::VoiceCallHeight { .. })
@@ -1607,8 +1730,23 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         0.35
     };
 
+    let corner_controls = render_corner_controls(is_split_view, fullscreen, hud_visible || !has_main, theme, cx);
+
     let stage = div()
         .id("voice-stage")
+        .track_focus(&view.voice_tile_focus)
+        .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+            if this.voice_tile_target.is_some() && matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                cx.stop_propagation();
+                this.activate_stage_tile(cx);
+            }
+        }))
+        .on_mouse_move(cx.listener(|this, _, _, cx| this.note_voice_pointer_activity(cx)))
+        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            if !*hovered {
+                this.pointer_left_voice_stage(cx);
+            }
+        }))
         .role(Role::Region)
         .aria_label(l10n::tr("Voice call stage"))
         .debug_selector(|| "voice-stage".to_owned())
@@ -1624,6 +1762,7 @@ pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Cont
         .when(!is_split_view, |d| d.child(header))
         .child(stage_body)
         .child(controls)
+        .child(corner_controls)
         .children(focus_toggles)
         .when(is_split_view, |d| {
             d.child(

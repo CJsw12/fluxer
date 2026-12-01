@@ -295,6 +295,9 @@ impl ClientView {
                     cx.notify();
                 }
             }
+            ActiveResize::PipDrag { .. } | ActiveResize::PipResize { .. } => {
+                self.pip_drag_move(active, ev.position, window, cx);
+            }
             ActiveResize::InboxPopout {
                 edge,
                 start_x,
@@ -348,6 +351,7 @@ impl ClientView {
                 );
             }
             ActiveResize::PinsPopout { .. } | ActiveResize::InboxPopout { .. } => {}
+            ActiveResize::PipDrag { .. } | ActiveResize::PipResize { .. } => self.pip_finish(active),
         }
         cx.notify();
     }

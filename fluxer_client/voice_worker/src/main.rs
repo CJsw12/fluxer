@@ -1677,7 +1677,7 @@ async fn run_worker() -> i32 {
                                                 if last_preview.is_none_or(|last| now.duration_since(last) >= LOCAL_PREVIEW_INTERVAL)
                                                     && let Ok(slot) = preview_tx.try_reserve()
                                                     && let Some((width, height, rgba)) = scaled_preview_rgba(
-                                                        src_data, src_stride, src_w, src_h, 320, 180,
+                                                        src_data, src_stride, src_w, src_h, 640, 360,
                                                     )
                                                 {
                                                     last_preview = Some(now);

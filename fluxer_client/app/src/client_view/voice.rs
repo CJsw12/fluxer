@@ -583,10 +583,13 @@ impl ClientView {
         key: crate::backend::voice::TrackSubscriptionKey,
         cx: &mut Context<Self>,
     ) {
+        self.voice_stream_grid = false;
         if self.voice.watched_video_track.as_ref() == Some(&key) {
             self.backend.stop_watching_video();
+            self.watched_video_track_sid = None;
             self.error = None;
         } else {
+            self.voice_focus_local_screen = false;
             match self.backend.watch_video_track(key) {
                 Ok(_) => self.error = None,
                 Err(err) => self.error = Some(l10n::tr(err).into()),
@@ -595,6 +598,154 @@ impl ClientView {
         self.set_voice(self.backend.voice_snapshot());
         self.sync_watched_video_frame();
         cx.notify();
+    }
+
+    /// Tile click / Enter / Space on a stream tile (`VoiceParticipantTile.tsx` `handleTileClick`):
+    /// an unwatched stream starts watching and takes the focus, the focused stream returns to the
+    /// grid and a second click focuses it again.
+    pub(crate) fn focus_stream_tile(&mut self, track: crate::backend::voice::TrackSubscriptionKey, cx: &mut Context<Self>) {
+        let watching = self.voice.watched_video_track.as_ref() == Some(&track);
+        if watching && !self.voice_focus_local_screen {
+            self.voice_stream_grid = !self.voice_stream_grid;
+            cx.notify();
+            return;
+        }
+        self.voice_focus_local_screen = false;
+        self.voice_stream_grid = false;
+        if watching {
+            cx.notify();
+        } else {
+            self.toggle_watch_video_track(track, cx);
+        }
+    }
+
+    /// Remembers the clicked tile and moves keyboard focus to the stage so Enter / Space activate it.
+    pub(crate) fn focus_stage_tile(
+        &mut self,
+        target: crate::ui::voice_stage::StageTile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.voice_tile_target = Some(target);
+        window.focus(&self.voice_tile_focus, cx);
+    }
+
+    /// Enter / Space on the focused stage tile (`VoiceParticipantTile.tsx` `handleTileKeyDown`).
+    pub(crate) fn activate_stage_tile(&mut self, cx: &mut Context<Self>) {
+        match self.voice_tile_target.clone() {
+            Some(crate::ui::voice_stage::StageTile::Stream(track)) => self.focus_stream_tile(track, cx),
+            Some(crate::ui::voice_stage::StageTile::Local) => self.toggle_local_screen_focus(cx),
+            None => {}
+        }
+    }
+
+    /// Click on the user's own screen-share tile: focus it (big preview) or return to the grid.
+    pub(crate) fn toggle_local_screen_focus(&mut self, cx: &mut Context<Self>) {
+        self.voice_focus_local_screen = !self.voice_focus_local_screen;
+        cx.notify();
+    }
+
+    /// Clears the "Stream ended" notice a few seconds after the stream stopped.
+    pub(crate) fn arm_stream_ended_timer(&mut self, cx: &mut Context<Self>) {
+        const NOTICE: std::time::Duration = std::time::Duration::from_secs(8);
+        if self._stream_ended_task.is_some() {
+            return;
+        }
+        let Some((_, at)) = self.stream_ended else {
+            return;
+        };
+        let left = NOTICE.saturating_sub(at.elapsed());
+        self._stream_ended_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left).await;
+            let _ = this.update(cx, |view, cx| {
+                view.stream_ended = None;
+                view._stream_ended_task = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Official `VOICE_HUD_IDLE_TIMEOUT_MS`.
+    const VOICE_HUD_IDLE: std::time::Duration = std::time::Duration::from_millis(2500);
+
+    /// Whether the call HUD (corner controls, focus toggles) is shown: after recent pointer activity.
+    pub(crate) fn voice_hud_visible(&self) -> bool {
+        self.voice_hud_active_at.is_some_and(|at| at.elapsed() < Self::VOICE_HUD_IDLE)
+    }
+
+    /// Pointer moved over the call stage: show the HUD and hide it again after the idle timeout.
+    pub(crate) fn note_voice_pointer_activity(&mut self, cx: &mut Context<Self>) {
+        let was_visible = self.voice_hud_visible();
+        self.voice_hud_active_at = Some(std::time::Instant::now());
+        if was_visible && self._voice_hud_task.is_some() {
+            return;
+        }
+        self._voice_hud_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Self::VOICE_HUD_IDLE).await;
+                let Ok(remaining) = this.update(cx, |view, cx| {
+                    let left = view
+                        .voice_hud_active_at
+                        .map_or(std::time::Duration::ZERO, |at| Self::VOICE_HUD_IDLE.saturating_sub(at.elapsed()));
+                    if left.is_zero() {
+                        view._voice_hud_task = None;
+                        cx.notify();
+                    }
+                    left
+                }) else {
+                    return;
+                };
+                if remaining.is_zero() {
+                    return;
+                }
+            }
+        }));
+        if !was_visible {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn pointer_left_voice_stage(&mut self, cx: &mut Context<Self>) {
+        if self.voice_hud_active_at.take().is_some() {
+            self._voice_hud_task = None;
+            cx.notify();
+        }
+    }
+
+    /// Enters or leaves the full-window call view (`useVoiceCallAppFullscreen`): OS fullscreen
+    /// plus the call stage filling the window.
+    pub(crate) fn set_voice_call_fullscreen(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.voice_call_fullscreen == on {
+            return;
+        }
+        self.voice_call_fullscreen = on;
+        if window.is_fullscreen() != on {
+            window.toggle_fullscreen();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_voice_call_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_voice_call_fullscreen(!self.voice_call_fullscreen, window, cx);
+    }
+
+    /// Official fullscreen ends when the call view goes away; the stream focus ends with its target.
+    pub(crate) fn sync_voice_focus_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let stage_visible = self.voice_stage_open
+            && self.voice.channel_id.is_some()
+            && self.voice.state != crate::backend::voice::VoiceConnectionState::Disconnected;
+        if self.voice_call_fullscreen && !stage_visible {
+            self.voice_call_fullscreen = false;
+            if window.is_fullscreen() {
+                window.defer(cx, |window, _| window.toggle_fullscreen());
+            }
+        }
+        if self.voice_focus_local_screen && !self.voice.self_stream {
+            self.voice_focus_local_screen = false;
+        }
+        if self.voice_stream_grid && self.voice.watched_video_track.is_none() {
+            self.voice_stream_grid = false;
+        }
     }
 
     pub(crate) fn sync_local_screen_preview(
@@ -764,6 +915,14 @@ impl ClientView {
 
     pub(crate) fn sync_watched_video_frame(&mut self) {
         let Some(track) = self.voice.watched_video_track.as_ref() else {
+            // The watch ended without the user stopping it while still in the call: the sender stopped.
+            if self.watched_video_track_sid.is_some()
+                && self.voice.channel_id.is_some()
+                && self.voice.state == crate::backend::voice::VoiceConnectionState::Connected
+                && let Some(owner) = self.watched_video_owner
+            {
+                self.stream_ended = Some((owner, std::time::Instant::now()));
+            }
             self.watched_video_track_sid = None;
             self.watched_video_frame_seq = 0;
             self.watched_video_frame = None;
@@ -773,6 +932,8 @@ impl ClientView {
         };
         if self.watched_video_track_sid.as_deref() != Some(track.track_sid.as_str()) {
             self.watched_video_track_sid = Some(track.track_sid.clone());
+            self.watched_video_owner = crate::backend::voice::parse_participant_user_id(&track.participant_identity);
+            self.stream_ended = None;
             self.watched_video_frame_seq = 0;
             self.watched_video_frame = None;
             self.watched_video_frame_times.clear();

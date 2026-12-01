@@ -122,6 +122,8 @@ pub(crate) enum ActiveResize {
     EmojiPicker { edge: ResizeEdge, start_x: f32, start_y: f32, start_w: f32, start_h: f32 },
     PinsPopout { edge: ResizeEdge, start_x: f32, start_y: f32, start_w: f32, start_h: f32 },
     InboxPopout { edge: ResizeEdge, start_x: f32, start_y: f32, start_w: f32, start_h: f32 },
+    PipDrag { start_x: f32, start_y: f32, origin_x: f32, origin_y: f32 },
+    PipResize { start_x: f32, start_w: f32, grows_right: bool },
 }
 
 /// Emitted to the window root.
@@ -365,6 +367,25 @@ pub struct ClientView {
     pub(crate) voice_show_call_avatars: bool,
     pub(crate) voice_focus_participants_expanded: bool,
     pub(crate) voice_focus_members_visible: bool,
+    /// Focus target is the user's own screen share (`VoiceCallLayout` pin on the local tile).
+    pub(crate) voice_focus_local_screen: bool,
+    /// A stream is watched but the call shows the participant grid instead of the focused stream.
+    pub(crate) voice_stream_grid: bool,
+    /// The call stage fills the whole window (`useVoiceCallAppFullscreen`): OS fullscreen, sidebars hidden.
+    pub(crate) voice_call_fullscreen: bool,
+    /// Last pointer activity over the call stage; the HUD fades after `VOICE_HUD_IDLE`.
+    pub(crate) voice_hud_active_at: Option<std::time::Instant>,
+    /// Keyboard focus of the call stage tiles: Enter / Space activate `voice_tile_target`.
+    pub(crate) voice_tile_focus: FocusHandle,
+    /// Owner of the watched stream, kept to label a stream that ends while watched.
+    pub(crate) watched_video_owner: Option<Snowflake>,
+    /// A watched stream ended on the sender's side ("Stream ended" on the sender's tile).
+    pub(crate) stream_ended: Option<(Snowflake, std::time::Instant)>,
+    _stream_ended_task: Option<Task<()>>,
+    pub(crate) voice_tile_target: Option<crate::ui::voice_stage::StageTile>,
+    _voice_hud_task: Option<Task<()>>,
+    /// Floating stream PiP: live geometry while dragging/resizing (`ui::pip_overlay`).
+    pub(crate) pip: crate::ui::pip_overlay::PipState,
     pub(crate) voice_show_connection_id: bool,
     pub(crate) voice_screen_share_pip_enabled: bool,
     /// When true, the dedicated bottom-left `UserAreaPopout` menu (`UserArea.tsx`) is open above the user row.
@@ -681,6 +702,17 @@ impl ClientView {
             voice_show_call_avatars: true,
             voice_focus_participants_expanded: false,
             voice_focus_members_visible: true,
+            voice_focus_local_screen: false,
+            voice_stream_grid: false,
+            voice_call_fullscreen: false,
+            voice_hud_active_at: None,
+            voice_tile_focus: cx.focus_handle(),
+            watched_video_owner: None,
+            stream_ended: None,
+            _stream_ended_task: None,
+            voice_tile_target: None,
+            _voice_hud_task: None,
+            pip: crate::ui::pip_overlay::PipState::default(),
             voice_show_connection_id: true,
             voice_screen_share_pip_enabled: true,
             user_area_popout_open: false,
@@ -758,6 +790,7 @@ impl ClientView {
         self.notifier.disabled_sounds = prefs.data.disabled_sounds.iter().cloned().collect();
         self.voice_show_connection_id = prefs.data.show_voice_connection_id;
         self.voice_screen_share_pip_enabled = !prefs.data.disable_screen_share_pip_popout;
+        self.voice_focus_members_visible = !prefs.data.voice_focus_members_hidden;
         if let Some(dir) = prefs.dir() {
             crate::notify::custom_sounds::set_base_dir(dir.to_path_buf());
             self.custom_sounds = crate::notify::custom_sounds::list_custom_sounds(dir);
@@ -1022,6 +1055,8 @@ impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::parity_probe::count_render();
         self.sync_watched_video_frame();
+        self.sync_voice_focus_state(window, cx);
+        self.arm_stream_ended_timer(cx);
         self.sync_vad_meter(cx);
         if self.overlay_parent.is_some() && !self.is_stacked_over_modal() {
             self.overlay_parent = None;
@@ -1058,6 +1093,7 @@ impl Render for ClientView {
             && self.voice.state != crate::backend::voice::VoiceConnectionState::Disconnected;
         let show_friends = !show_voice_stage && self.place == Place::Home && self.selected_channel.is_none();
         let show_explore = !show_voice_stage && self.place == Place::Explore;
+        let call_fs = self.voice_call_fullscreen && show_voice_stage;
         let sidebar_w = self.effective_sidebar_width();
         let split_height = self.effective_voice_call_height(window);
         let overlay_parent = self.render_parent_overlay(&theme, window, cx);
@@ -1129,6 +1165,7 @@ impl Render for ClientView {
                     .bg(theme.background_secondary)
                     .flex()
                     .flex_row()
+                    .when(call_fs, |d| d.hidden())
                     .child(ui::guild_rail::render(self, &theme, cx))
                     .child(div().w(px(1.)).h_full().flex_none().bg(theme.background_secondary)),
             )
@@ -1171,6 +1208,7 @@ impl Render for ClientView {
                                         div()
                                             .h_full()
                                             .flex_none()
+                                            .when(call_fs, |d| d.hidden())
                                             .when(self.place == Place::Home, |d| {
                                                 d.bg(theme.background_secondary)
                                                     .flx("channel.direct-message.dm-layout.dm-list-column--2")
@@ -1221,6 +1259,7 @@ impl Render for ClientView {
                     .left(px(theme.sizes.rail_width))
                     .right(px(0.))
                     .bottom(px(0.))
+                    .when(call_fs, |d| d.hidden())
                     .rounded_tl(px(14.))
                     .border_t_1()
                     .border_l_1()
@@ -1235,6 +1274,7 @@ impl Render for ClientView {
                     .left(px(theme.sizes.rail_width))
                     .right(px(0.))
                     .bottom(px(0.))
+                    .when(call_fs, |d| d.hidden())
                     .rounded_tl(px(14.))
                     .border_t_1()
                     .border_l_1()
@@ -1249,6 +1289,7 @@ impl Render for ClientView {
                     .absolute()
                     .left(px(6.))
                     .bottom(px(7.))
+                    .when(call_fs, |d| d.hidden())
                     // Height is content-sized so the popout grows upward.
                     .w(px(theme.sizes.rail_width + 1. + sidebar_w - 12.))
                     .child(ui::user_panel::render(self, &theme, cx)),
@@ -1265,12 +1306,13 @@ impl Render for ClientView {
                 )
             })
             .children(ui::user_panel::render_popout(self, &theme, window.viewport_size(), cx))
-            .child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx))
+            .when(!call_fs, |d| d.child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx)))
             .children(overlay_parent)
             .children(overlay)
             .children(self.render_voice_message_modal(&theme, cx))
             .children(self.render_incoming_call(&theme, cx))
             .children(self.render_toast(&theme, cx))
+            .children(self.render_pip_overlay(show_voice_stage, window, &theme, cx))
             .child(ui::stream_hover::track_root())
             .children(self.render_stream_hover_card(window, cx))
             .children(

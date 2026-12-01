@@ -232,6 +232,12 @@ pub struct Prefs {
     pub streamer_mode: StreamerModePrefs,
     pub pause_own_screen_share_preview_on_unfocus: bool,
     pub disable_screen_share_pip_popout: bool,
+    /// Focus layout hides the members row (`VoiceCallLayout.focusMembersVisible`, persisted).
+    pub voice_focus_members_hidden: bool,
+    /// Floating stream PiP corner: 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right (`PiP.corner`).
+    pub voice_pip_corner: u8,
+    /// Floating stream PiP width in px (`PiP.width`, default 320).
+    pub voice_pip_width: u32,
     pub disable_stream_previews: bool,
     /// Start uploading attachments as soon as they are added (`privacy.preuploadMessageAttachments`).
     pub preupload_attachments: bool,
@@ -324,6 +330,9 @@ impl Default for Prefs {
             streamer_mode: StreamerModePrefs::default(),
             pause_own_screen_share_preview_on_unfocus: true,
             disable_screen_share_pip_popout: false,
+            voice_focus_members_hidden: false,
+            voice_pip_corner: 3,
+            voice_pip_width: 320,
             disable_stream_previews: false,
             preupload_attachments: true,
             sequential_file_send: false,
@@ -482,6 +491,18 @@ impl Prefs {
                 .get("disable_screen_share_pip_popout")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.disable_screen_share_pip_popout),
+            voice_focus_members_hidden: value
+                .get("voice_focus_members_hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.voice_focus_members_hidden),
+            voice_pip_corner: value
+                .get("voice_pip_corner")
+                .and_then(Value::as_u64)
+                .map_or(default.voice_pip_corner, |v| v.min(3) as u8),
+            voice_pip_width: value
+                .get("voice_pip_width")
+                .and_then(Value::as_u64)
+                .map_or(default.voice_pip_width, |v| (v as u32).clamp(200, 2000)),
             disable_stream_previews: value
                 .get("disable_stream_previews")
                 .and_then(Value::as_bool)
@@ -787,6 +808,9 @@ impl Prefs {
             "disable_screen_share_pip_popout".into(),
             json!(self.disable_screen_share_pip_popout),
         );
+        map.insert("voice_focus_members_hidden".into(), json!(self.voice_focus_members_hidden));
+        map.insert("voice_pip_corner".into(), json!(self.voice_pip_corner));
+        map.insert("voice_pip_width".into(), json!(self.voice_pip_width));
         map.insert("disable_stream_previews".into(), json!(self.disable_stream_previews));
         map.insert("preupload_attachments".into(), json!(self.preupload_attachments));
         map.insert("sequential_file_send".into(), json!(self.sequential_file_send));
@@ -973,6 +997,21 @@ impl PrefsStore {
 
     pub fn set_disable_screen_share_pip_popout(&mut self, disable: bool) {
         self.data.disable_screen_share_pip_popout = disable;
+        self.persist();
+    }
+
+    pub fn set_voice_focus_members_hidden(&mut self, hidden: bool) {
+        self.data.voice_focus_members_hidden = hidden;
+        self.persist();
+    }
+
+    pub fn set_voice_pip_corner(&mut self, corner: u8) {
+        self.data.voice_pip_corner = corner.min(3);
+        self.persist();
+    }
+
+    pub fn set_voice_pip_width(&mut self, width: u32) {
+        self.data.voice_pip_width = width.clamp(200, 2000);
         self.persist();
     }
 
@@ -1495,6 +1534,9 @@ mod tests {
                 },
                 pause_own_screen_share_preview_on_unfocus: theme != ThemeKind::Light,
                 disable_screen_share_pip_popout: theme == ThemeKind::Dark,
+                voice_focus_members_hidden: theme == ThemeKind::Black,
+                voice_pip_corner: if theme == ThemeKind::Darker { 1 } else { 3 },
+                voice_pip_width: 320,
                 disable_stream_previews: theme == ThemeKind::Darker,
                 preupload_attachments: theme != ThemeKind::Light,
                 sequential_file_send: theme == ThemeKind::Darker,
@@ -1839,6 +1881,9 @@ mod tests {
             "streamer_mode",
             "pause_own_screen_share_preview_on_unfocus",
             "disable_screen_share_pip_popout",
+            "voice_focus_members_hidden",
+            "voice_pip_corner",
+            "voice_pip_width",
             "disable_stream_previews",
             "preupload_attachments",
             "sequential_file_send",

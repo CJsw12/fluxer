@@ -227,7 +227,7 @@ impl ClientView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if show_voice_stage {
-            let split_chat = !self.voice_stage_expanded && self.selected_channel.is_some();
+            let split_chat = !self.voice_stage_expanded && !self.voice_call_fullscreen && self.selected_channel.is_some();
             if split_chat {
                 let search_panel = if self.search.is_some() {
                     right_panel.take()
@@ -355,27 +355,6 @@ impl ClientView {
                                 .bg(theme.background_secondary_lighter)
                                 .flx("channel.channel-view.channel-view-scaffold.chat-area-slot")
                                 .flx("channel.channel-chat-layout.container")
-                                .when_some(self.voice.watched_video_track.as_ref().filter(|track| {
-                                    self.voice_screen_share_pip_enabled
-                                        || track.source != crate::backend::voice::VoiceTrackSource::ScreenShare
-                                }), |d, track| {
-                                    let label = ui::video_viewer::participant_display_name(self, track);
-                                    let pause_own_preview = !self.window_active
-                                        && self.prefs.data.pause_own_screen_share_preview_on_unfocus
-                                        && track.source == crate::backend::voice::VoiceTrackSource::ScreenShare
-                                        && self.user.as_ref().is_some_and(|u| {
-                                            crate::backend::voice::parse_participant_user_id(&track.participant_identity)
-                                                == Some(u.id)
-                                        });
-                                    let frame = if pause_own_preview { None } else { self.watched_video_frame.clone() };
-                                    d.child(ui::video_viewer::render(
-                                        track,
-                                        label,
-                                        frame,
-                                        theme,
-                                        cx,
-                                    ))
-                                })
                                 .when(!self.guild_unavailable && self.selected_channel.is_some() && self.unread_anchor.is_some(), |d| {
                                     d.child(self.render_unread_bar(theme, cx))
                                 })

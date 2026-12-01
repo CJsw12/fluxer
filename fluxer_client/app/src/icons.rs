@@ -117,6 +117,8 @@ pub enum AppIcon {
     ChatTeardropFill,
     SmileySadFill,
     ArrowLeftBold,
+    CornersOutBold,
+    CornersInBold,
 }
 
 impl AppIcon {
@@ -223,6 +225,8 @@ impl AppIcon {
         Self::ChatTeardropFill,
         Self::SmileySadFill,
         Self::ArrowLeftBold,
+        Self::CornersOutBold,
+        Self::CornersInBold,
     ];
 
     pub const fn asset_path(self) -> &'static str {
@@ -329,6 +333,8 @@ impl AppIcon {
             Self::ChatTeardropFill => "icons/phosphor/chat-teardrop-fill.svg",
             Self::SmileySadFill => "icons/phosphor/smiley-sad-fill.svg",
             Self::ArrowLeftBold => "icons/phosphor/arrow-left-bold.svg",
+            Self::CornersOutBold => "icons/phosphor/corners-out-bold.svg",
+            Self::CornersInBold => "icons/phosphor/corners-in-bold.svg",
         }
     }
 
@@ -436,6 +442,8 @@ impl AppIcon {
             Self::ChatTeardropFill => include_bytes!("../assets/icons/chat-teardrop-fill.svg"),
             Self::SmileySadFill => include_bytes!("../assets/icons/smiley-sad-fill.svg"),
             Self::ArrowLeftBold => include_bytes!("../assets/icons/arrow-left-bold.svg"),
+            Self::CornersOutBold => include_bytes!("../assets/icons/corners-out-bold.svg"),
+            Self::CornersInBold => include_bytes!("../assets/icons/corners-in-bold.svg"),
         }
     }
 }

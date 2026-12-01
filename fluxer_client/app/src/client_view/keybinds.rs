@@ -435,6 +435,17 @@ impl ClientView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.voice_call_fullscreen
+            && !self.overlay.is_open()
+            && keystroke.key == "escape"
+            && !keystroke.modifiers.control
+            && !keystroke.modifiers.alt
+            && !keystroke.modifiers.shift
+            && !keystroke.modifiers.platform
+        {
+            self.set_voice_call_fullscreen(false, window, cx);
+            return true;
+        }
         if let Overlay::Settings(modal) = &self.overlay {
             if let Some(recording_id) = modal.keybinds_recording_id.clone() {
                 if keystroke.key == "escape"

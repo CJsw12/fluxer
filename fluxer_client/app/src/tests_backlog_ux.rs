@@ -400,17 +400,21 @@ fn incoming_dm_call_rings_rejects_and_accepts(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |v, _| !v.has_incoming_call() && !v.notifier.is_ringing()));
     assert_eq!(*lock_sent(&backend.sent_call_stop_rings), vec![(DM_ONE, Some(vec![me]))]);
 
-    // CALL_DELETE clears ignored state so a subsequent call rings again
+    // CALL_UPDATE removing current user from ringing clears ignored state even without CALL_DELETE,
+    // so a subsequent re-ring on the same active call rings again.
     backend.state().apply(&Dispatch {
-        t: "CALL_DELETE".to_owned(),
+        t: "CALL_UPDATE".to_owned(),
         s: 21,
-        d: json!({ "channel_id": DM_ONE.0.to_string() }),
+        d: json!({
+            "channel_id": DM_ONE.0.to_string(),
+            "ringing": [],
+        }),
     });
     view.update(cx, |v, cx| v.handle_events(vec![UiEvent::StateChanged], cx));
     cx.run_until_parked();
 
     backend.state().apply(&Dispatch {
-        t: "CALL_CREATE".to_owned(),
+        t: "CALL_UPDATE".to_owned(),
         s: 22,
         d: json!({
             "channel_id": DM_ONE.0.to_string(),

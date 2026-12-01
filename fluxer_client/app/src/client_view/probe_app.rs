@@ -260,6 +260,18 @@ impl ClientView {
                 cx.notify();
                 json!({"ok": true})
             }
+            "add_friend_set" => {
+                // Fills the Friends -> Add friend input (and submits when `submit` is true).
+                let Some(text) = args.get("text").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "text missing"});
+                };
+                self.add_friend_input.update(cx, |s, cx| s.set_value(text, window, cx));
+                if args.get("submit").and_then(Value::as_bool).unwrap_or(false) {
+                    self.submit_add_friend(cx);
+                }
+                cx.notify();
+                json!({"ok": true})
+            }
             "gdm_pick" => {
                 // Create-group-DM modal: picks `user_id` (same handler as a row click); `submit` presses Create.
                 let Some(uid) = args.get("user_id").and_then(Value::as_str).and_then(Snowflake::parse) else {

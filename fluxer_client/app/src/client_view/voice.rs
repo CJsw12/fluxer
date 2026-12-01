@@ -173,7 +173,8 @@ impl ClientView {
     pub(crate) fn sync_incoming_call(&mut self) {
         let next = {
             let state = self.backend.state();
-            self.ignored_incoming_calls.retain(|ch| state.calls.contains_key(ch));
+            let incoming = state.incoming_call_channels();
+            self.ignored_incoming_calls.retain(|ch| incoming.contains(ch));
             let active_voice_channel = match self.voice.state {
                 crate::backend::voice::VoiceConnectionState::Connected
                 | crate::backend::voice::VoiceConnectionState::Connecting
@@ -181,8 +182,7 @@ impl ClientView {
                 _ => None,
             };
             let me = state.current_user_id();
-            state
-                .incoming_call_channels()
+            incoming
                 .into_iter()
                 .find(|ch| !self.ignored_incoming_calls.contains(ch) && active_voice_channel != Some(*ch))
                 .map(|channel_id| {

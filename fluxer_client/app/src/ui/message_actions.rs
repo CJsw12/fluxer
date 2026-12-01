@@ -4,6 +4,7 @@
 //! the copy actions are done by [`copy_to_clipboard`]. React opens
 //! [`quick_reactions`] in place of the bar (there is no emoji picker yet).
 
+use crate::ui::alert_center::alert_margin_top;
 use std::rc::Rc;
 
 use fluxer_client_core::state::{ClientState, Message, MessageState, PartialEmoji, Snowflake, bits};
@@ -601,10 +602,11 @@ pub fn confirm_delete(
     on_confirm: impl Fn(&mut Window, &mut App) + 'static,
 ) {
     let on_confirm = Rc::new(on_confirm);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let on_confirm = on_confirm.clone();
         alert
             .confirm()
+            .margin_top(alert_margin_top(window, &l10n::tr("Delete this message? Can't be undone."), if preview.is_empty() { 0.0 } else { 32.0 }))
             .title(l10n::tr("Delete message"))
             .description(
                 div()
@@ -641,10 +643,11 @@ pub fn confirm_pin(
     };
     let ok_label = if pinned { l10n::tr("Unpin") } else { l10n::tr("Pin") };
     let ok_variant = if pinned { ButtonVariant::Danger } else { ButtonVariant::Primary };
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let on_confirm = on_confirm.clone();
         alert
             .confirm()
+            .margin_top(alert_margin_top(window, &body, if preview.is_empty() { 0.0 } else { 32.0 }))
             .title(title.clone())
             .description(
                 div()

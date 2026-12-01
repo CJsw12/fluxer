@@ -2,6 +2,7 @@
 //! user-area settings button (`FluxerButtonContextMenu.tsx`,
 //! `FavoritesGuildContextMenu.tsx`, `SettingsContextMenu.tsx`).
 
+use crate::ui::alert_center::alert_margin_top;
 use gpui_kit::component::{Icon, WindowExt as _, button::ButtonVariant};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
@@ -238,13 +239,15 @@ pub(crate) fn render_context_menu(
                 .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
                     let weak = cx.entity().downgrade();
-                    window.open_alert_dialog(cx, move |alert, _, _| {
+                    window.open_alert_dialog(cx, move |alert, window, _| {
                         let weak = weak.clone();
+                        let desc = l10n::tr(
+                            "Your favorites will be kept. To show them again, go to Settings, Advanced, Appearance, and turn on Enable favorites.",
+                        );
                         alert.confirm()
+                            .margin_top(alert_margin_top(window, &desc, 0.0))
                             .title(l10n::tr("Hide favorites"))
-                            .description(l10n::tr(
-                                "Your favorites will be kept. To show them again, go to Settings, Advanced, Appearance, and turn on Enable favorites.",
-                            ))
+                            .description(desc)
                             .ok_text(l10n::tr("Hide favorites"))
                             .ok_variant(ButtonVariant::Danger)
                             .on_ok(move |_, _, cx| {

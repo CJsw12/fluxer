@@ -1,6 +1,7 @@
 //! Group DM creation modal (`Overlay::CreateGroupDm`), leave confirmation
 //! (`Overlay::LeaveGroupDm`), and right-hand Group DM member/rename panel.
 
+use crate::ui::alert_center::alert_margin_top;
 use std::collections::BTreeSet;
 
 use fluxer_client_core::rest::{GroupDmPatch, MAX_CHANNEL_NAME_UTF16, MAX_GROUP_DM_OTHER_RECIPIENTS};
@@ -390,9 +391,10 @@ impl ClientView {
         }
         let handle = cx.weak_entity();
         let prompt = l10n::tr_args("Make {userName} the group owner? You'll lose owner privileges.", &[("userName", name)]);
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert_dialog(cx, move |alert, window, _| {
             let handle = handle.clone();
             alert.confirm()
+                .margin_top(alert_margin_top(window, &prompt, 0.0))
                 .title(l10n::tr("Transfer ownership"))
                 .description(prompt.clone())
                 .ok_text(l10n::tr("Make group owner"))

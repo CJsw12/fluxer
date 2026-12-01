@@ -1,6 +1,7 @@
 //! Notifications (toasts, sounds, window focus) and the attachment tray
 //! (picker, drop, paste, send with files).
 
+use crate::ui::alert_center::alert_margin_top;
 use std::path::PathBuf;
 
 use fluxer_client_core::state::Snowflake;
@@ -152,9 +153,11 @@ impl ClientView {
         use gpui_kit::component::WindowExt as _;
         let Some(channel_id) = self.selected_channel else { return };
         if !self.can_send || !self.backend.state().can_attach_files(channel_id) {
-            window.open_alert_dialog(cx, |alert, _, _| {
-                alert.title(l10n::tr("Upload"))
-                    .description(l10n::tr("You do not have permission to attach files in this channel."))
+            window.open_alert_dialog(cx, |alert, window, _| {
+                let desc = l10n::tr("You do not have permission to attach files in this channel.");
+                alert.margin_top(alert_margin_top(window, &desc, 0.0))
+                    .title(l10n::tr("Upload"))
+                    .description(desc)
             });
             return;
         }
@@ -164,8 +167,8 @@ impl ClientView {
             && self.composer.read(cx).value().is_empty();
         self.add_paths(paths, cx);
         if let Some(error) = self.error.take() {
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                alert.title(l10n::tr("Upload")).description(error.clone())
+            window.open_alert_dialog(cx, move |alert, window, _| {
+                alert.margin_top(alert_margin_top(window, &error, 0.0)).title(l10n::tr("Upload")).description(error.clone())
             });
         } else if direct && !self.attachments.files(channel_id).is_empty() {
             self.submit(window, cx);

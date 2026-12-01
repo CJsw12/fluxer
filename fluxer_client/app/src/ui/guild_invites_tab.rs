@@ -1,5 +1,6 @@
 //! Server settings Invites page (`Overlay::GuildInvites`, `GuildInvitesTab.tsx`).
 
+use crate::ui::alert_center::alert_margin_top;
 use std::collections::HashSet;
 
 use fluxer_client_core::rest::GuildInviteMetadata;
@@ -105,10 +106,11 @@ impl ClientView {
         };
         let ok_label = title.clone();
         let handle = cx.weak_entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert_dialog(cx, move |alert, window, _| {
             let handle = handle.clone();
             alert
                 .confirm()
+                .margin_top(alert_margin_top(window, &desc, 0.0))
                 .title(title.clone())
                 .description(desc.clone())
                 .ok_text(ok_label.clone())
@@ -149,11 +151,12 @@ impl ClientView {
         let title = l10n::tr("Revoke invite");
         let desc = format!("{} ({code})", l10n::tr("Delete this invite? Can't be undone."));
         let ok_label = l10n::tr("Revoke");
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert_dialog(cx, move |alert, window, _| {
             let handle = handle.clone();
             let code_for_ok = code_for_ok.clone();
             alert
                 .confirm()
+                .margin_top(alert_margin_top(window, &desc, 0.0))
                 .title(title.clone())
                 .description(desc.clone())
                 .ok_text(ok_label.clone())

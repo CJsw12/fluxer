@@ -1,6 +1,7 @@
 //! User profile popover (`UserProfilePopout.tsx`): banner, avatar, bio,
 //! guild roles, mutual guilds, private note editor and "Message" DM action.
 
+use crate::ui::alert_center::alert_margin_top;
 use fluxer_client_core::rest::UserProfileFull;
 use fluxer_client_core::state::{ChannelKind, ClientState, RelationshipKind, Snowflake};
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _};
@@ -86,10 +87,11 @@ impl ClientView {
     pub(crate) fn confirm_block_user(&mut self, user_id: Snowflake, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.weak_entity();
         let prompt = l10n::tr_args("Block {userName}? They won't be able to message or friend you.", &[("userName", name)]);
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert_dialog(cx, move |alert, window, _| {
             let view = view.clone();
             alert
                 .confirm()
+                .margin_top(alert_margin_top(window, &prompt, 0.0))
                 .title(l10n::tr("Block user"))
                 .description(prompt.clone())
                 .ok_text(l10n::tr("Block"))

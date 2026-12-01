@@ -1,6 +1,7 @@
 //! Home Friends surface (`Online`, `All`, `Pending`, `Blocked`, `Add friend`)
 //! and per-relationship actions.
 
+use crate::ui::alert_center::alert_margin_top;
 use fluxer_client_core::state::{ChannelKind, ClientState, RelationshipKind, Snowflake, Status, User};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
@@ -209,9 +210,10 @@ pub(super) fn nickname_dialog(
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Nickname")));
     input.update(cx, |state, cx| state.set_value(initial, window, cx));
     let handle = cx.weak_entity();
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let (input, handle, save) = (input.clone(), handle.clone(), save.clone());
         alert.confirm()
+            .margin_top(alert_margin_top(window, "", 36.0))
             .title(title.clone())
             .description(Input::new(&input))
             .ok_text(l10n::tr("Save"))

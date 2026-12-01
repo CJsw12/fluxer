@@ -4952,7 +4952,7 @@
   {
    "rust_icon": "ArrowCounterClockwiseBold",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 927,
+   "line": 928,
    "rust_asset": "fluxer_client/app/assets/icons/arrow-counter-clockwise-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrow-counter-clockwise-bold.svg",
@@ -4967,7 +4967,7 @@
   {
    "rust_icon": "ArrowClockwise",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 940,
+   "line": 941,
    "rust_asset": "fluxer_client/app/assets/icons/arrow-clockwise.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrow-clockwise-bold.svg",
@@ -5027,7 +5027,7 @@
   {
    "rust_icon": "Star",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1028,
+   "line": 1029,
    "rust_asset": "fluxer_client/app/assets/icons/star.svg",
    "kind": "phosphor",
    "phosphor": "fill/star-fill.svg",
@@ -5042,7 +5042,7 @@
   {
    "rust_icon": "StarBold",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1028,
+   "line": 1029,
    "rust_asset": "fluxer_client/app/assets/icons/star-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/star-bold.svg",
@@ -5057,7 +5057,7 @@
   {
    "rust_icon": "Trash",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1050,
+   "line": 1052,
    "rust_asset": "fluxer_client/app/assets/icons/trash.svg",
    "kind": "phosphor",
    "phosphor": "fill/trash-fill.svg",

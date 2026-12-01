@@ -745,6 +745,7 @@ pub fn render(
     let open_url = item.url.clone();
     let is_favorited = client.is_media_favorited(item.attachment_id.as_deref(), item.url.as_ref());
     let can_favorite = item.can_favorite();
+    let favorite_color = theme.brand;
     let can_delete = item.can_delete_attachment();
     let action_target = item.context_target(is_favorited);
 
@@ -1026,7 +1027,8 @@ pub fn render(
                             .small()
                             .icon(
                                 Icon::new(if is_favorited { AppIcon::StarBold } else { AppIcon::Star })
-                                    .with_size(px(14.)),
+                                    .with_size(px(14.))
+                                    .when(is_favorited, |icon| icon.text_color(favorite_color)),
                             )
                             .tooltip(if is_favorited {
                                 l10n::tr("Remove from favorites")

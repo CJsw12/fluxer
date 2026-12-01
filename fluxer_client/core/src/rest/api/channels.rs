@@ -124,11 +124,31 @@ fn check_trimmed_utf16(value: &str, max: usize, field: &'static str) -> Result<(
     if len == 0 || len > max { Err(RestError::InvalidArgument(field)) } else { Ok(()) }
 }
 
+/// One entry of `PATCH /guilds/{guild_id}/channels` (`ChannelPositionUpdateRequest`).
+/// Double-option fields emit explicit `null` when `Some(None)` (e.g. moving a
+/// channel to guild root or to the first position without a preceding sibling).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct ChannelPositionUpdateItem {
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_id: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preceding_sibling_id: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lock_permissions: Option<bool>,
+}
+
 /// Validates a `POST /guilds/{guild_id}/channels` request body.
 pub fn validate_create_guild_channel(req: &CreateGuildChannelRequest) -> Result<(), RestError> {
     if !matches!(
         req.kind,
-        ChannelKind::GuildText | ChannelKind::GuildAnnouncement | ChannelKind::GuildVoice | ChannelKind::GuildCategory
+        ChannelKind::GuildText
+            | ChannelKind::GuildAnnouncement
+            | ChannelKind::GuildVoice
+            | ChannelKind::GuildCategory
+            | ChannelKind::GuildForum
     ) {
         return Err(RestError::InvalidArgument("type"));
     }
@@ -378,6 +398,30 @@ impl RestClient {
         self.leave_channel(channel_id, false).await
     }
 
+    /// `PATCH /guilds/{guild_id}/channels` (`ChannelPositionUpdateRequest`, 204):
+    /// moves a guild channel or category to a new position / parent category.
+    pub async fn reorder_guild_channel(
+        &self,
+        guild_id: Snowflake,
+        channel_id: Snowflake,
+        position: Option<u32>,
+        parent_id: Option<Option<Snowflake>>,
+        preceding_sibling_id: Option<Option<Snowflake>>,
+        lock_permissions: Option<bool>,
+    ) -> Result<(), RestError> {
+        let item = ChannelPositionUpdateItem {
+            id: channel_id.to_string(),
+            position,
+            parent_id: parent_id.map(|p| p.map(|id| id.to_string())),
+            preceding_sibling_id: preceding_sibling_id.map(|p| p.map(|id| id.to_string())),
+            lock_permissions,
+        };
+        let body = serde_json::to_value([item]).map_err(|err| RestError::Decode(err.to_string()))?;
+        let path = format!("/guilds/{guild_id}/channels");
+        self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await?;
+        Ok(())
+    }
+
     /// `POST /channels/{channel_id}/call/ring` (204): rings call recipients (or all DM members when `None`).
     pub async fn ring_call_recipients(&self, channel_id: &str, recipients: Option<&[String]>) -> Result<(), RestError> {
         self.post_call_ring(channel_id, "ring", recipients).await
@@ -551,5 +595,26 @@ mod tests {
             validate_guild_channel_patch(&bad_patch_slow),
             Err(RestError::InvalidArgument("rate_limit_per_user"))
         ));
+    }
+
+    #[test]
+    fn serializes_channel_position_update_request_schema() {
+        let item = ChannelPositionUpdateItem {
+            id: "100".into(),
+            position: Some(2),
+            parent_id: Some(None),
+            preceding_sibling_id: Some(Some("99".into())),
+            lock_permissions: Some(false),
+        };
+        assert_eq!(
+            serde_json::to_value([item]).unwrap(),
+            json!([{
+                "id": "100",
+                "position": 2,
+                "parent_id": null,
+                "preceding_sibling_id": "99",
+                "lock_permissions": false,
+            }])
+        );
     }
 }

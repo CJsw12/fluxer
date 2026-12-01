@@ -1,11 +1,19 @@
 //! Channel sidebar: heading, the channels of the selected place, and the
 //! user panel at the bottom.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{AnyElement, Context, FontWeight, deferred, MouseButton, Role, SharedString, div, prelude::*, px, rgb, rgba};
-use fluxer_client_core::state::{ClientState, Snowflake, message_notifications::{ALL_MESSAGES, NO_MESSAGES, ONLY_MENTIONS}};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, DragMoveEvent, FontWeight, MouseButton, Render, Role, SharedString, deferred,
+    div, prelude::*, px, rgb, rgba,
+};
+use fluxer_client_core::state::{
+    Channel, ChannelKind, ClientState, Snowflake,
+    message_notifications::{ALL_MESSAGES, NO_MESSAGES, ONLY_MENTIONS},
+};
 
 use super::avatar::{AvatarSpec, render_avatar, render_group_dm_avatar};
 use super::{access::Scope, badge};
@@ -18,7 +26,439 @@ use crate::ui::l10n;
 use crate::ui::sidebar_menus::{SidebarMenuKind, open_context_menu};
 use crate::view_model::{ChannelIcon, ChannelItem, Place};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChannelDropIndicator {
+    Top,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChannelDropPosition {
+    Before,
+    After,
+    Inside,
+}
+
+/// Drag-and-drop state stored outside render callbacks on `ClientView`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ChannelDragState {
+    pub(crate) dragging: Option<Snowflake>,
+    pub(crate) hover_target: Option<Snowflake>,
+    pub(crate) hover_indicator: Option<ChannelDropIndicator>,
+    pub(crate) hover_valid: bool,
+}
+
+#[derive(Clone, Debug)]
+struct ChannelDragPayload {
+    guild_id: Snowflake,
+    channel_id: Snowflake,
+    name: SharedString,
+}
+
+struct ChannelDragPreview(SharedString);
+
+impl Render for ChannelDragPreview {
+    fn render(&mut self, _: &mut gpui_kit::Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px_2().py_1().text_xs().child(self.0.clone())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChannelMovePlan {
+    pub(crate) channel_id: Snowflake,
+    pub(crate) new_parent_id: Option<Snowflake>,
+    pub(crate) preceding_sibling_id: Option<Snowflake>,
+    pub(crate) position: u32,
+    pub(crate) updates: Vec<(Snowflake, i32, Option<Snowflake>)>,
+}
+
+fn channel_layout_rank(kind: ChannelKind) -> u8 {
+    match kind {
+        ChannelKind::GuildText
+        | ChannelKind::GuildAnnouncement
+        | ChannelKind::GuildLink
+        | ChannelKind::GuildForum
+        | ChannelKind::GuildMedia => 0,
+        ChannelKind::GuildVoice => 1,
+        _ => 2,
+    }
+}
+
+fn is_text_like(kind: ChannelKind) -> bool {
+    channel_layout_rank(kind) == 0
+}
+
+pub(crate) fn can_drop_channel(
+    dragged_kind: ChannelKind,
+    target_kind: ChannelKind,
+    target_parent_id: Option<Snowflake>,
+    dragged_id: Snowflake,
+    target_id: Snowflake,
+) -> bool {
+    if dragged_id == target_id || target_kind.is_private() || target_kind.is_thread() {
+        return false;
+    }
+    if dragged_kind.is_category() {
+        return target_parent_id.is_none() || target_kind.is_category();
+    }
+    if dragged_kind == ChannelKind::GuildVoice {
+        return target_kind.is_category() || target_kind == ChannelKind::GuildVoice || is_text_like(target_kind);
+    }
+    target_kind != ChannelKind::GuildVoice
+}
+
+fn sort_channels_for_ordering<'a>(channels: &[&'a Channel]) -> Vec<&'a Channel> {
+    let by_id: BTreeSet<Snowflake> = channels.iter().map(|c| c.id).collect();
+    let mut children_by_parent: BTreeMap<Snowflake, Vec<&'a Channel>> = BTreeMap::new();
+    let mut roots: Vec<&'a Channel> = Vec::new();
+    for &ch in channels {
+        match ch.parent_id {
+            Some(pid) if by_id.contains(&pid) => children_by_parent.entry(pid).or_default().push(ch),
+            _ => roots.push(ch),
+        }
+    }
+    roots.sort_by_key(|c| (c.position, c.id));
+    let mut ordered = Vec::with_capacity(channels.len());
+    let mut seen = BTreeSet::new();
+    for root in roots {
+        ordered.push(root);
+        seen.insert(root.id);
+        if root.kind.is_category()
+            && let Some(mut children) = children_by_parent.remove(&root.id)
+        {
+            children.sort_by_key(|c| (channel_layout_rank(c.kind), c.position, c.id));
+            for child in children {
+                ordered.push(child);
+                seen.insert(child.id);
+            }
+        }
+    }
+    let mut remaining: Vec<&'a Channel> = channels.iter().copied().filter(|c| !seen.contains(&c.id)).collect();
+    remaining.sort_by_key(|c| (c.position, c.id));
+    ordered.extend(remaining);
+    ordered
+}
+
+fn category_span_end(list: &[&Channel], category_id: Snowflake) -> usize {
+    let Some(start) = list.iter().position(|c| c.id == category_id) else {
+        return list.len();
+    };
+    let mut end = start + 1;
+    while end < list.len() && list[end].parent_id == Some(category_id) {
+        end += 1;
+    }
+    end
+}
+
+fn current_preceding_sibling(ordered: &[&Channel], target: &Channel) -> Option<Snowflake> {
+    let idx = ordered.iter().position(|c| c.id == target.id)?;
+    for cand in ordered[..idx].iter().rev() {
+        if cand.parent_id == target.parent_id {
+            return Some(cand.id);
+        }
+    }
+    None
+}
+
+fn build_optimistic_updates(
+    final_list: &[&Channel],
+    moved_id: Snowflake,
+    new_parent_id: Option<Snowflake>,
+) -> Vec<(Snowflake, i32, Option<Snowflake>)> {
+    let effective_parent = |c: &Channel| if c.id == moved_id { new_parent_id } else { c.parent_id };
+    let mut counters: BTreeMap<(Option<Snowflake>, u8), i32> = BTreeMap::new();
+    let mut updates = Vec::with_capacity(final_list.len());
+    for &ch in final_list {
+        let parent = effective_parent(ch);
+        let bucket = (parent, channel_layout_rank(ch.kind));
+        let pos = counters.entry(bucket).or_insert(0);
+        let assigned = *pos;
+        *pos += 1;
+        if ch.position != assigned || ch.parent_id != parent {
+            updates.push((ch.id, assigned, parent));
+        }
+    }
+    updates
+}
+
+pub(crate) fn plan_channel_move(
+    state: &ClientState,
+    guild_id: Snowflake,
+    dragged_id: Snowflake,
+    target_id: Snowflake,
+    drop_pos: ChannelDropPosition,
+) -> Option<ChannelMovePlan> {
+    let guild_channels: Vec<&Channel> = state
+        .channels
+        .values()
+        .filter(|c| c.guild_id == Some(guild_id) && !c.kind.is_thread())
+        .collect();
+    let dragged = guild_channels.iter().copied().find(|c| c.id == dragged_id)?;
+    let target = guild_channels.iter().copied().find(|c| c.id == target_id)?;
+    if !can_drop_channel(dragged.kind, target.kind, target.parent_id, dragged_id, target_id) {
+        return None;
+    }
+    let ordered = sort_channels_for_ordering(&guild_channels);
+    let is_category = dragged.kind.is_category();
+    let block: Vec<&Channel> = if is_category {
+        ordered
+            .iter()
+            .copied()
+            .filter(|c| c.id == dragged_id || c.parent_id == Some(dragged_id))
+            .collect()
+    } else {
+        vec![dragged]
+    };
+    let block_ids: BTreeSet<Snowflake> = block.iter().map(|c| c.id).collect();
+    if block_ids.contains(&target_id) {
+        return None;
+    }
+    let base_list: Vec<&Channel> = ordered.iter().copied().filter(|c| !block_ids.contains(&c.id)).collect();
+    let target_idx = base_list.iter().position(|c| c.id == target_id)?;
+    let target_ch = base_list[target_idx];
+
+    let (mut insert_idx, new_parent_id) = if is_category {
+        let idx = match drop_pos {
+            ChannelDropPosition::Before => target_idx,
+            ChannelDropPosition::After | ChannelDropPosition::Inside => {
+                if target_ch.kind.is_category() {
+                    category_span_end(&base_list, target_ch.id)
+                } else {
+                    target_idx + 1
+                }
+            }
+        };
+        (idx, None)
+    } else if target_ch.kind.is_category() {
+        match drop_pos {
+            ChannelDropPosition::Before => (target_idx, None),
+            ChannelDropPosition::After | ChannelDropPosition::Inside => {
+                (category_span_end(&base_list, target_ch.id), Some(target_ch.id))
+            }
+        }
+    } else {
+        let idx = match drop_pos {
+            ChannelDropPosition::Before => target_idx,
+            ChannelDropPosition::After | ChannelDropPosition::Inside => target_idx + 1,
+        };
+        (idx, target_ch.parent_id)
+    };
+
+    if !is_category && let Some(pid) = new_parent_id {
+        let siblings: Vec<(usize, &Channel)> = base_list
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.parent_id == Some(pid))
+            .map(|(i, c)| (i, *c))
+            .collect();
+        if dragged.kind == ChannelKind::GuildVoice {
+            let last_text = siblings.iter().filter(|(_, c)| is_text_like(c.kind)).map(|(i, _)| *i).max();
+            let cat_idx = base_list.iter().position(|c| c.id == pid).unwrap_or(0);
+            let min_idx = last_text.map_or(cat_idx + 1, |i| i + 1);
+            if insert_idx < min_idx {
+                insert_idx = min_idx;
+            }
+        } else if is_text_like(dragged.kind)
+            && let Some(first_voice) = siblings
+                .iter()
+                .filter(|(_, c)| c.kind == ChannelKind::GuildVoice)
+                .map(|(i, _)| *i)
+                .min()
+            && insert_idx > first_voice
+        {
+            insert_idx = first_voice;
+        }
+    }
+
+    let mut final_list = Vec::with_capacity(base_list.len() + block.len());
+    final_list.extend_from_slice(&base_list[..insert_idx]);
+    final_list.extend_from_slice(&block);
+    final_list.extend_from_slice(&base_list[insert_idx..]);
+
+    let inserted_idx = final_list.iter().position(|c| c.id == dragged_id)?;
+    let preceding_sibling_id = final_list[..inserted_idx]
+        .iter()
+        .rev()
+        .find(|cand| {
+            if is_category {
+                cand.parent_id.is_none()
+            } else {
+                cand.parent_id == new_parent_id
+            }
+        })
+        .map(|c| c.id);
+
+    if dragged.parent_id == new_parent_id && current_preceding_sibling(&ordered, dragged) == preceding_sibling_id {
+        return None;
+    }
+
+    let siblings_without_block: Vec<&Channel> = ordered
+        .iter()
+        .copied()
+        .filter(|c| c.parent_id == new_parent_id && !block_ids.contains(&c.id))
+        .collect();
+    let position = match preceding_sibling_id {
+        None => 0u32,
+        Some(prev_id) => {
+            let idx = siblings_without_block.iter().position(|c| c.id == prev_id)?;
+            u32::try_from(idx + 1).ok()?
+        }
+    };
+    let updates = build_optimistic_updates(&final_list, dragged_id, new_parent_id);
+
+    Some(ChannelMovePlan {
+        channel_id: dragged_id,
+        new_parent_id,
+        preceding_sibling_id,
+        position,
+        updates,
+    })
+}
+
+pub(crate) fn plan_channel_step_move(
+    state: &ClientState,
+    guild_id: Snowflake,
+    channel_id: Snowflake,
+    delta: i32,
+) -> Option<ChannelMovePlan> {
+    if delta == 0 {
+        return None;
+    }
+    let ch = state.channels.get(&channel_id).filter(|c| c.guild_id == Some(guild_id))?;
+    let mut peers: Vec<&Channel> = state
+        .channels
+        .values()
+        .filter(|c| {
+            c.guild_id == Some(guild_id)
+                && !c.kind.is_thread()
+                && c.parent_id == ch.parent_id
+                && channel_layout_rank(c.kind) == channel_layout_rank(ch.kind)
+        })
+        .collect();
+    peers.sort_by_key(|c| (c.position, c.id));
+    let idx = peers.iter().position(|c| c.id == channel_id)?;
+    if delta < 0 {
+        let prev = peers.get(idx.checked_sub(1)?)?;
+        plan_channel_move(state, guild_id, channel_id, prev.id, ChannelDropPosition::Before)
+    } else {
+        let next = peers.get(idx + 1)?;
+        plan_channel_move(state, guild_id, channel_id, next.id, ChannelDropPosition::After)
+    }
+}
+
+pub(crate) fn plan_channel_move_to_category(
+    state: &ClientState,
+    guild_id: Snowflake,
+    channel_id: Snowflake,
+    target_category: Option<Snowflake>,
+) -> Option<ChannelMovePlan> {
+    let ch = state.channels.get(&channel_id).filter(|c| c.guild_id == Some(guild_id))?;
+    if ch.kind.is_category() || ch.parent_id == target_category {
+        return None;
+    }
+    if let Some(cat_id) = target_category {
+        return plan_channel_move(state, guild_id, channel_id, cat_id, ChannelDropPosition::Inside);
+    }
+    let guild_channels: Vec<&Channel> = state
+        .channels
+        .values()
+        .filter(|c| c.guild_id == Some(guild_id) && !c.kind.is_thread())
+        .collect();
+    let ordered = sort_channels_for_ordering(&guild_channels);
+    if let Some(last_root) = ordered
+        .iter()
+        .rev()
+        .find(|c| c.parent_id.is_none() && !c.kind.is_category() && channel_layout_rank(c.kind) == channel_layout_rank(ch.kind))
+    {
+        return plan_channel_move(state, guild_id, channel_id, last_root.id, ChannelDropPosition::After);
+    }
+    if let Some(first_root) = ordered.iter().find(|c| c.parent_id.is_none()) {
+        return plan_channel_move(state, guild_id, channel_id, first_root.id, ChannelDropPosition::Before);
+    }
+    None
+}
+
 impl ClientView {
+    pub(crate) fn reorder_guild_channel(
+        &mut self,
+        guild_id: Snowflake,
+        channel_id: Snowflake,
+        target_id: Snowflake,
+        drop_pos: ChannelDropPosition,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let plan = {
+            let state = self.backend.state();
+            if !state.can_manage_guild_channels(guild_id) {
+                return false;
+            }
+            plan_channel_move(&state, guild_id, channel_id, target_id, drop_pos)
+        };
+        let Some(plan) = plan else {
+            self.channel_drag = ChannelDragState::default();
+            cx.notify();
+            return false;
+        };
+        self.apply_channel_move_plan(guild_id, plan, cx);
+        true
+    }
+
+    pub(crate) fn move_guild_channel_step(
+        &mut self,
+        channel_id: Snowflake,
+        delta: i32,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let plan = {
+            let state = self.backend.state();
+            let Some(guild_id) = state.channels.get(&channel_id).and_then(|c| c.guild_id) else {
+                return false;
+            };
+            if !state.can_manage_guild_channels(guild_id) {
+                return false;
+            }
+            plan_channel_step_move(&state, guild_id, channel_id, delta).map(|p| (guild_id, p))
+        };
+        let Some((guild_id, plan)) = plan else { return false };
+        self.apply_channel_move_plan(guild_id, plan, cx);
+        true
+    }
+
+    pub(crate) fn move_guild_channel_to_category(
+        &mut self,
+        channel_id: Snowflake,
+        parent_id: Option<Snowflake>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let plan = {
+            let state = self.backend.state();
+            let Some(guild_id) = state.channels.get(&channel_id).and_then(|c| c.guild_id) else {
+                return false;
+            };
+            if !state.can_manage_guild_channels(guild_id) {
+                return false;
+            }
+            plan_channel_move_to_category(&state, guild_id, channel_id, parent_id).map(|p| (guild_id, p))
+        };
+        let Some((guild_id, plan)) = plan else { return false };
+        self.apply_channel_move_plan(guild_id, plan, cx);
+        true
+    }
+
+    fn apply_channel_move_plan(&mut self, guild_id: Snowflake, plan: ChannelMovePlan, cx: &mut Context<Self>) {
+        self.channel_drag = ChannelDragState::default();
+        self.backend.reorder_guild_channel(
+            guild_id,
+            plan.channel_id,
+            plan.position,
+            plan.new_parent_id,
+            plan.preceding_sibling_id,
+            false,
+            plan.updates,
+        );
+        self.refresh(cx);
+    }
+
     pub(crate) fn category_collapsed(&self, state: &ClientState, guild: Snowflake, category: Snowflake) -> bool {
         state.current_user_id()
             .and_then(|account| self.prefs.data.category_collapse.get(&account))
@@ -739,7 +1179,18 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         let create_sel = format!("create-in-category-{}", cat_id.0);
         let edit_sel = format!("edit-channel-{}", cat_id.0);
         let has_affordances = c.can_manage || permissions.is_some();
+        let drag_guild = match view.place {
+            Place::Guild(guild_id) if view.can_manage_guild_channels => Some(guild_id),
+            _ => None,
+        };
+        let cat_drop_indicator = (view.channel_drag.hover_target == Some(cat_id))
+            .then_some(view.channel_drag.hover_indicator)
+            .flatten()
+            .map(|ind| render_drop_indicator(ind, view.channel_drag.hover_valid, theme));
+        let cat_drag_name = c.name.clone();
+        let weak_drag = cx.weak_entity();
         return div()
+            .id(("category-row", cat_id.0))
             .group(row_group.clone())
             .relative()
             .flex()
@@ -752,6 +1203,36 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
             .h(px(32.))
             .flex_none()
             .flx("app.generic-channel-item.long-pressable.click")
+            .when_some(drag_guild, |d, guild_id| {
+                d.on_drag(
+                    ChannelDragPayload { guild_id, channel_id: cat_id, name: cat_drag_name },
+                    move |drag, _, _, cx| {
+                        let id = drag.channel_id;
+                        let _ = weak_drag.update(cx, |this, cx| {
+                            this.channel_drag.dragging = Some(id);
+                            cx.notify();
+                        });
+                        cx.new(|_| ChannelDragPreview(drag.name.clone()))
+                    },
+                )
+                .on_drag_move::<ChannelDragPayload>(cx.listener(
+                    move |this, event: &DragMoveEvent<ChannelDragPayload>, _, cx| {
+                        update_channel_drag_hover(this, cat_id, event, cx);
+                    },
+                ))
+                .on_drop(cx.listener(move |this, drag: &ChannelDragPayload, _, cx| {
+                    let indicator = if this.channel_drag.hover_target == Some(cat_id) {
+                        this.channel_drag.hover_indicator.unwrap_or(ChannelDropIndicator::Bottom)
+                    } else {
+                        ChannelDropIndicator::Bottom
+                    };
+                    let drop_pos = match indicator {
+                        ChannelDropIndicator::Top => ChannelDropPosition::Before,
+                        ChannelDropIndicator::Bottom => ChannelDropPosition::Inside,
+                    };
+                    this.reorder_guild_channel(drag.guild_id, drag.channel_id, cat_id, drop_pos, cx);
+                }))
+            })
             .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
@@ -764,6 +1245,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
             .line_height(px(20.))
             .text_color(muted_fg)
             .font_weight(FontWeight::SEMIBOLD)
+            .children(cat_drop_indicator)
             .child(
                 div()
                     .id(("category-name", cat_id.0))
@@ -897,6 +1379,16 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         display_name.to_string()
     };
     let (close_id, is_group_dm) = (c.id, c.is_group_dm);
+    let drag_guild = match view.place {
+        Place::Guild(guild_id) if !is_dm && view.can_manage_guild_channels => Some(guild_id),
+        _ => None,
+    };
+    let row_drop_indicator = (!is_dm && view.channel_drag.hover_target == Some(close_id))
+        .then_some(view.channel_drag.hover_indicator)
+        .flatten()
+        .map(|ind| render_drop_indicator(ind, view.channel_drag.hover_valid, theme));
+    let row_drag_name = c.name.clone();
+    let weak_drag = cx.weak_entity();
     let mut row = div()
         .id(("channel", c.id.0))
         .group(row_group.clone())
@@ -919,11 +1411,47 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         .rounded(px(6.))
         .when(!is_dm, |d| d.flx("app.generic-channel-item.long-pressable.click"))
         .when(is_dm, |d| d.flx("channel.direct-message.dm-list-item.dm-item-selected.navigate-to"))
+        .when_some(drag_guild, |d, guild_id| {
+            d.on_drag(
+                ChannelDragPayload { guild_id, channel_id: close_id, name: row_drag_name },
+                move |drag, _, _, cx| {
+                    let id = drag.channel_id;
+                    let _ = weak_drag.update(cx, |this, cx| {
+                        this.channel_drag.dragging = Some(id);
+                        cx.notify();
+                    });
+                    cx.new(|_| ChannelDragPreview(drag.name.clone()))
+                },
+            )
+            .on_drag_move::<ChannelDragPayload>(cx.listener(
+                move |this, event: &DragMoveEvent<ChannelDragPayload>, _, cx| {
+                    update_channel_drag_hover(this, close_id, event, cx);
+                },
+            ))
+            .on_drop(cx.listener(move |this, drag: &ChannelDragPayload, _, cx| {
+                let indicator = if this.channel_drag.hover_target == Some(close_id) {
+                    this.channel_drag.hover_indicator.unwrap_or(ChannelDropIndicator::Bottom)
+                } else {
+                    ChannelDropIndicator::Bottom
+                };
+                let drop_pos = match indicator {
+                    ChannelDropIndicator::Top => ChannelDropPosition::Before,
+                    ChannelDropIndicator::Bottom => ChannelDropPosition::After,
+                };
+                this.reorder_guild_channel(drag.guild_id, drag.channel_id, close_id, drop_pos, cx);
+            }))
+        })
         .when(is_dm, |d| d.on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
             cx.stop_propagation();
             view.close_overlay(window, cx);
             open_context_menu(SidebarMenuKind::Dm(close_id), view, event, cx);
         })))
+        .when(!is_dm, |d| d.on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
+            cx.stop_propagation();
+            view.close_overlay(window, cx);
+            open_context_menu(SidebarMenuKind::Channel(close_id), view, event, cx);
+        })))
+        .children(row_drop_indicator)
         .text_color(if is_dm && !selected && !highlight_unread {
             theme.muted_foreground
         } else if (highlight_unread || selected) && (c.has_messages || is_voice) {
@@ -1433,4 +1961,128 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         );
     }
     div().flex().flex_col().child(row).child(list).into_any_element()
+}
+
+fn update_channel_drag_hover(
+    this: &mut ClientView,
+    target_id: Snowflake,
+    event: &DragMoveEvent<ChannelDragPayload>,
+    cx: &mut Context<ClientView>,
+) {
+    if !event.bounds.contains(&event.event.position) {
+        if this.channel_drag.hover_target == Some(target_id) {
+            this.channel_drag.hover_target = None;
+            this.channel_drag.hover_indicator = None;
+            cx.notify();
+        }
+        return;
+    }
+    let rel_y = f32::from(event.event.position.y - event.bounds.origin.y);
+    let height = f32::from(event.bounds.size.height);
+    let indicator = if rel_y < height * 0.5 {
+        ChannelDropIndicator::Top
+    } else {
+        ChannelDropIndicator::Bottom
+    };
+    let valid = this.channel_drag.dragging.is_some_and(|drag_id| {
+        let state = this.backend.state();
+        let Some(dragged) = state.channels.get(&drag_id) else { return false };
+        let Some(target) = state.channels.get(&target_id) else { return false };
+        can_drop_channel(dragged.kind, target.kind, target.parent_id, drag_id, target_id)
+    });
+    if this.channel_drag.hover_target != Some(target_id)
+        || this.channel_drag.hover_indicator != Some(indicator)
+        || this.channel_drag.hover_valid != valid
+    {
+        this.channel_drag.hover_target = Some(target_id);
+        this.channel_drag.hover_indicator = Some(indicator);
+        this.channel_drag.hover_valid = valid;
+        cx.notify();
+    }
+}
+
+fn render_drop_indicator(indicator: ChannelDropIndicator, valid: bool, theme: &Theme) -> AnyElement {
+    let color = if valid { theme.brand } else { theme.danger };
+    let bar = div().absolute().left_0().right_0().h(px(2.)).rounded(px(1.)).bg(color);
+    match indicator {
+        ChannelDropIndicator::Top => bar.top_0().into_any_element(),
+        ChannelDropIndicator::Bottom => bar.bottom_0().into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod reorder_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sample_guild_state() -> (ClientState, Snowflake, Snowflake, Snowflake, Snowflake, Snowflake, Snowflake) {
+        let mut state = ClientState::new();
+        let guild = Snowflake(1);
+        let cat_a = Snowflake(10);
+        let cat_b = Snowflake(11);
+        let ch_1 = Snowflake(20);
+        let ch_2 = Snowflake(21);
+        let voice_1 = Snowflake(30);
+        for raw in [
+            json!({ "id": cat_a, "guild_id": "1", "type": 4, "name": "Cat A", "position": 0 }),
+            json!({ "id": cat_b, "guild_id": "1", "type": 4, "name": "Cat B", "position": 1 }),
+            json!({ "id": ch_1, "guild_id": "1", "type": 0, "name": "general", "position": 0, "parent_id": cat_a }),
+            json!({ "id": ch_2, "guild_id": "1", "type": 0, "name": "random", "position": 1, "parent_id": cat_a }),
+            json!({ "id": voice_1, "guild_id": "1", "type": 2, "name": "voice", "position": 0, "parent_id": cat_b }),
+        ] {
+            let ch: Channel = serde_json::from_value(raw).unwrap();
+            state.channels.insert(ch.id, ch);
+        }
+        (state, guild, cat_a, cat_b, ch_1, ch_2, voice_1)
+    }
+
+    #[test]
+    fn reorders_channel_within_category_and_moves_between_categories() {
+        let (state, guild, cat_a, cat_b, ch_1, ch_2, voice_1) = sample_guild_state();
+
+        // Move ch_2 before ch_1 within cat_a.
+        let plan = plan_channel_move(&state, guild, ch_2, ch_1, ChannelDropPosition::Before).unwrap();
+        assert_eq!(plan.channel_id, ch_2);
+        assert_eq!(plan.new_parent_id, Some(cat_a));
+        assert_eq!(plan.preceding_sibling_id, None);
+        assert_eq!(plan.position, 0);
+
+        // Move ch_1 into cat_b (clamped before voice_1).
+        let move_cat = plan_channel_move(&state, guild, ch_1, cat_b, ChannelDropPosition::Inside).unwrap();
+        assert_eq!(move_cat.channel_id, ch_1);
+        assert_eq!(move_cat.new_parent_id, Some(cat_b));
+        assert_eq!(move_cat.preceding_sibling_id, None);
+        assert_eq!(move_cat.position, 0);
+
+        // Reorder category cat_b before cat_a.
+        let move_cat_order = plan_channel_move(&state, guild, cat_b, cat_a, ChannelDropPosition::Before).unwrap();
+        assert_eq!(move_cat_order.channel_id, cat_b);
+        assert_eq!(move_cat_order.new_parent_id, None);
+        assert_eq!(move_cat_order.preceding_sibling_id, None);
+        assert_eq!(move_cat_order.position, 0);
+
+        // Text channel cannot drop directly onto a voice channel.
+        assert!(!can_drop_channel(
+            ChannelKind::GuildText,
+            ChannelKind::GuildVoice,
+            Some(cat_b),
+            ch_1,
+            voice_1,
+        ));
+    }
+
+    #[test]
+    fn step_move_and_category_move_helpers_build_valid_plans() {
+        let (state, guild, cat_a, cat_b, ch_1, ch_2, _) = sample_guild_state();
+        let step_up = plan_channel_step_move(&state, guild, ch_2, -1).unwrap();
+        assert_eq!(step_up.new_parent_id, Some(cat_a));
+        assert_eq!(step_up.position, 0);
+        assert!(plan_channel_step_move(&state, guild, ch_1, -1).is_none());
+
+        let to_cat_b = plan_channel_move_to_category(&state, guild, ch_1, Some(cat_b)).unwrap();
+        assert_eq!(to_cat_b.new_parent_id, Some(cat_b));
+
+        let to_root = plan_channel_move_to_category(&state, guild, ch_1, None).unwrap();
+        assert_eq!(to_root.new_parent_id, None);
+    }
 }

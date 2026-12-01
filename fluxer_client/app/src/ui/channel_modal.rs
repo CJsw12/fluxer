@@ -50,6 +50,17 @@ pub const SLOWMODE_OPTIONS: &[(u32, &str)] = &[
     (21600, "6 hours"),
 ];
 
+pub struct DuplicateChannelSource {
+    pub source_channel_id: Snowflake,
+    pub source_name: String,
+    pub topic: Option<String>,
+    pub rate_limit_per_user: Option<u32>,
+    pub bitrate: Option<u32>,
+    pub user_limit: Option<u32>,
+    pub voice_connection_limit: Option<u32>,
+    pub permission_overwrites: Vec<PermissionOverwrite>,
+}
+
 pub struct CreateChannelModal {
     pub seq: u64,
     pub guild_id: Snowflake,
@@ -59,6 +70,7 @@ pub struct CreateChannelModal {
     pub kind: ChannelKind,
     pub name_input: Entity<InputState>,
     pub nsfw: bool,
+    pub duplicate: Option<DuplicateChannelSource>,
     private: bool,
     access_step: bool,
     access_search: Entity<InputState>,
@@ -378,6 +390,104 @@ impl ClientView {
             kind: initial_kind,
             name_input,
             nsfw: false,
+            duplicate: None,
+            private: false,
+            access_step: false,
+            access_search,
+            access_targets: BTreeSet::new(),
+            submitting: false,
+            error: None,
+            _subscription: subscription,
+            _access_subscription: access_subscription,
+        });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_duplicate_channel(
+        &mut self,
+        channel_id: Snowflake,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((guild_id, kind, parent_id, nsfw, source)) = ({
+            let state = self.backend.state();
+            let ch = state.channels.get(&channel_id);
+            ch.and_then(|ch| {
+                let guild_id = ch.guild_id?;
+                if ch.kind.is_category()
+                    || ch.kind.is_private()
+                    || ch.kind.is_thread()
+                    || !state.can_manage_guild_channels(guild_id)
+                {
+                    return None;
+                }
+                let source_name = ch.name.as_deref().map(str::trim).unwrap_or_default().to_owned();
+                let topic = ch
+                    .topic
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned);
+                Some((
+                    guild_id,
+                    ch.kind,
+                    ch.parent_id,
+                    ch.nsfw,
+                    DuplicateChannelSource {
+                        source_channel_id: channel_id,
+                        source_name,
+                        topic,
+                        rate_limit_per_user: ch.rate_limit_per_user,
+                        bitrate: ch.bitrate,
+                        user_limit: ch.user_limit,
+                        voice_connection_limit: ch.voice_connection_limit,
+                        permission_overwrites: ch.permission_overwrites.clone(),
+                    },
+                ))
+            })
+        }) else {
+            return;
+        };
+
+        self.prepare_overlay_replace(cx);
+        self.autocomplete = None;
+        let seq = self.next_channel_mgmt_seq();
+        let initial_name = source.source_name.clone();
+        let name_input = cx.new(|cx| {
+            let mut state = InputState::new(window, cx).placeholder(l10n::tr("Channel name"));
+            state.set_value(&initial_name, window, cx);
+            state
+        });
+        let subscription =
+            cx.subscribe_in(&name_input, window, |this: &mut Self, input_entity, ev: &InputEvent, window, cx| match ev {
+                InputEvent::PressEnter { shift: false, .. } => {
+                    if input_entity.update(cx, |s, cx| s.marked_text_range(window, cx)).is_some() {
+                        return;
+                    }
+                    this.submit_create_channel(window, cx);
+                }
+                InputEvent::Change => {
+                    if let Overlay::CreateChannel(modal) = &mut this.overlay {
+                        modal.error = None;
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            });
+        let focus = name_input.read(cx).focus_handle(cx);
+        let access_search = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Search members or roles")));
+        let access_subscription = cx.subscribe(&access_search, |_, _, _: &InputEvent, _| {});
+        self.overlay = Overlay::CreateChannel(CreateChannelModal {
+            seq,
+            guild_id,
+            can_manage_root: true,
+            parent_id,
+            categories: Vec::new(),
+            kind,
+            name_input,
+            nsfw,
+            duplicate: Some(source),
             private: false,
             access_step: false,
             access_search,
@@ -447,62 +557,73 @@ impl ClientView {
             }
             let kind = modal.kind;
             let parent_id = if kind == ChannelKind::GuildCategory { None } else { modal.parent_id };
-            let allowed = {
-                let state = self.backend.state();
-                match parent_id {
-                    None => state.can_manage_guild_channels(modal.guild_id),
-                    Some(cat_id) => {
-                        state
-                            .channels
-                            .get(&cat_id)
-                            .is_some_and(|c| c.guild_id == Some(modal.guild_id) && c.kind.is_category())
-                            && state.can_manage_channel(cat_id)
-                    }
-                }
-            };
-            if !allowed {
-                modal.error = Some("Missing permission to create channel here.".to_owned());
-                cx.notify();
-                return;
-            }
-            let mut permission_overwrites = Vec::new();
-            if modal.private {
-                let state = self.backend.state();
-                let Some(creator) = state.current_user_id().filter(|_| can_create_private(&state, modal.guild_id, parent_id))
-                else {
-                    modal.error = Some(l10n::tr("Missing Permissions"));
+            let raw_name = modal.name_input.read(cx).value().to_string();
+            let req = if let Some(dup) = &modal.duplicate {
+                let allowed = self.backend.state().can_manage_guild_channels(modal.guild_id);
+                if !allowed {
+                    modal.error = Some("Missing permission to create channel here.".to_owned());
                     cx.notify();
                     return;
-                };
-                if modal.access_step {
-                    permission_overwrites = private_channel_overwrites(
-                        modal.guild_id,
-                        kind,
-                        creator,
-                        modal.access_targets.clone(),
-                    );
                 }
-            }
-            let raw_name = modal.name_input.read(cx).value().to_string();
-            let req = CreateGuildChannelRequest {
-                name: raw_name.trim().to_owned(),
-                kind,
-                parent_id: parent_id.map(|id| id.to_string()),
-                topic: None,
-                nsfw: if kind == ChannelKind::GuildCategory { None } else { Some(modal.nsfw) },
-                rate_limit_per_user: None,
-                bitrate: (kind == ChannelKind::GuildVoice).then_some(VOICE_CHANNEL_BITRATE_DEFAULT),
-                user_limit: (kind == ChannelKind::GuildVoice).then_some(0),
-                voice_connection_limit: (kind == ChannelKind::GuildVoice)
-                    .then_some(VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT),
-                permission_overwrites,
+                build_duplicate_channel_request(raw_name.trim(), kind, parent_id, modal.nsfw, dup)
+            } else {
+                let allowed = {
+                    let state = self.backend.state();
+                    match parent_id {
+                        None => state.can_manage_guild_channels(modal.guild_id),
+                        Some(cat_id) => {
+                            state
+                                .channels
+                                .get(&cat_id)
+                                .is_some_and(|c| c.guild_id == Some(modal.guild_id) && c.kind.is_category())
+                                && state.can_manage_channel(cat_id)
+                        }
+                    }
+                };
+                if !allowed {
+                    modal.error = Some("Missing permission to create channel here.".to_owned());
+                    cx.notify();
+                    return;
+                }
+                let mut permission_overwrites = Vec::new();
+                if modal.private {
+                    let state = self.backend.state();
+                    let Some(creator) =
+                        state.current_user_id().filter(|_| can_create_private(&state, modal.guild_id, parent_id))
+                    else {
+                        modal.error = Some(l10n::tr("Missing Permissions"));
+                        cx.notify();
+                        return;
+                    };
+                    if modal.access_step {
+                        permission_overwrites = private_channel_overwrites(
+                            modal.guild_id,
+                            kind,
+                            creator,
+                            modal.access_targets.clone(),
+                        );
+                    }
+                }
+                CreateGuildChannelRequest {
+                    name: raw_name.trim().to_owned(),
+                    kind,
+                    parent_id: parent_id.map(|id| id.to_string()),
+                    topic: None,
+                    nsfw: if kind == ChannelKind::GuildCategory { None } else { Some(modal.nsfw) },
+                    rate_limit_per_user: None,
+                    bitrate: (kind == ChannelKind::GuildVoice).then_some(VOICE_CHANNEL_BITRATE_DEFAULT),
+                    user_limit: (kind == ChannelKind::GuildVoice).then_some(0),
+                    voice_connection_limit: (kind == ChannelKind::GuildVoice)
+                        .then_some(VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT),
+                    permission_overwrites,
+                }
             };
             if let Err(err) = validate_create_guild_channel(&req) {
                 modal.error = Some(friendly_channel_error(err));
                 cx.notify();
                 return;
             }
-            if modal.private && !modal.access_step {
+            if modal.duplicate.is_none() && modal.private && !modal.access_step {
                 modal.access_step = true;
                 modal.error = None;
                 modal.access_search.read(cx).focus_handle(cx).focus(window, cx);
@@ -944,9 +1065,36 @@ impl ClientView {
     }
 }
 
+fn build_duplicate_channel_request(
+    trimmed_name: &str,
+    kind: ChannelKind,
+    parent_id: Option<Snowflake>,
+    nsfw: bool,
+    src: &DuplicateChannelSource,
+) -> CreateGuildChannelRequest {
+    let is_voice = kind == ChannelKind::GuildVoice;
+    let supports_text_fields = !matches!(kind, ChannelKind::GuildCategory | ChannelKind::GuildVoice);
+    CreateGuildChannelRequest {
+        name: trimmed_name.to_owned(),
+        kind,
+        parent_id: parent_id.map(|id| id.to_string()),
+        topic: supports_text_fields.then(|| src.topic.clone()).flatten(),
+        nsfw: (kind != ChannelKind::GuildCategory).then_some(nsfw),
+        rate_limit_per_user: supports_text_fields.then_some(src.rate_limit_per_user).flatten(),
+        bitrate: is_voice.then(|| src.bitrate.unwrap_or(VOICE_CHANNEL_BITRATE_DEFAULT)),
+        user_limit: is_voice.then(|| src.user_limit.unwrap_or(0)),
+        voice_connection_limit: is_voice
+            .then(|| src.voice_connection_limit.unwrap_or(VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT)),
+        permission_overwrites: src.permission_overwrites.clone(),
+    }
+}
+
 pub fn render_create(
     modal: &CreateChannelModal, state: &ClientState, theme: &Theme, cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    if let Some(dup) = &modal.duplicate {
+        return render_duplicate(modal, dup, theme, cx);
+    }
     let type_choices: &[(ChannelKind, &str, &str)] = if modal.can_manage_root {
         &[
             (ChannelKind::GuildText, "Text", "create-channel-type-text"),
@@ -1146,6 +1294,111 @@ pub fn render_create(
     })
 }
 
+fn render_duplicate(
+    modal: &CreateChannelModal,
+    dup: &DuplicateChannelSource,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let channel_label = if dup.source_name.is_empty() {
+        l10n::tr("this channel")
+    } else {
+        format!("#{}", dup.source_name)
+    };
+    let helper_text = if modal.kind == ChannelKind::GuildVoice {
+        format!(
+            "The new voice channel will reuse the permissions, user limit, and bitrate from {channel_label}."
+        )
+    } else {
+        format!("The new channel will reuse the permissions from {channel_label}.")
+    };
+    let content = div()
+        .id("duplicate-channel-modal")
+        .debug_selector(|| "duplicate-channel-modal".to_owned())
+        .key_context(CREATE_CONTEXT)
+        .p(px(modal_css::LAYOUT_PADDING))
+        .flex()
+        .flex_col()
+        .gap_3()
+        .flx("channel.channel-duplicate-modal.modal-root")
+        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+            cx.stop_propagation();
+            this.close_overlay(window, cx);
+        }))
+        .child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::BOLD)
+                .flx("channel.channel-duplicate-modal.modal-header")
+                .child(l10n::tr("Duplicate Channel")),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .flx("channel.channel-duplicate-modal.modal-content")
+                .child(section_label(l10n::tr("Channel name"), theme))
+                .child(
+                    div()
+                        .flx("channel.channel-duplicate-modal.input")
+                        .child(Input::new(&modal.name_input).small()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .flx("channel.channel-duplicate-modal.helper-text")
+                        .child(helper_text),
+                ),
+        )
+        .when_some(modal.error.clone(), |d, err| {
+            d.child(div().text_xs().text_color(theme.danger).child(err))
+        })
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap(px(modal_css::LAYOUT_FOOTER_GAP))
+                .flx("channel.channel-duplicate-modal.modal-footer")
+                .child(
+                    div()
+                        .debug_selector(|| "create-channel-cancel".to_owned())
+                        .flx("channel.channel-duplicate-modal.button.pop")
+                        .child(
+                            Button::new("create-channel-cancel")
+                                .ghost()
+                                .small()
+                                .label(l10n::tr("Cancel"))
+                                .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "create-channel-submit".to_owned())
+                        .flx("channel.channel-duplicate-modal.button.submit")
+                        .child(
+                            Button::new("create-channel-submit")
+                                .primary()
+                                .small()
+                                .disabled(modal.submitting)
+                                .label(if modal.submitting {
+                                    l10n::tr("Loading…")
+                                } else {
+                                    l10n::tr("Create channel")
+                                })
+                                .on_click(cx.listener(|this, _, window, cx| this.submit_create_channel(window, cx))),
+                        ),
+                ),
+        );
+
+    let view = cx.weak_entity();
+    overlay::modal_sized(content, overlay::ModalSize::Small, theme, move |window, cx| {
+        let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
+    })
+}
+
 fn render_create_access(
     modal: &CreateChannelModal, state: &ClientState, theme: &Theme, cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
@@ -1223,6 +1476,66 @@ mod private_channel_tests {
                 PermissionOverwrite { id: creator, kind: 1, allow, deny: 0 },
             ]);
         }
+    }
+
+    #[test]
+    fn duplicate_channel_request_copies_overwrites_parent_and_kind_settings() {
+        let overwrite = PermissionOverwrite {
+            id: Snowflake(99),
+            kind: 0,
+            allow: bits::VIEW_CHANNEL,
+            deny: bits::SEND_MESSAGES,
+        };
+        let text_src = DuplicateChannelSource {
+            source_channel_id: Snowflake(10),
+            source_name: "rules".into(),
+            topic: Some("Server rules".into()),
+            rate_limit_per_user: Some(15),
+            bitrate: None,
+            user_limit: None,
+            voice_connection_limit: None,
+            permission_overwrites: vec![overwrite.clone()],
+        };
+        let text_req = build_duplicate_channel_request(
+            "rules-copy",
+            ChannelKind::GuildText,
+            Some(Snowflake(5)),
+            true,
+            &text_src,
+        );
+        assert_eq!(text_req.name, "rules-copy");
+        assert_eq!(text_req.parent_id.as_deref(), Some("5"));
+        assert_eq!(text_req.topic.as_deref(), Some("Server rules"));
+        assert_eq!(text_req.nsfw, Some(true));
+        assert_eq!(text_req.rate_limit_per_user, Some(15));
+        assert_eq!(text_req.bitrate, None);
+        assert_eq!(text_req.permission_overwrites, vec![overwrite.clone()]);
+        assert!(validate_create_guild_channel(&text_req).is_ok());
+
+        let voice_src = DuplicateChannelSource {
+            source_channel_id: Snowflake(11),
+            source_name: "lounge".into(),
+            topic: Some("ignored".into()),
+            rate_limit_per_user: Some(10),
+            bitrate: Some(96_000),
+            user_limit: Some(8),
+            voice_connection_limit: Some(3),
+            permission_overwrites: vec![overwrite.clone()],
+        };
+        let voice_req = build_duplicate_channel_request(
+            "lounge-2",
+            ChannelKind::GuildVoice,
+            Some(Snowflake(6)),
+            false,
+            &voice_src,
+        );
+        assert_eq!(voice_req.topic, None);
+        assert_eq!(voice_req.rate_limit_per_user, None);
+        assert_eq!(voice_req.bitrate, Some(96_000));
+        assert_eq!(voice_req.user_limit, Some(8));
+        assert_eq!(voice_req.voice_connection_limit, Some(3));
+        assert_eq!(voice_req.permission_overwrites, vec![overwrite]);
+        assert!(validate_create_guild_channel(&voice_req).is_ok());
     }
 }
 

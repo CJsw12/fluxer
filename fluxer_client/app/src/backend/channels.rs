@@ -35,6 +35,14 @@ pub enum GuildChannelCall {
         parent_id: Snowflake,
         settings: GuildChannelPatch,
     },
+    Reorder {
+        guild_id: Snowflake,
+        channel_id: Snowflake,
+        position: u32,
+        parent_id: Option<Snowflake>,
+        preceding_sibling_id: Option<Snowflake>,
+        lock_permissions: bool,
+    },
 }
 
 pub(super) struct PendingChannelSync {
@@ -325,6 +333,80 @@ impl Backend {
             let _ = events.send(UiEvent::ChannelUpdated { seq, channel_id, error });
         });
     }
+
+    /// Optimistically applies a guild channel reorder/category-move plan, sends
+    /// `PATCH /guilds/{guild_id}/channels`, and rolls back `position`/`parent_id`
+    /// if the REST request fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reorder_guild_channel(
+        &self,
+        guild_id: Snowflake,
+        channel_id: Snowflake,
+        position: u32,
+        parent_id: Option<Snowflake>,
+        preceding_sibling_id: Option<Snowflake>,
+        lock_permissions: bool,
+        optimistic_updates: Vec<(Snowflake, i32, Option<Snowflake>)>,
+    ) {
+        #[cfg(test)]
+        lock_sent(&self.sent_guild_channels).push(GuildChannelCall::Reorder {
+            guild_id,
+            channel_id,
+            position,
+            parent_id,
+            preceding_sibling_id,
+            lock_permissions,
+        });
+        let (session, rollback) = {
+            let mut state = lock(&self.state);
+            let session = state.session_id.clone();
+            let rollback = apply_channel_order_snapshot(&mut state, guild_id, &optimistic_updates);
+            (session, rollback)
+        };
+        if !rollback.is_empty() {
+            let _ = self.events.send(UiEvent::StateChanged);
+        }
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .reorder_guild_channel(
+                    guild_id,
+                    channel_id,
+                    Some(position),
+                    Some(parent_id),
+                    Some(preceding_sibling_id),
+                    Some(lock_permissions),
+                )
+                .await;
+            if result.is_err() && !rollback.is_empty() {
+                let mut state = lock(&state);
+                if state.session_id == session {
+                    apply_channel_order_snapshot(&mut state, guild_id, &rollback);
+                    let _ = events.send(UiEvent::StateChanged);
+                }
+            }
+        });
+    }
+}
+
+fn apply_channel_order_snapshot(
+    state: &mut ClientState,
+    guild_id: Snowflake,
+    updates: &[(Snowflake, i32, Option<Snowflake>)],
+) -> Vec<(Snowflake, i32, Option<Snowflake>)> {
+    let mut previous = Vec::with_capacity(updates.len());
+    for &(id, new_position, new_parent_id) in updates {
+        if let Some(channel) = state.channels.get_mut(&id)
+            && channel.guild_id == Some(guild_id)
+        {
+            previous.push((id, channel.position, channel.parent_id));
+            channel.position = new_position;
+            channel.parent_id = new_parent_id;
+        }
+    }
+    previous
 }
 
 async fn fetch_sync_channel(rest: &RestClient, guild: Snowflake, id: Snowflake) -> Result<Channel, RestError> {
@@ -466,5 +548,34 @@ mod tests {
         state.channels.get_mut(&channel).unwrap().permission_overwrites.clear();
         state.session_id = Some("new-session".to_owned());
         assert!(!is_pre_sync_snapshot(&state, channel, &sync));
+    }
+
+    #[test]
+    fn optimistic_channel_reorder_snapshot_applies_and_rolls_back() {
+        let mut state = ClientState::new();
+        let guild = Snowflake(1);
+        let cat_a = Snowflake(10);
+        let cat_b = Snowflake(11);
+        let ch_1 = Snowflake(20);
+        let ch_2 = Snowflake(21);
+        for raw in [
+            json!({ "id": cat_a, "guild_id": "1", "type": 4, "name": "A", "position": 0 }),
+            json!({ "id": cat_b, "guild_id": "1", "type": 4, "name": "B", "position": 1 }),
+            json!({ "id": ch_1, "guild_id": "1", "type": 0, "name": "one", "position": 0, "parent_id": cat_a }),
+            json!({ "id": ch_2, "guild_id": "1", "type": 0, "name": "two", "position": 1, "parent_id": cat_a }),
+        ] {
+            let ch: Channel = serde_json::from_value(raw).unwrap();
+            state.channels.insert(ch.id, ch);
+        }
+        let rollback = apply_channel_order_snapshot(
+            &mut state,
+            guild,
+            &[(ch_2, 0, Some(cat_b)), (ch_1, 0, Some(cat_a))],
+        );
+        assert_eq!(state.channels[&ch_2].position, 0);
+        assert_eq!(state.channels[&ch_2].parent_id, Some(cat_b));
+        apply_channel_order_snapshot(&mut state, guild, &rollback);
+        assert_eq!(state.channels[&ch_2].position, 1);
+        assert_eq!(state.channels[&ch_2].parent_id, Some(cat_a));
     }
 }

@@ -35,6 +35,10 @@ pub(crate) enum SidebarMenuKind {
     /// Right-click menu of a category row (`CategoryContextMenu`).
     Category(Snowflake),
     CategoryMute(Snowflake),
+    /// Right-click menu of a guild channel row (`ChannelContextMenu`).
+    Channel(Snowflake),
+    /// Submenu for moving a guild channel to another category or guild root.
+    ChannelMoveCategory(Snowflake),
     /// Right-click menus of the user-area microphone and speaker buttons.
     VoiceInput,
     VoiceOutput,
@@ -487,6 +491,11 @@ pub(crate) fn render_context_menu(
             let collapsed = view.category_collapsed(&state, guild_id, category_id);
             let muted = state.is_channel_muted(Some(guild_id), category_id, chrono::Utc::now().timestamp_millis());
             let can_manage = state.can_manage_channel(category_id);
+            let can_manage_guild_channels = state.can_manage_guild_channels(guild_id);
+            let can_move_up = can_manage_guild_channels
+                && super::channel_list::plan_channel_step_move(&state, guild_id, category_id, -1).is_some();
+            let can_move_down = can_manage_guild_channels
+                && super::channel_list::plan_channel_step_move(&state, guild_id, category_id, 1).is_some();
             let categories: Vec<_> = state.channels.values()
                 .filter(|channel| channel.guild_id == Some(guild_id) && channel.kind.is_category() && state.can_view_channel(channel.id))
                 .map(|category| category.id).collect();
@@ -536,6 +545,20 @@ pub(crate) fn render_context_menu(
                         })),
                 )
                 .when(can_manage, |content| content
+                    .when(can_move_up, |content| content.child(
+                        row("category-menu-move-up", "ui.action-menu.category-context-menu.menu-item.move-up", l10n::tr("Move up"))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.move_guild_channel_step(category_id, -1, cx);
+                            })),
+                    ))
+                    .when(can_move_down, |content| content.child(
+                        row("category-menu-move-down", "ui.action-menu.category-context-menu.menu-item.move-down", l10n::tr("Move down"))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.move_guild_channel_step(category_id, 1, cx);
+                            })),
+                    ))
                     .child(
                         row("category-menu-edit", "ui.action-menu.category-context-menu.edit-category", l10n::tr("Edit category"))
                             .on_click(cx.listener(move |view, _, window, cx| {
@@ -568,6 +591,170 @@ pub(crate) fn render_context_menu(
                     view.set_category_collapsed(&[category_id], true, cx);
                 }))
             }))
+        }
+        SidebarMenuKind::Channel(channel_id) => {
+            let (
+                guild_id,
+                can_manage_guild_channels,
+                can_manage_channel,
+                can_move_up,
+                can_move_down,
+                has_category_targets,
+            ) = {
+                let state = view.backend.state();
+                let ch = state.channels.get(&channel_id)?;
+                if ch.kind.is_private() || ch.kind.is_thread() || ch.kind.is_category() {
+                    return None;
+                }
+                let guild_id = ch.guild_id?;
+                let can_manage_guild_channels = state.can_manage_guild_channels(guild_id);
+                let can_manage_channel = state.can_manage_channel(channel_id);
+                let can_move_up = can_manage_guild_channels
+                    && super::channel_list::plan_channel_step_move(&state, guild_id, channel_id, -1).is_some();
+                let can_move_down = can_manage_guild_channels
+                    && super::channel_list::plan_channel_step_move(&state, guild_id, channel_id, 1).is_some();
+                let has_other_category = state
+                    .channels
+                    .values()
+                    .any(|c| c.guild_id == Some(guild_id) && c.kind.is_category() && Some(c.id) != ch.parent_id);
+                let has_category_targets = can_manage_guild_channels && (has_other_category || ch.parent_id.is_some());
+                (
+                    guild_id,
+                    can_manage_guild_channels,
+                    can_manage_channel,
+                    can_move_up,
+                    can_move_down,
+                    has_category_targets,
+                )
+            };
+            let _ = guild_id;
+            content
+                .flx("ui.action-menu.items.channel-menu-data.menu-group")
+                .when(can_manage_guild_channels, |content| {
+                    content.child(
+                        row(
+                            "channel-menu-duplicate",
+                            "ui.action-menu.items.channel-menu-data.menu-item.duplicate-channel",
+                            l10n::tr("Duplicate Channel"),
+                        )
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_duplicate_channel(channel_id, window, cx);
+                        })),
+                    )
+                })
+                .when(can_manage_channel, |content| {
+                    content.child(
+                        row(
+                            "channel-menu-edit",
+                            "ui.action-menu.items.channel-menu-data.menu-item.edit-channel",
+                            l10n::tr("Edit Channel"),
+                        )
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_edit_channel(channel_id, window, cx);
+                        })),
+                    )
+                })
+                .when(can_move_up, |content| {
+                    content.child(
+                        row(
+                            "channel-menu-move-up",
+                            "ui.action-menu.items.channel-menu-data.menu-item.move-up",
+                            l10n::tr("Move up"),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.move_guild_channel_step(channel_id, -1, cx);
+                        })),
+                    )
+                })
+                .when(can_move_down, |content| {
+                    content.child(
+                        row(
+                            "channel-menu-move-down",
+                            "ui.action-menu.items.channel-menu-data.menu-item.move-down",
+                            l10n::tr("Move down"),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.move_guild_channel_step(channel_id, 1, cx);
+                        })),
+                    )
+                })
+                .when(has_category_targets, |content| {
+                    content.child(
+                        row(
+                            "channel-menu-move-category",
+                            "ui.action-menu.items.channel-menu-data.menu-item.move-category",
+                            l10n::tr("Move to category"),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.sidebar_context_menu = Some(SidebarContextMenu {
+                                kind: SidebarMenuKind::ChannelMoveCategory(channel_id),
+                                anchor,
+                            });
+                            cx.notify();
+                        })),
+                    )
+                })
+                .child(
+                    row(
+                        "channel-menu-copy-id",
+                        "ui.action-menu.items.channel-menu-data.menu-item.copy-channel-id",
+                        l10n::tr("Copy Channel ID"),
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(channel_id.to_string()));
+                        close_context_menu(view, cx);
+                    })),
+                )
+        }
+        SidebarMenuKind::ChannelMoveCategory(channel_id) => {
+            let (current_parent, categories) = {
+                let state = view.backend.state();
+                let ch = state.channels.get(&channel_id)?;
+                let guild_id = ch.guild_id?;
+                if !state.can_manage_guild_channels(guild_id) {
+                    return None;
+                }
+                let mut cats: Vec<(Snowflake, i32, String)> = state
+                    .channels
+                    .values()
+                    .filter(|c| c.guild_id == Some(guild_id) && c.kind.is_category())
+                    .map(|c| (c.id, c.position, c.name.clone().unwrap_or_else(|| c.id.to_string())))
+                    .collect();
+                cats.sort_by_key(|(id, pos, _)| (*pos, *id));
+                (ch.parent_id, cats)
+            };
+            let mut content = content.flx("ui.action-menu.items.channel-menu-data.move-category-menu");
+            if current_parent.is_some() {
+                content = content.child(
+                    row(
+                        "channel-move-cat-none",
+                        "ui.action-menu.items.channel-menu-data.move-category-none",
+                        l10n::tr("No category"),
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.move_guild_channel_to_category(channel_id, None, cx);
+                    })),
+                );
+            }
+            for (cat_id, _, name) in categories {
+                let is_current = current_parent == Some(cat_id);
+                let item = menu_row(format!("channel-move-cat-{}", cat_id.0), name, theme)
+                    .flx("ui.action-menu.items.channel-menu-data.move-category-item");
+                content = content.child(if is_current {
+                    item.opacity(0.5).cursor_default()
+                } else {
+                    item.on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.move_guild_channel_to_category(channel_id, Some(cat_id), cx);
+                    }))
+                });
+            }
+            content
         }
         SidebarMenuKind::VoiceInput | SidebarMenuKind::VoiceOutput => {
             let input = menu.kind == SidebarMenuKind::VoiceInput;

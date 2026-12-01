@@ -23,7 +23,7 @@
 ### 3.2 Rust 패리티 프로브 — `fluxer_client/app/src/parity_probe.rs`, `tools/parity_lab/rust_probe.py`
 - `FLUXER_PARITY_PROBE=1`로 실행할 때만 켜진다. 꺼져 있으면 요소를 추가하지 않는다.
 - `.flx("<공식 data-flx>")`가 붙은 요소는 절대 위치 `canvas` 자식의 prepaint에서 경계를 기록한다(릴리스 빌드에서도 동작, 렌더 중 상태 변경·`notify` 없음).
-- 단일 인스턴스 IPC(토큰 인증)에 `probe_inspect`, `probe_resize`, `probe_click`, `probe_hover`, `probe_key`를 추가했다. 클릭·키 입력은 `Window::dispatch_event`로 창 내부에 합성 이벤트를 넣으므로 사용자의 실제 마우스·포커스를 빼앗지 않는다. `probe_resize`로 사용자가 창 크기를 바꿔도 캡처 직전에 1280×800 콘텐츠 크기로 되돌린다.
+- 단일 인스턴스 IPC(토큰 인증)에 `probe_inspect`, `probe_resize`, `probe_click`, `probe_hover`, `probe_key`를 추가했다. 텍스트는 `rust_probe.py type "<텍스트>"`로 열린 표현 선택기·검색 패널, 없으면 작성창에 넣는다(실제 키보드 없음). 클릭·키 입력은 `Window::dispatch_event`로 창 내부에 합성 이벤트를 넣으므로 사용자의 실제 마우스·포커스를 빼앗지 않는다. `probe_resize`로 사용자가 창 크기를 바꿔도 캡처 직전에 1280×800 콘텐츠 크기로 되돌린다.
 
 ### 3.3 조인 비교기 — `compare.py`
 - 공식 `dom.json`과 Rust `inspect` JSON을 ID(`--N` 접미사 제외)로 조인한다. 반복 요소는 같은 텍스트끼리, 그다음 읽기 순서로 짝짓는다.

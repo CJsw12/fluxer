@@ -35,6 +35,8 @@ FLX_PICKER = "expressions.expression-picker-popout.container"
 FLX_TAB = "expressions.expression-picker-popout.tab.button"
 FLX_MEDIA_EMPTY = "expressions.media-picker.empty"
 FLX_STICKER_EMPTY = "expressions.sticker-picker.empty"
+# core60: a guild with stickers renders the grid instead of the empty state, so either flx counts as the body.
+FLX_STICKER_GRID = "channel.sticker-picker.virtual-row.virtual-row-renderer-base.sticker-grid"
 FLX_EMOJI_BODY = "expressions.emoji-picker.container"
 FLX_GUILD_HEADER = "app.guild-header.header-wrapper"
 FLX_CH_HEADER = "channel.channel-header.header-wrapper"
@@ -408,15 +410,16 @@ def main(argv: list[str]) -> int:
         print("=== Composer Expression Picker ===")
         for label, btn_flx, expected_body, img_name in [
             ("composer.media_tab", FLX_MEDIA_BTN, FLX_MEDIA_EMPTY, "rust_expression_media.png"),
-            ("composer.stickers_tab", FLX_STICKER_BTN, FLX_STICKER_EMPTY, "rust_expression_stickers.png"),
+            ("composer.stickers_tab", FLX_STICKER_BTN, (FLX_STICKER_EMPTY, FLX_STICKER_GRID), "rust_expression_stickers.png"),
             ("composer.emojis_tab", FLX_EMOJI_BTN, FLX_EMOJI_BODY, "rust_expression_emojis.png"),
         ]:
             rp.send("probe_click", flx=btn_flx)
-            d = rp.inspect_until(lambda frame: bool(find_flx(frame, expected_body)), 0.45)
+            bodies = (expected_body,) if isinstance(expected_body, str) else expected_body
+            d = rp.inspect_until(lambda frame: any(find_flx(frame, b) for b in bodies), 0.45)
             rp.screenshot(out / img_name)
             tabs = [e.get("text") for e in find_flx(d, FLX_TAB)]
-            body_present = bool(find_flx(d, expected_body))
-            other_bodies = sum(bool(find_flx(d, b)) for b in (FLX_MEDIA_EMPTY, FLX_STICKER_EMPTY, FLX_EMOJI_BODY) if b != expected_body)
+            body_present = any(find_flx(d, b) for b in bodies)
+            other_bodies = sum(bool(find_flx(d, b)) for b in (FLX_MEDIA_EMPTY, FLX_STICKER_EMPTY, FLX_STICKER_GRID, FLX_EMOJI_BODY) if b not in bodies)
             record(checks, label, body_present and other_bodies == 0 and tabs == ["Media", "Stickers", "Emojis"], {"tabs": tabs, "body": body_present, "other_bodies": other_bodies})
 
         # Repeat click on Emojis toggles popout closed

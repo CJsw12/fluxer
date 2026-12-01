@@ -9,6 +9,7 @@
     python -I tools/parity_lab/rust_probe.py scroll <flx> <dy> [lines|pixels] [count] [interval_ms]
     python -I tools/parity_lab/rust_probe.py scroll-into-view <flx> [index]
     python -I tools/parity_lab/rust_probe.py key escape
+    python -I tools/parity_lab/rust_probe.py type "<text>"   # open picker / search panel, else the composer (no real keyboard)
     python -I tools/parity_lab/rust_probe.py link fluxer://channels/<g>/<c>
     python -I tools/parity_lab/rust_probe.py shot out.png
 
@@ -222,6 +223,8 @@ def main(argv: list[str]) -> int:
         )
     elif cmd == "key":
         r = send("probe_key", ipc_override, keystroke=rest[0])
+    elif cmd == "type" and len(rest) == 1:
+        r = send("probe_app", ipc_override, cmd="type", args={"text": rest[0]})
     elif cmd == "link":
         r = deep_link(rest[0], ipc_override)
     elif cmd == "shot":

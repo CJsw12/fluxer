@@ -208,38 +208,156 @@ fn preference_patch(snapshot: &[u8], group: u64, message: &[u8]) -> Option<UserS
 }
 
 const ACCESSIBILITY: u64 = 1;
+const ALWAYS_UNDERLINE_LINKS: u64 = 2;
+const CHANNEL_TYPING_INDICATOR_MODE: u64 = 32;
+const DM_MESSAGE_PREVIEW_MODE: u64 = 48;
+const SHOW_FADED_UNREAD_ON_MUTED_CHANNELS: u64 = 51;
 const SCROLL_ON_SEND: u64 = 61;
+const DIM_STRIKETHROUGH_TEXT: u64 = 62;
 const FAVORITES: u64 = 40;
 const FAVORITE_CHANNEL: u64 = 1;
+const SIDEBAR: u64 = 42;
+const INLINE_DMS_COLLAPSED: u64 = 1;
+
+/// `AccessibilitySettings.channel_typing_indicator_mode` (`accessibility.proto`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChannelTypingIndicatorMode {
+    #[default]
+    Avatars = 1,
+    IndicatorOnly = 2,
+    Hidden = 3,
+}
+
+impl ChannelTypingIndicatorMode {
+    pub fn from_proto(value: u64) -> Self {
+        match value {
+            2 => Self::IndicatorOnly,
+            3 => Self::Hidden,
+            _ => Self::Avatars,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Avatars => "avatars",
+            Self::IndicatorOnly => "indicator_only",
+            Self::Hidden => "hidden",
+        }
+    }
+}
+
+/// `AccessibilitySettings.dm_message_preview_mode` (`accessibility.proto`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DmMessagePreviewMode {
+    All = 1,
+    UnreadOnly = 2,
+    #[default]
+    None = 3,
+}
+
+impl DmMessagePreviewMode {
+    pub fn from_proto(value: u64) -> Self {
+        match value {
+            1 => Self::All,
+            2 => Self::UnreadOnly,
+            _ => Self::None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::UnreadOnly => "unread_only",
+            Self::None => "none",
+        }
+    }
+}
+
+fn read_varint_pref(raw: &Value, group_id: u64, field_number: u64) -> Option<u64> {
+    let snapshot = preference_snapshot(raw)?;
+    let group = nested_preference(&snapshot, group_id)?;
+    let mut found = None;
+    for field in preference_fields(&group)? {
+        if field.number == field_number && field.wire == 0 {
+            found = Some(take_varint(&mut &*field.value)?);
+        }
+    }
+    found
+}
+
+fn write_varint_pref(raw: &Value, group_id: u64, field_number: u64, value: u64) -> Option<UserSettingsPatch> {
+    let snapshot = preference_snapshot(raw)?;
+    let group = nested_preference(&snapshot, group_id)?;
+    let mut bytes = Vec::new();
+    for field in preference_fields(&group)? {
+        if field.number != field_number || field.wire != 0 {
+            bytes.extend_from_slice(field.bytes);
+        }
+    }
+    push_varint(&mut bytes, field_number << 3);
+    push_varint(&mut bytes, value);
+    preference_patch(&snapshot, group_id, &bytes)
+}
 
 impl UserSettingsPatch {
     pub fn scroll_on_send(raw: &Value) -> bool {
-        let read = || {
-            let snapshot = preference_snapshot(raw)?;
-            let group = nested_preference(&snapshot, ACCESSIBILITY)?;
-            let mut value = true;
-            for field in preference_fields(&group)? {
-                if field.number == SCROLL_ON_SEND && field.wire == 0 {
-                    value = take_varint(&mut &*field.value)? != 0;
-                }
-            }
-            Some(value)
-        };
-        read().unwrap_or(true)
+        read_varint_pref(raw, ACCESSIBILITY, SCROLL_ON_SEND).map_or(true, |v| v != 0)
     }
 
     pub fn with_scroll_on_send(raw: &Value, enabled: bool) -> Option<Self> {
-        let snapshot = preference_snapshot(raw)?;
-        let group = nested_preference(&snapshot, ACCESSIBILITY)?;
-        let mut bytes = Vec::new();
-        for field in preference_fields(&group)? {
-            if field.number != SCROLL_ON_SEND || field.wire != 0 {
-                bytes.extend_from_slice(field.bytes);
-            }
-        }
-        push_varint(&mut bytes, SCROLL_ON_SEND << 3);
-        push_varint(&mut bytes, u64::from(enabled));
-        preference_patch(&snapshot, ACCESSIBILITY, &bytes)
+        write_varint_pref(raw, ACCESSIBILITY, SCROLL_ON_SEND, u64::from(enabled))
+    }
+
+    pub fn channel_typing_indicator_mode(raw: &Value) -> ChannelTypingIndicatorMode {
+        read_varint_pref(raw, ACCESSIBILITY, CHANNEL_TYPING_INDICATOR_MODE)
+            .map(ChannelTypingIndicatorMode::from_proto)
+            .unwrap_or_default()
+    }
+
+    pub fn with_channel_typing_indicator_mode(raw: &Value, mode: ChannelTypingIndicatorMode) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, CHANNEL_TYPING_INDICATOR_MODE, mode as u64)
+    }
+
+    pub fn show_faded_unread_on_muted_channels(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, SHOW_FADED_UNREAD_ON_MUTED_CHANNELS).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_show_faded_unread_on_muted_channels(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, SHOW_FADED_UNREAD_ON_MUTED_CHANNELS, u64::from(enabled))
+    }
+
+    pub fn inline_dms_collapsed(raw: &Value) -> bool {
+        read_varint_pref(raw, SIDEBAR, INLINE_DMS_COLLAPSED).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_inline_dms_collapsed(raw: &Value, collapsed: bool) -> Option<Self> {
+        write_varint_pref(raw, SIDEBAR, INLINE_DMS_COLLAPSED, u64::from(collapsed))
+    }
+
+    pub fn dm_message_preview_mode(raw: &Value) -> DmMessagePreviewMode {
+        read_varint_pref(raw, ACCESSIBILITY, DM_MESSAGE_PREVIEW_MODE)
+            .map(DmMessagePreviewMode::from_proto)
+            .unwrap_or_default()
+    }
+
+    pub fn with_dm_message_preview_mode(raw: &Value, mode: DmMessagePreviewMode) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, DM_MESSAGE_PREVIEW_MODE, mode as u64)
+    }
+
+    pub fn always_underline_links(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, ALWAYS_UNDERLINE_LINKS).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_always_underline_links(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, ALWAYS_UNDERLINE_LINKS, u64::from(enabled))
+    }
+
+    pub fn dim_strikethrough_text(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, DIM_STRIKETHROUGH_TEXT).map_or(true, |v| v != 0)
+    }
+
+    pub fn with_dim_strikethrough_text(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, DIM_STRIKETHROUGH_TEXT, u64::from(enabled))
     }
 
     pub fn is_channel_favorite(raw: &Value, channel: &str) -> bool {
@@ -480,6 +598,33 @@ mod tests {
         let removed = UserSettingsPatch::toggle_channel_favorite(&favorite_raw, "42", "@me").unwrap();
         assert!(!UserSettingsPatch::is_channel_favorite(&raw(removed.synced_preferences.unwrap()), "42"));
         assert!(UserSettingsPatch::with_scroll_on_send(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), false).is_none());
+    }
+
+    #[test]
+    fn synced_preferences_round_trip_channel_and_accessibility_settings() {
+        let raw = |patch: UserSettingsPatch| serde_json::json!({"synced_preferences": patch.synced_preferences.unwrap()});
+        let empty = serde_json::json!({});
+        assert_eq!(UserSettingsPatch::channel_typing_indicator_mode(&empty), ChannelTypingIndicatorMode::Avatars);
+        assert!(!UserSettingsPatch::show_faded_unread_on_muted_channels(&empty));
+        assert!(!UserSettingsPatch::inline_dms_collapsed(&empty));
+        assert_eq!(UserSettingsPatch::dm_message_preview_mode(&empty), DmMessagePreviewMode::None);
+        assert!(!UserSettingsPatch::always_underline_links(&empty));
+        assert!(UserSettingsPatch::dim_strikethrough_text(&empty));
+
+        let s1 = raw(UserSettingsPatch::with_channel_typing_indicator_mode(&empty, ChannelTypingIndicatorMode::IndicatorOnly).unwrap());
+        let s2 = raw(UserSettingsPatch::with_show_faded_unread_on_muted_channels(&s1, true).unwrap());
+        let s3 = raw(UserSettingsPatch::with_inline_dms_collapsed(&s2, true).unwrap());
+        let s4 = raw(UserSettingsPatch::with_dm_message_preview_mode(&s3, DmMessagePreviewMode::UnreadOnly).unwrap());
+        let s5 = raw(UserSettingsPatch::with_always_underline_links(&s4, true).unwrap());
+        let s6 = raw(UserSettingsPatch::with_dim_strikethrough_text(&s5, false).unwrap());
+
+        assert_eq!(UserSettingsPatch::channel_typing_indicator_mode(&s6), ChannelTypingIndicatorMode::IndicatorOnly);
+        assert!(UserSettingsPatch::show_faded_unread_on_muted_channels(&s6));
+        assert!(UserSettingsPatch::inline_dms_collapsed(&s6));
+        assert_eq!(UserSettingsPatch::dm_message_preview_mode(&s6), DmMessagePreviewMode::UnreadOnly);
+        assert!(UserSettingsPatch::always_underline_links(&s6));
+        assert!(!UserSettingsPatch::dim_strikethrough_text(&s6));
+        assert!(UserSettingsPatch::scroll_on_send(&s6));
     }
 
     #[test]

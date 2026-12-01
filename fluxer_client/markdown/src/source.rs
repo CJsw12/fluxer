@@ -30,6 +30,15 @@ pub enum InlineObject {
     /// they get the rounded corners and inline padding, so a multi-word
     /// spoiler reads as one box.
     HiddenSpoiler { spoiler: SpoilerId, text: String, start: bool, end: bool },
+    /// One word (with trailing whitespace) of dimmed strikethrough text (`dimStrikethroughText`).
+    DimmedStrikethrough { text: String, bold: bool, italic: bool, underline: bool },
+}
+
+/// Rendering options that affect how inline Markdown is lowered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WriteOptions {
+    pub always_underline_links: bool,
+    pub dim_strikethrough: bool,
 }
 
 /// One `TextView`: top-level subtext gets its own, drawn small and muted.
@@ -48,8 +57,19 @@ pub struct Lowered {
 
 /// Writes `doc` with the spoilers `revealed` says are open; the revealed
 /// inline spoilers get a `revealed_color` (`#rrggbbaa`) highlight.
+#[allow(dead_code)]
 pub fn write(doc: &Document, revealed: &dyn Fn(SpoilerId) -> bool, revealed_color: &str) -> Lowered {
-    let mut writer = Writer { revealed, revealed_color, objects: Vec::new() };
+    write_with_options(doc, revealed, revealed_color, WriteOptions::default())
+}
+
+/// Writes `doc` with accessibility options (`always_underline_links`, `dim_strikethrough`).
+pub fn write_with_options(
+    doc: &Document,
+    revealed: &dyn Fn(SpoilerId) -> bool,
+    revealed_color: &str,
+    options: WriteOptions,
+) -> Lowered {
+    let mut writer = Writer { revealed, revealed_color, options, objects: Vec::new() };
     let mut segments = Vec::new();
     let mut current: Vec<Vec<String>> = Vec::new();
     for block in &doc.blocks {
@@ -92,6 +112,7 @@ enum Mode {
 struct Writer<'a> {
     revealed: &'a dyn Fn(SpoilerId) -> bool,
     revealed_color: &'a str,
+    options: WriteOptions,
     objects: Vec<InlineObject>,
 }
 
@@ -236,7 +257,13 @@ impl Writer<'_> {
                     escape_text(&link.url, &mut text);
                 }
                 out.push('[');
-                out.push_str(&text);
+                if self.options.always_underline_links {
+                    out.push_str("<u>");
+                    out.push_str(&text);
+                    out.push_str("</u>");
+                } else {
+                    out.push_str(&text);
+                }
                 out.push_str("](<");
                 escape_destination(&link.url, &mut out);
                 out.push_str(">)");
@@ -254,6 +281,15 @@ impl Writer<'_> {
     fn styled(&mut self, span: &Span, mode: Mode, in_link: bool, out: &mut String) {
         let style = &span.style;
         let mark = style.spoiler.is_some();
+        if !in_link
+            && self.options.dim_strikethrough
+            && style.strikethrough
+            && !mark
+            && let SpanContent::Text(text) = &span.content
+        {
+            out.push_str(&self.dimmed_strikethrough(text, style, mode));
+            return;
+        }
         let tags = style_tags(style, mark);
         if tags.is_empty() {
             self.content(span, mode, in_link, out);
@@ -358,6 +394,29 @@ impl Writer<'_> {
         }
         out
     }
+
+    fn dimmed_strikethrough(&mut self, text: &str, style: &SpanStyle, mode: Mode) -> String {
+        let mut out = String::new();
+        for (n, line) in text.split('\n').enumerate() {
+            if n > 0 {
+                if mode == Mode::Paragraph {
+                    hard_break(&mut out);
+                } else {
+                    out.push(' ');
+                }
+            }
+            for word in split_words(line) {
+                let object = InlineObject::DimmedStrikethrough {
+                    text: word.to_owned(),
+                    bold: style.bold,
+                    italic: style.italic,
+                    underline: style.underline,
+                };
+                self.object(object, false, &mut out);
+            }
+        }
+        out
+    }
 }
 
 /// A hard line break (`\` at the end of the line). After an inline object a
@@ -390,6 +449,7 @@ pub(crate) fn object_copy_text(object: &InlineObject) -> &str {
         InlineObject::Timestamp(timestamp) => &timestamp.text,
         InlineObject::Edited(edited) => &edited.label,
         InlineObject::HiddenSpoiler { text, .. } => text,
+        InlineObject::DimmedStrikethrough { text, .. } => text,
     }
 }
 
@@ -557,6 +617,50 @@ fn longest_run(text: &str, ch: char) -> usize {
         }
     }
     longest
+}
+
+#[cfg(test)]
+mod accessibility_tests {
+    use super::*;
+    use crate::{LowerOptions, MarkdownContext, NoMentions, TimeFormat, parse};
+
+    #[test]
+    fn write_options_underline_links_and_dim_strikethrough() {
+        let time = TimeFormat::local(false);
+        let doc = parse(
+            "See [docs](https://example.com) and ~~old text~~",
+            &LowerOptions {
+                context: MarkdownContext::StandardWithJumbo,
+                resolver: &NoMentions,
+                media_endpoint: None,
+                time: &time,
+                disable_animated_emoji: false,
+            },
+        );
+
+        let default_out = write_with_options(&doc, &|_| false, "#00000000", WriteOptions::default());
+        assert!(default_out.segments[0].source.contains("[docs](<https://example.com>)"));
+        assert!(default_out.segments[0].source.contains("<s>old text</s>"));
+        assert!(default_out.objects.is_empty());
+
+        let a11y_out = write_with_options(
+            &doc,
+            &|_| false,
+            "#00000000",
+            WriteOptions { always_underline_links: true, dim_strikethrough: true },
+        );
+        assert!(a11y_out.segments[0].source.contains("[<u>docs</u>](<https://example.com>)"));
+        assert!(!a11y_out.segments[0].source.contains("<s>"));
+        let dimmed: Vec<&str> = a11y_out
+            .objects
+            .iter()
+            .filter_map(|o| match o {
+                InlineObject::DimmedStrikethrough { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(dimmed, vec!["old ", "text"]);
+    }
 }
 
 fn quote(lines: Vec<String>) -> Vec<String> {

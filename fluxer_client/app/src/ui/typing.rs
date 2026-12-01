@@ -7,6 +7,7 @@ use fluxer_client_core::state::{ClientState, Snowflake};
 use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Task, div, prelude::*, px};
 
 use crate::backend::Backend;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
 use crate::ui::reply::member_name;
@@ -66,6 +67,85 @@ pub fn typing_names(state: &ClientState, channel_id: Snowflake, now_ms: i64) -> 
             Some(member_name(state, guild_id, user))
         })
         .collect()
+}
+
+/// One user currently typing in a channel, for channel-list indicators.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelTyper {
+    pub user_id: Snowflake,
+    pub name: SharedString,
+    pub avatar_url: Option<SharedString>,
+}
+
+/// Users typing in `channel_id` at `now_ms`, in start order.
+pub fn channel_typers(
+    state: &ClientState,
+    media: Option<&str>,
+    channel_id: Snowflake,
+    now_ms: i64,
+) -> Vec<ChannelTyper> {
+    let guild_id = state.channels.get(&channel_id).and_then(|c| c.guild_id);
+    state
+        .typing_users(channel_id, now_ms)
+        .into_iter()
+        .filter_map(|user_id| {
+            let member = guild_id.and_then(|g| state.members.get(&g)?.get(&user_id));
+            let user = member
+                .map(|m| &m.user)
+                .or_else(|| state.users.get(&user_id))
+                .or_else(|| state.channels.get(&channel_id)?.recipients.iter().find(|u| u.id == user_id))?;
+            Some(ChannelTyper {
+                user_id,
+                name: member_name(state, guild_id, user).into(),
+                avatar_url: media.and_then(|m| crate::view_model::avatar_url(m, user)).map(Into::into),
+            })
+        })
+        .collect()
+}
+
+/// Compact channel-list typing indicator (`ChannelItem.tsx`): avatars + dots, dots only, or hidden.
+pub fn channel_list_typing_indicator(
+    typers: &[ChannelTyper],
+    mode: fluxer_client_core::rest::ChannelTypingIndicatorMode,
+    theme: &Theme,
+) -> Option<AnyElement> {
+    use fluxer_client_core::rest::ChannelTypingIndicatorMode;
+    if typers.is_empty() || mode == ChannelTypingIndicatorMode::Hidden {
+        return None;
+    }
+    let mut row = div()
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.))
+        .flx("app.channel-item.typing-indicator-icon");
+    if mode == ChannelTypingIndicatorMode::Avatars {
+        let mut stack = div().flex().flex_row().items_center();
+        for (ix, typer) in typers.iter().take(3).enumerate() {
+            let av = super::avatar::render_avatar(
+                super::avatar::AvatarSpec {
+                    user_id: typer.user_id,
+                    avatar_url: typer.avatar_url.clone(),
+                    display_name: typer.name.clone(),
+                    size: 16.,
+                    status: None,
+                    status_border_bg: None,
+                },
+                theme,
+            );
+            stack = stack.child(div().when(ix > 0, |d| d.ml(px(-4.))).child(av));
+        }
+        row = row.child(stack);
+    }
+    row = row.child(
+        div()
+            .text_xs()
+            .font_weight(FontWeight::BOLD)
+            .text_color(theme.muted_foreground)
+            .child("•••"),
+    );
+    Some(row.into_any_element())
 }
 
 /// The indicator text for a channel now.

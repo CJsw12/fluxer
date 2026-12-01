@@ -709,6 +709,31 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
         .child(div().flex().flex_col().gap_1p5().children(density_cards))
         .into_any_element();
 
+    let (typing_mode, show_faded_muted_unread) = {
+        let state = view.backend.state();
+        (
+            fluxer_client_core::rest::UserSettingsPatch::channel_typing_indicator_mode(&state.user_settings.raw),
+            fluxer_client_core::rest::UserSettingsPatch::show_faded_unread_on_muted_channels(&state.user_settings.raw),
+        )
+    };
+    let set_typing_mode = |mode: fluxer_client_core::rest::ChannelTypingIndicatorMode| {
+        move |view: &mut ClientView, _: &gpui_kit::ClickEvent, _: &mut gpui_kit::Window, cx: &mut Context<ClientView>| {
+            let state = view.backend.state();
+            if state.current_user_id().is_none() {
+                return;
+            }
+            let patch = fluxer_client_core::rest::UserSettingsPatch::with_channel_typing_indicator_mode(
+                &state.user_settings.raw,
+                mode,
+            );
+            drop(state);
+            if let Some(patch) = patch {
+                view.backend.update_user_settings(patch);
+                cx.notify();
+            }
+        }
+    };
+
     let interface_content = div()
         .w_full()
         .h(px(267.78))
@@ -726,33 +751,27 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-typing-avatars",
             "Typing indicator + avatars",
             "Show typing indicator with user avatars in the channel list",
-            true,
+            typing_mode == fluxer_client_core::rest::ChannelTypingIndicatorMode::Avatars,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist channel list typing indicator mode (avatars)
-            },
+            set_typing_mode(fluxer_client_core::rest::ChannelTypingIndicatorMode::Avatars),
             cx,
         ))
         .child(appearance_radio_option(
             "appearance-typing-only",
             "Typing indicator only",
             "Show just the typing indicator without avatars",
-            false,
+            typing_mode == fluxer_client_core::rest::ChannelTypingIndicatorMode::IndicatorOnly,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist channel list typing indicator mode (indicator only)
-            },
+            set_typing_mode(fluxer_client_core::rest::ChannelTypingIndicatorMode::IndicatorOnly),
             cx,
         ))
         .child(appearance_radio_option(
             "appearance-typing-hidden",
             "Hidden",
             "Don't show typing indicators in the channel list",
-            false,
+            typing_mode == fluxer_client_core::rest::ChannelTypingIndicatorMode::Hidden,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist channel list typing indicator mode (hidden)
-            },
+            set_typing_mode(fluxer_client_core::rest::ChannelTypingIndicatorMode::Hidden),
             cx,
         ))
         .into_any_element();
@@ -767,10 +786,22 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-muted-unread",
             "Show unread indicator on muted channels",
             None,
-            false,
+            show_faded_muted_unread,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist muted channel unread indicator
+            |view, checked, _, cx| {
+                let state = view.backend.state();
+                if state.current_user_id().is_none() {
+                    return;
+                }
+                let patch = fluxer_client_core::rest::UserSettingsPatch::with_show_faded_unread_on_muted_channels(
+                    &state.user_settings.raw,
+                    *checked,
+                );
+                drop(state);
+                if let Some(patch) = patch {
+                    view.backend.update_user_settings(patch);
+                    cx.notify();
+                }
             },
             cx,
         ))

@@ -196,19 +196,91 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             fav_hovered.then(|| {
                 rail_tooltip::text(l10n::tr("Favorites"), theme, rail_tooltip::TOOLTIP_LEFT, "app.sidebar-nav.favorites-button.tooltip")
             }),
-        ))
-        .child(
-            div()
-                .id("rail-separator")
-                .debug_selector(|| "rail-separator".to_owned())
-                .w(px(32.))
-                .h(px(2.))
-                .mt(px(3.)).mb(px(-1.))
-                .flex_none()
-                .rounded(px(1.))
-                .bg(theme.hover_bg)
-                .flx("app.guilds-layout.guild-list-divider.guild-divider"),
-        );
+        ));
+
+    let inline_dms_collapsed = fluxer_client_core::rest::UserSettingsPatch::inline_dms_collapsed(
+        &view.backend.state().user_settings.raw,
+    );
+    if !inline_dms_collapsed {
+        let state = view.backend.state();
+        let inline_dms: Vec<_> = state
+            .dm_channels()
+            .into_iter()
+            .filter_map(|c| {
+                let unread = state.channel_unread(c.id);
+                if !unread.unread && unread.mention_count == 0 {
+                    return None;
+                }
+                let name = crate::view_model::channel_name(c);
+                let user = c.recipients.first();
+                let avatar_url = user
+                    .and_then(|u| view.backend.media().and_then(|m| crate::view_model::avatar_url(m, u)))
+                    .map(SharedString::from);
+                Some((c.id, name, user.map_or(c.id, |u| u.id), avatar_url, unread))
+            })
+            .collect();
+        drop(state);
+        for (dm_id, name, user_id, avatar_url, unread) in inline_dms {
+            let selected = view.place == Place::Home && view.selected_channel == Some(dm_id);
+            let avatar = super::avatar::render_avatar(
+                super::avatar::AvatarSpec {
+                    user_id,
+                    avatar_url,
+                    display_name: name.clone().into(),
+                    size: theme.sizes.rail_button,
+                    status: None,
+                    status_border_bg: None,
+                },
+                theme,
+            );
+            rail = rail.child(rail_item(
+                format!("rail-inline-dm-{}", dm_id.0),
+                selected,
+                false,
+                unread,
+                theme,
+                48.,
+                "app.sidebar-nav.guild-list-dm-item.dm-item",
+                "app.sidebar-nav.guild-list-dm-item.guild-indicator",
+                "app.sidebar-nav.guild-list-dm-item.guild-indicator-bar",
+                cx.listener(move |this, _, _, cx| {
+                    this.select_place(Place::Home, cx);
+                    this.select_channel(dm_id, cx);
+                }),
+                None,
+                |_, _, _| {},
+                div()
+                    .relative()
+                    .flex_none()
+                    .size(px(theme.sizes.rail_button))
+                    .child(rail_button_content(
+                        ("rail-inline-dm-btn", dm_id.0),
+                        avatar,
+                        name,
+                        selected,
+                        false,
+                        false,
+                        unread,
+                        theme,
+                        theme.guilds_layout_item_bg,
+                    )),
+                None,
+            ));
+        }
+    }
+
+    rail = rail.child(
+        div()
+            .id("rail-separator")
+            .debug_selector(|| "rail-separator".to_owned())
+            .w(px(32.))
+            .h(px(2.))
+            .mt(px(3.)).mb(px(-1.))
+            .flex_none()
+            .rounded(px(1.))
+            .bg(theme.hover_bg)
+            .flx("app.guilds-layout.guild-list-divider.guild-divider"),
+    );
 
     for g in &view.guilds {
         let id = g.id;

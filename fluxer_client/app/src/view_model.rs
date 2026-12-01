@@ -112,6 +112,8 @@ pub struct ChannelItem {
     pub is_group_dm: bool,
     /// Peer presence for a 1:1 DM, or the highest visible presence in a group DM.
     pub dm_status: Option<Status>,
+    /// Last cached message preview for DM rows (`dmMessagePreviewMode`).
+    pub dm_preview: Option<SharedString>,
     /// Voice participant cap; 0 = unlimited.
     pub user_limit: u32,
 }
@@ -241,6 +243,8 @@ pub struct MessageRow {
     pub group_start: bool,
     /// True when the message mentions the logged-in user (`@user`, `@everyone`, or one of the user's roles).
     pub mentioned: bool,
+    /// True when the message author is currently blocked by the logged-in user.
+    pub blocked: bool,
     /// Markdown source: the content, then a `📎 [name](url)` line per
     /// non-image attachment.
     pub body: SharedString,
@@ -446,6 +450,24 @@ fn channel_item(
         ),
         _ => None,
     };
+    let dm_preview = if matches!(channel.kind, ChannelKind::Dm | ChannelKind::DmPersonalNotes | ChannelKind::GroupDm) {
+        state.messages.window(channel.id).and_then(|w| w.messages.last()).and_then(|m| {
+            let line = m.content.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !line.is_empty() {
+                Some(line.into())
+            } else if !m.attachments.is_empty() {
+                Some(l10n::tr("Sent an attachment").into())
+            } else if !m.embeds.is_empty() {
+                Some(l10n::tr("Sent an embed").into())
+            } else {
+                let author = m.author.display_name().to_owned();
+                let mentioned = m.mentions.first().map(|u| u.display_name().to_owned());
+                system_text(m, &author, mentioned.as_deref()).map(|s| s.text.into())
+            }
+        })
+    } else {
+        None
+    };
     ChannelItem {
         id: channel.id,
         name: channel_name(channel).into(),
@@ -461,6 +483,7 @@ fn channel_item(
         dm_avatar_url,
         is_group_dm: channel.kind == ChannelKind::GroupDm,
         dm_status,
+        dm_preview,
         user_limit: channel.user_limit.unwrap_or(0),
     }
 }
@@ -490,13 +513,24 @@ pub fn channel_name(channel: &Channel) -> String {
 /// The channel's message window, times in the local time zone.
 /// `media` is the instance media endpoint (avatars). `unread_anchor` is
 /// `ClientState::unread_anchor` captured when the channel was opened.
+#[allow(dead_code)]
 pub fn message_pane(
     state: &ClientState,
     channel_id: Snowflake,
     media: Option<&str>,
     unread_anchor: Option<Snowflake>,
 ) -> MessagePane {
-    message_pane_at(state, channel_id, media, unread_anchor, &Local::now())
+    message_pane_at_with_options(state, channel_id, media, unread_anchor, &Local::now(), false)
+}
+
+pub fn message_pane_with_options(
+    state: &ClientState,
+    channel_id: Snowflake,
+    media: Option<&str>,
+    unread_anchor: Option<Snowflake>,
+    hide_blocked: bool,
+) -> MessagePane {
+    message_pane_at_with_options(state, channel_id, media, unread_anchor, &Local::now(), hide_blocked)
 }
 
 pub fn message_pane_at<Tz: TimeZone>(
@@ -505,6 +539,20 @@ pub fn message_pane_at<Tz: TimeZone>(
     media: Option<&str>,
     unread_anchor: Option<Snowflake>,
     now: &DateTime<Tz>,
+) -> MessagePane
+where
+    Tz::Offset: std::fmt::Display,
+{
+    message_pane_at_with_options(state, channel_id, media, unread_anchor, now, false)
+}
+
+pub fn message_pane_at_with_options<Tz: TimeZone>(
+    state: &ClientState,
+    channel_id: Snowflake,
+    media: Option<&str>,
+    unread_anchor: Option<Snowflake>,
+    now: &DateTime<Tz>,
+    hide_blocked: bool,
 ) -> MessagePane
 where
     Tz::Offset: std::fmt::Display,
@@ -530,9 +578,14 @@ where
     // than the anchor.
     let mut unread_pending = unread_anchor;
     for m in &window.messages {
+        let is_blocked_user_msg = state.is_blocked(m.author.id) && matches!(m.kind, 0 | 19);
+        if hide_blocked && is_blocked_user_msg {
+            continue;
+        }
         let at = message_time(m, &tz);
         let group_start = starts_group(prev.as_ref().map(|(p, t)| (*p, t.as_ref())), m, at.as_ref());
         let mut row = row_ctx.row(m, at.as_ref(), now, group_start, &mut documents);
+        row.blocked = is_blocked_user_msg;
         let prev_day = prev.as_ref().and_then(|(_, t)| t.as_ref()).map(|t| t.date_naive());
         if let Some(at) = &at
             && (prev.is_none() || prev_day != Some(at.date_naive()))
@@ -728,6 +781,7 @@ impl RowContext<'_> {
             channel_start: None,
             group_start,
             mentioned: mentions_me,
+            blocked: false,
             body,
             document,
             images,
@@ -1365,5 +1419,56 @@ mod tests {
             .collect();
         // Cat (10) + open (11) + selected muted (13) + mentioned muted (14); muted-plain (12) and All Muted Cat (20, 21) hidden.
         assert_eq!(ids, vec![10, 11, 13, 14]);
+    }
+
+    #[test]
+    fn blocked_messages_collapse_by_default_and_omit_when_hidden() {
+        let mut state = ClientState::new();
+        state.apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "s",
+                "user": { "id": "100", "username": "me" },
+                "relationships": [{ "id": "200", "type": 2, "user": { "id": "200", "username": "blocked_user" } }],
+                "guilds": [{
+                    "id": "1",
+                    "properties": { "name": "G", "owner_id": "100" },
+                    "roles": [{ "id": "1", "name": "@everyone", "permissions": "0" }],
+                    "channels": [{ "id": "11", "type": 0, "name": "general", "position": 0 }],
+                    "members": []
+                }],
+                "private_channels": [],
+                "read_states": []
+            }),
+        });
+        let msgs: Vec<Message> = vec![
+            serde_json::from_value(json!({
+                "id": "502",
+                "channel_id": "11",
+                "type": 0,
+                "content": "blocked msg",
+                "timestamp": "2026-11-18T10:01:00+00:00",
+                "author": { "id": "200", "username": "blocked_user" }
+            })).expect("blocked msg"),
+            serde_json::from_value(json!({
+                "id": "501",
+                "channel_id": "11",
+                "type": 0,
+                "content": "hello from friend",
+                "timestamp": "2026-11-18T10:00:00+00:00",
+                "author": { "id": "300", "username": "friend" }
+            })).expect("friend msg"),
+        ];
+        state.messages.load(Snowflake(11), msgs, fluxer_client_core::state::LoadMode::Replace);
+
+        let shown = message_pane_with_options(&state, Snowflake(11), None, None, false);
+        assert_eq!(shown.rows.len(), 2);
+        assert!(!shown.rows[0].blocked);
+        assert!(shown.rows[1].blocked);
+
+        let hidden = message_pane_with_options(&state, Snowflake(11), None, None, true);
+        assert_eq!(hidden.rows.len(), 1);
+        assert_eq!(hidden.rows[0].id, Snowflake(501));
     }
 }

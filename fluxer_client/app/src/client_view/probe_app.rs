@@ -582,6 +582,13 @@ impl ClientView {
                 "afk_timeout": pick("afk_timeout"),
                 "mention_flags": state.current_user.as_ref().and_then(|user| user.mention_flags),
                 "scroll_on_send": fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(raw),
+                "channel_typing_indicator_mode": fluxer_client_core::rest::UserSettingsPatch::channel_typing_indicator_mode(raw).as_str(),
+                "show_faded_unread_on_muted_channels": fluxer_client_core::rest::UserSettingsPatch::show_faded_unread_on_muted_channels(raw),
+                "inline_dms_collapsed": fluxer_client_core::rest::UserSettingsPatch::inline_dms_collapsed(raw),
+                "dm_message_preview_mode": fluxer_client_core::rest::UserSettingsPatch::dm_message_preview_mode(raw).as_str(),
+                "always_underline_links": fluxer_client_core::rest::UserSettingsPatch::always_underline_links(raw),
+                "dim_strikethrough_text": fluxer_client_core::rest::UserSettingsPatch::dim_strikethrough_text(raw),
+                "hide_blocked_messages": self.prefs.data.hide_blocked_messages,
                 "unread_badge_customization": state.current_user_id()
                     .is_some_and(|id| self.prefs.data.unread_badge_customization_accounts.contains(&id)),
                 "message_display_compact": pick("message_display_compact"),

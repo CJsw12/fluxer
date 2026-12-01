@@ -387,13 +387,15 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "user.advanced-settings-tab.expression-autocomplete-control.configure-button",
                     AdvancedModalKind::ExpressionAutocomplete,
                 ),
-                // TODO(backlog): Persist `AdvancedSettings.hideBlockedMessages` (local) and filter the message list.
                 AdvRow::switch(
                     "advanced-hide-blocked-messages",
                     "Hide messages from blocked users",
                     "Messages from people you've blocked don't show up in channels at all",
-                    false,
-                    |_, _, _, _| {},
+                    view.prefs.data.hide_blocked_messages,
+                    |view, checked, _, cx| {
+                        view.prefs.set_hide_blocked_messages(checked);
+                        view.refresh(cx);
+                    },
                 )
                 .experimental(),
                 // TODO(backlog): Write `default_hide_muted_channels` and bulk-update guild settings (F3-2, T3).

@@ -1066,7 +1066,13 @@ impl ClientView {
                         .filter(|t| !t.is_empty())
                         .map(SharedString::from);
                     (
-                        message_pane(&state, id, self.backend.media(), self.unread_anchor),
+                        crate::view_model::message_pane_with_options(
+                            &state,
+                            id,
+                            self.backend.media(),
+                            self.unread_anchor,
+                            self.prefs.data.hide_blocked_messages,
+                        ),
                         !self.guild_unavailable && state.can_send_messages(id),
                         channel.map(channel_name).unwrap_or_default(),
                         topic,

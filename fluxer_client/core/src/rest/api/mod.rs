@@ -51,7 +51,10 @@ pub use guild_discovery::{
 };
 pub use invites::CreateInviteRequest;
 pub use relationships::parse_user_tag;
-pub use settings::{ChannelOverride, CustomStatus, GuildSettingsPatch, MuteConfig, UserSettingsPatch};
+pub use settings::{
+    ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MuteConfig,
+    UserSettingsPatch,
+};
 pub(in crate::rest) use messages::message_body;
 pub use messages::{EditMessageRequest, MessageQuery, MessageReference, PinsQuery, SendMessageRequest};
 pub use reactions::{ReactionEmoji, ReactionUsersQuery, encode_uri_component};

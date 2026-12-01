@@ -36,7 +36,8 @@ pub(crate) fn compute_row_groups(rows: &[MessageRow]) -> Vec<Range<usize>> {
             || row.day_divider.is_some()
             || row.new_divider
             || row.system.is_some()
-            || rows[i - 1].system.is_some();
+            || rows[i - 1].system.is_some()
+            || row.blocked != rows[i - 1].blocked;
         let split_long_run = !starts_group && groups.last().is_some_and(|g| splits_long_run(g.len(), row));
         if starts_group || split_long_run {
             groups.push(i..i + 1);
@@ -144,7 +145,7 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
             picker,
             hovered,
             highlighted_id,
-            window.scale_factor(),
+            window,
             cx,
         )
     })
@@ -343,9 +344,10 @@ fn render_group(
     picker: Option<fluxer_client_core::state::Snowflake>,
     hovered: Option<fluxer_client_core::state::Snowflake>,
     highlighted_id: Option<fluxer_client_core::state::Snowflake>,
-    scale: f32,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let scale = window.scale_factor();
     let Some(first) = group_rows.first() else {
         return div().into_any_element();
     };
@@ -374,6 +376,58 @@ fn render_group(
             message = highlight_wrapper(message, theme);
         }
         return column.child(message).into_any_element();
+    }
+    if first.blocked {
+        let count = group_rows.len();
+        let revealed = window.use_keyed_state(("blocked-group-revealed", first.id.0), cx, |_, _| false);
+        let is_revealed = *revealed.read(cx);
+        let label = if count == 1 {
+            l10n::tr("1 blocked message")
+        } else {
+            format!("{count} {}", l10n::tr("blocked messages"))
+        };
+        let toggle_label = if is_revealed {
+            l10n::tr("Hide message")
+        } else {
+            l10n::tr("Show message")
+        };
+        let toggle_state = revealed.clone();
+        let notice = div()
+            .id(("blocked-group-header", first.id.0))
+            .mx(px(16.))
+            .my(px(4.))
+            .px(px(12.))
+            .py(px(6.))
+            .rounded(px(6.))
+            .bg(theme.background_secondary)
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .flx("channel.blocked-messages-group.header")
+            .child(Icon::new(AppIcon::Prohibit).xsmall().text_color(theme.muted_foreground))
+            .child(label)
+            .child(
+                div()
+                    .id(("blocked-group-toggle", first.id.0))
+                    .cursor_pointer()
+                    .text_color(theme.foreground)
+                    .hover(|s| s.underline())
+                    .on_click(move |_, window, cx| {
+                        toggle_state.update(cx, |open, cx| {
+                            *open = !*open;
+                            cx.notify();
+                        });
+                        window.refresh();
+                    })
+                    .child(toggle_label),
+            );
+        column = column.child(no_message(notice.into_any_element()));
+        if !is_revealed {
+            return column.into_any_element();
+        }
     }
     if is_first_group && first.group_start {
         let leave_view = handle.clone();

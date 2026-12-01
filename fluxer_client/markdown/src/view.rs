@@ -24,7 +24,7 @@ use gpui_kit::{
 use gpui_kit::base::TextSelection;
 
 use crate::model::{Document, MentionTarget, SpoilerId};
-use crate::source::{InlineObject, OBJECT_SCHEME, write};
+use crate::source::{InlineObject, OBJECT_SCHEME, WriteOptions, write_with_options};
 
 /// Size of a jumbo emoji (`3rem`).
 const JUMBO_EMOJI_SIZE: Pixels = px(48.);
@@ -72,6 +72,12 @@ pub struct MarkdownStyle {
     pub quote_text: Hsla,
     /// List marker color (the body text color).
     pub list_marker: Hsla,
+    /// Color of dimmed strikethrough text (`dimStrikethroughText`).
+    pub strikethrough_dim: Hsla,
+    /// Always underline links in chat (`alwaysUnderlineLinks`).
+    pub always_underline_links: bool,
+    /// Dim struck-through text in chat (`dimStrikethroughText`).
+    pub dim_strikethrough_text: bool,
 }
 
 impl Default for MarkdownStyle {
@@ -92,6 +98,9 @@ impl Default for MarkdownStyle {
             quote_bar: hsla(232. / 360., 0.12, 0.46, 1.),
             quote_text: hsla(265. / 360., 0.08, 0.80, 1.),
             list_marker: hsla(260. / 360., 0.12, 0.94, 1.),
+            strikethrough_dim: hsla(220. / 360., 0.05, 0.6, 1.),
+            always_underline_links: false,
+            dim_strikethrough_text: true,
         }
     }
 }
@@ -116,6 +125,7 @@ struct LoweredMessage {
     document: Weak<Document>,
     revealed: HashSet<SpoilerId>,
     revealed_color: Hsla,
+    options: WriteOptions,
     segments: Arc<[(bool, SharedString)]>,
     objects: Arc<Vec<InlineObject>>,
 }
@@ -177,16 +187,22 @@ impl RenderOnce for MessageMarkdown {
             let reveals = reveals.read(cx);
             let document = Arc::downgrade(&self.document);
             let revealed_color = self.style.spoiler_revealed;
+            let options = WriteOptions {
+                always_underline_links: self.style.always_underline_links,
+                dim_strikethrough: self.style.dim_strikethrough_text,
+            };
             if cached.as_ref().is_none_or(|entry| {
                 !entry.document.ptr_eq(&document)
                     || entry.revealed != reveals.revealed
                     || entry.revealed_color != revealed_color
+                    || entry.options != options
             }) {
-                let lowered = write(&self.document, &|id| reveals.is_revealed(id), &hex_color(revealed_color));
+                let lowered = write_with_options(&self.document, &|id| reveals.is_revealed(id), &hex_color(revealed_color), options);
                 *cached = Some(LoweredMessage {
                     document,
                     revealed: reveals.revealed.clone(),
                     revealed_color,
+                    options,
                     segments: lowered.segments.into_iter().map(|segment| (segment.subtext, segment.source.into())).collect(),
                     objects: Arc::new(lowered.objects),
                 });
@@ -436,6 +452,16 @@ impl MarkdownPlugin for ObjectPlugin {
                     .child(text.clone())
                     .into_any_element()
             }
+            InlineObject::DimmedStrikethrough { text, bold, italic, underline } => div()
+                .text_color(self.style.strikethrough_dim)
+                .text_size(font_size)
+                .line_height(line_height)
+                .line_through()
+                .when(*bold, |d| d.font_weight(FontWeight::BOLD))
+                .when(*italic, |d| d.italic())
+                .when(*underline, |d| d.underline())
+                .child(text.clone())
+                .into_any_element(),
         };
         Some(InlineElement::new(element))
     }

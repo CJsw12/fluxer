@@ -109,8 +109,18 @@ pub(crate) fn markdown_style(theme: &Theme) -> MarkdownStyle {
         code_highlight: theme.code_highlight.clone(),
         quote_text: theme.muted_foreground,
         list_marker: theme.text_chat,
+        strikethrough_dim: theme.muted_foreground,
         ..default_style
     }
+}
+
+pub(crate) fn markdown_style_for(theme: &Theme, raw_settings: &serde_json::Value) -> MarkdownStyle {
+    let mut style = markdown_style(theme);
+    style.always_underline_links =
+        fluxer_client_core::rest::UserSettingsPatch::always_underline_links(raw_settings);
+    style.dim_strikethrough_text =
+        fluxer_client_core::rest::UserSettingsPatch::dim_strikethrough_text(raw_settings);
+    style
 }
 
 /// The progress bar under a pending message with files.
@@ -255,8 +265,15 @@ pub fn render(
     }
     if let Some(document) = &row.document {
         let view_link = view.clone();
+        let md_style = view
+            .upgrade()
+            .map(|v| {
+                let state = v.read(cx).backend.state();
+                markdown_style_for(theme, &state.user_settings.raw)
+            })
+            .unwrap_or_else(|| markdown_style(theme));
         let mut body = MessageMarkdown::new(("msg", row.id.0), document.clone())
-            .style(markdown_style(theme))
+            .style(md_style)
             .on_link_click(move |url, window, cx| {
                 let _ = view_link.update(cx, |v, cx| v.open_external_url(url, window, cx));
             });

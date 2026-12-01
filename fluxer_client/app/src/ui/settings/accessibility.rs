@@ -29,7 +29,7 @@ pub(super) fn render_accessibility_tab(
                 .child(settings_section(
                     l10n::tr("Visual"),
                     true,
-                    visual_content(theme, cx),
+                    visual_content(view, theme, cx),
                     theme,
                 ))
                 .child(settings_section(
@@ -84,7 +84,32 @@ fn radio_group_column(options: [AnyElement; 3]) -> AnyElement {
 }
 
 /// Official `VisualTab`: saturation slider, two switches and the DM message preview radio group.
-fn visual_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let (dm_preview_mode, always_underline_links, dim_strikethrough_text) = {
+        let state = view.backend.state();
+        (
+            fluxer_client_core::rest::UserSettingsPatch::dm_message_preview_mode(&state.user_settings.raw),
+            fluxer_client_core::rest::UserSettingsPatch::always_underline_links(&state.user_settings.raw),
+            fluxer_client_core::rest::UserSettingsPatch::dim_strikethrough_text(&state.user_settings.raw),
+        )
+    };
+    let set_dm_preview_mode = |mode: fluxer_client_core::rest::DmMessagePreviewMode| {
+        move |view: &mut ClientView, _: &gpui_kit::ClickEvent, _: &mut gpui_kit::Window, cx: &mut Context<ClientView>| {
+            let state = view.backend.state();
+            if state.current_user_id().is_none() {
+                return;
+            }
+            let patch = fluxer_client_core::rest::UserSettingsPatch::with_dm_message_preview_mode(
+                &state.user_settings.raw,
+                mode,
+            );
+            drop(state);
+            if let Some(patch) = patch {
+                view.backend.update_user_settings(patch);
+                cx.notify();
+            }
+        }
+    };
     let slider_section = div()
         .w_full()
         .flex()
@@ -130,11 +155,9 @@ fn visual_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
                 None,
                 l10n::tr("All messages"),
                 l10n::tr("Show message previews for all DM conversations"),
-                false,
+                dm_preview_mode == fluxer_client_core::rest::DmMessagePreviewMode::All,
                 theme,
-                |_, _, _, _| {
-                    // TODO(backlog): persist `dmMessagePreviewMode` = All messages
-                },
+                set_dm_preview_mode(fluxer_client_core::rest::DmMessagePreviewMode::All),
                 cx,
             ),
             settings_radio_option(
@@ -142,11 +165,9 @@ fn visual_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
                 None,
                 l10n::tr("Unread DMs only"),
                 l10n::tr("Only show message previews for DMs with unread messages"),
-                false,
+                dm_preview_mode == fluxer_client_core::rest::DmMessagePreviewMode::UnreadOnly,
                 theme,
-                |_, _, _, _| {
-                    // TODO(backlog): persist `dmMessagePreviewMode` = Unread DMs only
-                },
+                set_dm_preview_mode(fluxer_client_core::rest::DmMessagePreviewMode::UnreadOnly),
                 cx,
             ),
             settings_radio_option(
@@ -154,11 +175,9 @@ fn visual_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
                 None,
                 l10n::tr("None"),
                 l10n::tr("Don't show message previews in the DM list"),
-                true,
+                dm_preview_mode == fluxer_client_core::rest::DmMessagePreviewMode::None,
                 theme,
-                |_, _, _, _| {
-                    // TODO(backlog): persist `dmMessagePreviewMode` = None
-                },
+                set_dm_preview_mode(fluxer_client_core::rest::DmMessagePreviewMode::None),
                 cx,
             ),
         ]),
@@ -171,11 +190,23 @@ fn visual_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
             "settings-a11y-always-underline-links",
             l10n::tr("Always underline links"),
             None,
-            false,
+            always_underline_links,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `alwaysUnderlineLinks` and underline links in the chat
+            |view, checked, _, cx| {
+                let state = view.backend.state();
+                if state.current_user_id().is_none() {
+                    return;
+                }
+                let patch = fluxer_client_core::rest::UserSettingsPatch::with_always_underline_links(
+                    &state.user_settings.raw,
+                    *checked,
+                );
+                drop(state);
+                if let Some(patch) = patch {
+                    view.backend.update_user_settings(patch);
+                    cx.notify();
+                }
             },
             cx,
         ))
@@ -183,11 +214,23 @@ fn visual_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
             "settings-a11y-dim-strikethrough",
             l10n::tr("Dim strikethrough text"),
             None,
-            true,
+            dim_strikethrough_text,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `dimStrikethroughText` and dim struck-through chat text
+            |view, checked, _, cx| {
+                let state = view.backend.state();
+                if state.current_user_id().is_none() {
+                    return;
+                }
+                let patch = fluxer_client_core::rest::UserSettingsPatch::with_dim_strikethrough_text(
+                    &state.user_settings.raw,
+                    *checked,
+                );
+                drop(state);
+                if let Some(patch) = patch {
+                    view.backend.update_user_settings(patch);
+                    cx.notify();
+                }
             },
             cx,
         ))

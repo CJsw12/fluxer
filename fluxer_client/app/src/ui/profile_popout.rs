@@ -970,16 +970,27 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                         .child(format!("{} \u{2014} {}", l10n::tr("Mutual Friends"), card.mutual_friends.len())),
                 )
-                // TODO(backlog): official rows open the friend's profile; display-only for now.
                 .children(card.mutual_friends.iter().map(|f| {
+                    let friend_id = f.id;
+                    let guild_id = pop.guild_id;
+                    let anchor = pop.anchor;
                     div()
                         .id(("profile-mutual-friend", f.id.0))
+                        .role(Role::Button)
+                        .aria_label(f.name.clone())
                         .flex()
                         .flex_row()
                         .items_center()
                         .gap_2()
                         .px_2()
                         .py_1()
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.hover_bg))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_profile(friend_id, guild_id, anchor, window, cx);
+                        }))
+                        .flx("mutual-friend-row")
                         .child(
                             div()
                                 .size(px(22.))

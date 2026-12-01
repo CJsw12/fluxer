@@ -168,6 +168,8 @@ pub struct Prefs {
     pub colored_tray_icon: bool,
     /// Dark-gray unread badge on the taskbar button instead of red (`darkTaskbarBadge`).
     pub dark_taskbar_badge: bool,
+    /// Hide messages from blocked users completely instead of showing collapsed placeholders (`AdvancedSettings.hideBlockedMessages`).
+    pub hide_blocked_messages: bool,
     pub tray_icon_tone: crate::tray::TrayTone,
     /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
     pub update_feed_url: Option<String>,
@@ -241,6 +243,7 @@ impl Default for Prefs {
             show_tray_icon: true,
             colored_tray_icon: false,
             dark_taskbar_badge: false,
+            hide_blocked_messages: false,
             tray_icon_tone: crate::tray::TrayTone::Auto,
             update_feed_url: None,
             font_size: DEFAULT_FONT_SIZE,
@@ -370,6 +373,8 @@ impl Prefs {
                 .unwrap_or(default.colored_tray_icon),
             dark_taskbar_badge: value.get("dark_taskbar_badge").and_then(Value::as_bool)
                 .unwrap_or(default.dark_taskbar_badge),
+            hide_blocked_messages: value.get("hide_blocked_messages").and_then(Value::as_bool)
+                .unwrap_or(default.hide_blocked_messages),
             tray_icon_tone: value.get("tray_icon_tone")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .unwrap_or_default(),
@@ -630,6 +635,7 @@ impl Prefs {
         map.insert("show_tray_icon".into(), json!(self.show_tray_icon));
         map.insert("colored_tray_icon".into(), json!(self.colored_tray_icon));
         map.insert("dark_taskbar_badge".into(), json!(self.dark_taskbar_badge));
+        map.insert("hide_blocked_messages".into(), json!(self.hide_blocked_messages));
         map.insert("tray_icon_tone".into(), json!(self.tray_icon_tone));
         if let Some(url) = &self.update_feed_url {
             map.insert("update_feed_url".into(), json!(url));
@@ -773,6 +779,11 @@ impl PrefsStore {
 
     pub fn set_close_to_tray(&mut self, enabled: bool) {
         self.data.close_to_tray = enabled;
+        self.persist();
+    }
+
+    pub fn set_hide_blocked_messages(&mut self, hide: bool) {
+        self.data.hide_blocked_messages = hide;
         self.persist();
     }
 
@@ -1242,6 +1253,7 @@ mod tests {
                 show_tray_icon: theme != ThemeKind::Darker,
                 colored_tray_icon: theme == ThemeKind::Light,
                 dark_taskbar_badge: theme == ThemeKind::Dark,
+                hide_blocked_messages: theme == ThemeKind::Dark,
                 tray_icon_tone: match theme {
                     ThemeKind::Dark => crate::tray::TrayTone::White,
                     ThemeKind::Light => crate::tray::TrayTone::Black,
@@ -1570,6 +1582,7 @@ mod tests {
             "show_tray_icon",
             "colored_tray_icon",
             "dark_taskbar_badge",
+            "hide_blocked_messages",
             "tray_icon_tone",
         ];
         assert_eq!(keys.len(), expected_keys.len());

@@ -841,7 +841,34 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
     let is_voice = c.icon == ChannelIcon::Voice;
     let voice_active = is_voice && view.voice.channel_id == Some(c.id);
     let selected = view.selected_channel == Some(c.id) || voice_active;
-    let highlight_unread = c.unread.unread && !c.muted && !is_unread_badge_suppressed(view, c);
+    let (typing_mode, show_faded_muted_unread, dm_preview_mode, channel_typers) = {
+        let state = view.backend.state();
+        let typing_mode = fluxer_client_core::rest::UserSettingsPatch::channel_typing_indicator_mode(
+            &state.user_settings.raw,
+        );
+        let show_faded = fluxer_client_core::rest::UserSettingsPatch::show_faded_unread_on_muted_channels(
+            &state.user_settings.raw,
+        );
+        let dm_preview = fluxer_client_core::rest::UserSettingsPatch::dm_message_preview_mode(
+            &state.user_settings.raw,
+        );
+        let typers = if typing_mode != fluxer_client_core::rest::ChannelTypingIndicatorMode::Hidden {
+            super::typing::channel_typers(&state, view.backend.media(), c.id, super::typing::now_ms())
+        } else {
+            Vec::new()
+        };
+        (typing_mode, show_faded, dm_preview, typers)
+    };
+    let unread_suppressed = is_unread_badge_suppressed(view, c);
+    let highlight_unread = c.unread.unread && !c.muted && !unread_suppressed;
+    let faded_muted_unread = c.unread.unread && c.muted && show_faded_muted_unread && !unread_suppressed;
+    let show_dm_preview = c.icon == ChannelIcon::Dm
+        && c.dm_preview.is_some()
+        && match dm_preview_mode {
+            fluxer_client_core::rest::DmMessagePreviewMode::All => true,
+            fluxer_client_core::rest::DmMessagePreviewMode::UnreadOnly => c.unread.unread,
+            fluxer_client_core::rest::DmMessagePreviewMode::None => false,
+        };
     let can_edit_row = view.place != Place::Home && c.can_manage;
     // Keep scoped permissions reachable when the server denies the channel editor.
     let row_permissions = if can_edit_row { None } else { permissions };
@@ -893,7 +920,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         .when(!selected, |d| d.hover(|s| s.bg(theme.hover_bg).text_color(fg)))
         .when(selected, |d| d.hover(|s| s.text_color(fg)))
         .when(is_voice || c.has_messages, |d| d.cursor_pointer())
-        .when(highlight_unread && !selected, |d| {
+        .when((highlight_unread || faded_muted_unread) && !selected, |d| {
             d.child(
                 div()
                     .absolute()
@@ -902,7 +929,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                     .w(px(4.))
                     .h(px(8.))
                     .rounded_r(px(4.))
-                    .bg(fg),
+                    .bg(if faded_muted_unread { fg.opacity(0.45) } else { fg }),
             )
         })
         .child(
@@ -979,28 +1006,47 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                         .into_any_element()
                 })
                 .child(if is_dm {
-                    // `.dmItemInfo` / `.dmItemName` (20px lines) around the name text.
-                    div()
+                    // `.dmItemInfo` / `.dmItemName` (20px lines) around the name text, plus optional preview.
+                    let info = div()
                         .flex_1()
                         .min_w_0()
                         .flex()
-                        .flex_row()
-                        .items_center()
-                        .h(px(20.))
-                        .when(is_dm, |d| {
-                            d.flx("channel.direct-message.dm-list-item.dm-item-info--2")
-                                .flx("channel.direct-message.dm-list-item.dm-item-name--2")
-                        })
+                        .flex_col()
+                        .justify_center()
+                        .when(!show_dm_preview, |d| d.h(px(20.)))
+                        .flx("channel.direct-message.dm-list-item.dm-item-info--2")
                         .child(
                             div()
                                 .min_w_0()
+                                .h(px(20.))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .flx("channel.direct-message.dm-list-item.dm-item-name--2")
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .flx_text("channel.direct-message.dm-list-item.dm-item-name-text--2", c.name.to_string())
+                                        .child(c.name.clone()),
+                                ),
+                        );
+                    if show_dm_preview && let Some(preview) = &c.dm_preview {
+                        info.child(
+                            div()
+                                .min_w_0()
                                 .truncate()
-                                .when(is_dm, |d| {
-                                    d.flx_text("channel.direct-message.dm-list-item.dm-item-name-text--2", c.name.to_string())
-                                })
-                                .child(c.name.clone()),
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme.muted_foreground)
+                                .flx("channel.direct-message.dm-list-item.dm-item-preview")
+                                .child(preview.clone()),
                         )
                         .into_any_element()
+                    } else {
+                        info.into_any_element()
+                    }
                 } else {
                     div()
                         .id(("channel-name", c.id.0))
@@ -1059,6 +1105,9 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         )
         // Official trailing slot: gap plus reserved icon space (16px when selected).
         .when(!is_dm, |d| d.child(div().flex_none().w(px(if selected { 16. } else { 0. }))));
+    if let Some(typing_el) = super::typing::channel_list_typing_indicator(&channel_typers, typing_mode, theme) {
+        row = row.child(typing_el);
+    }
     if c.muted {
         row = row.child(Icon::new(AppIcon::BellSlash).xsmall());
     }
@@ -1066,6 +1115,8 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         row = row.child(badge(c.unread.mention_count, theme));
     } else if highlight_unread {
         row = row.child(div().text_color(fg).child("•"));
+    } else if faded_muted_unread {
+        row = row.child(div().text_color(fg.opacity(0.45)).child("•"));
     }
     let voice_members = if is_voice {
         view.voice.members_in_channel(c.id)

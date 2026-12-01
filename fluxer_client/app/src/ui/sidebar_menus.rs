@@ -165,28 +165,49 @@ pub(crate) fn render_context_menu(
                     close_context_menu(view, cx);
                     view.open_join_guild(window, cx);
                 }))),
-        SidebarMenuKind::FluxerButton => content
-            .flx("ui.action-menu.fluxer-button-context-menu.menu-group")
-            .child(row("fluxer-menu-mark-dms-read", "ui.action-menu.fluxer-button-context-menu.menu-item.mark-all-dms-read", l10n::tr("Mark All DMs as Read"))
-                .on_click(cx.listener(|view, _, _, cx| {
-                    close_context_menu(view, cx);
-                    view.mark_inbox_scope_read(ReadScope::Dms, cx);
-                })))
-            .child(row("fluxer-menu-toggle-inline-dms", "ui.action-menu.fluxer-button-context-menu.menu-item.toggle-inline-dms", l10n::tr("Collapse Inline DM List"))
-                .on_click(cx.listener(|view, _, _, cx| {
-                    // TODO(backlog): Connect to the inline DM list collapse preference.
-                    close_context_menu(view, cx);
-                })))
-            .child(row("fluxer-menu-mark-communities-read", "ui.action-menu.fluxer-button-context-menu.menu-item.mark-all-communities-read", l10n::tr("Mark All Communities as Read"))
-                .on_click(cx.listener(|view, _, _, cx| {
-                    close_context_menu(view, cx);
-                    view.mark_inbox_scope_read(ReadScope::Communities, cx);
-                })))
-            .child(row("fluxer-menu-bulk-notifications", "ui.action-menu.fluxer-button-context-menu.bulk-guild-settings-menu-items", l10n::tr("Notifications"))
-                .on_click(cx.listener(|view, _, window, cx| {
-                    close_context_menu(view, cx);
-                    open_settings_tab(view, SettingsTab::Notifications, window, cx);
-                }))),
+        SidebarMenuKind::FluxerButton => {
+            let inline_dms_collapsed = fluxer_client_core::rest::UserSettingsPatch::inline_dms_collapsed(
+                &view.backend.state().user_settings.raw,
+            );
+            let inline_dm_label = if inline_dms_collapsed {
+                l10n::tr("Show Inline DM List")
+            } else {
+                l10n::tr("Collapse Inline DM List")
+            };
+            content
+                .flx("ui.action-menu.fluxer-button-context-menu.menu-group")
+                .child(row("fluxer-menu-mark-dms-read", "ui.action-menu.fluxer-button-context-menu.menu-item.mark-all-dms-read", l10n::tr("Mark All DMs as Read"))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.mark_inbox_scope_read(ReadScope::Dms, cx);
+                    })))
+                .child(row("fluxer-menu-toggle-inline-dms", "ui.action-menu.fluxer-button-context-menu.menu-item.toggle-inline-dms", inline_dm_label)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        let patch = {
+                            let state = view.backend.state();
+                            state.current_user_id().and_then(|_| {
+                                fluxer_client_core::rest::UserSettingsPatch::with_inline_dms_collapsed(
+                                    &state.user_settings.raw,
+                                    !inline_dms_collapsed,
+                                )
+                            })
+                        };
+                        if let Some(patch) = patch {
+                            view.backend.update_user_settings(patch);
+                        }
+                        close_context_menu(view, cx);
+                    })))
+                .child(row("fluxer-menu-mark-communities-read", "ui.action-menu.fluxer-button-context-menu.menu-item.mark-all-communities-read", l10n::tr("Mark All Communities as Read"))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.mark_inbox_scope_read(ReadScope::Communities, cx);
+                    })))
+                .child(row("fluxer-menu-bulk-notifications", "ui.action-menu.fluxer-button-context-menu.bulk-guild-settings-menu-items", l10n::tr("Notifications"))
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        close_context_menu(view, cx);
+                        open_settings_tab(view, SettingsTab::Notifications, window, cx);
+                    })))
+        }
         SidebarMenuKind::Favorites => content
             .flx("ui.action-menu.favorites-guild-context-menu.menu-group")
             .child(row("favorites-menu-toggle-mute", "ui.action-menu.favorites-guild-context-menu.menu-item.toggle-mute", l10n::tr("Mute Favorites"))

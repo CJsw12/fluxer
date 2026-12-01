@@ -51,7 +51,7 @@ use crate::ui::reply::ReplyingTo;
 use crate::view_model::{
     ChannelIcon, ChannelItem, GuildItem, MessageRow, Place, UserSummary, channel_items_with_active, channel_name,
     current_user,
-    dm_unread, guild_items_with_media, message_pane, opens_message_pane,
+    dm_unread, guild_items_with_media, opens_message_pane,
 };
 
 /// Gateway connection as shown by the user panel's status dot.

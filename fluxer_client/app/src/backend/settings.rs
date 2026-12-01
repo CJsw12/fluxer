@@ -619,6 +619,37 @@ impl Backend {
         }
         let _ = self.events.send(UiEvent::StateChanged);
     }
+
+    pub fn fetch_entrance_sounds(
+        &self,
+    ) -> tokio::task::JoinHandle<Result<fluxer_client_core::rest::EntranceSoundLibrary, String>> {
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            rest.list_entrance_sounds().await.map_err(|err| format!("Could not load entrance sounds: {err}"))
+        })
+    }
+
+    pub fn set_entrance_sound(
+        &self,
+        scope: fluxer_client_core::rest::EntranceSoundScope,
+        sound_id: Option<String>,
+    ) -> tokio::task::JoinHandle<Result<(), String>> {
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            rest.set_entrance_sound(scope, sound_id.as_deref())
+                .await
+                .map_err(|err| format!("Could not update entrance sound: {err}"))
+        })
+    }
+
+    pub fn play_entrance_sound(&self, channel_id: Snowflake, sound_id: String) {
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            if let Err(err) = rest.play_entrance_sound(channel_id, &sound_id).await {
+                tracing::debug!(%err, %channel_id, %sound_id, "entrance sound playback request failed");
+            }
+        });
+    }
 }
 
 #[cfg(test)]

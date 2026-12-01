@@ -271,6 +271,7 @@ fn settings_modal_selects_enumerated_voice_devices(cx: &mut TestAppContext) {
         v.audio_devices = crate::audio_devices::AudioDeviceLists {
             input_devices: vec!["Built-in Mic".to_owned(), "USB Mic".to_owned()],
             output_devices: vec!["Headphones".to_owned(), "Speakers".to_owned()],
+            ..Default::default()
         };
         cx.notify();
     });

@@ -443,6 +443,12 @@ pub struct ClientView {
     pub(crate) voice_popout: Option<VoicePopoutKind>,
     /// Enumerated OS audio input/output devices for the settings modal.
     pub(crate) audio_devices: crate::audio_devices::AudioDeviceLists,
+    /// Server-side entrance sound library and scope overrides.
+    pub(crate) entrance_sound_library: fluxer_client_core::rest::EntranceSoundLibrary,
+    /// Selected scope tab in Settings -> Voice & Video -> Entrance sound.
+    pub(crate) entrance_sound_scope_tab: fluxer_client_core::rest::EntranceSoundScope,
+    /// Background task monitoring audio device hotplug and Windows notification availability.
+    pub(crate) _desktop_monitor: Task<()>,
     /// Track SID currently synced into `watched_video_frame`.
     pub(crate) watched_video_track_sid: Option<String>,
     /// Generation sequence of the last decoded frame converted for display.
@@ -773,6 +779,9 @@ impl ClientView {
             _mic_meter_task: None,
             voice_popout: None,
             audio_devices: crate::audio_devices::AudioDeviceLists::default(),
+            entrance_sound_library: fluxer_client_core::rest::EntranceSoundLibrary::default(),
+            entrance_sound_scope_tab: fluxer_client_core::rest::EntranceSoundScope::Global,
+            _desktop_monitor: Self::monitor_desktop_status(cx),
             watched_video_track_sid: None,
             watched_video_frame_seq: 0,
             local_screen_preview: None,
@@ -823,6 +832,41 @@ impl ClientView {
     pub(crate) fn refresh_audio_devices(&mut self, cx: &mut Context<Self>) {
         self.audio_devices = crate::audio_devices::enumerate_audio_devices();
         cx.notify();
+    }
+
+    pub(crate) fn refresh_entrance_sounds(&mut self, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        let task = self.backend.fetch_entrance_sounds();
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(library)) = task.await {
+                let _ = this.update(cx, |view, cx| {
+                    view.entrance_sound_library = library;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn select_entrance_sound(
+        &mut self,
+        scope: fluxer_client_core::rest::EntranceSoundScope,
+        sound_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let task = self.backend.set_entrance_sound(scope, sound_id);
+        cx.spawn(async move |this, cx| {
+            let result = task.await.unwrap_or_else(|err| Err(err.to_string()));
+            let _ = this.update(cx, |view, cx| match result {
+                Ok(()) => view.refresh_entrance_sounds(cx),
+                Err(err) => {
+                    view.show_error_toast(err, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// Applies device-local preferences loaded from the session directory.
@@ -1360,13 +1404,15 @@ impl Render for ClientView {
             .children(self.render_pip_overlay(show_voice_stage, window, &theme, cx))
             .child(ui::stream_hover::track_root())
             .children(self.render_stream_hover_card(window, cx))
+            .children(self.render_audio_device_notice(&theme, cx))
             .children(
                 ui::connection_notice::notice_for(
                     &self.gateway_status,
                     self.gateway_ever_ready,
                     self.boot_started.elapsed(),
                 )
-                .map(|notice| ui::connection_notice::render(&theme, notice)),
+                .map(|notice| ui::connection_notice::render(&theme, notice))
+                .or_else(|| self.render_desktop_notification_notice(&theme, cx)),
             )
             .children(ui::voice_panel::render_context_menu(self, window.viewport_size(), &theme, cx))
             .children(ui::sidebar_menus::render_context_menu(self, window.viewport_size(), &theme, cx))

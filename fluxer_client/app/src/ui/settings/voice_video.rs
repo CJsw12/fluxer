@@ -1463,8 +1463,6 @@ pub(super) fn render_voice_tab(
                                         .justify_center()
                                         .gap(px(1.))
                                         .cursor_pointer()
-                                        // TODO(backlog): the scope is stored, but the server-side entrance sound library that
-                                        // plays it for other participants (and the per-server/channel pickers) does not exist yet.
                                         .on_click(cx.listener(move |view, _, _, cx| {
                                             view.prefs.set_entrance_sound_scope(id);
                                             cx.notify();
@@ -1488,49 +1486,140 @@ pub(super) fn render_voice_tab(
                             ),
                     ),
             )
-            .child(
+            .child({
+                use fluxer_client_core::rest::EntranceSoundScope;
+                let active_scope = view.entrance_sound_scope_tab;
+                let direct = view.entrance_sound_library.direct(active_scope).cloned();
+                let resolved = view.entrance_sound_library.resolve(active_scope).cloned();
+                let badge_label = if direct.is_some() {
+                    l10n::tr("Set here")
+                } else if resolved.is_some() {
+                    l10n::tr("Inherited")
+                } else {
+                    l10n::tr("Default chime")
+                };
+                let mut scopes: Vec<(EntranceSoundScope, String)> = vec![
+                    (EntranceSoundScope::Global, l10n::tr("Global")),
+                    (EntranceSoundScope::Communities, l10n::tr("Communities")),
+                    (EntranceSoundScope::DirectMessages, l10n::tr("Direct messages")),
+                ];
+                for guild in view.guilds.iter().take(3) {
+                    scopes.push((EntranceSoundScope::Community(guild.id), guild.name.to_string()));
+                }
+                let sounds = view.entrance_sound_library.sounds.clone();
                 div()
                     .w_full()
-                    .flex_1()
                     .p(px(12.))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(settings_border(theme))
                     .bg(theme.background_secondary)
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
+                    .gap(px(8.))
                     .child(
                         div()
                             .flex()
-                            .flex_col()
-                            .gap_0p5()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
                             .child(
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme.foreground)
-                                    .child(l10n::tr("Sound preview")),
+                                    .child(l10n::tr("Scope override")),
                             )
+                            .child(
+                                div()
+                                    .px(px(8.))
+                                    .py(px(2.))
+                                    .rounded(px(999.))
+                                    .bg(theme.background)
+                                    .border_1()
+                                    .border_color(if direct.is_some() { theme.brand } else { settings_border(theme) })
+                                    .text_xs()
+                                    .text_color(if direct.is_some() { theme.brand } else { theme.muted_foreground })
+                                    .child(badge_label),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .children(scopes.into_iter().enumerate().map(|(ix, (scope, label))| {
+                                let is_active = scope == active_scope;
+                                Button::new(("settings-entrance-override-scope", ix))
+                                    .small()
+                                    .when(!is_active, |b| b.ghost())
+                                    .label(label)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.entrance_sound_scope_tab = scope;
+                                        cx.notify();
+                                    }))
+                            })),
+                    )
+                    .child(if sounds.is_empty() {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .child(l10n::tr("Default chime")),
-                            ),
-                    )
-                    .child(
-                        Button::new("settings-entrance-sound-preview")
-                            .ghost()
-                            .small()
-                            .label(l10n::tr("Play"))
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.notifier.preview(crate::notify::Sound::UserJoin);
-                                cx.notify();
-                            })),
-                    ),
-            )
+                                    .child(resolved.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| l10n::tr("Default chime"))),
+                            )
+                            .child(
+                                Button::new("settings-entrance-sound-preview")
+                                    .ghost()
+                                    .small()
+                                    .label(l10n::tr("Play"))
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.notifier.preview(crate::notify::Sound::UserJoin);
+                                        cx.notify();
+                                    })),
+                            )
+                            .into_any_element()
+                    } else {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .children(sounds.into_iter().enumerate().map(|(ix, sound)| {
+                                let is_selected = direct.as_ref().is_some_and(|s| s.id == sound.id);
+                                let sound_id = sound.id.clone();
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(theme.foreground)
+                                            .child(sound.name),
+                                    )
+                                    .child(
+                                        Button::new(("settings-entrance-sound-select", ix))
+                                            .small()
+                                            .when(!is_selected, |b| b.ghost())
+                                            .label(if is_selected { l10n::tr("Clear") } else { l10n::tr("Use") })
+                                            .on_click(cx.listener(move |view, _, _, cx| {
+                                                let next = if is_selected { None } else { Some(sound_id.clone()) };
+                                                view.select_entrance_sound(active_scope, next, cx);
+                                            })),
+                                    )
+                            }))
+                            .into_any_element()
+                    })
+            })
             .into_any_element(),
         theme,
     );

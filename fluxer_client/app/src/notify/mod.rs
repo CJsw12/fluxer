@@ -27,6 +27,22 @@ use crate::view_model::channel_name;
 #[cfg(not(test))]
 pub mod os;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum DesktopNotificationStatus {
+    #[default]
+    Unknown,
+    Enabled,
+    Disabled,
+    DisabledByPolicy,
+}
+
+pub(crate) fn desktop_notification_status() -> DesktopNotificationStatus {
+    #[cfg(all(target_os = "windows", not(test)))]
+    return os::desktop_notification_status();
+    #[cfg(not(all(target_os = "windows", not(test))))]
+    DesktopNotificationStatus::Unknown
+}
+
 /// Applies the master volume to the real player (tests have none).
 pub fn set_master_volume(percent: u16) {
     #[cfg(not(test))]
@@ -377,6 +393,11 @@ pub trait Toaster {
 /// Plays a notification sound (`os::RodioPlayer` in the app).
 pub trait SoundPlayer {
     fn play(&self, sound: Sound);
+    fn play_scaled(&self, sound: Sound, volume_percent: u16) {
+        if volume_percent > 0 {
+            self.play(sound);
+        }
+    }
     fn start_loop(&self, _sound: Sound) {}
     fn stop_loop(&self) {}
 }
@@ -411,6 +432,7 @@ pub struct Notifier {
     sounds: Box<dyn SoundPlayer>,
     /// The header's bell toggle and settings switch: toasts (and sounds when enabled).
     pub enabled: bool,
+    pub(crate) desktop_status: DesktopNotificationStatus,
     /// Separate settings switch gating notification sounds.
     pub sounds_enabled: bool,
     /// Streamer mode gate suppressing app sound effects (`shouldDisableSounds`).
@@ -433,6 +455,7 @@ impl Notifier {
             toaster,
             sounds,
             enabled: true,
+            desktop_status: DesktopNotificationStatus::Unknown,
             sounds_enabled: true,
             streamer_disable_sounds: false,
             streamer_disable_notifications: false,
@@ -505,14 +528,22 @@ impl Notifier {
     /// Plays a voice/screen-share sound unless sounds are off or its
     /// cooldown group played too recently (toasts and the bell toggle do not apply).
     pub fn play_voice(&mut self, sound: Sound, now: std::time::Instant) -> bool {
-        if !self.sounds_enabled
+        self.play_voice_scaled(sound, 100, now)
+    }
+
+    /// Plays a voice/screen-share sound scaled by `volume_percent` (0 skips playback).
+    pub fn play_voice_scaled(&mut self, sound: Sound, volume_percent: u16, now: std::time::Instant) -> bool {
+        if volume_percent == 0
+            || !self.sounds_enabled
             || self.streamer_disable_sounds
             || sound.setting_id().is_some_and(|id| self.disabled_sounds.contains(id))
             || !self.voice_gate.allow(sound, now)
         {
             return false;
         }
-        self.play(sound);
+        self.sounds_requested = self.sounds_requested.saturating_add(1);
+        self.last_sound = Some(sound);
+        self.sounds.play_scaled(sound, volume_percent);
         true
     }
 

@@ -511,6 +511,7 @@ impl ClientView {
         }
         self.prepare_overlay_replace(cx);
         self.refresh_audio_devices(cx);
+        self.refresh_entrance_sounds(cx);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Search settings...")));
         let passkey_name = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Passkey or security key name")));
         let passkey_password = cx.new(|cx| {

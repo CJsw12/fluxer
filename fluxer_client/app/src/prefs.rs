@@ -211,6 +211,7 @@ pub fn mask_streamer_name(name: &str) -> String {
 pub struct Prefs {
     pub theme: ThemeKind,
     pub notifications: bool,
+    pub dismiss_desktop_notification_notice: bool,
     pub sounds: bool,
     /// Master volume of notification and voice sounds in percent (0..=200).
     pub notification_volume: u16,
@@ -312,6 +313,7 @@ impl Default for Prefs {
         Self {
             theme: ThemeKind::from_env(),
             notifications: true,
+            dismiss_desktop_notification_notice: false,
             sounds: true,
             notification_volume: DEFAULT_VOICE_VOLUME,
             tts_notification_mode: Default::default(),
@@ -433,6 +435,10 @@ impl Prefs {
                 .get("notifications")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.notifications),
+            dismiss_desktop_notification_notice: value
+                .get("dismiss_desktop_notification_notice")
+                .and_then(Value::as_bool)
+                .unwrap_or_default(),
             sounds: value
                 .get("sounds")
                 .and_then(Value::as_bool)
@@ -823,6 +829,7 @@ impl Prefs {
         let mut map = serde_json::Map::with_capacity(50);
         map.insert("theme".into(), json!(self.theme.as_str()));
         map.insert("notifications".into(), json!(self.notifications));
+        map.insert("dismiss_desktop_notification_notice".into(), json!(self.dismiss_desktop_notification_notice));
         map.insert("sounds".into(), json!(self.sounds));
         map.insert("notification_volume".into(), json!(self.notification_volume.clamp(MIN_VOICE_VOLUME, MAX_VOICE_VOLUME)));
         map.insert("tts_notification_mode".into(), json!(self.tts_notification_mode as u8));
@@ -968,6 +975,11 @@ impl PrefsStore {
 
     pub fn set_notifications(&mut self, enabled: bool) {
         self.data.notifications = enabled;
+        self.persist();
+    }
+
+    pub fn dismiss_desktop_notification_notice(&mut self) {
+        self.data.dismiss_desktop_notification_notice = true;
         self.persist();
     }
 
@@ -1586,6 +1598,7 @@ mod tests {
                 category_collapse: BTreeMap::new(),
                 theme,
                 notifications: theme != ThemeKind::Light,
+                dismiss_desktop_notification_notice: theme == ThemeKind::Light,
                 sounds: theme == ThemeKind::Black,
                 notification_volume: if theme == ThemeKind::Dark { 35 } else { 150 },
                 tts_notification_mode: crate::notify::TtsNotificationMode::All,
@@ -1797,6 +1810,7 @@ mod tests {
         let store = PrefsStore::open(path);
         assert_eq!(store.data.theme, ThemeKind::Dark);
         assert!(!store.data.notifications);
+        assert!(!store.data.dismiss_desktop_notification_notice);
         assert!(!store.data.sounds);
         assert_eq!(store.data.locale, "ko");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1925,6 +1939,7 @@ mod tests {
         let expected_keys = [
             "theme",
             "notifications",
+            "dismiss_desktop_notification_notice",
             "sounds",
             "notification_volume",
             "tts_notification_mode",

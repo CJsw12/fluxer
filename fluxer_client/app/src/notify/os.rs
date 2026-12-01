@@ -88,6 +88,21 @@ pub fn toast_result(title: &str, body: &str) -> Option<ToastResult> {
     log.iter().rev().find(|r| r.title == title && r.body == body).cloned()
 }
 
+#[cfg(target_os = "windows")]
+pub(super) fn desktop_notification_status() -> super::DesktopNotificationStatus {
+    use super::DesktopNotificationStatus as Status;
+    use windows::UI::Notifications::{NotificationSetting, ToastNotificationManager};
+    use windows::core::HSTRING;
+
+    let app_id = HSTRING::from(crate::platform::APP_USER_MODEL_ID);
+    match ToastNotificationManager::CreateToastNotifierWithId(&app_id).and_then(|notifier| notifier.Setting()) {
+        Ok(NotificationSetting::Enabled) => Status::Enabled,
+        Ok(NotificationSetting::DisabledForApplication | NotificationSetting::DisabledForUser) => Status::Disabled,
+        Ok(NotificationSetting::DisabledByGroupPolicy) => Status::DisabledByPolicy,
+        _ => Status::Unknown,
+    }
+}
+
 /// Frees a toast slot when its thread ends.
 struct Slot(Arc<AtomicUsize>);
 
@@ -190,17 +205,24 @@ pub fn sound_stats() -> SoundStats {
 /// sound and closed when it ends, so no audio stream stays open while idle.
 #[derive(Default)]
 pub struct RodioPlayer {
-    queue: Mutex<Option<std_mpsc::Sender<Sound>>>,
+    queue: Mutex<Option<std_mpsc::Sender<(Sound, u16)>>>,
     ring_active: Arc<AtomicBool>,
     ring_generation: Arc<AtomicU32>,
 }
 
 impl SoundPlayer for RodioPlayer {
     fn play(&self, sound: Sound) {
+        self.play_scaled(sound, 100);
+    }
+
+    fn play_scaled(&self, sound: Sound, volume_percent: u16) {
+        if volume_percent == 0 {
+            return;
+        }
         SOUND_REQUESTS.fetch_add(1, Ordering::Relaxed);
         let mut queue = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(sender) = queue.as_ref()
-            && sender.send(sound).is_ok()
+            && sender.send((sound, volume_percent)).is_ok()
         {
             return;
         }
@@ -208,7 +230,7 @@ impl SoundPlayer for RodioPlayer {
         let spawned = std::thread::Builder::new().name("fluxer-sound".to_owned()).spawn(move || sound_loop(receiver));
         match spawned {
             Ok(_) => {
-                let _ = sender.send(sound);
+                let _ = sender.send((sound, volume_percent));
                 *queue = Some(sender);
             }
             Err(err) => tracing::warn!(%err, "could not start the sound thread"),
@@ -254,12 +276,13 @@ impl Drop for RodioPlayer {
 
 /// Plays sounds until the player is dropped. Sounds queued while one is
 /// playing collapse into the newest one.
-fn sound_loop(receiver: std_mpsc::Receiver<Sound>) {
-    while let Ok(mut sound) = receiver.recv() {
+fn sound_loop(receiver: std_mpsc::Receiver<(Sound, u16)>) {
+    while let Ok(mut item) = receiver.recv() {
         while let Ok(newer) = receiver.try_recv() {
-            sound = newer;
+            item = newer;
         }
-        match play_once(sound) {
+        let (sound, volume_percent) = item;
+        match play_once(sound, volume_percent) {
             Ok(()) => {
                 SOUND_PLAYED.fetch_add(1, Ordering::Relaxed);
             }
@@ -336,7 +359,7 @@ fn decode_sound(sound: Sound) -> anyhow::Result<(DecodedSound, bool)> {
     Ok((decoded, false))
 }
 
-fn play_once(sound: Sound) -> anyhow::Result<()> {
+fn play_once(sound: Sound, volume_percent: u16) -> anyhow::Result<()> {
     let (source, is_custom) = decode_sound(sound)?;
     if is_custom {
         SOUND_CUSTOM_PLAYED.fetch_add(1, Ordering::Relaxed);
@@ -344,7 +367,7 @@ fn play_once(sound: Sound) -> anyhow::Result<()> {
     let length = source.duration().unwrap_or(MAX_SOUND).min(MAX_SOUND);
     let mut sink = DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
-    let gain = MASTER_VOLUME_PERCENT.load(Ordering::Relaxed) as f32 / 100.0;
+    let gain = (MASTER_VOLUME_PERCENT.load(Ordering::Relaxed) as f32 / 100.0) * (volume_percent as f32 / 100.0);
     match source {
         DecodedSound::Pcm(buf) => sink.mixer().add(buf.amplify(gain)),
         DecodedSound::Rodio(dec) => sink.mixer().add(dec.amplify(gain)),

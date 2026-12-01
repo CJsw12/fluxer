@@ -65,16 +65,50 @@ impl ClientView {
         let settled = self
             .voice_joined_at
             .is_none_or(|at| now.saturating_duration_since(at) >= crate::notify::voice_sounds::ROSTER_SETTLE);
+        let joined_remotes = crate::notify::voice_sounds::joined_remote_users(&self.voice, &next, me, settled);
         let sounds = crate::notify::voice_sounds::voice_sounds(&self.voice, &next, me, settled);
-        if sounds.contains(&crate::notify::Sound::UserJoin) && next.channel_id != self.voice.channel_id {
+        let local_join = sounds.contains(&crate::notify::Sound::UserJoin) && next.channel_id != self.voice.channel_id;
+        if local_join {
             self.voice_joined_at = Some(now);
         }
         self.voice = next;
         self.start_pending_dm_video();
         self.start_pending_watch_stream();
         self.auto_watch_remote_cameras();
+        if local_join {
+            self.maybe_play_local_entrance_sound();
+        }
         for sound in sounds {
-            self.notifier.play_voice(sound, now);
+            if sound == crate::notify::Sound::UserJoin && !local_join && !joined_remotes.is_empty() {
+                let max_vol = joined_remotes
+                    .iter()
+                    .filter(|&&uid| !self.prefs.is_entrance_sound_muted(uid))
+                    .map(|&uid| self.prefs.entrance_sound_volume(uid))
+                    .max()
+                    .unwrap_or(0);
+                if max_vol > 0 {
+                    self.notifier.play_voice_scaled(sound, max_vol, now);
+                }
+            } else {
+                self.notifier.play_voice(sound, now);
+            }
+        }
+    }
+
+    fn maybe_play_local_entrance_sound(&self) {
+        if self.prefs.data.entrance_sound_scope == "off" {
+            return;
+        }
+        let Some(channel_id) = self.voice.channel_id else { return };
+        let scope = {
+            let state = self.backend.state();
+            match state.channels.get(&channel_id).and_then(|c| c.guild_id) {
+                Some(guild_id) => fluxer_client_core::rest::EntranceSoundScope::Community(guild_id),
+                None => fluxer_client_core::rest::EntranceSoundScope::DirectMessages,
+            }
+        };
+        if let Some(sound) = self.entrance_sound_library.resolve(scope) {
+            self.backend.play_entrance_sound(channel_id, sound.id.clone());
         }
     }
 

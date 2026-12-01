@@ -7,6 +7,7 @@ mod access;
 mod applications;
 mod channels;
 mod connections;
+pub(super) mod entrance_sounds;
 mod guild_discovery;
 mod guild_membership;
 mod guilds;

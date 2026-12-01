@@ -98,6 +98,21 @@ fn viewer_identities(v: &VoiceSnapshot) -> BTreeSet<&str> {
         .collect()
 }
 
+/// Remote users who newly joined the current voice channel after settle.
+pub fn joined_remote_users(
+    prev: &VoiceSnapshot,
+    next: &VoiceSnapshot,
+    me: Option<Snowflake>,
+    settled: bool,
+) -> Vec<Snowflake> {
+    if !settled || !is_connected(prev) || !is_connected(next) || prev.channel_id != next.channel_id {
+        return Vec::new();
+    }
+    let before = others_in_channel(prev, me);
+    let after = others_in_channel(next, me);
+    after.difference(&before).copied().collect()
+}
+
 /// The sounds for the change from `prev` to `next`. `settled` is false right
 /// after the local user joined (roster changes are then silent).
 pub fn voice_sounds(prev: &VoiceSnapshot, next: &VoiceSnapshot, me: Option<Snowflake>, settled: bool) -> Vec<Sound> {

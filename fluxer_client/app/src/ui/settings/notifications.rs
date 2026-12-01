@@ -1,6 +1,57 @@
 use super::*;
 
 use crate::css_generated::{form_switch as form_switch_css, radio_group as radio_group_css};
+use crate::notify::DesktopNotificationStatus;
+
+const WINDOWS_NOTIFICATION_SETTINGS: &str = "ms-settings:notifications";
+
+impl ClientView {
+    pub(crate) fn render_desktop_notification_notice(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.notifier.enabled
+            || self.prefs.data.dismiss_desktop_notification_notice
+            || self.notifier.desktop_status != DesktopNotificationStatus::Disabled
+        {
+            return None;
+        }
+        Some(
+            div()
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .right(px(0.))
+                .min_h(px(36.))
+                .px(px(8.))
+                .py(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .bg(theme.nagbar_neutral)
+                .text_color(theme.on_fill)
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .debug_selector(|| "desktop-notification-nagbar".to_owned())
+                .child(l10n::tr("Windows notifications are turned off."))
+                .child(
+                    Button::new("desktop-notification-nagbar-settings")
+                        .small()
+                        .label(l10n::tr("Open Windows notification settings"))
+                        .on_click(|_, _, cx| cx.open_url(WINDOWS_NOTIFICATION_SETTINGS)),
+                )
+                .child(
+                    Button::new("desktop-notification-nagbar-dismiss")
+                        .small()
+                        .ghost()
+                        .label(l10n::tr("Dismiss"))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.prefs.dismiss_desktop_notification_notice();
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+}
 
 struct SoundEntry {
     id: &'static str,
@@ -608,6 +659,30 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                     cx,
                 )),
         )
+        .when(cfg!(target_os = "windows"), |content| {
+            let status = match view.notifier.desktop_status {
+                DesktopNotificationStatus::Enabled => "Windows notifications are available.",
+                DesktopNotificationStatus::Disabled => "Windows notifications are turned off.",
+                DesktopNotificationStatus::DisabledByPolicy => "Windows notifications are blocked by an administrator.",
+                DesktopNotificationStatus::Unknown => "Windows notification availability could not be checked.",
+            };
+            content.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .text_color(theme.text_secondary)
+                    .child(l10n::tr(status))
+                    .child(
+                        Button::new("settings-windows-notifications")
+                            .small()
+                            .ghost()
+                            .label(l10n::tr("Open Windows notification settings"))
+                            .on_click(|_, _, cx| cx.open_url(WINDOWS_NOTIFICATION_SETTINGS)),
+                    ),
+            )
+        })
         .child(push_settings_row)
         .into_any_element();
 

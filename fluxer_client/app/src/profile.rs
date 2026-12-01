@@ -461,6 +461,7 @@ mod tests {
 
     fn make_user(id: u64, username: &str) -> User {
         User {
+            mention_flags: None,
             id: Snowflake(id),
             username: username.to_owned(),
             discriminator: None,
@@ -505,6 +506,7 @@ mod tests {
 
     fn make_member(user: User, nick: Option<&str>, roles: Vec<Snowflake>) -> Member {
         Member {
+            mention_flags: None,
             user,
             nick: nick.map(str::to_owned),
             roles,

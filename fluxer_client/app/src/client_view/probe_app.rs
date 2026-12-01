@@ -526,6 +526,11 @@ impl ClientView {
             json!({
                 "theme": state.user_settings.theme,
                 "locale": state.user_settings.locale,
+                "afk_timeout": pick("afk_timeout"),
+                "mention_flags": state.current_user.as_ref().and_then(|user| user.mention_flags),
+                "scroll_on_send": fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(raw),
+                "unread_badge_customization": state.current_user_id()
+                    .is_some_and(|id| self.prefs.data.unread_badge_customization_accounts.contains(&id)),
                 "message_display_compact": pick("message_display_compact"),
                 "default_guilds_restricted": pick("default_guilds_restricted"),
                 "bot_default_guilds_restricted": pick("bot_default_guilds_restricted"),

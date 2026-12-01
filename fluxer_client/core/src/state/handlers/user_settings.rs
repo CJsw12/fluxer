@@ -300,6 +300,13 @@ impl ClientState {
             .get(&Some(guild_id))
             .is_some_and(|s| s.hide_muted_channels)
     }
+
+    pub fn category_collapsed(&self, guild_id: Snowflake, category_id: Snowflake) -> bool {
+        self.guild_settings
+            .get(&Some(guild_id))
+            .and_then(|settings| settings.channel_overrides.get(&category_id))
+            .is_some_and(|category| category.collapsed)
+    }
 }
 
 #[cfg(test)]

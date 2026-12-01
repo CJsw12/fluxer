@@ -4,7 +4,7 @@
 
 use gpui_kit::component::Icon;
 use gpui_kit::{
-    AnyElement, App, Context, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, Context, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
 };
 use fluxer_client_core::state::{ChannelKind, Snowflake};
 
@@ -28,8 +28,9 @@ pub(crate) enum SidebarMenuKind {
     Composer,
     /// Right-click menu of the channel list background (`ChannelListContextMenu`).
     ChannelList(Snowflake),
-    /// Right-click menu of a category row the user can manage (`CategoryContextMenu`).
+    /// Right-click menu of a category row (`CategoryContextMenu`).
     Category(Snowflake),
+    CategoryMute(Snowflake),
     /// Right-click menus of the user-area microphone and speaker buttons.
     VoiceInput,
     VoiceOutput,
@@ -325,23 +326,92 @@ pub(crate) fn render_context_menu(
             content
         }
         SidebarMenuKind::Category(category_id) => {
-            // TODO(backlog): collapse/expand, mark as read, mute and delete category rows.
+            let state = view.backend.state();
+            let guild_id = state.channels.get(&category_id)?.guild_id?;
+            let collapsed = view.category_collapsed(&state, guild_id, category_id);
+            let muted = state.is_channel_muted(Some(guild_id), category_id, chrono::Utc::now().timestamp_millis());
+            let can_manage = state.can_manage_channel(category_id);
+            let categories: Vec<_> = state.channels.values()
+                .filter(|channel| channel.guild_id == Some(guild_id) && channel.kind.is_category() && state.can_view_channel(channel.id))
+                .map(|category| category.id).collect();
+            let all_collapsed = categories.iter().all(|&id| view.category_collapsed(&state, guild_id, id));
+            drop(state);
+            let has_unread = view.category_has_unread(category_id);
             content
                 .flx("ui.action-menu.category-context-menu.menu-group")
                 .child(
-                    row("category-menu-create-channel", "ui.action-menu.category-context-menu.create-channel", l10n::tr("Create channel"))
-                        .on_click(cx.listener(move |view, _, window, cx| {
+                    row("category-menu-mark-read", "ui.action-menu.category-context-menu.menu-item.mark-as-read", l10n::tr("Mark as read"))
+                        .when(!has_unread, |row| row.opacity(0.5))
+                        .when(has_unread, |row| row.on_click(cx.listener(move |view, _, _, cx| {
                             close_context_menu(view, cx);
-                            view.open_create_channel(Some(category_id), window, cx);
+                            view.mark_category_read(category_id, cx);
+                        }))),
+                )
+                .child(
+                    row("category-menu-collapse", "ui.action-menu.category-context-menu.menu-item.collapse-category",
+                        if collapsed { l10n::tr("Expand category") } else { l10n::tr("Collapse category") })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.set_category_collapsed(&[category_id], !collapsed, cx);
                         })),
                 )
                 .child(
-                    row("category-menu-edit", "ui.action-menu.category-context-menu.edit-category", l10n::tr("Edit category"))
-                        .on_click(cx.listener(move |view, _, window, cx| {
+                    row("category-menu-collapse-all", "ui.action-menu.category-context-menu.menu-item.collapse-all-categories",
+                        if all_collapsed { l10n::tr("Expand all categories") } else { l10n::tr("Collapse all categories") })
+                        .on_click(cx.listener(move |view, _, _, cx| {
                             close_context_menu(view, cx);
-                            view.open_edit_channel(category_id, window, cx);
+                            view.set_category_collapsed(&categories, !all_collapsed, cx);
                         })),
                 )
+                .child(
+                    row("category-menu-mute", "ui.action-menu.category-context-menu.mute-category-menu-item",
+                        if muted { l10n::tr("Unmute category") } else { l10n::tr("Mute category") })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if muted {
+                                close_context_menu(view, cx);
+                                view.backend.set_channel_muted(Some(guild_id), category_id, false);
+                                view.refresh(cx);
+                            } else {
+                                view.sidebar_context_menu = Some(SidebarContextMenu {
+                                    kind: SidebarMenuKind::CategoryMute(category_id), anchor,
+                                });
+                                cx.notify();
+                            }
+                        })),
+                )
+                .when(can_manage, |content| content
+                    .child(
+                        row("category-menu-edit", "ui.action-menu.category-context-menu.edit-category", l10n::tr("Edit category"))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_edit_channel(category_id, window, cx);
+                            })),
+                    )
+                    .child(
+                        row("category-menu-delete", "ui.action-menu.category-context-menu.menu-item.delete-category", l10n::tr("Delete category"))
+                            .text_color(theme.danger)
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_category_delete(category_id, window, cx);
+                            })),
+                    ))
+                .child(
+                    row("category-menu-copy-id", "ui.action-menu.category-context-menu.menu-item.copy-category-id", l10n::tr("Copy category ID"))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(category_id.to_string()));
+                            close_context_menu(view, cx);
+                        })),
+                )
+        }
+        SidebarMenuKind::CategoryMute(category_id) => {
+            let guild_id = view.backend.state().channels.get(&category_id)?.guild_id?;
+            content.children(super::channel_popouts::MUTE_DURATIONS.into_iter().map(|(_, label, duration, tag)| {
+                row(tag, tag, l10n::tr(label)).on_click(cx.listener(move |view, _, _, cx| {
+                    close_context_menu(view, cx);
+                    view.backend.mute_category(guild_id, category_id, duration);
+                    view.set_category_collapsed(&[category_id], true, cx);
+                }))
+            }))
         }
         SidebarMenuKind::VoiceInput | SidebarMenuKind::VoiceOutput => {
             let input = menu.kind == SidebarMenuKind::VoiceInput;

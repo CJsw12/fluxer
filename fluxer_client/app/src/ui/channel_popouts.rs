@@ -1346,18 +1346,9 @@ impl ClientView {
     }
 }
 
-/// "Mute channel" duration submenu (official `MuteDurationMenu`), shown beside the popout.
-fn render_mute_submenu(
-    channel_id: Snowflake,
-    theme: &Theme,
-    bg: gpui_kit::Hsla,
-    border: gpui_kit::Hsla,
-    hover_bg: gpui_kit::Hsla,
-    cx: &mut Context<ClientView>,
-) -> AnyElement {
-    // Official mute durations (TimeWindowPresets.ts, ms); `None` = "Until I turn it back on".
-    const MIN: i64 = 60_000;
-    let durations: [(&str, &str, Option<i64>, &'static str); 9] = [
+// Official mute durations (TimeWindowPresets.ts, ms); `None` = "Until I turn it back on".
+const MIN: i64 = 60_000;
+pub(super) const MUTE_DURATIONS: [(&str, &str, Option<i64>, &'static str); 9] = [
         ("15m", "For 15 minutes", Some(15 * MIN), "mute-duration-15m"),
         ("30m", "For 30 minutes", Some(30 * MIN), "mute-duration-30m"),
         ("1h", "For 1 hour", Some(60 * MIN), "mute-duration-1h"),
@@ -1367,7 +1358,17 @@ fn render_mute_submenu(
         ("24h", "For 24 hours", Some(24 * 60 * MIN), "mute-duration-24h"),
         ("3d", "For 3 days", Some(3 * 24 * 60 * MIN), "mute-duration-3d"),
         ("forever", "Until I turn it back on", None, "mute-duration-forever"),
-    ];
+];
+
+/// "Mute channel" duration submenu (official `MuteDurationMenu`), shown beside the popout.
+fn render_mute_submenu(
+    channel_id: Snowflake,
+    theme: &Theme,
+    bg: gpui_kit::Hsla,
+    border: gpui_kit::Hsla,
+    hover_bg: gpui_kit::Hsla,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     div()
         .id("mute-channel-submenu")
         .debug_selector(|| "mute-channel-submenu".to_owned())
@@ -1382,7 +1383,7 @@ fn render_mute_submenu(
         .flex()
         .flex_col()
         .flx("mute-channel-submenu")
-        .children(durations.into_iter().map(|(key, label, ms, flx_id)| {
+        .children(MUTE_DURATIONS.into_iter().map(|(key, label, ms, flx_id)| {
             context_menu_item(format!("mute-duration-{key}"), hover_bg)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.mute_channel_for(channel_id, ms, cx);

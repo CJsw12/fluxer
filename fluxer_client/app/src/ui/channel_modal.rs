@@ -126,6 +126,8 @@ pub struct EditChannelModal {
     pub nsfw: bool,
     pub slowmode: u32,
     pub confirming_delete: bool,
+    delete_from_menu: bool,
+    category_child_count: usize,
     pub submitting: bool,
     pub error: Option<String>,
     pub focus: FocusHandle,
@@ -684,6 +686,8 @@ impl ClientView {
             nsfw,
             slowmode,
             confirming_delete: false,
+            delete_from_menu: false,
+            category_child_count: 0,
             submitting: false,
             error: None,
             focus: cx.focus_handle(),
@@ -868,15 +872,34 @@ impl ClientView {
             return;
         }
         modal.confirming_delete = true;
+        if modal.original_kind.is_category() {
+            modal.category_child_count = self.backend.state().channels.values()
+                .filter(|channel| channel.parent_id == Some(modal.channel_id) && !channel.kind.is_category())
+                .count();
+        }
         modal.error = None;
         let focus = modal.focus.clone();
         window.focus(&focus, cx);
         cx.notify();
     }
 
+    pub(crate) fn open_category_delete(&mut self, category_id: Snowflake, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_edit_channel(category_id, window, cx);
+        if let Overlay::EditChannel(modal) = &mut self.overlay
+            && modal.channel_id == category_id
+        {
+            modal.delete_from_menu = true;
+            self.request_edit_channel_delete(window, cx);
+        }
+    }
+
     pub(crate) fn cancel_edit_channel_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Overlay::EditChannel(modal) = &mut self.overlay else { return };
         if modal.submitting {
+            return;
+        }
+        if modal.delete_from_menu {
+            self.close_overlay(window, cx);
             return;
         }
         modal.confirming_delete = false;
@@ -897,11 +920,11 @@ impl ClientView {
     pub(crate) fn confirm_delete_channel(&mut self, cx: &mut Context<Self>) {
         let channel_id = {
             let Overlay::EditChannel(modal) = &mut self.overlay else { return };
-            if modal.submitting || !modal.confirming_delete {
+            if modal.submitting || (!modal.confirming_delete && !modal.delete_from_menu) {
                 return;
             }
             if !self.backend.state().can_manage_channel(modal.channel_id) {
-                modal.confirming_delete = false;
+                modal.confirming_delete = modal.delete_from_menu;
                 modal.error = Some("Missing permission to delete this channel.".to_owned());
                 cx.notify();
                 return;
@@ -1456,21 +1479,35 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
         format!("# {}", modal.original_name)
     };
 
-    let delete_dialog = modal.confirming_delete.then(|| {
+    let delete_dialog = (modal.confirming_delete || modal.delete_from_menu).then(|| {
         let view = cx.weak_entity();
-        let prompt = l10n::tr_args(
-            "Are you sure you want to delete {channelName}? This cannot be undone.",
-            &[("channelName", modal.original_name.as_str())],
-        );
+        let prompt = if is_cat {
+            let count = modal.category_child_count.to_string();
+            let text = match modal.category_child_count {
+                0 => "Delete the category \"{categoryName}\"? Can't be undone.",
+                1 => "Are you sure you want to delete the category \"{categoryName}\"? The channel inside will be moved to the top of the channel list.",
+                _ => "Are you sure you want to delete the category \"{categoryName}\"? All {channelCount} channels inside will be moved to the top of the channel list.",
+            };
+            l10n::tr_args(text, &[("categoryName", modal.original_name.as_str()), ("channelCount", &count)])
+        } else {
+            l10n::tr_args(
+                "Are you sure you want to delete {channelName}? This cannot be undone.",
+                &[("channelName", modal.original_name.as_str())],
+            )
+        };
         let content = div()
             .debug_selector(|| "edit-channel-delete-dialog".to_owned())
             .flx("channel.channel-delete-modal.modal-root")
+            .when(modal.delete_from_menu, |d| {
+                d.flx("ui.action-menu.items.category-menu-data.handle-delete-category.confirm-modal")
+            })
             .p(px(modal_css::LAYOUT_PADDING))
             .flex()
             .flex_col()
             .gap_3()
             .child(div().text_lg().font_weight(FontWeight::BOLD).child(delete_label.clone()))
             .child(div().text_sm().text_color(theme.muted_foreground).child(prompt))
+            .when_some(modal.error.clone(), |d, error| d.child(div().text_sm().text_color(theme.danger).child(error)))
             .child(
                 div()
                     .flex()
@@ -1740,7 +1777,7 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
             cx.stop_propagation();
             this.handle_edit_channel_escape(window, cx);
         }))
-        .child(overlay::settings_modal(
+        .children((!modal.delete_from_menu).then(|| overlay::settings_modal(
             sidebar,
             SharedString::from(l10n::tr("Overview")),
             body,
@@ -1748,7 +1785,7 @@ pub fn render_edit(modal: &EditChannelModal, theme: &Theme, cx: &mut Context<Cli
             move |window, cx| {
                 let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
             },
-        ))
+        )))
         .children(delete_dialog)
         .into_any_element()
 }

@@ -48,6 +48,8 @@ pub(crate) fn overlay<T: Serialize + DeserializeOwned>(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct User {
     pub id: Snowflake,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mention_flags: Option<u8>,
     #[serde(default, deserialize_with = "null_default")]
     pub username: String,
     #[serde(default)]
@@ -341,6 +343,8 @@ pub struct Channel {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Member {
     pub user: User,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mention_flags: Option<u8>,
     #[serde(default)]
     pub nick: Option<String>,
     #[serde(default, deserialize_with = "null_default")]

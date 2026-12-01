@@ -307,6 +307,33 @@ impl Backend {
     pub fn update_user_settings(&self, patch: UserSettingsPatch) {
         #[cfg(test)]
         super::lock_sent(&self.sent_settings).push(patch.clone());
+        if patch.synced_preferences.is_some() {
+            // The next snapshot must be based on server-confirmed bytes for its CAS hash.
+            let previous = self.state().user_settings.raw.get("synced_preferences").cloned();
+            let rest = self.rest.clone();
+            let state = self.state.clone();
+            let events = self.events.clone();
+            self.runtime.spawn(async move {
+                match rest.update_user_settings(&patch).await {
+                    Ok(response) => {
+                        let mut state = lock(&state);
+                        if state.user_settings.raw.get("synced_preferences") == previous.as_ref()
+                            && let Some(snapshot) = response.get("synced_preferences")
+                        {
+                            state.apply(&Dispatch {
+                                t: "USER_SETTINGS_UPDATE".to_owned(), s: 0,
+                                d: json!({ "synced_preferences": snapshot }),
+                            });
+                            let _ = events.send(UiEvent::StateChanged);
+                        }
+                    }
+                    Err(err) => {
+                        let _ = events.send(UiEvent::ActionFailed { error: format!("Could not save settings: {err}") });
+                    }
+                }
+            });
+            return;
+        }
         let seq = self.settings_seq.fetch_add(1, Ordering::Relaxed) + 1;
         let patch_value = serde_json::to_value(&patch).unwrap_or(Value::Null);
         let patch_obj = patch_value.as_object().cloned().unwrap_or_default();
@@ -338,7 +365,7 @@ impl Backend {
     /// Optimistically mutes or unmutes `channel_id` (inside `guild_id` or `@me`
     /// for DMs), then calls `PATCH /users/@me/guilds/{g|@me}/settings`.
     pub fn set_channel_muted(&self, guild_id: Option<Snowflake>, channel_id: Snowflake, muted: bool) {
-        self.update_channel_override(guild_id, channel_id, Some(muted), None, None, "Could not update channel mute");
+        self.update_channel_override(guild_id, channel_id, Some(muted), None, None, None, "Could not update channel mute");
     }
 
     /// Mutes `channel_id` for `duration_ms` milliseconds (`None` = until unmuted) using the
@@ -351,7 +378,12 @@ impl Backend {
         duration_ms: Option<i64>,
     ) {
         let config = mute_config_for(chrono::Utc::now(), duration_ms);
-        self.update_channel_override(guild_id, channel_id, Some(true), None, config, "Could not update channel mute");
+        self.update_channel_override(guild_id, channel_id, Some(true), None, config, None, "Could not update channel mute");
+    }
+
+    pub fn mute_category(&self, guild_id: Snowflake, category_id: Snowflake, duration_ms: Option<i64>) {
+        let config = mute_config_for(chrono::Utc::now(), duration_ms);
+        self.update_channel_override(Some(guild_id), category_id, Some(true), None, config, Some(true), "Could not mute category");
     }
 
     /// Optimistically updates `message_notifications` (`0`=all, `1`=mentions,
@@ -364,6 +396,7 @@ impl Backend {
             None,
             Some(level),
             None,
+            None,
             "Could not update notification settings",
         );
     }
@@ -375,6 +408,7 @@ impl Backend {
         muted: Option<bool>,
         message_notifications: Option<u8>,
         mute_config: Option<MuteConfig>,
+        collapsed: Option<bool>,
         err_prefix: &'static str,
     ) {
         let message_notifications = message_notifications.filter(|&level| level <= INHERIT as u8);
@@ -397,7 +431,8 @@ impl Backend {
             let mute_changed = muted.is_some()
                 && (muted != current.muted || mute_config.as_ref() != current.mute_config.as_ref().and_then(Option::as_ref));
             let level_changed = message_notifications.is_some() && message_notifications != current.message_notifications;
-            if !mute_changed && !level_changed {
+            let collapse_changed = collapsed.is_some() && collapsed != current.collapsed;
+            if !mute_changed && !level_changed && !collapse_changed {
                 return;
             }
             let local_mute_config = match (&mute_config, muted) {
@@ -407,13 +442,19 @@ impl Backend {
                 })),
                 _ => None,
             };
-            let patch = build_channel_override_patch_with(
+            let mut patch = build_channel_override_patch_with(
                 existing,
                 channel_id,
                 muted,
                 message_notifications,
                 mute_config,
             );
+            if let Some(collapsed) = collapsed
+                && let Some(Some(overrides)) = &mut patch.channel_overrides
+                && let Some(target) = overrides.get_mut(&channel_id.to_string())
+            {
+                target.collapsed = Some(collapsed);
+            }
             let mut merged = existing_channel_overrides(existing.map(|s| &s.raw));
             drop(writes);
             let key = channel_id.to_string();
@@ -434,7 +475,11 @@ impl Backend {
                 entry.insert("message_notifications".to_owned(), Value::from(level));
             }
             entry.entry("message_notifications".to_owned()).or_insert(Value::from(INHERIT));
-            entry.entry("collapsed".to_owned()).or_insert(Value::Bool(false));
+            if let Some(collapsed) = collapsed {
+                entry.insert("collapsed".to_owned(), Value::Bool(collapsed));
+            } else {
+                entry.entry("collapsed".to_owned()).or_insert(Value::Bool(false));
+            }
             merged.insert(key, Value::Object(entry));
 
             let payload = json!({

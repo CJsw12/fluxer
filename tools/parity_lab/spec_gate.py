@@ -109,12 +109,23 @@ def write_baseline(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def load_rust(rust_path: str | None, live: bool) -> list[dict]:
+def load_rust(rust_path: str | None, live: bool, screen_specs: tuple[str, ...] = ()) -> list[dict]:
     """Loads the probe inspect dump, or asks the running app in --live mode only."""
+    viewports = {
+        path: size for path in screen_specs if (size := load_spec(path).get("viewport"))
+    }
     if live:
         import rust_probe  # noqa: PLC0415  (live mode only: never import it for file mode)
 
         data = rust_probe.send("probe_inspect")
+        sizes = {tuple(size) for size in viewports.values()}
+        if data.get("ok") and len(sizes) == 1:
+            width, height = next(iter(sizes))
+            if data.get("viewport") != [width, height]:
+                resized = rust_probe.send("probe_resize", w=width, h=height)
+                if not resized.get("ok"):
+                    die(f"could not match the official viewport: {resized.get('error', 'resize failed')}")
+                data = rust_probe.send("probe_inspect")
     else:
         data = load_json(resolve_path(rust_path or ""), "Rust inspect dump")
     if isinstance(data, list):
@@ -122,6 +133,11 @@ def load_rust(rust_path: str | None, live: bool) -> list[dict]:
     elif isinstance(data, dict):
         if data.get("ok") is False:
             die(f"probe_inspect failed: {data.get('error', 'unknown error')}")
+        viewport = data.get("viewport")
+        if viewport:
+            for path, official in viewports.items():
+                if official != viewport:
+                    die(f"viewport mismatch for {path}: official {official}, Rust {viewport}; recapture at the Rust viewport")
         elements = data.get("elements")
     else:
         elements = None
@@ -948,7 +964,10 @@ def main(argv: list[str] | None = None) -> int:
             validate_scene_set(name, cfg)
 
     status = 0
-    rust_elements = load_rust(args.rust, args.live) if wants_screen else None
+    screen_specs = (args.spec,) if args.init else tuple(
+        scene["spec"] for scene in (baseline.get("scenes") or {}).values()
+    )
+    rust_elements = load_rust(args.rust, args.live, screen_specs) if wants_screen else None
     if wants_screen and args.init:
         return run_init(baseline, baseline_path, args.init, args.spec, args.ignore, rust_elements)
 

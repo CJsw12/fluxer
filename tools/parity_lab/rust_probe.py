@@ -34,6 +34,23 @@ def _ipc(path: Path = DEFAULT_IPC) -> dict:
 
 
 def send(action: str, ipc_path: Path = DEFAULT_IPC, timeout: float = 8.0, **fields) -> dict:
+    result = _send(action, ipc_path, timeout, **fields)
+    if action != "probe_resize" or not result.get("ok") or not result.get("viewport"):
+        return result
+    width, height = fields["w"], fields["h"]
+    actual_width, actual_height = result["viewport"]
+    if (actual_width, actual_height) == (width, height):
+        return result
+    # GPUI can resize the outer bounds while the probe reports the client area.
+    corrected = (2 * width - actual_width, 2 * height - actual_height)
+    if all(200 <= axis <= 8192 for axis in corrected):
+        result = _send(action, ipc_path, timeout, w=corrected[0], h=corrected[1])
+        if result.get("ok") and result.get("viewport") == [width, height]:
+            return result
+    return {**result, "ok": False, "error": f"could not resize client area to {width:g}x{height:g}"}
+
+
+def _send(action: str, ipc_path: Path, timeout: float, **fields) -> dict:
     info = _ipc(ipc_path)
     payload = {"token": info["token"], "action": action, **fields}
     with socket.create_connection(("127.0.0.1", int(info["port"])), timeout=timeout) as s:

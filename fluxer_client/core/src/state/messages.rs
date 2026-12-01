@@ -925,6 +925,7 @@ mod around_tests {
             channel_id: Snowflake(channel_id),
             guild_id: None,
             author: User {
+                mention_flags: None,
                 id: Snowflake(1),
                 username: "alice".to_owned(),
                 discriminator: None,

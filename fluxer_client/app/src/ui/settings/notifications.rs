@@ -353,10 +353,13 @@ fn render_sound_row(
 }
 
 pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let state = view.backend.state();
+    let push_timeout_mins = state.user_settings.raw.get("afk_timeout")
+        .and_then(serde_json::Value::as_u64).unwrap_or(600) / 60;
+    let mention_pref = state.current_user.as_ref().and_then(|user| user.mention_flags).unwrap_or_default();
+    drop(state);
     let (
-        push_timeout_mins,
         push_menu_open,
-        mention_pref,
         master_volume,
         all_sounds_expanded,
         per_sound_expanded,
@@ -364,9 +367,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
         tts_mode,
     ) = match &view.overlay {
         Overlay::Settings(modal) => (
-            modal.notif_push_timeout_mins,
             modal.notif_push_menu_open,
-            modal.notif_mention_preference,
             view.prefs.data.notification_volume,
             modal.notif_all_sounds_expanded,
             modal.notif_per_sound_expanded,
@@ -493,7 +494,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                                 } else {
                                     format!("{mins} {}", l10n::tr("minutes"))
                                 };
-                                let selected = mins == push_timeout_mins;
+                                let selected = u64::from(mins) == push_timeout_mins;
                                 let opt_id: SharedString = format!("settings-push-timeout-{mins}").into();
                                 div()
                                     .id(opt_id)
@@ -506,9 +507,10 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                                     .hover(move |s| s.bg(hover_bg))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let Overlay::Settings(modal) = &mut this.overlay {
-                                            modal.notif_push_timeout_mins = mins;
                                             modal.notif_push_menu_open = false;
-                                            // TODO(backlog): sync afkTimeout via UserSettingsCommands.update
+                                            this.backend.update_user_settings(fluxer_client_core::rest::UserSettingsPatch {
+                                                afk_timeout: Some(u32::from(mins) * 60), ..Default::default()
+                                            });
                                             cx.notify();
                                         }
                                     }))
@@ -577,13 +579,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             "Respect the sender's intent, with no warning when they toggle the @mention",
             mention_pref == 0,
             theme,
-            |this, _, _, cx| {
-                if let Overlay::Settings(modal) = &mut this.overlay {
-                    modal.notif_mention_preference = 0;
-                    // TODO(backlog): sync mention_flags via UserCommands.update
-                    cx.notify();
-                }
-            },
+            |this, _, _, _| this.backend.set_mention_flags(0),
             cx,
         ))
         .child(notif_radio_option(
@@ -592,13 +588,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             "Default replies to @mention you, and warn the sender if they disable it",
             mention_pref == 1,
             theme,
-            |this, _, _, cx| {
-                if let Overlay::Settings(modal) = &mut this.overlay {
-                    modal.notif_mention_preference = 1;
-                    // TODO(backlog): sync mention_flags via UserCommands.update
-                    cx.notify();
-                }
-            },
+            |this, _, _, _| this.backend.set_mention_flags(1),
             cx,
         ))
         .child(notif_radio_option(
@@ -607,13 +597,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             "Default replies to omit the @mention, and warn the sender if they enable it",
             mention_pref == 2,
             theme,
-            |this, _, _, cx| {
-                if let Overlay::Settings(modal) = &mut this.overlay {
-                    modal.notif_mention_preference = 2;
-                    // TODO(backlog): sync mention_flags via UserCommands.update
-                    cx.notify();
-                }
-            },
+            |this, _, _, _| this.backend.set_mention_flags(2),
             cx,
         ))
         .into_any_element();

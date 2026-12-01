@@ -34,6 +34,12 @@ pub struct CustomStatus {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct UserSettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub afk_timeout: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synced_preferences: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synced_preferences_base_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub animate_emoji: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gif_auto_play: Option<bool>,
@@ -97,6 +103,192 @@ pub struct UserSettingsPatch {
     pub sensitive_content_guild_filter: Option<u8>,
 }
 
+// The server stores a complete protobuf snapshot. Keep every untouched wire field
+// byte-for-byte, including fields this client does not understand.
+struct PreferenceField<'a> {
+    number: u64,
+    wire: u64,
+    value: &'a [u8],
+    bytes: &'a [u8],
+}
+
+fn take_varint(input: &mut &[u8]) -> Option<u64> {
+    let mut value = 0;
+    for shift in (0..64).step_by(7) {
+        let (&byte, rest) = input.split_first()?;
+        *input = rest;
+        if shift == 63 && byte > 1 {
+            return None;
+        }
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte < 0x80 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn preference_fields(mut input: &[u8]) -> Option<Vec<PreferenceField<'_>>> {
+    let mut fields = Vec::new();
+    while !input.is_empty() {
+        let start = input;
+        let tag = take_varint(&mut input)?;
+        let number = tag >> 3;
+        let wire = tag & 7;
+        if number == 0 || number > (1 << 29) - 1 {
+            return None;
+        }
+        let value = if wire == 0 {
+            let start = input;
+            take_varint(&mut input)?;
+            &start[..start.len() - input.len()]
+        } else {
+            let len = match wire {
+                1 => 8,
+                2 => usize::try_from(take_varint(&mut input)?).ok()?,
+                5 => 4,
+                _ => return None,
+            };
+            let (value, rest) = input.split_at_checked(len)?;
+            input = rest;
+            value
+        };
+        fields.push(PreferenceField { number, wire, value, bytes: &start[..start.len() - input.len()] });
+    }
+    Some(fields)
+}
+
+fn push_varint(bytes: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        bytes.push((value as u8 & 0x7f) | 0x80);
+        value >>= 7;
+    }
+    bytes.push(value as u8);
+}
+
+fn push_message(bytes: &mut Vec<u8>, field: u64, message: &[u8]) {
+    push_varint(bytes, (field << 3) | 2);
+    push_varint(bytes, message.len() as u64);
+    bytes.extend_from_slice(message);
+}
+
+fn preference_snapshot(raw: &Value) -> Option<Vec<u8>> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    match raw.get("synced_preferences") {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(value) => STANDARD.decode(value.as_str()?).ok(),
+    }
+}
+
+fn nested_preference(snapshot: &[u8], group: u64) -> Option<Vec<u8>> {
+    let mut combined = Vec::new();
+    for field in preference_fields(snapshot)? {
+        if field.number == group && field.wire == 2 {
+            combined.extend_from_slice(field.value);
+        }
+    }
+    Some(combined)
+}
+
+fn preference_patch(snapshot: &[u8], group: u64, message: &[u8]) -> Option<UserSettingsPatch> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use sha2::{Digest as _, Sha256};
+    let mut bytes = Vec::with_capacity(snapshot.len());
+    for field in preference_fields(snapshot)? {
+        if field.number != group || field.wire != 2 {
+            bytes.extend_from_slice(field.bytes);
+        }
+    }
+    push_message(&mut bytes, group, message);
+    Some(UserSettingsPatch {
+        synced_preferences: Some(STANDARD.encode(bytes)),
+        synced_preferences_base_hash: Some(format!("{:x}", Sha256::digest(snapshot))),
+        ..Default::default()
+    })
+}
+
+const ACCESSIBILITY: u64 = 1;
+const SCROLL_ON_SEND: u64 = 61;
+const FAVORITES: u64 = 40;
+const FAVORITE_CHANNEL: u64 = 1;
+
+impl UserSettingsPatch {
+    pub fn scroll_on_send(raw: &Value) -> bool {
+        let read = || {
+            let snapshot = preference_snapshot(raw)?;
+            let group = nested_preference(&snapshot, ACCESSIBILITY)?;
+            let mut value = true;
+            for field in preference_fields(&group)? {
+                if field.number == SCROLL_ON_SEND && field.wire == 0 {
+                    value = take_varint(&mut &*field.value)? != 0;
+                }
+            }
+            Some(value)
+        };
+        read().unwrap_or(true)
+    }
+
+    pub fn with_scroll_on_send(raw: &Value, enabled: bool) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, ACCESSIBILITY)?;
+        let mut bytes = Vec::new();
+        for field in preference_fields(&group)? {
+            if field.number != SCROLL_ON_SEND || field.wire != 0 {
+                bytes.extend_from_slice(field.bytes);
+            }
+        }
+        push_varint(&mut bytes, SCROLL_ON_SEND << 3);
+        push_varint(&mut bytes, u64::from(enabled));
+        preference_patch(&snapshot, ACCESSIBILITY, &bytes)
+    }
+
+    pub fn is_channel_favorite(raw: &Value, channel: &str) -> bool {
+        let read = || {
+            let snapshot = preference_snapshot(raw)?;
+            let group = nested_preference(&snapshot, FAVORITES)?;
+            for field in preference_fields(&group)? {
+                if field.number == FAVORITE_CHANNEL && field.wire == 2 && favorite_id(field.value)? == channel.as_bytes() {
+                    return Some(true);
+                }
+            }
+            Some(false)
+        };
+        read().unwrap_or(false)
+    }
+
+    pub fn toggle_channel_favorite(raw: &Value, channel: &str, guild: &str) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let mut bytes = Vec::new();
+        let mut existing = false;
+        let mut count = 0;
+        for field in preference_fields(&group)? {
+            if field.number == FAVORITE_CHANNEL && field.wire == 2 {
+                if favorite_id(field.value)? == channel.as_bytes() {
+                    existing = true;
+                    continue;
+                }
+                count += 1;
+            }
+            bytes.extend_from_slice(field.bytes);
+        }
+        if !existing {
+            let mut entry = Vec::new();
+            push_message(&mut entry, 1, channel.as_bytes());
+            push_message(&mut entry, 2, guild.as_bytes());
+            push_varint(&mut entry, 4 << 3);
+            push_varint(&mut entry, count);
+            push_message(&mut bytes, FAVORITE_CHANNEL, &entry);
+        }
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+}
+
+fn favorite_id(bytes: &[u8]) -> Option<&[u8]> {
+    preference_fields(bytes)?.into_iter().rev()
+        .find(|field| field.number == 1 && field.wire == 2).map(|field| field.value)
+}
+
 /// `MuteConfigSchema`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MuteConfig {
@@ -146,6 +338,9 @@ pub struct GuildSettingsPatch {
 }
 
 fn validate_user_settings_patch(patch: &UserSettingsPatch) -> Result<(), RestError> {
+    if patch.afk_timeout.is_some_and(|seconds| !(60..=600).contains(&seconds)) {
+        return Err(RestError::InvalidArgument("afk_timeout"));
+    }
     if patch.animate_stickers.is_some_and(|value| value > 2) {
         return Err(RestError::InvalidArgument("animate_stickers"));
     }
@@ -259,6 +454,33 @@ fn to_body(patch: &impl Serialize) -> Result<Value, RestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn synced_preferences_preserve_unrelated_fields_and_reject_bad_snapshots() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded| serde_json::json!({"synced_preferences": encoded});
+        let mut input = vec![0x18, 0x07];
+        push_message(&mut input, ACCESSIBILITY, &[0x28, 0x01]);
+        let before = raw(STANDARD.encode(&input));
+        assert!(UserSettingsPatch::scroll_on_send(&before));
+        let patch = UserSettingsPatch::with_scroll_on_send(&before, false).unwrap();
+        assert_eq!(
+            patch.synced_preferences_base_hash.as_deref(),
+            Some(format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&input)).as_str())
+        );
+        let after = raw(patch.synced_preferences.unwrap());
+        assert!(!UserSettingsPatch::scroll_on_send(&after));
+        let bytes = preference_snapshot(&after).unwrap();
+        assert!(bytes.starts_with(&[0x18, 0x07]));
+        assert!(nested_preference(&bytes, ACCESSIBILITY).unwrap().starts_with(&[0x28, 0x01]));
+        let favorite = UserSettingsPatch::toggle_channel_favorite(&after, "42", "@me").unwrap();
+        let favorite_raw = raw(favorite.synced_preferences.unwrap());
+        assert!(UserSettingsPatch::is_channel_favorite(&favorite_raw, "42"));
+        assert!(!UserSettingsPatch::scroll_on_send(&favorite_raw));
+        let removed = UserSettingsPatch::toggle_channel_favorite(&favorite_raw, "42", "@me").unwrap();
+        assert!(!UserSettingsPatch::is_channel_favorite(&raw(removed.synced_preferences.unwrap()), "42"));
+        assert!(UserSettingsPatch::with_scroll_on_send(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), false).is_none());
+    }
 
     #[test]
     fn channel_override_serializes_unread_badges_without_flags() {

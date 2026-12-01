@@ -205,6 +205,8 @@ pub struct Prefs {
     pub render_reactions: bool,
     pub convert_emoticons: bool,
     pub unread_badge_enabled: bool,
+    pub unread_badge_customization_accounts: BTreeSet<Snowflake>,
+    pub category_collapse: BTreeMap<Snowflake, BTreeMap<Snowflake, bool>>,
     pub time_format_24h: bool,
     pub reduced_motion: ReducedMotionPref,
     pub sidebar_width: u16,
@@ -274,6 +276,8 @@ impl Default for Prefs {
             render_reactions: true,
             convert_emoticons: true,
             unread_badge_enabled: true,
+            unread_badge_customization_accounts: BTreeSet::new(),
+            category_collapse: BTreeMap::new(),
             time_format_24h: false,
             reduced_motion: ReducedMotionPref::System,
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
@@ -535,6 +539,13 @@ impl Prefs {
                 .get("unread_badge_enabled")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.unread_badge_enabled),
+            unread_badge_customization_accounts: value
+                .get("unread_badge_customization_accounts")
+                .and_then(|accounts| BTreeSet::deserialize(accounts).ok())
+                .unwrap_or_default(),
+            category_collapse: value.get("category_collapse")
+                .and_then(|categories| BTreeMap::deserialize(categories).ok())
+                .unwrap_or_default(),
             time_format_24h: value
                 .get("time_format_24h")
                 .and_then(Value::as_bool)
@@ -652,6 +663,8 @@ impl Prefs {
         map.insert("render_reactions".into(), json!(self.render_reactions));
         map.insert("convert_emoticons".into(), json!(self.convert_emoticons));
         map.insert("unread_badge_enabled".into(), json!(self.unread_badge_enabled));
+        map.insert("unread_badge_customization_accounts".into(), json!(self.unread_badge_customization_accounts));
+        map.insert("category_collapse".into(), json!(self.category_collapse));
         map.insert("time_format_24h".into(), json!(self.time_format_24h));
         map.insert("reduced_motion".into(), json!(self.reduced_motion.as_str()));
         map.insert("sidebar_width".into(), json!(self.sidebar_width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)));
@@ -996,6 +1009,22 @@ impl PrefsStore {
         self.persist();
     }
 
+    pub fn set_unread_badge_customization(&mut self, account: Snowflake, enabled: bool) {
+        if enabled {
+            self.data.unread_badge_customization_accounts.insert(account);
+        } else {
+            self.data.unread_badge_customization_accounts.remove(&account);
+        }
+        self.persist();
+    }
+
+    pub fn set_category_collapse(&mut self, account: Snowflake, categories: &[Snowflake], collapsed: bool) {
+        self.data.category_collapse.entry(account).or_default().extend(
+            categories.iter().map(|&category| (category, collapsed))
+        );
+        self.persist();
+    }
+
     pub fn set_time_format_24h(&mut self, enabled: bool) {
         self.data.time_format_24h = enabled;
         self.persist();
@@ -1181,6 +1210,8 @@ mod tests {
         ] {
             let mut store = PrefsStore::open(path.clone());
             store.data = Prefs {
+                unread_badge_customization_accounts: BTreeSet::new(),
+                category_collapse: BTreeMap::new(),
                 theme,
                 notifications: theme != ThemeKind::Light,
                 sounds: theme == ThemeKind::Black,
@@ -1509,6 +1540,8 @@ mod tests {
             "render_reactions",
             "convert_emoticons",
             "unread_badge_enabled",
+            "unread_badge_customization_accounts",
+            "category_collapse",
             "time_format_24h",
             "reduced_motion",
             "sidebar_width",
@@ -1530,6 +1563,19 @@ mod tests {
             assert!(!text.to_ascii_lowercase().contains(forbidden), "{forbidden}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn older_prefs_default_to_no_custom_unread_badges() {
+        let mut old = Prefs::from_value(&json!({ "unread_badge_enabled": true }));
+        assert!(old.unread_badge_customization_accounts.is_empty());
+        assert!(old.category_collapse.is_empty());
+        old.unread_badge_customization_accounts.insert(Snowflake(42));
+        old.category_collapse.insert(Snowflake(42), BTreeMap::from([(Snowflake(12), false)]));
+        let restored = Prefs::from_value(&old.to_value());
+        assert_eq!(restored.unread_badge_customization_accounts, BTreeSet::from([Snowflake(42)]));
+        assert!(restored.unread_badge_enabled);
+        assert_eq!(restored.category_collapse[&Snowflake(42)][&Snowflake(12)], false);
     }
 
     #[test]

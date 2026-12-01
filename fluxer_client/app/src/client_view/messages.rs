@@ -79,7 +79,9 @@ impl ClientView {
         self.typing.message_sent();
         self.error = None;
         self.refresh(cx);
-        self.scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+        if fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(&self.backend.state().user_settings.raw) {
+            self.scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+        }
     }
 
     pub(crate) fn not_ready(&mut self, cx: &mut Context<Self>) {

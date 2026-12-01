@@ -5,6 +5,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{AnyElement, Context, FontWeight, deferred, MouseButton, Role, SharedString, div, prelude::*, px, rgb, rgba};
+use fluxer_client_core::state::{ClientState, Snowflake, message_notifications::{ALL_MESSAGES, NO_MESSAGES, ONLY_MENTIONS}};
 
 use super::avatar::{AvatarSpec, render_avatar, render_group_dm_avatar};
 use super::{access::Scope, badge};
@@ -16,6 +17,23 @@ use crate::theme::Theme;
 use crate::ui::l10n;
 use crate::ui::sidebar_menus::{SidebarMenuKind, open_context_menu};
 use crate::view_model::{ChannelIcon, ChannelItem, Place};
+
+impl ClientView {
+    pub(crate) fn category_collapsed(&self, state: &ClientState, guild: Snowflake, category: Snowflake) -> bool {
+        state.current_user_id()
+            .and_then(|account| self.prefs.data.category_collapse.get(&account))
+            .and_then(|categories| categories.get(&category)).copied()
+            .unwrap_or_else(|| state.category_collapsed(guild, category))
+    }
+
+    pub(crate) fn set_category_collapsed(&mut self, categories: &[Snowflake], collapsed: bool, cx: &mut Context<Self>) {
+        let account = self.backend.state().current_user_id();
+        if let Some(account) = account {
+            self.prefs.set_category_collapse(account, categories, collapsed);
+            self.refresh(cx);
+        }
+    }
+}
 
 pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, cx: &mut Context<ClientView>) -> AnyElement {
     if view.place == Place::Explore {
@@ -529,7 +547,17 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
             .child(dm_list)
             .child(div().flex_none().h(px(73.)).flx("channel.direct-message.dm-list.bottom-spacer"));
     } else {
-        for c in &view.channels {
+        let state = view.backend.state();
+        let visible_channels: Vec<_> = view.channels.iter().filter(|c| {
+            if Some(c.id) == view.selected_channel || Some(c.id) == view.voice.channel_id {
+                return true;
+            }
+            let Place::Guild(guild_id) = view.place else { return true };
+            state.channels.get(&c.id).and_then(|channel| channel.parent_id)
+                .is_none_or(|parent| !view.category_collapsed(&state, guild_id, parent))
+        }).collect();
+        drop(state);
+        for c in visible_channels {
             list = list.child(render_channel(view, c, theme, window, cx));
         }
         // Keep the last channel clear of the floating user card.
@@ -651,6 +679,32 @@ fn clickable_item(
         .into_any_element()
 }
 
+fn is_unread_badge_suppressed(view: &ClientView, c: &ChannelItem) -> bool {
+    let Place::Guild(guild) = view.place else { return false };
+    let state = view.backend.state();
+    if !state.current_user_id().is_some_and(|id| view.prefs.data.unread_badge_customization_accounts.contains(&id)) {
+        return false;
+    }
+    let Some(settings) = state.guild_settings.get(&Some(guild)) else { return false };
+    let explicit = |level: i8| (ALL_MESSAGES..=NO_MESSAGES).contains(&level);
+    let guild_level = settings.raw.get("message_notifications")
+        .and_then(serde_json::Value::as_i64)
+        .and_then(|level| i8::try_from(level).ok())
+        .filter(|&level| explicit(level))
+        .or_else(|| state.guilds.get(&guild).map(|guild| guild.effective_message_notifications()));
+    if let Some(level @ (ALL_MESSAGES | NO_MESSAGES)) = guild_level {
+        return level == NO_MESSAGES;
+    }
+    let parent = state.channels.get(&c.id).and_then(|channel| channel.parent_id);
+    let override_for = |id| settings.channel_overrides.get(&id)
+        .and_then(|channel| channel.unread_badges).filter(|&level| explicit(level));
+    let level = override_for(c.id).or_else(|| parent.and_then(override_for)).or_else(|| {
+        settings.raw.get("unread_badges").and_then(serde_json::Value::as_i64)
+            .and_then(|level| i8::try_from(level).ok()).filter(|&level| explicit(level))
+    });
+    matches!(level, Some(NO_MESSAGES | ONLY_MENTIONS))
+}
+
 fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mut gpui_kit::Window, cx: &mut Context<ClientView>) -> AnyElement {
     let (muted_fg, fg) = (theme.text_tertiary_muted, theme.foreground);
     let row_group: SharedString = format!("channel-row-{}", c.id.0).into();
@@ -674,6 +728,10 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
     };
     if c.is_category {
         let cat_id = c.id;
+        let collapsed = match view.place {
+            Place::Guild(guild_id) => view.category_collapsed(&view.backend.state(), guild_id, cat_id),
+            _ => false,
+        };
         let create_sel = format!("create-in-category-{}", cat_id.0);
         let edit_sel = format!("edit-channel-{}", cat_id.0);
         let has_affordances = c.can_manage || permissions.is_some();
@@ -690,16 +748,14 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
             .h(px(32.))
             .flex_none()
             .flx("app.generic-channel-item.long-pressable.click")
-            .when(c.can_manage, |d| {
-                d.on_mouse_down(
+            .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_overlay(window, cx);
                         open_context_menu(SidebarMenuKind::Category(cat_id), this, ev, cx);
                     }),
-                )
-            })
+            )
             .text_size(px(14.))
             .line_height(px(20.))
             .text_color(muted_fg)
@@ -707,6 +763,8 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
             .child(
                 div()
                     .id(("category-name", cat_id.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |view, _, _, cx| view.set_category_collapsed(&[cat_id], !collapsed, cx)))
                     .flex_1()
                     .min_w_0()
                     .truncate()
@@ -776,15 +834,17 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                     .size(px(12.))
                     .flx("app.channel-item.category-icon")
                     .flx("app.channel-item-content.channel-item-actions")
-                    .child(Icon::new(AppIcon::CaretDown).with_size(px(12.)).text_color(muted_fg)),
+                    .child(Icon::new(if collapsed { AppIcon::CaretRight } else { AppIcon::CaretDown }).with_size(px(12.)).text_color(muted_fg)),
             )
             .into_any_element();
     }
     let is_voice = c.icon == ChannelIcon::Voice;
     let voice_active = is_voice && view.voice.channel_id == Some(c.id);
     let selected = view.selected_channel == Some(c.id) || voice_active;
-    let highlight_unread = c.unread.unread && !c.muted;
+    let highlight_unread = c.unread.unread && !c.muted && !is_unread_badge_suppressed(view, c);
     let can_edit_row = view.place != Place::Home && c.can_manage;
+    // Keep scoped permissions reachable when the server denies the channel editor.
+    let row_permissions = if can_edit_row { None } else { permissions };
     // Official `canInviteToChannel(channel.id, guildId)`: the row's own channel must be invitable.
     let invite_guild = match view.place {
         Place::Guild(guild) => {
@@ -793,10 +853,6 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         }
         _ => None,
     };
-    // Official rows only carry Invite + Gear (permissions live in channel settings). Keep the
-    // permissions shortcut only when the gear is absent (MANAGE_ROLES without MANAGE_CHANNELS),
-    // since the channel editor is then unreachable. TODO(backlog): match the official path.
-    let row_permissions = if can_edit_row { None } else { permissions };
     let channel_aria_label = if is_voice {
         format!("{} ({})", c.name, l10n::tr("Voice channel"))
     } else {

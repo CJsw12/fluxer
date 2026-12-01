@@ -33,6 +33,11 @@ impl RestClient {
         self.request(Method::GET, "/users/@me", &[], None, Auth::Required).await
     }
 
+    pub async fn update_mention_flags(&self, flags: u8) -> Result<Value, RestError> {
+        let body = json!({ "mention_flags": flags });
+        self.request(Method::PATCH, "/users/@me", &[], Some(&body), Auth::Required).await
+    }
+
     /// `GET /users/{id}/profile` → `UserProfileFullResponse`. `user_id` is a
     /// snowflake or `@me`.
     pub async fn get_user_profile(&self, user_id: &str, query: &ProfileQuery) -> Result<Value, RestError> {

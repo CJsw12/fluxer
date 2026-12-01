@@ -293,11 +293,17 @@ impl ReplyingTo {
     pub fn of(state: &ClientState, message: &Message) -> Self {
         let guild_id = message.guild_id.or_else(|| state.channels.get(&message.channel_id).and_then(|c| c.guild_id));
         let own = state.current_user_id() == Some(message.author.id);
+        let flags = guild_id.and_then(|guild| state.members.get(&guild))
+            .and_then(|members| members.get(&message.author.id))
+            .and_then(|member| member.mention_flags)
+            .filter(|&flags| flags != 0)
+            .or_else(|| state.users.get(&message.author.id).and_then(|user| user.mention_flags))
+            .or(message.author.mention_flags);
         Self {
             channel_id: message.channel_id,
             message_id: message.id,
             author: member_name(state, guild_id, &message.author).into(),
-            mention: !own,
+            mention: !own && guild_id.is_some() && flags != Some(2),
             can_mention: !own,
         }
     }

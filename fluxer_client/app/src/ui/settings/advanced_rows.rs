@@ -5,8 +5,7 @@
 //! developer) and sorts each group by label (`localeCompare`), so the order below is the rendered order.
 //! Rows whose `isVisible` is false in the desktop shell are kept with `visible: false`.
 //!
-//! No row persists anything yet: values that already live in `prefs` are only displayed. Rows stay
-//! display-only with a unique no-op handler and a `TODO(backlog)` until their stores exist (F3-2 for the
+//! Rows stay display-only with a unique no-op handler and a `TODO(backlog)` until their stores exist (F3-2 for the
 //! `synced_preferences` / user-settings PATCH rows, F3-3 for the desktop shell rows, F3-4 for the Configure modals, which show defaults only).
 
 use super::*;
@@ -127,6 +126,11 @@ fn codec_options() -> Vec<SelectOption> {
 /// The nine official sections in render order. `view` supplies the few values that already exist in `prefs`.
 pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let prefs = &view.prefs.data;
+    let state = view.backend.state();
+    let scroll_on_send = fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(&state.user_settings.raw);
+    let unread_customization = state.current_user_id()
+        .is_some_and(|id| prefs.unread_badge_customization_accounts.contains(&id));
+    drop(state);
     let trust_all = prefs
         .trusted_domains
         .iter()
@@ -448,13 +452,23 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persist `accessibility.scrollToBottomOnMessageSend` (synced_preferences, F3-2).
                 AdvRow::switch(
                     "chat-settings-scroll-to-bottom-on-send",
                     "Scroll to bottom when sending a message",
                     "Choose how chat moves after you send a message",
-                    true,
-                    |_, _, _, _| {},
+                    scroll_on_send,
+                    |view, checked, _, cx| {
+                        let state = view.backend.state();
+                        if state.current_user_id().is_none() {
+                            return;
+                        }
+                        let patch = fluxer_client_core::rest::UserSettingsPatch::with_scroll_on_send(&state.user_settings.raw, checked);
+                        drop(state);
+                        if let Some(patch) = patch {
+                            view.backend.update_user_settings(patch);
+                            cx.notify();
+                        }
+                    },
                 ),
                 // TODO(backlog): The provider modal is display-only until `SearchEngine.engines` exists.
                 AdvRow::configure(
@@ -559,14 +573,18 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-notifications",
             title: "Notifications",
             rows: vec![
-                // TODO(backlog): Persist `AdvancedSettings.unreadBadgeCustomizationEnabled`; `prefs.unread_badge_enabled`
-                // is the taskbar badge and means something else.
                 AdvRow::switch(
                     "advanced-unread-badge-customization",
                     "Unread badge customization",
                     "Opt into experimental per-community and per-channel unread badge controls",
-                    false,
-                    |_, _, _, _| {},
+                    unread_customization,
+                    |view, checked, _, cx| {
+                        let account = view.backend.state().current_user_id();
+                        if let Some(account) = account {
+                            view.prefs.set_unread_badge_customization(account, checked);
+                            cx.notify();
+                        }
+                    },
                 )
                 .experimental(),
             ],

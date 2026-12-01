@@ -492,7 +492,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         None,
                     ))
                     .child({
-                        let is_favorited = false; // TODO(backlog): wire per-channel favorite state
+                        let channel_id = view.selected_channel;
+                        let is_favorited = channel_id.is_some_and(|id| {
+                            fluxer_client_core::rest::UserSettingsPatch::is_channel_favorite(
+                                &view.backend.state().user_settings.raw, &id.to_string(),
+                            )
+                        });
                         let fav_label = if is_favorited {
                             l10n::tr("Remove from favorites")
                         } else {
@@ -512,7 +517,23 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             cx.listener(|this, hovered: &bool, _, cx| {
                                 this.set_header_hover(HeaderHoverTarget::Favorite, *hovered, cx);
                             }),
-                            |_, _, _| {},
+                            cx.listener(move |this, _, _, cx| {
+                                let Some(channel_id) = channel_id else { return };
+                                let state = this.backend.state();
+                                let Some(channel) = state.channels.get(&channel_id) else { return };
+                                if state.current_user_id().is_none() {
+                                    return;
+                                }
+                                let guild = channel.guild_id.map_or_else(|| "@me".to_owned(), |id| id.to_string());
+                                let patch = fluxer_client_core::rest::UserSettingsPatch::toggle_channel_favorite(
+                                    &state.user_settings.raw, &channel_id.to_string(), &guild,
+                                );
+                                drop(state);
+                                if let Some(patch) = patch {
+                                    this.backend.update_user_settings(patch);
+                                    cx.notify();
+                                }
+                            }),
                             Some(Box::new(cx.listener(
                                 |this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
                                     cx.stop_propagation();

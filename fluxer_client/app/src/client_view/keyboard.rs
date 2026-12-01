@@ -22,6 +22,20 @@ use crate::view_model::{Place, opens_message_pane};
 #[path = "../tests_menus.rs"]
 mod tests_menus;
 
+fn category_unread_acks(state: &ClientState, category_id: Snowflake) -> Vec<(Snowflake, Snowflake)> {
+    state.channels.values()
+        .filter(|channel| channel.parent_id == Some(category_id) && channel.kind.has_messages())
+        .filter(|channel| state.can_view_channel(channel.id))
+        .filter_map(|channel| {
+            let unread = state.channel_unread(channel.id);
+            if !unread.unread && unread.mention_count == 0 {
+                return None;
+            }
+            channel.last_message_id.map(|last| (channel.id, last))
+        })
+        .collect()
+}
+
 fn inbox_acks(state: &ClientState, scope: ReadScope) -> Vec<(Snowflake, Snowflake)> {
     state
         .channels
@@ -181,6 +195,26 @@ impl ClientView {
         self.cancel_ack();
         self.backend.ack_many(&acks);
         self.refresh(cx);
+    }
+
+    pub(crate) fn mark_category_read(&mut self, category_id: Snowflake, cx: &mut Context<Self>) {
+        let acks = {
+            let state = self.backend.state();
+            category_unread_acks(&state, category_id)
+        };
+        if let Some(selected) = self.selected_channel
+            && acks.iter().any(|(id, _)| *id == selected)
+        {
+            self.manual_unread_channel = None;
+            self.unread_anchor = None;
+            self.cancel_ack();
+        }
+        self.backend.ack_many(&acks);
+        self.refresh(cx);
+    }
+
+    pub(crate) fn category_has_unread(&self, category_id: Snowflake) -> bool {
+        !category_unread_acks(&self.backend.state(), category_id).is_empty()
     }
 
     /// PageUp (`direction < 0`) / PageDown (`direction > 0`) in the message list.

@@ -8,6 +8,26 @@ use fluxer_client_core::state::Snowflake;
 use super::{Backend, UiEvent, lock};
 
 impl Backend {
+    pub fn set_mention_flags(&self, flags: u8) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        let state = self.state.clone();
+        self.runtime.spawn(async move {
+            match rest.update_mention_flags(flags).await {
+                Ok(mut user) => {
+                    if let Some(fields) = user.as_object_mut() {
+                        fields.entry("mention_flags").or_insert(serde_json::Value::from(flags));
+                    }
+                    lock(&state).apply(&fluxer_client_core::Dispatch { t: "USER_UPDATE".into(), s: 0, d: user });
+                    let _ = events.send(UiEvent::StateChanged);
+                }
+                Err(error) => {
+                    let _ = events.send(UiEvent::ActionFailed { error: format!("Could not update mention preference: {error}") });
+                }
+            }
+        });
+    }
+
     /// `GET /users/{id}/profile`: loads the global and optional guild-member
     /// profile; result arrives as `UiEvent::ProfileLoaded`.
     pub fn request_profile(&self, user_id: Snowflake, guild_id: Option<Snowflake>) {

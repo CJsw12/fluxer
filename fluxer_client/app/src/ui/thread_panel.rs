@@ -4,7 +4,7 @@
 //! channel, reusing `ClientState.messages` and `Backend::load_messages` /
 //! `Backend::send_message`.
 
-use fluxer_client_core::state::{Snowflake, ThreadMember};
+use fluxer_client_core::state::{ClientState, Message, Snowflake, ThreadMember};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::Icon;
@@ -59,7 +59,7 @@ impl ClientView {
             .get(&thread_id)
             .and_then(|c| c.name.clone())
             .unwrap_or_else(|| l10n::tr("Thread").to_owned());
-        let placeholder = l10n::tr_args("Reply to {name}", &[("name", &thread_name)]);
+        let placeholder = l10n::tr_args("Message #{channelName}", &[("channelName", &thread_name)]);
         let composer = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let sub = cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -172,6 +172,59 @@ impl ClientView {
     }
 }
 
+/// `MessageTypes.THREAD_STARTER_MESSAGE` (`ChannelConstants.ts:69`).
+pub(crate) const THREAD_STARTER_MESSAGE_KIND: u8 = 21;
+
+/// Resolves a `THREAD_STARTER_MESSAGE` to its underlying parent message
+/// (`ThreadSystemMessages.tsx:80-91`). Non-starter messages resolve to themselves.
+pub(crate) fn resolve_thread_message<'a>(state: &'a ClientState, message: &'a Message) -> Option<&'a Message> {
+    if message.kind != THREAD_STARTER_MESSAGE_KIND {
+        return Some(message);
+    }
+    if let Some(ref_info) = message.message_reference.as_ref()
+        && let (Some(ch), Some(msg_id)) = (ref_info.channel_id, ref_info.message_id)
+        && let Some(loaded) = state.messages.message(ch, msg_id)
+    {
+        return Some(loaded);
+    }
+    message.referenced_message.as_ref().and_then(|inner| inner.as_deref())
+}
+
+/// Plain-text preview body for a resolved message (`MessageNotificationPreview.ts`).
+pub(crate) fn message_preview_body(message: &Message) -> String {
+    if !message.content.trim().is_empty() {
+        return message.content.clone();
+    }
+    if let Some(att) = message.attachments.first() {
+        return l10n::tr_args("Attachment: {filename}", &[("filename", &att.filename)]);
+    }
+    if let Some(emb) = message.embeds.first() {
+        if let Some(desc) = emb.description.as_deref().filter(|s| !s.trim().is_empty()) {
+            return match emb.title.as_deref().filter(|s| !s.trim().is_empty()) {
+                Some(title) => format!("{title}: {desc}"),
+                None => desc.to_owned(),
+            };
+        }
+        if let Some(title) = emb.title.as_deref().filter(|s| !s.trim().is_empty()) {
+            return title.to_owned();
+        }
+    }
+    if let Some(st) = message.stickers.first() {
+        return l10n::tr_args("Sticker: {stickerName}", &[("stickerName", &st.name)]);
+    }
+    String::new()
+}
+
+struct ThreadMessageRow {
+    id: Snowflake,
+    initials: SharedString,
+    author: SharedString,
+    time: SharedString,
+    content: SharedString,
+    is_starter: bool,
+    deleted_starter: bool,
+}
+
 /// Renders the right-hand `ThreadSidePanel` (`ThreadSidePanel.tsx`).
 #[inline(never)]
 pub fn render(view: &ClientView, theme: &Theme, _window: &Window, cx: &mut Context<ClientView>) -> AnyElement {
@@ -191,29 +244,43 @@ pub fn render(view: &ClientView, theme: &Theme, _window: &Window, cx: &mut Conte
         let can_manage = state.can_manage_channel(thread_id);
         let guild_id = ch.and_then(|c| c.guild_id);
         let now = chrono::Local::now();
-        let msgs: Vec<(Snowflake, SharedString, SharedString, SharedString, SharedString, usize)> = state
+        let msgs: Vec<ThreadMessageRow> = state
             .messages
             .window(thread_id)
             .map(|w| {
                 w.messages
                     .iter()
                     .map(|m| {
-                        let author = guild_id
-                            .and_then(|g| state.members.get(&g)?.get(&m.author.id))
-                            .and_then(|mem| mem.nick.as_deref())
-                            .unwrap_or_else(|| m.author.display_name())
-                            .to_owned();
-                        let time = message_time(m, &chrono::Local)
-                            .map(|t| format_message_time(&t, &now))
-                            .unwrap_or_default();
-                        (
-                            m.id,
-                            initials(&author).into(),
-                            author.into(),
-                            time.into(),
-                            m.content.clone().into(),
-                            default_avatar_index(m.author.id),
-                        )
+                        let is_starter = m.kind == THREAD_STARTER_MESSAGE_KIND;
+                        if let Some(resolved) = resolve_thread_message(&state, m) {
+                            let author = guild_id
+                                .and_then(|g| state.members.get(&g)?.get(&resolved.author.id))
+                                .and_then(|mem| mem.nick.as_deref())
+                                .unwrap_or_else(|| resolved.author.display_name())
+                                .to_owned();
+                            let time = message_time(resolved, &chrono::Local)
+                                .map(|t| format_message_time(&t, &now))
+                                .unwrap_or_default();
+                            ThreadMessageRow {
+                                id: m.id,
+                                initials: initials(&author).into(),
+                                author: author.into(),
+                                time: time.into(),
+                                content: message_preview_body(resolved).into(),
+                                is_starter,
+                                deleted_starter: false,
+                            }
+                        } else {
+                            ThreadMessageRow {
+                                id: m.id,
+                                initials: "".into(),
+                                author: "".into(),
+                                time: "".into(),
+                                content: l10n::tr("Original message was deleted.").into(),
+                                is_starter,
+                                deleted_starter: true,
+                            }
+                        }
                     })
                     .collect()
             })
@@ -223,7 +290,7 @@ pub fn render(view: &ClientView, theme: &Theme, _window: &Window, cx: &mut Conte
 
     let header = render_header(thread_id, thread_name, panel.members_open, panel.settings_open, theme, cx);
     let body = render_messages(thread_id, &messages_snapshot, &panel.scroll, theme);
-    let composer = render_composer(&panel.composer, theme, cx);
+    let composer = render_composer(&panel.composer, theme);
 
     let mut root = div()
         .id("thread-side-panel")
@@ -339,7 +406,7 @@ fn render_header(
 #[inline(never)]
 fn render_messages(
     thread_id: Snowflake,
-    messages: &[(Snowflake, SharedString, SharedString, SharedString, SharedString, usize)],
+    messages: &[ThreadMessageRow],
     scroll: &ScrollHandle,
     theme: &Theme,
 ) -> AnyElement {
@@ -365,10 +432,26 @@ fn render_messages(
                 .child(l10n::tr("No messages yet. Send a reply to start the conversation.")),
         );
     } else {
-        for (id, init, author, time, content, _avatar_idx) in messages {
+        for row in messages {
+            if row.deleted_starter {
+                list = list.child(
+                    div()
+                        .id(("thread-msg", row.id.0))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(13.))
+                        .text_color(theme.muted_foreground)
+                        .flx("threads.thread-starter-message.starter-deleted")
+                        .child(Icon::new(AppIcon::Trash).size(px(16.)).text_color(theme.muted_foreground))
+                        .child(row.content.clone()),
+                );
+                continue;
+            }
             list = list.child(
                 div()
-                    .id(("thread-msg", id.0))
+                    .id(("thread-msg", row.id.0))
                     .flex()
                     .flex_row()
                     .items_start()
@@ -385,7 +468,7 @@ fn render_messages(
                             .text_size(px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.foreground)
-                            .child(init.clone()),
+                            .child(row.initials.clone()),
                     )
                     .child(
                         div()
@@ -405,13 +488,13 @@ fn render_messages(
                                             .text_size(px(14.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.foreground)
-                                            .child(author.clone()),
+                                            .child(row.author.clone()),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(11.))
                                             .text_color(theme.muted_foreground)
-                                            .child(time.clone()),
+                                            .child(row.time.clone()),
                                     ),
                             )
                             .child(
@@ -419,44 +502,58 @@ fn render_messages(
                                     .text_size(px(14.))
                                     .line_height(px(20.))
                                     .text_color(theme.foreground)
-                                    .child(content.clone()),
+                                    .child(row.content.clone()),
                             ),
                     ),
             );
+            if row.is_starter {
+                list = list.child(
+                    div()
+                        .w_full()
+                        .h(px(1.))
+                        .my(px(4.))
+                        .bg(theme.user_area_divider)
+                        .flx("threads.thread-starter-divider.divider"),
+                );
+            }
         }
     }
     list.into_any_element()
 }
 
+/// Official `ThreadComposerArea` renders the same `ChannelTextarea` shell as the main composer.
 #[inline(never)]
-fn render_composer(composer: &Entity<InputState>, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn render_composer(composer: &Entity<InputState>, theme: &Theme) -> AnyElement {
     div()
         .flex_none()
-        .px(px(12.))
-        .pb(px(12.))
-        .pt(px(8.))
-        .border_t_1()
-        .border_color(theme.user_area_divider)
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(8.))
-        .flx("threads.thread-side-panel.composer")
-        .child(div().flex_1().min_w_0().child(Input::new(composer)))
+        .mx(px(6.))
+        .mb(px(6.))
+        .flx("threads.thread-composer-area.channel-textarea")
         .child(
             div()
-                .id("thread-panel-send")
-                .debug_selector(|| "thread-panel-send".to_owned())
-                .size(px(32.))
-                .rounded(px(6.))
-                .bg(theme.brand)
+                .min_h(px(theme.sizes.composer_height))
+                .rounded(px(theme.sizes.composer_radius))
+                .bg(theme.background_textarea)
+                .px(px(14.))
+                .py(px(13.))
                 .flex()
+                .flex_row()
                 .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.9))
-                .on_click(cx.listener(|this, _, window, cx| this.send_thread_reply(window, cx)))
-                .child(Icon::new(AppIcon::PaperPlaneRight).size(px(15.)).text_color(theme.foreground)),
+                .flx("threads.thread-side-panel.composer")
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h(px(22.))
+                        .flex()
+                        .items_center()
+                        .child(
+                            Input::new(composer)
+                                .appearance(false)
+                                .text_size(px(16.))
+                                .line_height(px(22.)),
+                        ),
+                ),
         )
         .into_any_element()
 }
@@ -621,4 +718,56 @@ fn render_settings_popout(
         );
     }
     pop.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fluxer_client_core::state::{LoadMode, MessageReference};
+    use serde_json::json;
+
+    fn make_msg(id: u64, channel_id: u64, content: &str, kind: u8) -> Message {
+        let v = json!({
+            "id": id.to_string(),
+            "channel_id": channel_id.to_string(),
+            "author": { "id": "42", "username": "tester2" },
+            "content": content,
+            "timestamp": "2026-12-01T10:08:00.000Z",
+            "type": kind,
+        });
+        serde_json::from_value(v).expect("valid message")
+    }
+
+    #[test]
+    fn resolves_thread_starter_from_parent_channel_and_embedded_reference() {
+        let mut state = ClientState::default();
+        let parent_ch = Snowflake(100);
+        let starter_id = Snowflake(200);
+        let thread_ch = Snowflake(300);
+        let starter = make_msg(starter_id.0, parent_ch.0, "hello starter body", 0);
+        state.messages.load(parent_ch, vec![starter.clone()], LoadMode::Replace);
+
+        let mut system_msg = make_msg(301, thread_ch.0, "", THREAD_STARTER_MESSAGE_KIND);
+        system_msg.message_reference = Some(MessageReference {
+            channel_id: Some(parent_ch),
+            message_id: Some(starter_id),
+            guild_id: None,
+            kind: 0,
+        });
+        let resolved = resolve_thread_message(&state, &system_msg).expect("resolved from parent cache");
+        assert_eq!(resolved.content, "hello starter body");
+        assert_eq!(message_preview_body(resolved), "hello starter body");
+
+        // Fallback to embedded referenced_message when parent channel is not loaded.
+        let empty_state = ClientState::default();
+        let mut with_embedded = system_msg.clone();
+        with_embedded.referenced_message = Some(Some(Box::new(starter)));
+        let resolved_embedded = resolve_thread_message(&empty_state, &with_embedded).expect("resolved from embedded");
+        assert_eq!(resolved_embedded.content, "hello starter body");
+
+        // Deleted starter resolves to None.
+        let mut deleted = system_msg;
+        deleted.referenced_message = Some(None);
+        assert!(resolve_thread_message(&empty_state, &deleted).is_none());
+    }
 }

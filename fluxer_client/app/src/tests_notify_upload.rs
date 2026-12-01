@@ -63,12 +63,24 @@ fn toast_click_opens_the_channel_and_focus_is_shared(cx: &mut TestAppContext) {
     let (backend, events) = backend_with_fixture(&rt);
     let (view, cx) = open_client(cx, backend.clone(), events);
     assert_eq!(backend.notify_focus().viewing(), None);
-    let click = UiEvent::NotificationClicked { guild_id: Some(GUILD), channel_id: GENERAL };
+    let target_msg = Snowflake(9123);
+    let click = UiEvent::NotificationClicked {
+        guild_id: Some(GUILD),
+        channel_id: GENERAL,
+        message_id: target_msg,
+    };
     view.update(cx, |v, cx| v.handle_events(vec![click], cx));
     cx.run_until_parked();
     draw(cx);
     view.read_with(cx, |v, _| {
         assert_eq!((v.place, v.selected_channel), (Place::Guild(GUILD), Some(GENERAL)));
+        assert!(
+            v.highlighted_message == Some((GENERAL, target_msg))
+                || v.pending_jump
+                    .as_ref()
+                    .is_some_and(|(ch, target)| *ch == GENERAL && format!("{target:?}").contains(&target_msg.0.to_string())),
+            "notification click should jump to and highlight the target message"
+        );
     });
     assert_eq!(backend.notify_focus().viewing(), Some(GENERAL), "the gateway task sees the viewed channel");
     drop(rt);

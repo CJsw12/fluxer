@@ -22,6 +22,8 @@ use crate::ui::overlay::Overlay;
 pub(crate) enum SidebarMenuKind {
     FluxerButton,
     Favorites,
+    /// Right-click menu of a guild icon in the server rail (`GuildContextMenu.tsx`).
+    Guild(Snowflake),
     AddGuild,
     Settings,
     Header(Snowflake),
@@ -224,6 +226,24 @@ pub(crate) fn render_context_menu(
                     // TODO(backlog): Persist favorites mute state once favorites settings exist.
                     close_context_menu(view, cx);
                 }))),
+        SidebarMenuKind::Guild(guild_id) => {
+            if !view.guild_has_unread(guild_id) {
+                return None;
+            }
+            content
+                .flx("ui.action-menu.guild-context-menu.menu-group")
+                .child(
+                    row(
+                        "guild-menu-mark-read",
+                        "ui.action-menu.items.guild-menu-data.groups.mark-as-read",
+                        l10n::tr("Mark as read"),
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.mark_guild_read_by_id(guild_id, cx);
+                    })),
+                )
+        }
         SidebarMenuKind::HeaderFavorites => content
             .flx("channel.channel-header.handle-favorite-context-menu.menu-group")
             .child(

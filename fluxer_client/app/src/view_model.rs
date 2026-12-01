@@ -599,12 +599,21 @@ fn thread_chip_for_message(
     let cached_count = cached_window.map_or(0, |w| w.messages.len() as u32);
     let message_count = thread.message_count.unwrap_or(0).max(cached_count);
     let preview: SharedString = if let Some(last) = cached_window.and_then(|w| w.messages.last()) {
-        let author = thread
-            .guild_id
-            .and_then(|g| state.members.get(&g)?.get(&last.author.id))
-            .and_then(|m| m.nick.as_deref())
-            .unwrap_or_else(|| last.author.display_name());
-        format!("{author}: {}", last.content).into()
+        if let Some(resolved) = crate::ui::thread_panel::resolve_thread_message(state, last) {
+            let author = thread
+                .guild_id
+                .and_then(|g| state.members.get(&g)?.get(&resolved.author.id))
+                .and_then(|m| m.nick.as_deref())
+                .unwrap_or_else(|| resolved.author.display_name());
+            let body = crate::ui::thread_panel::message_preview_body(resolved);
+            if body.is_empty() {
+                l10n::tr("No recent messages").into()
+            } else {
+                format!("{author}: {body}").into()
+            }
+        } else {
+            l10n::tr("Original message was deleted.").into()
+        }
     } else if message_count == 0 {
         l10n::tr("No recent messages").into()
     } else {

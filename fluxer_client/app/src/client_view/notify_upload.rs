@@ -56,11 +56,12 @@ impl ClientView {
         }
     }
 
-    /// A toast was clicked: bring the window forward and open its channel.
+    /// A toast was clicked: bring the window forward, open its channel and jump to the message.
     pub(super) fn notification_clicked(
         &mut self,
         guild_id: Option<Snowflake>,
         channel_id: Snowflake,
+        message_id: Snowflake,
         cx: &mut Context<Self>,
     ) {
         let handle = self.window_handle;
@@ -68,7 +69,7 @@ impl ClientView {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
         });
         if self.backend.state().channels.contains_key(&channel_id) {
-            self.open_channel(guild_id, channel_id, cx);
+            self.jump_to_channel_message(guild_id, channel_id, message_id, cx);
         }
     }
 

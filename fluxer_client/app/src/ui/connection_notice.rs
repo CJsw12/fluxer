@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{AnyElement, FontWeight, div, prelude::*, px};
+use gpui_kit::{Animation, AnimationExt as _, AnyElement, FontWeight, div, prelude::*, px};
 
 use super::l10n;
 use crate::backend::GatewayStatus;
@@ -47,7 +47,37 @@ impl ConnectionNotice {
     }
 }
 
+/// Animated 3-dot indicator matching official `ConnectionNagbar.tsx:167` (`<Typing size={20} color={tone.textColor} />`).
+#[inline(never)]
+fn render_indicator(theme: &Theme) -> AnyElement {
+    let dot_color = theme.on_fill;
+    let dot = move |phase: f32| {
+        let opacity = 0.35 + 0.65 * ((phase * std::f32::consts::TAU).sin() * 0.5 + 0.5);
+        div().size(px(4.)).rounded_full().bg(dot_color).opacity(opacity)
+    };
+    div()
+        .size(px(20.))
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(px(2.))
+        .flx("app.app-layout.nagbars.connection-nagbar.indicator")
+        .with_animation(
+            "connection-nagbar-dots",
+            Animation::new(Duration::from_millis(1200)).repeat(),
+            move |el, delta| {
+                el.child(dot(delta))
+                    .child(dot((delta + 0.33) % 1.0))
+                    .child(dot((delta + 0.66) % 1.0))
+            },
+        )
+        .into_any_element()
+}
+
 /// Neutral nagbar (`Nagbar.module.css` desktop: 36px min height, 14px/600, 4px 8px padding).
+#[inline(never)]
 pub(crate) fn render(theme: &Theme, notice: ConnectionNotice) -> AnyElement {
     div()
         .absolute()
@@ -61,12 +91,14 @@ pub(crate) fn render(theme: &Theme, notice: ConnectionNotice) -> AnyElement {
         .flex_row()
         .items_center()
         .justify_center()
+        .gap(px(8.))
         .bg(theme.nagbar_neutral)
         .text_color(theme.on_fill)
         .text_size(px(14.))
         .font_weight(FontWeight::SEMIBOLD)
         .debug_selector(|| "connection-nagbar".to_owned())
         .flx("app.app-layout.nagbars.connection-nagbar")
+        .child(render_indicator(theme))
         .child(l10n::tr(notice.message()))
         .into_any_element()
 }
@@ -105,5 +137,24 @@ mod tests {
         let closed = GatewayStatus::Closed { reason: "auth".into() };
         assert_eq!(notice_for(&closed, true, Duration::ZERO), Some(ConnectionNotice::Issues));
         assert_eq!(notice_for(&closed, false, Duration::ZERO), Some(ConnectionNotice::Issues));
+    }
+
+    #[gpui_kit::test]
+    fn user_panel_preserves_presence_while_reconnecting_and_shows_offline_when_closed(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::client_view::Connection;
+        use crate::ui::user_panel::user_panel_presence;
+        use fluxer_client_core::state::Status;
+
+        let theme = cx.update(|cx| Theme::dark(cx));
+        let ((st_online, _), lbl_online) = user_panel_presence(Connection::Online, Status::Dnd, &theme);
+        assert_eq!((st_online, lbl_online.as_ref()), (Status::Dnd, "Do not disturb"));
+
+        let ((st_reconn, _), lbl_reconn) = user_panel_presence(Connection::Connecting, Status::Dnd, &theme);
+        assert_eq!((st_reconn, lbl_reconn.as_ref()), (Status::Dnd, "Do not disturb"));
+
+        let ((st_off, _), lbl_off) = user_panel_presence(Connection::Offline, Status::Online, &theme);
+        assert_eq!((st_off, lbl_off.as_ref()), (Status::Offline, "Offline"));
     }
 }

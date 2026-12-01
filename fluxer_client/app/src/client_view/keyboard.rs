@@ -188,11 +188,29 @@ impl ClientView {
     /// Shift+Esc: acks every unread channel of the current guild.
     pub(crate) fn mark_guild_read(&mut self, cx: &mut Context<Self>) {
         let Place::Guild(guild_id) = self.place else { return };
+        self.mark_guild_read_by_id(guild_id, cx);
+    }
+
+    /// Whether `guild_id` currently has any unread channels or threads.
+    pub(crate) fn guild_has_unread(&self, guild_id: Snowflake) -> bool {
+        !nav::guild_unread_acks(&self.backend.state(), guild_id).is_empty()
+    }
+
+    /// Acks every unread channel of `guild_id` (Shift+Esc and guild rail context menu).
+    pub(crate) fn mark_guild_read_by_id(&mut self, guild_id: Snowflake, cx: &mut Context<Self>) {
         let acks = nav::guild_unread_acks(&self.backend.state(), guild_id);
         if acks.is_empty() {
             return;
         }
-        self.cancel_ack();
+        if let Some(selected) = self.selected_channel
+            && acks.iter().any(|(id, _)| *id == selected)
+        {
+            self.manual_unread_channel = None;
+            self.unread_anchor = None;
+            self.cancel_ack();
+        } else if self.place == Place::Guild(guild_id) {
+            self.cancel_ack();
+        }
         self.backend.ack_many(&acks);
         self.refresh(cx);
     }

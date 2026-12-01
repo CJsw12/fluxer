@@ -64,8 +64,8 @@ pub enum UiEvent {
     /// An incoming message should play a sound and maybe show a toast.
     Notify(Notification),
     Narrate(SpeechCandidate),
-    /// A toast was clicked: focus the window and open the channel.
-    NotificationClicked { guild_id: Option<Snowflake>, channel_id: Snowflake },
+    /// A toast was clicked: focus the window, open the channel, and jump to the message.
+    NotificationClicked { guild_id: Option<Snowflake>, channel_id: Snowflake, message_id: Snowflake },
     /// Upload progress of the pending message `nonce`, 0..=100.
     UploadProgress { nonce: Snowflake, percent: u8 },
     /// The upload finished, even if its optimistic row was evicted.

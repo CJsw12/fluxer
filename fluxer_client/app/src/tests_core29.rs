@@ -149,3 +149,43 @@ fn escape_closes_the_composer_menu_while_the_composer_is_focused(cx: &mut TestAp
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.sidebar_context_menu.is_none()));
 }
+
+#[gpui_kit::test]
+fn guild_context_menu_hides_without_unread_and_marks_read_when_unread(cx: &mut TestAppContext) {
+    let mut sub = cx.clone();
+    let (_rt, backend, view, cx) = open_guild(&mut sub);
+    // Mark guild read first so there is no unread.
+    view.update(cx, |v, cx| v.mark_guild_read_by_id(GUILD, cx));
+    draw(cx);
+    assert!(!view.read_with(cx, |v, _| v.guild_has_unread(GUILD)));
+    show_menu(&view, SidebarMenuKind::Guild(GUILD), cx);
+    assert!(
+        cx.debug_bounds("guild-menu-mark-read").is_none(),
+        "official GuildMenuData hides Mark as read when guild has no unread"
+    );
+
+    // Inject an unread message into a channel of GUILD (with an older read_state so it's unread).
+    {
+        let mut st = backend.state();
+        st.apply(&Dispatch {
+            t: "MESSAGE_CREATE".to_owned(),
+            s: 2,
+            d: json!({
+                "id": "1450000000000000001",
+                "channel_id": "11",
+                "guild_id": "1",
+                "author": {"id": "200", "username": "other"},
+                "content": "unread ping",
+                "timestamp": "2026-12-01T10:00:00.000Z"
+            }),
+        });
+    }
+    view.update(cx, |v, cx| v.refresh(cx));
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.guild_has_unread(GUILD)));
+    show_menu(&view, SidebarMenuKind::Guild(GUILD), cx);
+    assert!(cx.debug_bounds("guild-menu-mark-read").is_some(), "Mark as read should appear when guild has unread");
+    click("guild-menu-mark-read", cx);
+    assert!(view.read_with(cx, |v, _| v.sidebar_context_menu.is_none()));
+    assert!(!view.read_with(cx, |v, _| v.guild_has_unread(GUILD)));
+}

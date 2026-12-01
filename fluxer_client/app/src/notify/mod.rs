@@ -376,11 +376,12 @@ pub fn sound_for_setting_id(id: &str) -> Option<Sound> {
     })
 }
 
-/// A toast to show; clicking it opens `channel_id`.
+/// A toast to show; clicking it opens `channel_id` and jumps to `message_id`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toast {
     pub guild_id: Option<Snowflake>,
     pub channel_id: Snowflake,
+    pub message_id: Snowflake,
     pub title: String,
     pub body: String,
 }
@@ -581,6 +582,7 @@ impl Notifier {
         self.toaster.show(Toast {
             guild_id: n.guild_id,
             channel_id: n.channel_id,
+            message_id: n.message_id,
             title: n.title.clone(),
             body: n.body.clone(),
         });

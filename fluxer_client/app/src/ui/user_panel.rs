@@ -135,16 +135,26 @@ fn render_control_icon_button(
     }
 }
 
+/// Derives the user-panel presence badge and label (`UserArea.tsx:114`).
+/// Official preserves the user's presence while reconnecting to the gateway and
+/// only forces Offline when network connectivity is lost (`Connection::Offline`).
+pub(crate) fn user_panel_presence(
+    connection: Connection,
+    own_status: Status,
+    theme: &Theme,
+) -> ((Status, Hsla), SharedString) {
+    match connection {
+        Connection::Online | Connection::Connecting => (
+            (own_status, status_color(own_status, theme)),
+            status_label(own_status).into(),
+        ),
+        Connection::Offline => ((Status::Offline, theme.status_offline), l10n::tr("Offline").into()),
+    }
+}
+
 pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> impl IntoElement {
     let sizes = theme.sizes;
-    let (dot, label): ((Status, Hsla), SharedString) = match view.connection {
-        Connection::Online => (
-            (view.own_status, status_color(view.own_status, theme)),
-            status_label(view.own_status).into(),
-        ),
-        Connection::Connecting => ((Status::Idle, theme.status_connecting), view.status.clone()),
-        Connection::Offline => ((Status::Offline, theme.status_offline), l10n::tr("Offline").into()),
-    };
+    let (dot, label) = user_panel_presence(view.connection, view.own_status, theme);
     let (picture, name) = match &view.user {
         Some(user) => (
             render_avatar_tagged(

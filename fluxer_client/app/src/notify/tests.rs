@@ -229,6 +229,7 @@ fn notifier_toasts_plays_and_dedupes() {
         Toast {
             guild_id: Some(Snowflake(GUILD)),
             channel_id: Snowflake(GENERAL),
+            message_id: Snowflake(1),
             title: "Ali #general (Rust Port)".to_owned(),
             body: "hey @me".to_owned()
         }

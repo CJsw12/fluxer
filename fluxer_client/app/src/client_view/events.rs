@@ -103,8 +103,8 @@ impl ClientView {
                         }
                     }
                 }
-                UiEvent::NotificationClicked { guild_id, channel_id } => {
-                    self.notification_clicked(guild_id, channel_id, cx);
+                UiEvent::NotificationClicked { guild_id, channel_id, message_id } => {
+                    self.notification_clicked(guild_id, channel_id, message_id, cx);
                 }
                 UiEvent::UploadProgress { nonce, percent } => {
                     self.uploads.insert(nonce, percent);

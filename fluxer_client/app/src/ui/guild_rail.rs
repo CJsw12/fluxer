@@ -337,7 +337,18 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             "app.sidebar-nav.guild-list-item-presentation.guild-indicator",
             "app.sidebar-nav.guild-list-item-presentation.guild-indicator-bar",
             cx.listener(move |this, _, _, cx| this.select_place(Place::Guild(id), cx)),
-            None,
+            Some(Box::new(cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                this.close_overlay(window, cx);
+                if this.guild_has_unread(id) {
+                    crate::ui::sidebar_menus::open_context_menu(
+                        crate::ui::sidebar_menus::SidebarMenuKind::Guild(id),
+                        this,
+                        ev,
+                        cx,
+                    );
+                }
+            }))),
             cx.listener(move |this, hovered: &bool, _, cx| {
                 this.set_rail_hover(RailHoverTarget::Guild(id), *hovered, cx);
             }),

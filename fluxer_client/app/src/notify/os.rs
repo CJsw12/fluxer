@@ -161,7 +161,11 @@ fn show_wait(handle: notify_rust::NotificationHandle, events: mpsc::UnboundedSen
     use notify_rust::NotificationResponse;
     let result = handle.wait_for_response(move |response: &NotificationResponse| {
         if matches!(response, NotificationResponse::Default | NotificationResponse::Action(_)) {
-            let _ = events.send(UiEvent::NotificationClicked { guild_id: toast.guild_id, channel_id: toast.channel_id });
+            let _ = events.send(UiEvent::NotificationClicked {
+                guild_id: toast.guild_id,
+                channel_id: toast.channel_id,
+                message_id: toast.message_id,
+            });
         }
     });
     if let Err(err) = result {

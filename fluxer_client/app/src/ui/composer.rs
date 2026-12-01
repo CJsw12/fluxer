@@ -63,6 +63,9 @@ pub fn render_with(
     let paste_view = cx.weak_entity();
     let field = Textarea::new(&view.composer)
         .appearance(false)
+        // The multi-line Textarea is 38px tall for one 22px line (8px inner padding); the official
+        // box is 22px, so cancel the padding in layout.
+        .my(px(-8.))
         // Official composer text and placeholder: 16px / 22px line (`flx-channel-textarea-composer`).
         .text_size(px(16.))
         .line_height(px(22.))

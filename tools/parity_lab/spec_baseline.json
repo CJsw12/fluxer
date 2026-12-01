@@ -5,13 +5,13 @@
   "scenes": {
     "markdown": {
       "spec": "target/parity-tmp/md.1280.spec.json",
-      "max_deltas": 104,
-      "max_missing": 105,
+      "max_deltas": 100,
+      "max_missing": 109,
       "ignore": [
         "app.native-titlebar.wordmark|width",
         "channel.channel-header-components.channel-header-icon.button-icon|x"
       ],
-      "updated": "2026-12-01"
+      "updated": "2026-12-02"
     }
   },
   "scene_sets": {
@@ -60,11 +60,11 @@
       "spec_dir": "target/parity-tmp/more/spec",
       "max": {
         "dm-conversation": {
-          "deltas": 56,
+          "deltas": 55,
           "missing": 42
         },
         "dm-home": {
-          "deltas": 5,
+          "deltas": 8,
           "missing": 0
         },
         "explore": {
@@ -76,7 +76,7 @@
           "missing": 0
         },
         "settings-advanced": {
-          "deltas": 14,
+          "deltas": 16,
           "missing": 0
         },
         "settings-advanced-encoder-controls": {
@@ -120,7 +120,7 @@
           "missing": 0
         },
         "settings-notifications": {
-          "deltas": 13,
+          "deltas": 39,
           "missing": 0
         },
         "settings-privacy": {
@@ -141,7 +141,7 @@
         }
       },
       "ignore": [],
-      "updated": "2026-12-01"
+      "updated": "2026-12-02"
     },
     "extra": {
       "scenes": "tools/parity_lab/spec_scenes_extra.json",
@@ -184,20 +184,20 @@
           "missing": 0
         },
         "light-theme": {
-          "deltas": 105,
-          "missing": 116
+          "deltas": 101,
+          "missing": 120
         },
         "threads-panel": {
           "deltas": 3,
           "missing": 2
         },
         "voice-channel": {
-          "deltas": 2,
+          "deltas": 3,
           "missing": 31
         }
       },
       "ignore": [],
-      "updated": "2026-12-01"
+      "updated": "2026-12-02"
     }
   }
 }

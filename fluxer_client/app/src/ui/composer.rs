@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use fluxer_client_core::state::{ClientState, MESSAGE_TYPE_REPLY, Message, MessageState, Snowflake};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Enter, Escape, IndentInline, Input, InputContent, MoveDown, MoveUp};
+use gpui_kit::component::input::{Enter, Escape, IndentInline, InputContent, MoveDown, MoveUp, Textarea};
 use gpui_kit::{AnyElement, App, Context, Div, MouseButton, SharedString, Window, div, prelude::*, px};
 
 use crate::client_view::ClientView;
@@ -61,7 +61,7 @@ pub fn render_with(
             .into_any_element();
     }
     let paste_view = cx.weak_entity();
-    let field = Input::new(&view.composer)
+    let field = Textarea::new(&view.composer)
         .appearance(false)
         // Official composer text and placeholder: 16px / 22px line (`flx-channel-textarea-composer`).
         .text_size(px(16.))
@@ -595,6 +595,8 @@ pub struct ComposerKeys<V> {
     pub on_down: fn(&mut V, &mut Window, &mut Context<V>) -> bool,
     /// Tab and Enter (autocomplete pick).
     pub on_accept: fn(&mut V, &mut Window, &mut Context<V>) -> bool,
+    /// Plain Enter when autocomplete did not consume it.
+    pub on_enter: fn(&mut V, &mut Window, &mut Context<V>) -> bool,
 }
 
 /// Key context around the composer input; the layout's navigation
@@ -605,7 +607,7 @@ pub const CONTEXT: &str = "Composer";
 /// Runs the handlers before the focused input inside `element` handles
 /// Escape / MoveUp / MoveDown / Tab / Enter (capture phase).
 pub fn key_hooks<V: 'static>(element: Div, keys: ComposerKeys<V>, cx: &mut Context<V>) -> Div {
-    let ComposerKeys { on_escape, on_up, on_down, on_accept } = keys;
+    let ComposerKeys { on_escape, on_up, on_down, on_accept, on_enter } = keys;
     element
         .key_context(CONTEXT)
         .capture_action(cx.listener(move |view, _: &Escape, window, cx| {
@@ -628,8 +630,8 @@ pub fn key_hooks<V: 'static>(element: Div, keys: ComposerKeys<V>, cx: &mut Conte
                 cx.stop_propagation();
             }
         }))
-        .capture_action(cx.listener(move |view, _: &Enter, window, cx| {
-            if on_accept(view, window, cx) {
+        .capture_action(cx.listener(move |view, action: &Enter, window, cx| {
+            if !action.shift && (on_accept(view, window, cx) || on_enter(view, window, cx)) {
                 cx.stop_propagation();
             }
         }))
@@ -860,7 +862,7 @@ impl ClientView {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::component::input::InputState;
+    use gpui_kit::component::input::{Input, InputState};
     use gpui_kit::{Entity, Focusable as _, Render, TestAppContext};
 
     use super::*;
@@ -1041,6 +1043,7 @@ mod tests {
                 on_up: Harness::on_up,
                 on_down: |_, _, _| false,
                 on_accept: |_, _, _| false,
+                on_enter: |_, _, _| false,
             };
             key_hooks(div().size_full().child(Input::new(&self.input)), keys, cx)
         }

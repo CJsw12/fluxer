@@ -11,7 +11,7 @@ use fluxer_client_core::rest::{DiscoveryGuild, DiscoveryGuildQuery};
 use fluxer_client_core::state::{MessageState, PartialEmoji, Snowflake, Status, Unread};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{InputContent, InputEvent, InputState};
+use gpui_kit::component::input::{InputContent, InputEvent, InputState, TextareaState};
 use gpui_kit::component::message_scroller::MessageScrollerState;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, Context, Entity, EntityInputHandler as _, EventEmitter, ExternalPaths, FocusHandle,
@@ -218,7 +218,7 @@ pub struct ClientView {
     pub(crate) user: Option<UserSummary>,
     pub(crate) error: Option<SharedString>,
     pub(crate) scroller: Entity<MessageScrollerState>,
-    pub(crate) composer: Entity<InputState>,
+    pub(crate) composer: Entity<TextareaState>,
     /// Normal / replying / editing, driven by the composer's keys.
     pub(crate) composer_mode: ComposerController,
     /// Paces the typing signal of the composer.
@@ -515,7 +515,11 @@ impl ClientView {
         cx: &mut Context<Self>,
     ) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
-        let composer = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Select a channel")));
+        // The official composer caps its 22px lines at 50% of the viewport height.
+        let rows = (f32::from(window.viewport_size().height) / 44.).floor().max(1.) as usize;
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx).placeholder(l10n::tr("Select a channel")).auto_grow(1, rows).submit_on_enter(true)
+        });
         composer.update(cx, |s, cx| s.set_disabled(true, cx));
         let add_friend_input = cx.new(|cx| InputState::new(window, cx).placeholder("username#0000"));
         let friends_search_input = cx.new(|cx| InputState::new(window, cx).placeholder(ui::friends::friends_search_placeholder(FriendsTab::Online)));
@@ -545,15 +549,16 @@ impl ClientView {
                     this.group_dm_save_name(cx);
                 }
             }),
-            cx.subscribe_in(&composer, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
-                InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
-                InputEvent::PressEnter { shift: true, .. } => this.insert_composer_newline(window, cx),
-                InputEvent::Change => {
+            cx.subscribe_in(&composer, window, |this: &mut Self, _, ev: &InputEvent, _window, cx| {
+                if matches!(ev, InputEvent::Change) {
                     this.pending_mass_mention = None;
                     this.composer_changed(cx);
                     this.update_autocomplete(cx);
                 }
-                _ => {}
+            }),
+            cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
+                let rows = (f32::from(window.viewport_size().height) / 44.).floor().max(1.) as usize;
+                this.composer.update(cx, |s, cx| s.set_auto_grow(1, rows, cx));
             }),
             cx.observe_window_activation(window, |this: &mut Self, window, cx| {
                 this.window_activation_changed(window.is_window_active(), cx);

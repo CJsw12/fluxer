@@ -11,7 +11,7 @@ use fluxer_client_core::session::{
 };
 use fluxer_client_core::state::{LoadMode, Message, MessageState, Snowflake, bits};
 use gpui_kit::base::TextSelection;
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::{
     AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, Pixels, Point, TestAppContext,
     VisualTestContext, point, px,
@@ -824,7 +824,7 @@ fn args_parse() {
 }
 
 /// The test window's composer, focused.
-pub(crate) fn focus_composer(view: &Entity<ClientView>, cx: &mut VisualTestContext) -> Entity<InputState> {
+pub(crate) fn focus_composer(view: &Entity<ClientView>, cx: &mut VisualTestContext) -> Entity<TextareaState> {
     let composer = view.read_with(cx, |v, _| v.composer.clone());
     cx.update(|window, cx| {
         let focus = composer.read(cx).focus_handle(cx);
@@ -833,7 +833,7 @@ pub(crate) fn focus_composer(view: &Entity<ClientView>, cx: &mut VisualTestConte
     composer
 }
 
-pub(crate) fn composer_text(composer: &Entity<InputState>, cx: &mut VisualTestContext) -> String {
+pub(crate) fn composer_text(composer: &Entity<TextareaState>, cx: &mut VisualTestContext) -> String {
     composer.read_with(cx, |s, _| s.value().to_string())
 }
 

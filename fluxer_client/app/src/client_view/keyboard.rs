@@ -613,6 +613,17 @@ impl ClientView {
         true
     }
 
+    /// Plain Enter submits the composer and stops propagation so `TextareaState`
+    /// never inserts a stray newline when submission is rejected.
+    pub(super) fn on_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.composing(window, cx) {
+            self.composer.update(cx, |s, cx| s.unmark_text(window, cx));
+            return true;
+        }
+        self.submit(window, cx);
+        true
+    }
+
     /// Enters keyboard message-list focus mode on the newest sent message.
     pub(crate) fn enter_keyboard_message_nav(&mut self, cx: &mut Context<Self>) {
         let last_id = self

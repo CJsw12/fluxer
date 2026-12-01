@@ -20,15 +20,6 @@ impl ClientView {
         }
     }
 
-    /// Shift+Enter in the composer: insert a newline without sending.
-    pub(crate) fn insert_composer_newline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.composer.update(cx, |s, cx| s.marked_text_range(window, cx)).is_some() {
-            return;
-        }
-        composer_text::insert_newline(&self.composer, window, cx);
-        cx.notify();
-    }
-
     /// Remaining slowmode cooldown seconds for `channel_id` (0 when ready or bypassed).
     pub(crate) fn slowmode_remaining_secs(&self, channel_id: Snowflake) -> u32 {
         if self.backend.state().channel_slowmode_seconds(channel_id) == 0 {

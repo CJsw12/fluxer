@@ -410,6 +410,7 @@ impl ClientView {
             on_up: Self::on_up,
             on_down: Self::on_down,
             on_accept: Self::on_accept,
+            on_enter: Self::on_enter,
         };
         let popup = ui::autocomplete::render(self, theme, cx);
         ui::composer::render_with(self, theme, popup, top_bar, typing_row, keys, cx).into_any_element()

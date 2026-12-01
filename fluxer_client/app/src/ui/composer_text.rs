@@ -1,4 +1,4 @@
-//! Text access on the composer's `InputState` for autocomplete: the text up
+//! Text access on the composer's `TextareaState` for autocomplete: the text up
 //! to the cursor, replacing a byte range, and the wire text of the input.
 //!
 //! Mentions, channels and custom emoji are inline tokens: the input shows
@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use gpui_kit::component::input::{InlineToken, InputState};
+use gpui_kit::component::input::{InlineToken, TextareaState};
 use gpui_kit::{App, Entity, Window};
 
 /// What one autocomplete pick puts into the input.
@@ -23,7 +23,7 @@ pub enum Insert {
 
 /// The input's text up to the cursor (empty if the cursor is not on a char
 /// boundary).
-pub fn text_before_cursor(state: &InputState) -> String {
+pub fn text_before_cursor(state: &TextareaState) -> String {
     let value = state.value();
     value.get(..state.cursor()).unwrap_or_default().to_owned()
 }
@@ -38,7 +38,7 @@ pub fn trailing_space(after: &str) -> &'static str {
 /// trailing space (`createComposerReplacementPlan` adds one for every
 /// mention and emoji payload) unless whitespace already follows; the
 /// cursor ends after the insert.
-pub fn replace_range(input: &Entity<InputState>, range: Range<usize>, insert: &Insert, window: &mut Window, cx: &mut App) {
+pub fn replace_range(input: &Entity<TextareaState>, range: Range<usize>, insert: &Insert, window: &mut Window, cx: &mut App) {
     input.update(cx, |s, cx| {
         let space = trailing_space(s.value().get(range.end..).unwrap_or_default());
         match insert {
@@ -71,16 +71,9 @@ pub fn replace_range(input: &Entity<InputState>, range: Range<usize>, insert: &I
 
 /// Inserts `insert` at the current selection (or cursor) with trailing space
 /// handling. Used by the emoji picker.
-pub fn insert_at_cursor(input: &Entity<InputState>, insert: &Insert, window: &mut Window, cx: &mut App) {
+pub fn insert_at_cursor(input: &Entity<TextareaState>, insert: &Insert, window: &mut Window, cx: &mut App) {
     let range = input.read(cx).selected_range();
     replace_range(input, range, insert, window, cx);
-}
-
-/// Inserts a literal newline at the current selection/cursor (Shift+Enter).
-pub fn insert_newline(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
-    input.update(cx, |s, cx| {
-        s.insert("\n", window, cx);
-    });
 }
 
 /// Pure helper for Markdown formatting shortcuts (`Ctrl+B` `**`, `Ctrl+I` `*`,
@@ -126,7 +119,7 @@ pub fn toggle_markdown_wrap(text: &str, range: Range<usize>, marker: &str) -> (S
 }
 
 /// Applies [`toggle_markdown_wrap`] to the composer's current selection.
-pub fn wrap_selection(input: &Entity<InputState>, marker: &str, window: &mut Window, cx: &mut App) {
+pub fn wrap_selection(input: &Entity<TextareaState>, marker: &str, window: &mut Window, cx: &mut App) {
     input.update(cx, |s, cx| {
         let text = s.value().to_string();
         let range = s.selected_range();
@@ -154,7 +147,7 @@ pub fn to_wire(text: &str, tokens: &[(Range<usize>, &str)]) -> String {
 }
 
 /// The text to send: the input value with its tokens in wire form.
-pub fn wire_text(state: &InputState) -> String {
+pub fn wire_text(state: &TextareaState) -> String {
     let content = state.content();
     let tokens: Vec<(Range<usize>, &str)> =
         content.tokens().iter().map(|span| (span.range(), span.token().id().as_ref())).collect();

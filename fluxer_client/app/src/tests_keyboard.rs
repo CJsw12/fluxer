@@ -1242,6 +1242,7 @@ fn core49_composer_rules_and_message_interactions(cx: &mut TestAppContext) {
     let before_sent = lock_sent(&backend.sent).len();
     keys(cx, "shift-enter");
     assert_eq!(lock_sent(&backend.sent).len(), before_sent, "Shift+Enter must not send");
+    assert_eq!(composer_text(&composer, cx), "line1\n");
 
     // 2. Markdown formatting shortcut Ctrl+B wraps selection (scenario 37).
     cx.update(|window, cx| {

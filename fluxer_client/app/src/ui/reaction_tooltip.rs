@@ -2,8 +2,9 @@
 //! `{emoji} reacted by {first three reactors} and N others`. The reactors are loaded when the
 //! tooltip opens (gpui's tooltip delay stands in for the official 500ms arm delay).
 //!
-//! TODO(backlog): official second line "Click to view all reactions" and the
-//! `MessageReactionsModal` it opens; a click still toggles the user's own reaction.
+//! TODO(backlog): the official tooltip sits above the pill (`placement: top`, offset 8) and a click on
+//! it opens `MessageReactionsModal`; gpui tooltips follow the cursor and are not clickable, and a click
+//! on the pill still toggles the user's own reaction.
 
 use fluxer_client_core::state::{PartialEmoji, Snowflake};
 use gpui_kit::{
@@ -77,36 +78,61 @@ impl ReactionTooltip {
 }
 
 impl Render for ReactionTooltip {
+    /// `EmojiTooltipContent.module.css`: 12px padding, 32px emoji, 12px gap, 13px/1.25 text with
+    /// a 12px muted "Click to view all reactions" subtext, 160px min text width, 288px max width.
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let emoji = match &self.image_url {
-            Some(url) => img(url.clone()).size(px(20.)).object_fit(ObjectFit::Contain).into_any_element(),
-            None => div().size(px(20.)).text_size(px(16.)).line_height(px(20.)).child(self.glyph.clone()).into_any_element(),
+            Some(url) => img(url.clone()).size(px(32.)).flex_none().object_fit(ObjectFit::Contain).into_any_element(),
+            None => div()
+                .size(px(32.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(24.))
+                .line_height(px(32.))
+                .child(self.glyph.clone())
+                .into_any_element(),
         };
         let body = match &self.names {
             Some(names) if !names.is_empty() => format!("reacted by {}", reactors_text(names, self.total)),
             Some(_) => "reacted".to_owned(),
             None => "Loading…".to_owned(),
         };
+        let text = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .justify_center()
+            .min_h(px(56.))
+            .min_w(px(160.))
+            .text_size(px(13.))
+            .line_height(px(16.25))
+            .child(body)
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(theme.muted_foreground)
+                    .child("Click to view all reactions"),
+            );
         div()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(6.))
-            .max_w(px(320.))
-            .px(px(10.))
-            .py(px(6.))
+            .gap(px(12.))
+            .max_w(px(288.))
+            .p(px(12.))
             .rounded(px(8.))
             .border_1()
             .border_color(theme.border)
             .bg(theme.background_tertiary)
             .shadow_lg()
-            .text_size(px(14.))
-            .line_height(px(20.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme.foreground)
             .child(emoji)
-            .child(body)
+            .child(text)
             .flx("ui.tooltip.tooltip.tooltip-container.tooltip")
     }
 }

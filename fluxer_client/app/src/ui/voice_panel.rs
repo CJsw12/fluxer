@@ -3,21 +3,26 @@
 //! rendered inside the top section (`.voiceConnectionWrapper`) of the unified
 //! bottom-left `UserArea` card whenever a voice session is active or failed.
 
-use fluxer_client_core::state::Snowflake;
+use fluxer_client_core::rest::GuildMemberPatch;
+use fluxer_client_core::state::{ChannelKind, Snowflake};
+use gpui_kit::base::{
+    Slider, SliderIndicator, SliderThumb, SliderTrack,
+    slider::{SliderEvent, SliderState},
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, App, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, Pixels, Point, Role,
-    SharedString, Size, Stateful, Window, div, prelude::*, px,
+    AnyElement, App, Context, Div, FocusHandle, FontWeight, Hsla, IntoElement, MouseButton, MouseDownEvent, Pixels,
+    Point, RenderOnce, Role, SharedString, Size, Stateful, WeakEntity, Window, div, prelude::*, px,
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
 use super::{l10n, overlay};
 use crate::backend::voice::VoiceConnectionState;
 use crate::client_view::{ClientView, VoicePopoutKind};
-use crate::css_generated::modal as modal_css;
+use crate::css_generated::{modal as modal_css, slider as slider_css};
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::settings_model::SettingsEffect;
@@ -63,6 +68,156 @@ pub(crate) fn open_context_menu(
 fn close_context_menu(view: &mut ClientView, cx: &mut Context<ClientView>) {
     view.voice_context_menu = None;
     cx.notify();
+}
+
+#[derive(IntoElement)]
+struct EntranceSoundVolumeSlider {
+    user_id: Snowflake,
+    label: String,
+    value: u16,
+    theme: Theme,
+    view: WeakEntity<ClientView>,
+}
+
+impl RenderOnce for EntranceSoundVolumeSlider {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        const MARKS: &[u16] = &[0, 50, 100];
+        let min: u16 = 0;
+        let max: u16 = 100;
+        let fraction = |v: u16| gpui_kit::relative(f32::from(v) / f32::from(max));
+        let user_id = self.user_id;
+        let view = self.view;
+        let state = window.use_keyed_state(("voice-entrance-volume", user_id.0), cx, |window, cx| {
+            cx.subscribe_in(&cx.entity(), window, move |_, _, event: &SliderEvent, _, cx| {
+                let SliderEvent::Release(value) = event else { return };
+                let next = (value.end() as u16).min(max);
+                let _ = view.update(cx, |view, cx| {
+                    view.prefs.set_entrance_sound_volume(user_id, next);
+                    cx.notify();
+                });
+            })
+            .detach();
+            SliderState::new()
+                .min(min.into())
+                .max(max.into())
+                .step(5.0)
+                .default_value(f32::from(self.value.min(max)))
+        });
+        let previous = window.use_keyed_state(("voice-entrance-volume-prev", user_id.0), cx, |_, _| {
+            std::cell::Cell::new(self.value.min(max))
+        });
+        let clamped = self.value.min(max);
+        if previous.read(cx).replace(clamped) != clamped && state.read(cx).value().end() != f32::from(clamped) {
+            state.update(cx, |state, cx| state.set_value(f32::from(clamped), window, cx));
+        }
+        let focus = window.use_keyed_state(("voice-entrance-volume-focus", user_id.0), cx, |_, cx| {
+            cx.focus_handle().tab_stop(true)
+        });
+        let focus: FocusHandle = focus.read(cx).clone();
+        let thumb = gpui_kit::relative(state.read(cx).percentage().end);
+        let value = (state.read(cx).value().end() as u16).min(max);
+        let track_color = self.theme.background_modifier_accent.blend(self.theme.muted_foreground.opacity(0.45));
+        let fill = gpui_kit::linear_gradient(
+            90.,
+            gpui_kit::linear_color_stop(self.theme.brand, 0.),
+            gpui_kit::linear_color_stop(self.theme.brand.blend(self.theme.foreground.opacity(0.65)), 1.),
+        );
+        let marks = MARKS.iter().copied().map(|mark| {
+            let color = if mark == max { self.theme.status_online } else { self.theme.foreground };
+            div()
+                .absolute()
+                .left(fraction(mark))
+                .when(mark != min, |d| d.ml(px(if mark == max { -28. } else { -14. })))
+                .w(px(28.))
+                .flex()
+                .flex_col()
+                .gap(px(slider_css::MARK_GAP))
+                .when(mark == min, |d| d.items_start())
+                .when(mark == max, |d| d.items_end())
+                .when(mark != min && mark != max, |d| d.items_center())
+                .child(
+                    div()
+                        .text_size(px(slider_css::MARK_VALUE_FONT_SIZE))
+                        .line_height(px(slider_css::MARK_VALUE_LINE_HEIGHT))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .child(format!("{mark}%")),
+                )
+                .child(
+                    div()
+                        .w(px(slider_css::MARK_DASH_WIDTH))
+                        .h(px(slider_css::MARK_DASH_HEIGHT))
+                        .rounded(px(slider_css::MARK_DASH_BORDER_RADIUS))
+                        .bg(if mark == max { color } else { track_color }),
+                )
+        });
+
+        div()
+            .w_full()
+            .h(px(50.))
+            .px(px(slider_css::SLIDER_CONTROL_PADDING_INLINE))
+            .debug_selector(|| "voice-participant-entrance-volume".to_owned())
+            .flx("ui.slider.control")
+            .child(div().relative().h(px(slider_css::MARKS_HEIGHT)).w_full().children(marks))
+            .child(
+                Slider::new(&state)
+                    .track_focus(&focus)
+                    .accessibility_label(self.label)
+                    .relative()
+                    .h(px(slider_css::SLIDER_CONTROL_HEIGHT))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .absolute()
+                            .w_full()
+                            .h(px(slider_css::TRACK_HEIGHT))
+                            .rounded(px(slider_css::TRACK_BORDER_RADIUS))
+                            .bg(track_color),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .w(fraction(value))
+                            .h(px(slider_css::TRACK_HEIGHT))
+                            .rounded(px(slider_css::TRACK_BORDER_RADIUS))
+                            .bg(fill),
+                    )
+                    .child(
+                        SliderTrack::new(&state)
+                            .absolute()
+                            .left(fraction(min))
+                            .right(fraction(0))
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .child(
+                                SliderIndicator::new(&state)
+                                    .relative()
+                                    .w_full()
+                                    .h(px(slider_css::TRACK_HEIGHT))
+                                    .child(
+                                        SliderThumb::new(&state)
+                                            .absolute()
+                                            .top(px(-5.))
+                                            .left(thumb)
+                                            .ml(px(-8.))
+                                            .w(px(slider_css::GRABBER_WIDTH))
+                                            .h(px(slider_css::GRABBER_HEIGHT))
+                                            .rounded(px(slider_css::GRABBER_BORDER_RADIUS))
+                                            .bg(self.theme.foreground)
+                                            .border(px(slider_css::GRABBER_BORDER_WIDTH))
+                                            .border_color(if focus.is_focused(window) {
+                                                self.theme.brand
+                                            } else {
+                                                self.theme.background_tertiary
+                                            }),
+                                    ),
+                            ),
+                    ),
+            )
+    }
 }
 
 pub(crate) fn render_context_menu(
@@ -263,7 +418,65 @@ pub(crate) fn render_context_menu(
                 .channel_members
                 .values()
                 .find(|m| m.user_id == user_id);
+            let member_present = member.is_some();
+            let member_mute = member.is_some_and(|m| m.mute);
+            let member_deaf = member.is_some_and(|m| m.deaf);
+            let member_connection_id = member.and_then(|m| m.connection_id.clone());
             let member_channel_id = member.map(|m| m.channel_id).or(view.voice.channel_id);
+            let (can_server_mute, can_server_deafen, can_move, move_targets, dm_ring_state) = {
+                let state = view.backend.state();
+                if let Some(gid) = guild_id
+                    && member_present
+                {
+                    let can_mute = state.can_mute_member(gid, user_id);
+                    let can_deaf = state.can_deafen_member(gid, user_id);
+                    let can_mv = state.can_move_member(gid, user_id);
+                    let targets = if is_self || can_mv {
+                        let mut list: Vec<(i32, Snowflake, String)> = state
+                            .channels
+                            .values()
+                            .filter(|ch| {
+                                ch.guild_id == Some(gid)
+                                    && ch.kind == ChannelKind::GuildVoice
+                                    && Some(ch.id) != member_channel_id
+                            })
+                            .map(|ch| {
+                                (
+                                    ch.position,
+                                    ch.id,
+                                    ch.name.clone().unwrap_or_else(|| ch.id.to_string()),
+                                )
+                            })
+                            .collect();
+                        list.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+                        list
+                    } else {
+                        Vec::new()
+                    };
+                    (can_mute, can_deaf, can_mv, targets, None)
+                } else if guild_id.is_none() && !is_self && !member_present {
+                    let ring_state = member_channel_id
+                        .or(view.selected_channel)
+                        .and_then(|ch_id| {
+                            let ch = state.channels.get(&ch_id)?;
+                            if !matches!(ch.kind, ChannelKind::Dm | ChannelKind::GroupDm) {
+                                return None;
+                            }
+                            let is_ringing = state
+                                .calls
+                                .get(&ch_id)
+                                .is_some_and(|call| call.ringing.contains(&user_id));
+                            Some((ch_id, is_ringing))
+                        });
+                    (false, false, false, Vec::new(), ring_state)
+                } else {
+                    (false, false, false, Vec::new(), None)
+                }
+            };
+            let entrance_muted = view.prefs.is_entrance_sound_muted(user_id);
+            let entrance_volume = view.prefs.entrance_sound_volume(user_id);
+            let conn_id_for_move = member_connection_id.clone();
+            let conn_id_for_disconnect = member_connection_id;
             let member_streaming = if is_self {
                 view.voice.self_stream
             } else {
@@ -462,6 +675,25 @@ pub(crate) fn render_context_menu(
                                 close_context_menu(view, cx);
                                 view.toggle_user_playback_mute(user_id, cx);
                             })))
+                        .child(row("voice-participant-mute-entrance", "voice.participant-context-menu.mute-entrance-sound", "Mute entrance sound", Some(entrance_muted))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.prefs.set_entrance_sound_muted(user_id, !entrance_muted);
+                                close_context_menu(view, cx);
+                            })))
+                        .child(
+                            div()
+                                .w_full()
+                                .px_2()
+                                .flx("voice.participant-context-menu.entrance-sound-volume")
+                                .child(div().pt_1().text_sm().child(l10n::tr("Entrance sound volume")))
+                                .child(EntranceSoundVolumeSlider {
+                                    user_id,
+                                    label: l10n::tr("Entrance sound volume"),
+                                    value: entrance_volume,
+                                    theme: theme.clone(),
+                                    view: cx.entity().downgrade(),
+                                }),
+                        )
                         .when(has_camera_track || stream_track.is_some(), |c| {
                             c.child(row(
                                 "voice-participant-disable-video",
@@ -479,6 +711,140 @@ pub(crate) fn render_context_menu(
                                     close_context_menu(view, cx);
                                     view.copy_stream_stats_json(user_id, cx);
                                 })))
+                        })
+                })
+                .when_some(dm_ring_state, |content, (dm_ch_id, is_ringing)| {
+                    content.child(
+                        row(
+                            "voice-participant-ring-toggle",
+                            "voice.participant-context-menu.ring-toggle",
+                            if is_ringing { "Stop ringing" } else { "Ring" },
+                            None,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            if is_ringing {
+                                view.stop_ringing_dm_user(dm_ch_id, user_id, cx);
+                            } else {
+                                view.ring_dm_user(dm_ch_id, user_id, cx);
+                            }
+                        })),
+                    )
+                })
+                .when_some(guild_id, |content, gid| {
+                    content
+                        .when(can_server_mute, |c| {
+                            c.child(
+                                row(
+                                    "voice-participant-server-mute",
+                                    "voice.participant-context-menu.server-mute",
+                                    "Server mute",
+                                    Some(member_mute),
+                                )
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    close_context_menu(view, cx);
+                                    let seq = view.next_moderation_seq();
+                                    let patch = GuildMemberPatch {
+                                        mute: Some(!member_mute),
+                                        ..Default::default()
+                                    };
+                                    view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
+                                })),
+                            )
+                        })
+                        .when(can_server_deafen, |c| {
+                            c.child(
+                                row(
+                                    "voice-participant-server-deafen",
+                                    "voice.participant-context-menu.server-deafen",
+                                    "Server deafen",
+                                    Some(member_deaf),
+                                )
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    close_context_menu(view, cx);
+                                    let seq = view.next_moderation_seq();
+                                    let patch = GuildMemberPatch {
+                                        deaf: Some(!member_deaf),
+                                        ..Default::default()
+                                    };
+                                    view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
+                                })),
+                            )
+                        })
+                        .when(!move_targets.is_empty(), |c| {
+                            let mut move_section = div()
+                                .w_full()
+                                .flex()
+                                .flex_col()
+                                .pt_1()
+                                .flx("voice.participant-context-menu.move-to")
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .py(px(2.))
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr("Move to")),
+                                );
+                            for (idx, (_, target_ch_id, target_name)) in move_targets.iter().enumerate() {
+                                let target_ch_id = *target_ch_id;
+                                let conn_id = conn_id_for_move.clone();
+                                move_section = move_section.child(
+                                    div()
+                                        .id(("voice-participant-move-target", idx))
+                                        .role(Role::Button)
+                                        .aria_label(target_name.clone())
+                                        .min_h(px(28.))
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(4.))
+                                        .flex()
+                                        .items_center()
+                                        .cursor_pointer()
+                                        .hover(|style| style.bg(theme.control_hover_bg))
+                                        .child(div().min_w_0().truncate().child(target_name.clone()))
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            close_context_menu(view, cx);
+                                            if is_self {
+                                                view.join_voice_channel(target_ch_id, cx);
+                                            } else {
+                                                let seq = view.next_moderation_seq();
+                                                let patch = GuildMemberPatch {
+                                                    channel_id: Some(Some(target_ch_id)),
+                                                    connection_id: conn_id.clone(),
+                                                    ..Default::default()
+                                                };
+                                                view.backend.update_guild_member_moderation(
+                                                    seq, gid, user_id, false, patch, None,
+                                                );
+                                            }
+                                        })),
+                                );
+                            }
+                            c.child(move_section)
+                        })
+                        .when(!is_self && can_move, |c| {
+                            let conn_id = conn_id_for_disconnect.clone();
+                            c.child(
+                                row(
+                                    "voice-participant-disconnect",
+                                    "voice.participant-context-menu.disconnect",
+                                    "Disconnect",
+                                    None,
+                                )
+                                .text_color(theme.danger)
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    close_context_menu(view, cx);
+                                    let seq = view.next_moderation_seq();
+                                    let patch = GuildMemberPatch {
+                                        channel_id: Some(None),
+                                        connection_id: conn_id.clone(),
+                                        ..Default::default()
+                                    };
+                                    view.backend.update_guild_member_moderation(seq, gid, user_id, false, patch, None);
+                                })),
+                            )
                         })
                 })
                 .child(row(

@@ -19,6 +19,8 @@ pub const FILE_NAME: &str = "prefs.json";
 pub const MIN_VOICE_VOLUME: u16 = 0;
 pub const MAX_VOICE_VOLUME: u16 = 200;
 pub const DEFAULT_VOICE_VOLUME: u16 = 100;
+pub const MAX_ENTRANCE_SOUND_VOLUME: u16 = 100;
+pub const DEFAULT_ENTRANCE_SOUND_VOLUME: u16 = 100;
 
 /// Live-measured official layout resize bounds (`Logs/parity/m93_official/resize_spec.json`).
 pub const SIDEBAR_WIDTH_MIN: u16 = 200;
@@ -263,6 +265,8 @@ pub struct Prefs {
     pub voice_input_volume: u16,
     pub voice_output_volume: u16,
     pub voice_participants: VoiceParticipantPrefs,
+    pub entrance_sound_volumes: BTreeMap<String, u16>,
+    pub entrance_sound_mutes: BTreeSet<String>,
     pub voice_push_to_talk: bool,
     pub voice_noise_suppression: bool,
     pub voice_processing_mode: String,
@@ -358,6 +362,8 @@ impl Default for Prefs {
             voice_noise_suppression_backend: "standard".to_owned(),
             voice_auto_gain_control: true,
             voice_participants: VoiceParticipantPrefs::default(),
+            entrance_sound_volumes: BTreeMap::new(),
+            entrance_sound_mutes: BTreeSet::new(),
             voice_vad_auto_threshold: true,
             voice_vad_threshold: 50,
             voice_ptt_release_delay_ms: 250,
@@ -611,6 +617,34 @@ impl Prefs {
             voice_participants: value.get("voice_participants")
                 .and_then(|value| VoiceParticipantPrefs::deserialize(value).ok())
                 .unwrap_or_default(),
+            entrance_sound_volumes: value
+                .get("entrance_sound_volumes")
+                .and_then(Value::as_object)
+                .map(|obj| {
+                    obj.iter()
+                        .filter_map(|(k, v)| {
+                            let id = k.trim();
+                            if id.is_empty() {
+                                return None;
+                            }
+                            let volume = v.as_u64()?.min(u64::from(MAX_ENTRANCE_SOUND_VOLUME)) as u16;
+                            (volume != DEFAULT_ENTRANCE_SOUND_VOLUME).then_some((id.to_owned(), volume))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            entrance_sound_mutes: value
+                .get("entrance_sound_mutes")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
             voice_vad_auto_threshold: value
                 .get("voice_vad_auto_threshold")
                 .and_then(Value::as_bool)
@@ -839,6 +873,8 @@ impl Prefs {
         map.insert("voice_auto_gain_control".into(), json!(self.voice_auto_gain_control));
         map.insert("voice_vad_auto_threshold".into(), json!(self.voice_vad_auto_threshold));
         map.insert("voice_participants".into(), json!(self.voice_participants));
+        map.insert("entrance_sound_volumes".into(), json!(self.entrance_sound_volumes));
+        map.insert("entrance_sound_mutes".into(), json!(self.entrance_sound_mutes));
         map.insert("voice_vad_threshold".into(), json!(self.voice_vad_threshold.clamp(0, 100)));
         map.insert("voice_ptt_release_delay_ms".into(), json!(self.voice_ptt_release_delay_ms.clamp(20, 2000)));
         map.insert("camera_device".into(), json!(normalize_device_name(self.camera_device.as_deref())));
@@ -1187,6 +1223,40 @@ impl PrefsStore {
             self.data.voice_participants.local_mutes.insert(user_id);
         } else {
             self.data.voice_participants.local_mutes.remove(&user_id);
+        }
+        self.persist();
+    }
+
+    pub fn entrance_sound_volume(&self, user_id: Snowflake) -> u16 {
+        self.data
+            .entrance_sound_volumes
+            .get(&user_id.to_string())
+            .copied()
+            .unwrap_or(DEFAULT_ENTRANCE_SOUND_VOLUME)
+            .min(MAX_ENTRANCE_SOUND_VOLUME)
+    }
+
+    pub fn set_entrance_sound_volume(&mut self, user_id: Snowflake, volume: u16) {
+        let volume = volume.min(MAX_ENTRANCE_SOUND_VOLUME);
+        let key = user_id.to_string();
+        if volume == DEFAULT_ENTRANCE_SOUND_VOLUME {
+            self.data.entrance_sound_volumes.remove(&key);
+        } else {
+            self.data.entrance_sound_volumes.insert(key, volume);
+        }
+        self.persist();
+    }
+
+    pub fn is_entrance_sound_muted(&self, user_id: Snowflake) -> bool {
+        self.data.entrance_sound_mutes.contains(&user_id.to_string())
+    }
+
+    pub fn set_entrance_sound_muted(&mut self, user_id: Snowflake, muted: bool) {
+        let key = user_id.to_string();
+        if muted {
+            self.data.entrance_sound_mutes.insert(key);
+        } else {
+            self.data.entrance_sound_mutes.remove(&key);
         }
         self.persist();
     }
@@ -1586,6 +1656,8 @@ mod tests {
                 },
                 voice_auto_gain_control: theme != ThemeKind::Light,
                 voice_participants: VoiceParticipantPrefs::default(),
+            entrance_sound_volumes: BTreeMap::new(),
+            entrance_sound_mutes: BTreeSet::new(),
                 voice_vad_auto_threshold: theme != ThemeKind::Black,
                 voice_vad_threshold: if theme == ThemeKind::Light { 35 } else { 50 },
                 voice_ptt_release_delay_ms: if theme == ThemeKind::Darker { 500 } else { 250 },
@@ -1778,6 +1850,30 @@ mod tests {
     }
 
     #[test]
+    fn entrance_sound_prefs_round_trip_and_clamp() {
+        let dir = temp_dir("entrance-sound-prefs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        let mut store = PrefsStore::open(path.clone());
+        let user = Snowflake(42);
+        assert_eq!(store.entrance_sound_volume(user), DEFAULT_ENTRANCE_SOUND_VOLUME);
+        assert!(!store.is_entrance_sound_muted(user));
+        store.set_entrance_sound_volume(user, 150);
+        assert_eq!(store.entrance_sound_volume(user), DEFAULT_ENTRANCE_SOUND_VOLUME);
+        store.set_entrance_sound_volume(user, 65);
+        store.set_entrance_sound_muted(user, true);
+        let mut loaded = PrefsStore::open(path.clone());
+        assert_eq!(loaded.entrance_sound_volume(user), 65);
+        assert!(loaded.is_entrance_sound_muted(user));
+        loaded.set_entrance_sound_volume(user, DEFAULT_ENTRANCE_SOUND_VOLUME);
+        loaded.set_entrance_sound_muted(user, false);
+        let reloaded = PrefsStore::open(path);
+        assert!(reloaded.data.entrance_sound_volumes.is_empty());
+        assert!(reloaded.data.entrance_sound_mutes.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn legacy_four_key_json_uses_tray_and_autostart_defaults() {
         let dir = temp_dir("legacy-four-keys");
         std::fs::create_dir_all(&dir).expect("dir");
@@ -1844,6 +1940,8 @@ mod tests {
             "voice_auto_gain_control",
             "voice_vad_auto_threshold",
             "voice_participants",
+            "entrance_sound_volumes",
+            "entrance_sound_mutes",
             "voice_vad_threshold",
             "voice_ptt_release_delay_ms",
             "camera_device",

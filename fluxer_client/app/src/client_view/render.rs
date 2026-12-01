@@ -334,7 +334,10 @@ impl ClientView {
                                 .when(self.place == Place::Home, |d| {
                                     d.flx("channel.channel-view.dm-channel-view.voice-active-header-wrapper")
                                 })
-                                .child(ui::header::render(self, theme, cx)),
+                                .child(ui::header::render(self, theme, cx))
+                                .when(self.place == Place::Home, |d| {
+                                    d.children(ui::incoming_call::render_dm_call_surface(self, theme, cx))
+                                }),
                         ),
                 )
                 .child(

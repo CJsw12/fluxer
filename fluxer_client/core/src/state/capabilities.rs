@@ -170,6 +170,18 @@ impl ClientState {
         has(self.guild_permissions(guild_id), bits::MODERATE_MEMBERS)
     }
 
+    pub fn can_mute_members(&self, guild_id: Snowflake) -> bool {
+        has(self.guild_permissions(guild_id), bits::MUTE_MEMBERS)
+    }
+
+    pub fn can_deafen_members(&self, guild_id: Snowflake) -> bool {
+        has(self.guild_permissions(guild_id), bits::DEAFEN_MEMBERS)
+    }
+
+    pub fn can_move_members(&self, guild_id: Snowflake) -> bool {
+        has(self.guild_permissions(guild_id), bits::MOVE_MEMBERS)
+    }
+
     pub fn can_manage_nicknames(&self, guild_id: Snowflake) -> bool {
         has(self.guild_permissions(guild_id), bits::MANAGE_NICKNAMES)
     }
@@ -194,6 +206,24 @@ impl ClientState {
     /// ban-by-ID entry itself is governed by [`Self::can_ban_members`].
     pub fn can_ban_member(&self, guild_id: Snowflake, target_id: Snowflake) -> bool {
         self.can_ban_members(guild_id) && self.can_manage_guild_member(guild_id, target_id)
+    }
+
+    /// True when the current user may server-mute or server-unmute `target_id`.
+    pub fn can_mute_member(&self, guild_id: Snowflake, target_id: Snowflake) -> bool {
+        self.can_mute_members(guild_id)
+            && (self.current_user_id() == Some(target_id) || self.can_manage_guild_member(guild_id, target_id))
+    }
+
+    /// True when the current user may server-deafen or server-undeafen `target_id`.
+    pub fn can_deafen_member(&self, guild_id: Snowflake, target_id: Snowflake) -> bool {
+        self.can_deafen_members(guild_id)
+            && (self.current_user_id() == Some(target_id) || self.can_manage_guild_member(guild_id, target_id))
+    }
+
+    /// True when the current user may move or disconnect `target_id` in voice channels.
+    pub fn can_move_member(&self, guild_id: Snowflake, target_id: Snowflake) -> bool {
+        self.can_move_members(guild_id)
+            && (self.current_user_id() == Some(target_id) || self.can_manage_guild_member(guild_id, target_id))
     }
 
     /// True when the current user may timeout (or remove timeout from) `target_id`.

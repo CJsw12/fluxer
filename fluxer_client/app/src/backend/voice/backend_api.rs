@@ -287,9 +287,12 @@ impl Backend {
                 .stop_ringing_call_recipients(&channel_id.to_string(), recipient_strings.as_deref())
                 .await
             {
-                let _ = events.send(UiEvent::ActionFailed {
-                    error: format!("Could not decline call: {err}"),
-                });
+                let msg = err.to_string();
+                if !msg.contains("NO_ACTIVE_CALL") && !msg.contains("HTTP 404") {
+                    let _ = events.send(UiEvent::ActionFailed {
+                        error: format!("Could not decline call: {err}"),
+                    });
+                }
             }
         });
     }

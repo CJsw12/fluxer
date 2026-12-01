@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::check_snowflake;
 use crate::rest::client::{Auth, RestClient};
 use crate::rest::error::RestError;
-use crate::state::{User, parse_timestamp_ms};
+use crate::state::{Snowflake, User, parse_timestamp_ms};
 
 /// `GuildCreateRequest.name` max length (`GuildCreateShared.tsx` `maxLength: 100`).
 pub const MAX_GUILD_NAME_UTF16: usize = 100;
@@ -152,7 +152,7 @@ pub struct BanMemberRequest {
 
 /// Partial update body for `PATCH /guilds/{g}/members/{u|@me}`.
 /// Double-option fields emit explicit `null` when `Some(None)` to clear a
-/// nickname or remove a timeout.
+/// nickname, remove a timeout, or disconnect a member from voice (`channel_id: null`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct GuildMemberPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -165,6 +165,14 @@ pub struct GuildMemberPatch {
     pub communication_disabled_until: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mute: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deaf: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<Option<Snowflake>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connection_id: Option<String>,
 }
 
 impl GuildMemberPatch {
@@ -174,6 +182,10 @@ impl GuildMemberPatch {
             && self.pronouns.is_none()
             && self.communication_disabled_until.is_none()
             && self.timeout_reason.is_none()
+            && self.mute.is_none()
+            && self.deaf.is_none()
+            && self.channel_id.is_none()
+            && self.connection_id.is_none()
     }
 }
 
@@ -246,6 +258,11 @@ pub fn validate_member_patch(patch: &GuildMemberPatch) -> Result<(), RestError> 
     }
     if let Some(reason) = &patch.timeout_reason {
         validate_audit_log_reason(reason)?;
+    }
+    if let Some(connection_id) = &patch.connection_id
+        && connection_id.trim().is_empty()
+    {
+        return Err(RestError::InvalidArgument("connection_id"));
     }
     Ok(())
 }
@@ -510,6 +527,9 @@ fn normalized_member_patch_json(patch: &GuildMemberPatch) -> Result<Value, RestE
         .as_deref()
         .map(normalize_audit_log_reason)
         .filter(|s| !s.is_empty());
+    if let Some(connection_id) = &normalized.connection_id {
+        normalized.connection_id = Some(connection_id.trim().to_owned());
+    }
     serde_json::to_value(&normalized).map_err(|err| RestError::Decode(err.to_string()))
 }
 
@@ -627,6 +647,35 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(serde_json::to_value(&clear_timeout).unwrap(), json!({ "communication_disabled_until": null }));
+
+        let server_mute = GuildMemberPatch { mute: Some(true), deaf: Some(false), ..Default::default() };
+        assert!(validate_member_patch(&server_mute).is_ok());
+        assert_eq!(serde_json::to_value(&server_mute).unwrap(), json!({ "mute": true, "deaf": false }));
+
+        let move_voice = GuildMemberPatch {
+            channel_id: Some(Some(Snowflake(42))),
+            connection_id: Some("conn-1".into()),
+            ..Default::default()
+        };
+        assert!(validate_member_patch(&move_voice).is_ok());
+        assert_eq!(
+            serde_json::to_value(&move_voice).unwrap(),
+            json!({ "channel_id": "42", "connection_id": "conn-1" })
+        );
+
+        let disconnect_voice = GuildMemberPatch {
+            channel_id: Some(None),
+            connection_id: Some("conn-1".into()),
+            ..Default::default()
+        };
+        assert!(validate_member_patch(&disconnect_voice).is_ok());
+        assert_eq!(
+            serde_json::to_value(&disconnect_voice).unwrap(),
+            json!({ "channel_id": null, "connection_id": "conn-1" })
+        );
+
+        let bad_conn = GuildMemberPatch { connection_id: Some("   ".into()), ..Default::default() };
+        assert!(matches!(validate_member_patch(&bad_conn), Err(RestError::InvalidArgument("connection_id"))));
     }
 
     #[test]

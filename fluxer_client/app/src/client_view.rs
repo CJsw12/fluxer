@@ -178,6 +178,8 @@ pub struct ClientView {
     pub(crate) active_incoming_call: Option<ui::incoming_call::IncomingCallBanner>,
     /// DM / group DM channels whose current call was locally ignored or rejected.
     pub(crate) ignored_incoming_calls: std::collections::BTreeSet<Snowflake>,
+    /// Recipients this client has rung for active DM / group DM calls (stopped on leave).
+    pub(crate) outgoing_ring_targets: std::collections::BTreeMap<Snowflake, Vec<Snowflake>>,
     /// Sidebar LIVE participant hover card (`ui::stream_hover`).
     pub(crate) stream_hover: ui::stream_hover::StreamHover,
     /// First gateway connection attempt (drives the 3 s boot-stall connection banner).
@@ -613,6 +615,7 @@ impl ClientView {
             voice_message_player: voice_message::VoiceMessagePlayer::default(),
             active_incoming_call: None,
             ignored_incoming_calls: std::collections::BTreeSet::new(),
+            outgoing_ring_targets: std::collections::BTreeMap::new(),
             stream_hover: Default::default(),
             boot_started: std::time::Instant::now(),
             gateway_ever_ready: false,

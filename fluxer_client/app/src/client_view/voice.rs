@@ -197,7 +197,7 @@ impl ClientView {
         self.sync_voice_audio_settings();
         self.backend.join_voice(target, channel_id);
         self.set_voice(self.backend.voice_snapshot());
-        self.voice_stage_open = self.voice.channel_id.is_some();
+        self.voice_stage_open = target.is_some() && self.voice.channel_id.is_some();
         cx.notify();
     }
 
@@ -227,8 +227,31 @@ impl ClientView {
         };
         self.join_voice_channel(channel_id, cx);
         if !was_active && ring_info.0 && self.voice.channel_id == Some(channel_id) {
+            if let Some(targets) = ring_info.1.clone() {
+                self.outgoing_ring_targets.insert(channel_id, targets);
+            }
             self.backend.ring_dm_call(channel_id, ring_info.1);
         }
+    }
+
+    pub(crate) fn ring_dm_user(&mut self, channel_id: Snowflake, user_id: Snowflake, cx: &mut Context<Self>) {
+        self.backend.ring_dm_call(channel_id, Some(vec![user_id]));
+        let targets = self.outgoing_ring_targets.entry(channel_id).or_default();
+        if !targets.contains(&user_id) {
+            targets.push(user_id);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn stop_ringing_dm_user(&mut self, channel_id: Snowflake, user_id: Snowflake, cx: &mut Context<Self>) {
+        self.backend.stop_ringing_dm_call(channel_id, Some(vec![user_id]));
+        if let Some(targets) = self.outgoing_ring_targets.get_mut(&channel_id) {
+            targets.retain(|id| *id != user_id);
+            if targets.is_empty() {
+                self.outgoing_ring_targets.remove(&channel_id);
+            }
+        }
+        cx.notify();
     }
 
     /// DM header voice-call button (`CallButtons.tsx` `VoiceCallButton`): joins and rings the DM call.
@@ -299,6 +322,8 @@ impl ClientView {
                 | crate::backend::voice::VoiceConnectionState::Reconnecting => self.voice.channel_id,
                 _ => None,
             };
+            self.outgoing_ring_targets
+                .retain(|ch, _| state.calls.contains_key(ch) || active_voice_channel == Some(*ch));
             let me = state.current_user_id();
             incoming
                 .into_iter()
@@ -362,6 +387,21 @@ impl ClientView {
     }
 
     pub(crate) fn leave_voice_channel(&mut self, cx: &mut Context<Self>) {
+        if let Some(channel_id) = self.voice.channel_id
+            && let Some(targets) = self.outgoing_ring_targets.remove(&channel_id)
+        {
+            let still_ringing: Vec<Snowflake> = {
+                let state = self.backend.state();
+                if let Some(call) = state.calls.get(&channel_id) {
+                    targets.into_iter().filter(|id| call.ringing.contains(id)).collect()
+                } else {
+                    targets
+                }
+            };
+            if !still_ringing.is_empty() {
+                self.backend.stop_ringing_dm_call(channel_id, Some(still_ringing));
+            }
+        }
         self.backend.leave_voice();
         self.set_voice(self.backend.voice_snapshot());
         self.voice_stage_open = false;

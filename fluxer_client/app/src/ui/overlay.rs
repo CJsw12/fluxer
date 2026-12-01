@@ -78,6 +78,7 @@ pub enum Overlay {
     DiscoveryPreview(Box<DiscoveryPreviewModal>),
     ScreenSharePicker(ScreenSharePickerModal),
     ImageCrop(ImageCropModal),
+    ReactionsModal(crate::ui::reactions_modal::ReactionsModal),
 }
 
 impl Overlay {
@@ -201,6 +202,47 @@ pub fn modal_centered(
         .border_color(theme.border)
         .bg(theme.background_secondary)
         .shadow_lg()
+        .flex()
+        .flex_col()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(content);
+    div()
+        .id("modal-backdrop")
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .bg(theme.modal_backdrop)
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
+        .child(panel)
+        .into_any_element()
+}
+
+/// [`modal_centered`] with an explicit root `width` × `height` (`MessageReactionsModal.module.css`):
+/// the height shrinks to the window like the official `max-height`.
+pub fn modal_centered_box(
+    content: impl IntoElement,
+    width: f32,
+    height: f32,
+    theme: &Theme,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let panel = div()
+        .w(px(width))
+        .h(px(height))
+        .max_w_full()
+        .max_h(px(height + 40.))
+        .rounded(px(16.))
+        .border(px(modal_css::ROOT_BORDER_WIDTH))
+        .border_color(theme.border)
+        .bg(theme.background)
+        .shadow_lg()
+        .overflow_hidden()
         .flex()
         .flex_col()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

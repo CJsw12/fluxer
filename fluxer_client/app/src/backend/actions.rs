@@ -513,6 +513,59 @@ impl Backend {
         rx
     }
 
+    /// One page of reactors for `MessageReactionsModal` (`limit` 1..=100, `after` = last user id of the
+    /// previous page).
+    pub fn fetch_reaction_page(
+        &self,
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        emoji: PartialEmoji,
+        limit: u8,
+        after: Option<String>,
+    ) -> tokio::sync::oneshot::Receiver<Result<fluxer_client_core::rest::ReactionUsersPage, String>> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            let wire = reaction_emoji(&emoji);
+            let query = fluxer_client_core::rest::ReactionUsersQuery { limit: Some(limit), after };
+            let result = rest
+                .get_reaction_users(&channel_id.to_string(), &message_id.to_string(), &wire, &query)
+                .await
+                .map(|value| fluxer_client_core::rest::ReactionUsersPage::from_value(&value))
+                .map_err(|err| err.to_string());
+            let _ = tx.send(result);
+        });
+        rx
+    }
+
+    /// `DELETE .../reactions/{emoji}/{user}` (MANAGE_MESSAGES): another user's reaction. The gateway's
+    /// `MESSAGE_REACTION_REMOVE` updates the pill counts.
+    pub fn remove_user_reaction(&self, channel_id: Snowflake, message_id: Snowflake, emoji: PartialEmoji, user_id: Snowflake) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let wire = reaction_emoji(&emoji);
+            let result = rest
+                .remove_user_reaction(&channel_id.to_string(), &message_id.to_string(), &wire, &user_id.to_string())
+                .await;
+            if let Err(err) = result {
+                let _ = events.send(UiEvent::ActionFailed { error: format!("Could not remove the reaction: {err}") });
+            }
+        });
+    }
+
+    /// `DELETE .../reactions/{emoji}` (MANAGE_MESSAGES): every user's reaction with that emoji.
+    pub fn remove_reaction_emoji(&self, channel_id: Snowflake, message_id: Snowflake, emoji: PartialEmoji) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let wire = reaction_emoji(&emoji);
+            if let Err(err) = rest.remove_reaction_emoji(&channel_id.to_string(), &message_id.to_string(), &wire).await {
+                let _ = events.send(UiEvent::ActionFailed { error: format!("Could not remove the reaction: {err}") });
+            }
+        });
+    }
+
     pub fn delete_message_attachment(
         &self,
         channel_id: Snowflake,

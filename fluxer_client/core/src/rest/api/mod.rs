@@ -71,7 +71,7 @@ pub use messages::{
     EditMessageRequest, ExistingAttachment, MessageQuery, MessageReference, PinsQuery, SendMessageRequest,
     message_attachment_path,
 };
-pub use reactions::{ReactionEmoji, ReactionUsersQuery, encode_uri_component};
+pub use reactions::{ReactionEmoji, ReactionUsersPage, ReactionUsersQuery, encode_uri_component};
 pub use read_states::AckRequest;
 pub use saved_messages::SavedMessagesQuery;
 pub use threads::{

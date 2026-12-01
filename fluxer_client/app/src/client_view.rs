@@ -1022,6 +1022,7 @@ impl ClientView {
                 | Overlay::DiscoveryPreview(_)
                 | Overlay::ScreenSharePicker(_)
                 | Overlay::ImageCrop(_)
+                | Overlay::ReactionsModal(_)
         );
         if matches!(self.overlay, Overlay::MediaViewer(_)) {
             self.stop_video_playback(cx);

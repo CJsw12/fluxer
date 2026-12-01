@@ -96,6 +96,34 @@ impl RestClient {
         Ok(())
     }
 
+    /// `DELETE .../reactions/{emoji}/{user_id}` (204): removes another user's reaction
+    /// (MANAGE_MESSAGES; `ReactionCommands.tsx::removeReaction` with a user id).
+    pub async fn remove_user_reaction(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+        emoji: &ReactionEmoji,
+        user_id: &str,
+    ) -> Result<(), RestError> {
+        check_snowflake(user_id, "user id")?;
+        let path = format!("{}/{user_id}", reaction_path(channel_id, message_id, emoji)?);
+        self.request(Method::DELETE, &path, &[], None, Auth::Required).await?;
+        Ok(())
+    }
+
+    /// `DELETE .../reactions/{emoji}` (204): clears one emoji for everyone (MANAGE_MESSAGES,
+    /// `ReactionCommands.tsx::removeReactionEmoji`).
+    pub async fn remove_reaction_emoji(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+        emoji: &ReactionEmoji,
+    ) -> Result<(), RestError> {
+        let path = reaction_path(channel_id, message_id, emoji)?;
+        self.request(Method::DELETE, &path, &[], None, Auth::Required).await?;
+        Ok(())
+    }
+
     /// `GET .../reactions/{emoji}/users` → `{items: [UserPartial], has_more, next_after?}`.
     pub async fn get_reaction_users(
         &self,
@@ -117,6 +145,33 @@ impl RestClient {
             params.push(("after", after.clone()));
         }
         self.request(Method::GET, &path, &params, None, Auth::Required).await
+    }
+}
+
+/// One page of `GET .../reactions/{emoji}/users` (`MessageReactionsModal` loads 100 per page and
+/// continues `after` the last user id).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReactionUsersPage {
+    pub items: Vec<crate::state::User>,
+    pub has_more: bool,
+    pub next_after: Option<String>,
+}
+
+impl ReactionUsersPage {
+    /// Accepts `{items, has_more, next_after}` or a bare user array; users that fail to parse are skipped.
+    pub fn from_value(value: &Value) -> Self {
+        let list = value.get("items").unwrap_or(value);
+        let items: Vec<crate::state::User> = list
+            .as_array()
+            .map(|users| users.iter().filter_map(|u| serde_json::from_value(u.clone()).ok()).collect())
+            .unwrap_or_default();
+        let has_more = value.get("has_more").and_then(Value::as_bool).unwrap_or(false);
+        let next_after = value
+            .get("next_after")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| has_more.then(|| items.last().map(|u| u.id.to_string())).flatten());
+        Self { items, has_more, next_after }
     }
 }
 
@@ -149,4 +204,32 @@ pub fn encode_uri_component(input: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::ReactionUsersPage;
+
+    #[test]
+    fn reaction_users_page_reads_items_and_cursor() {
+        let page = ReactionUsersPage::from_value(&json!({
+            "items": [{"id": "11", "username": "a"}, {"id": "12", "username": "b"}],
+            "has_more": true,
+            "next_after": "12"
+        }));
+        assert_eq!(page.items.len(), 2);
+        assert!(page.has_more);
+        assert_eq!(page.next_after.as_deref(), Some("12"));
+    }
+
+    #[test]
+    fn reaction_users_page_derives_cursor_and_accepts_bare_arrays() {
+        let page = ReactionUsersPage::from_value(&json!({"items": [{"id": "21", "username": "c"}], "has_more": true}));
+        assert_eq!(page.next_after.as_deref(), Some("21"));
+        let bare = ReactionUsersPage::from_value(&json!([{"id": "31", "username": "d"}]));
+        assert_eq!(bare.items.len(), 1);
+        assert!(!bare.has_more && bare.next_after.is_none());
+    }
 }

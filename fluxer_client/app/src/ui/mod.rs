@@ -52,6 +52,7 @@ pub mod voice_stage;
 pub mod radio_group;
 pub mod reaction_tooltip;
 pub mod reactions;
+pub mod reactions_modal;
 pub mod reply;
 pub mod search_panel;
 pub mod message_actions;

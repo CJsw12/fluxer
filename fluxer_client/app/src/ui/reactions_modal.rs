@@ -1,0 +1,437 @@
+//! Reactions list modal (`MessageReactionsModal.tsx`, `MessageReactionsContent.tsx`,
+//! `useMessageReactionsState.ts`): a 6rem filter column with one `emoji + count` button per reaction
+//! and the reactors of the selected emoji (avatar, name, tag, remove X) in a scrolling list. Reactors
+//! load 100 per page and continue `after` the last user id once the list is scrolled past 80%.
+//!
+//! TODO(backlog): the filter buttons' right-click menu (emoji menu items and `Remove reaction`),
+//! their `:name:` tooltip, and closing the modal when the message or its last reaction disappears.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use fluxer_client_core::rest::ReactionUsersPage;
+use fluxer_client_core::state::{PartialEmoji, Reaction, Snowflake, User, bits};
+use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::input::Escape;
+use gpui_kit::{
+    AnyElement, Context, FocusHandle, FontWeight, ObjectFit, ScrollHandle, SharedString, StyledImage as _, Window, div,
+    img, prelude::*, px,
+};
+
+use crate::client_view::ClientView;
+use crate::icons::AppIcon;
+use crate::parity_probe::FlxExt as _;
+use crate::theme::Theme;
+use crate::ui::avatar::{AvatarSpec, render_avatar};
+use crate::ui::overlay::Overlay;
+use crate::ui::{l10n, overlay, reactions};
+use crate::view_model::avatar_url;
+
+pub const CONTEXT: &str = "ReactionsModal";
+
+/// `MessageReactionsModal.module.css`: 36.25rem × 27.5rem root.
+const MODAL_WIDTH: f32 = 580.;
+const MODAL_HEIGHT: f32 = 440.;
+/// Reactors per request (`limit: 100`).
+const PAGE_LIMIT: u8 = 100;
+/// `.sidebar` column (6rem).
+const SIDEBAR_WIDTH: f32 = 96.;
+
+/// Reactors of one emoji, loaded page by page.
+#[derive(Default)]
+pub struct ReactorList {
+    pub users: Vec<User>,
+    pub has_more: bool,
+    pub next_after: Option<String>,
+    pub loading: bool,
+    pub loaded: bool,
+}
+
+pub struct ReactionsModal {
+    pub channel_id: Snowflake,
+    pub message_id: Snowflake,
+    pub selected: PartialEmoji,
+    pub lists: HashMap<String, ReactorList>,
+    pub focus: FocusHandle,
+    pub scroll: ScrollHandle,
+}
+
+/// Map key of an emoji: the custom emoji id, else the unicode emoji.
+pub fn emoji_key(emoji: &PartialEmoji) -> String {
+    emoji.id.map_or_else(|| emoji.name.clone(), |id| id.to_string())
+}
+
+impl ReactionsModal {
+    pub fn list(&self) -> Option<&ReactorList> {
+        self.lists.get(&emoji_key(&self.selected))
+    }
+}
+
+impl ClientView {
+    /// Opens the modal on `emoji` (`ModalCommands.push(<MessageReactionsModal openToReaction/>)`).
+    #[inline(never)]
+    pub(crate) fn open_reactions_modal(
+        &mut self,
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        emoji: PartialEmoji,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prepare_overlay_replace(cx);
+        self.autocomplete = None;
+        let focus = cx.focus_handle();
+        self.overlay = Overlay::ReactionsModal(ReactionsModal {
+            channel_id,
+            message_id,
+            selected: emoji.clone(),
+            lists: HashMap::new(),
+            focus: focus.clone(),
+            scroll: ScrollHandle::new(),
+        });
+        window.focus(&focus, cx);
+        self.load_reactors(emoji, cx);
+        cx.notify();
+    }
+
+    /// Requests the next page of `emoji`'s reactors unless one is loading or the list is complete.
+    #[inline(never)]
+    pub(crate) fn load_reactors(&mut self, emoji: PartialEmoji, cx: &mut Context<Self>) {
+        let Overlay::ReactionsModal(modal) = &mut self.overlay else { return };
+        let (channel_id, message_id) = (modal.channel_id, modal.message_id);
+        let key = emoji_key(&emoji);
+        let list = modal.lists.entry(key.clone()).or_default();
+        if list.loading || (list.loaded && !list.has_more) {
+            return;
+        }
+        list.loading = true;
+        let after = list.next_after.clone();
+        let rx = self.backend.fetch_reaction_page(channel_id, message_id, emoji, PAGE_LIMIT, after.clone());
+        cx.spawn(async move |this, cx| {
+            let result = match rx.await {
+                Ok(result) => result,
+                Err(err) => Err(err.to_string()),
+            };
+            let _ = this.update(cx, |view, cx| view.finish_reactors(channel_id, message_id, key, after, result, cx));
+        })
+        .detach();
+    }
+
+    #[inline(never)]
+    fn finish_reactors(
+        &mut self,
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        key: String,
+        after: Option<String>,
+        result: Result<ReactionUsersPage, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Overlay::ReactionsModal(modal) = &mut self.overlay else { return };
+        if modal.channel_id != channel_id || modal.message_id != message_id {
+            return;
+        }
+        let Some(list) = modal.lists.get_mut(&key) else { return };
+        list.loading = false;
+        list.loaded = true;
+        match result {
+            Ok(page) => {
+                if after.is_none() {
+                    list.users.clear();
+                }
+                for user in page.items {
+                    if !list.users.iter().any(|u| u.id == user.id) {
+                        list.users.push(user);
+                    }
+                }
+                list.has_more = page.has_more;
+                list.next_after = page.next_after;
+            }
+            // Like the official hook, a failed page is swallowed (the list keeps what it has).
+            Err(_) => list.has_more = false,
+        }
+        cx.notify();
+    }
+
+    /// Filter click: show `emoji`'s reactors, loading them the first time.
+    #[inline(never)]
+    pub(crate) fn select_reactions_emoji(&mut self, emoji: PartialEmoji, cx: &mut Context<Self>) {
+        let Overlay::ReactionsModal(modal) = &mut self.overlay else { return };
+        modal.selected = emoji.clone();
+        modal.scroll.scroll_to_item(0);
+        self.load_reactors(emoji, cx);
+        cx.notify();
+    }
+
+    /// After a wheel scroll in the list: past 80% of the content loads the next page
+    /// (`MessageReactionsContent.tsx` `handleScroll`).
+    #[inline(never)]
+    fn reactors_scrolled(&mut self, cx: &mut Context<Self>) {
+        let Overlay::ReactionsModal(modal) = &self.overlay else { return };
+        let top = -f32::from(modal.scroll.offset().y);
+        let viewport = f32::from(modal.scroll.bounds().size.height);
+        let total = f32::from(modal.scroll.max_offset().y) + viewport;
+        if total > 0. && (top + viewport) / total > 0.8 {
+            let emoji = modal.selected.clone();
+            self.load_reactors(emoji, cx);
+        }
+    }
+
+    /// Reactor row X: your own reaction, or another user's with Manage Messages.
+    #[inline(never)]
+    fn remove_reactor(&mut self, user_id: Snowflake, cx: &mut Context<Self>) {
+        let Overlay::ReactionsModal(modal) = &mut self.overlay else { return };
+        let (channel_id, message_id, emoji) = (modal.channel_id, modal.message_id, modal.selected.clone());
+        if let Some(list) = modal.lists.get_mut(&emoji_key(&emoji)) {
+            list.users.retain(|u| u.id != user_id);
+        }
+        if self.backend.state().current_user_id() == Some(user_id) {
+            self.backend.toggle_reaction(channel_id, message_id, emoji);
+        } else {
+            self.backend.remove_user_reaction(channel_id, message_id, emoji, user_id);
+        }
+        cx.notify();
+    }
+}
+
+#[inline(never)]
+fn filter_button(
+    reaction: &Reaction,
+    selected: bool,
+    media: Option<&str>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let emoji = reaction.emoji.clone();
+    let key = emoji_key(&emoji);
+    let glyph = match media.and_then(|m| reactions::emoji_url(m, &emoji)) {
+        Some(url) => img(SharedString::from(url)).size(px(24.)).object_fit(ObjectFit::Contain).into_any_element(),
+        None => div()
+            .size(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(20.))
+            .line_height(px(24.))
+            .child(emoji.name.clone())
+            .into_any_element(),
+    };
+    let (hover_bg, brand) = (theme.hover_bg, theme.brand);
+    div()
+        .id(SharedString::from(format!("reactions-filter-{key}")))
+        .debug_selector({
+            let key = key.clone();
+            move || format!("reactions-filter-{key}")
+        })
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(2.))
+        .py(px(6.))
+        .rounded(px(9.6))
+        .cursor_pointer()
+        .text_color(theme.foreground)
+        .when(selected, |d| d.border_2().border_color(brand).bg(hover_bg))
+        .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
+        .child(glyph)
+        .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(reaction.count.to_string()))
+        .on_click(cx.listener(move |this, _, _, cx| this.select_reactions_emoji(emoji.clone(), cx)))
+        .flx("modal.reactions-modal.filter-button.click")
+        .into_any_element()
+}
+
+#[inline(never)]
+fn reactor_row(
+    user: &User,
+    first: bool,
+    can_remove: bool,
+    media: Option<&str>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let id = user.id;
+    let name = user.display_name().to_owned();
+    let tag = match user.discriminator.as_deref().filter(|d| !d.is_empty() && *d != "0") {
+        Some(disc) => format!("{}#{disc}", user.username),
+        None => user.username.clone(),
+    };
+    let avatar = render_avatar(
+        AvatarSpec {
+            user_id: id,
+            avatar_url: media.and_then(|m| avatar_url(m, user)).map(SharedString::from),
+            display_name: name.clone().into(),
+            size: 24.,
+            status: None,
+            status_border_bg: None,
+        },
+        theme,
+    );
+    let remove = can_remove.then(|| {
+        div()
+            .id(SharedString::from(format!("reactions-remove-{}", id.0)))
+            .debug_selector(move || format!("reactions-remove-{}", id.0))
+            .ml(px(8.))
+            .flex_none()
+            .cursor_pointer()
+            .text_color(theme.text_tertiary)
+            .hover(|s| s.text_color(theme.foreground))
+            .child(Icon::new(AppIcon::X).with_size(px(16.)))
+            .on_click(cx.listener(move |this, _, _, cx| this.remove_reactor(id, cx)))
+            .flx("modal.reactions-modal.reactor-row.remove-button.click")
+    });
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.4))
+        .min_h(px(44.))
+        .px(px(13.6))
+        .py(px(8.8))
+        .when(!first, |d| d.border_t_1().border_color(theme.border))
+        .child(div().flex_none().child(avatar))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .gap(px(6.4))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(15.2))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(name),
+                )
+                .child(div().truncate().text_size(px(12.)).text_color(theme.muted_foreground).child(tag)),
+        )
+        .children(remove)
+        .flx("modal.reactions-modal.reactor-row")
+        .into_any_element()
+}
+
+/// `modals/MessageReactionsModal.tsx`: "Reactions" header, filter column, reactors list.
+#[inline(never)]
+pub fn render(view: &ClientView, modal: &ReactionsModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let (reaction_list, me, can_manage): (Vec<Reaction>, Option<Snowflake>, bool) = {
+        let state = view.backend.state();
+        let list = state
+            .messages
+            .message(modal.channel_id, modal.message_id)
+            .map(|m| m.reactions.iter().filter(|r| r.count > 0).cloned().collect())
+            .unwrap_or_default();
+        (list, state.current_user_id(), state.channel_permissions(modal.channel_id) & bits::MANAGE_MESSAGES != 0)
+    };
+    let media = view.backend.media();
+    let selected_key = emoji_key(&modal.selected);
+
+    let header = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .p(px(16.))
+        .flex_none()
+        .child(
+            div()
+                .debug_selector(|| "reactions-modal-title".to_owned())
+                .text_size(px(18.))
+                .line_height(px(20.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .child(l10n::tr("Reactions")),
+        )
+        .child(
+            div()
+                .id("reactions-modal-close")
+                .debug_selector(|| "reactions-modal-close".to_owned())
+                .size(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .cursor_pointer()
+                .text_color(theme.text_tertiary)
+                .hover(|s| s.text_color(theme.foreground))
+                .child(Icon::new(AppIcon::X).with_size(px(20.)))
+                .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+        );
+
+    let mut filters = div()
+        .id("reactions-filters")
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .p(px(5.6))
+        .size_full()
+        .overflow_y_scroll();
+    for reaction in &reaction_list {
+        filters = filters.child(filter_button(reaction, emoji_key(&reaction.emoji) == selected_key, media, theme, cx));
+    }
+    let sidebar =
+        div().w(px(SIDEBAR_WIDTH)).h_full().flex_none().bg(theme.background_secondary).child(filters);
+
+    let selected_list = modal.list();
+    let mut list = div()
+        .id("reactions-reactors")
+        .track_scroll(&modal.scroll)
+        .on_scroll(cx.listener(|_, _, _, cx| {
+            // The wheel handler runs before the offset moves: check once the scroll has been applied.
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(60)).await;
+                let _ = this.update(cx, |view, cx| view.reactors_scrolled(cx));
+            })
+            .detach();
+        }))
+        .size_full()
+        .overflow_y_scroll();
+    match selected_list {
+        Some(l) if !l.users.is_empty() => {
+            for (ix, user) in l.users.iter().enumerate() {
+                let can_remove = can_manage || me == Some(user.id);
+                list = list.child(reactor_row(user, ix == 0, can_remove, media, theme, cx));
+            }
+        }
+        // Official loading state is a screen-reader-only label; an empty reaction renders nothing.
+        _ => {}
+    }
+    let list_panel = div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .p(px(4.))
+        .child(
+            div()
+                .size_full()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme.border)
+                .overflow_hidden()
+                .py(px(3.2))
+                .child(list),
+        );
+
+    let content = div()
+        .id("reactions-modal")
+        .key_context(CONTEXT)
+        .track_focus(&modal.focus)
+        .w_full()
+        .h_full()
+        .flex()
+        .flex_col()
+        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+            cx.stop_propagation();
+            this.close_overlay(window, cx);
+        }))
+        .child(header)
+        .child(div().flex_1().min_h_0().flex().flex_row().child(sidebar).child(list_panel))
+        .flx("modal.reactions-modal");
+
+    let view = cx.weak_entity();
+    overlay::modal_centered_box(content, MODAL_WIDTH, MODAL_HEIGHT, theme, move |window, cx| {
+        let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
+    })
+}

@@ -181,6 +181,28 @@ impl ClientView {
                 self.emoji_picker_query_changed(cx);
                 json!({"ok": true})
             }
+            "type" => {
+                // Puts text into the input the user would be typing in: the open expression picker, then the
+                // open search panel, else the composer (no real keyboard, same `set_value` path as the others).
+                let Some(text) = args.get("text").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "text missing"});
+                };
+                if let Overlay::EmojiPicker(picker) = &self.overlay {
+                    let input = picker.input.clone();
+                    input.update(cx, |s, cx| s.set_value(text, window, cx));
+                    self.emoji_picker_query_changed(cx);
+                    cx.notify();
+                    return json!({"ok": true, "target": "picker"});
+                }
+                if let Some(input) = self.search.as_ref().map(|p| p.input.clone()) {
+                    input.update(cx, |s, cx| s.set_value(text, window, cx));
+                    cx.notify();
+                    return json!({"ok": true, "target": "search"});
+                }
+                self.set_composer(text.to_owned(), window, cx);
+                cx.notify();
+                json!({"ok": true, "target": "composer"})
+            }
             "set_text" => {
                 let Some(text) = args.get("text").and_then(Value::as_str) else {
                     return json!({"ok": false, "error": "text missing"});
@@ -1111,6 +1133,7 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::MemberModeration(_) => "MemberModeration",
         O::GuildBans(_) => "GuildBans",
         O::GuildMembers(_) => "GuildMembers",
+        O::ReactionsModal(_) => "ReactionsModal",
         O::GuildInvites(_) => "GuildInvites",
         O::GuildOverview(_) => "GuildOverview",
         O::Access(_) => "Access",

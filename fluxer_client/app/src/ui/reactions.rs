@@ -159,7 +159,7 @@ pub fn reaction_bar(
             .cursor_pointer()
             .hover(move |s| s.bg(bg_hover).border_color(border_hover))
             .child(inner)
-            .tooltip(move |_, cx| on_tooltip(&tip_pill, cx))
+            .hoverable_tooltip(move |_, cx| on_tooltip(&tip_pill, cx))
             .on_click(move |_, window, cx| on_toggle(&emoji, window, cx))
             .flx("channel.message-reactions.message-reaction-item.reaction-button.click");
         div()

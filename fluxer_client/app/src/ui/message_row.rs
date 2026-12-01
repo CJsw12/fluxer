@@ -1402,6 +1402,13 @@ pub fn render(
             },
             move |pill, cx| {
                 let backend = view_tip.upgrade().map(|v| v.read(cx).backend.clone());
+                let (view_open, emoji) = (view_tip.clone(), pill.emoji.clone());
+                let on_open: std::rc::Rc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)> =
+                    std::rc::Rc::new(move |window, cx| {
+                        let emoji = emoji.clone();
+                        let _ = view_open
+                            .update(cx, |v, cx| v.open_reactions_modal(channel_id, message_id, emoji, window, cx));
+                    });
                 reaction_tooltip::ReactionTooltip::open(
                     backend,
                     channel_id,
@@ -1410,6 +1417,7 @@ pub fn render(
                     pill.label.clone(),
                     pill.image_url.clone(),
                     pill.count,
+                    on_open,
                     cx,
                 )
             },

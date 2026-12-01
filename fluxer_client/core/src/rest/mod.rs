@@ -48,7 +48,7 @@ pub use api::{
     MIN_TEMP_BAN_DURATION_SECONDS, MemberQuery, MessageContentType, MessageQuery, MessageReference,
     MessageSearchOutcome, MessageSearchPage, MessageSearchRequest, MessageSearchScope,
     MessageSearchSortBy, MessageSearchSortOrder, MuteConfig, PinsQuery, ProfileQuery, ReactionEmoji,
-    ReactionUsersQuery, SavedMessagesQuery, SendMessageRequest, THREAD_AUTO_ARCHIVE_DURATIONS,
+    ReactionUsersPage, ReactionUsersQuery, SavedMessagesQuery, SendMessageRequest, THREAD_AUTO_ARCHIVE_DURATIONS,
     TYPING_IMMEDIATE_SEND_IDLE, TYPING_SEND_DELAY, TYPING_THROTTLE, TypingCooldown, TypingPlan,
     TypingThrottle, UserSettingsPatch, VOICE_CHANNEL_BITRATE_DEFAULT, VOICE_CHANNEL_BITRATE_MAX,
     VOICE_CHANNEL_BITRATE_MIN, VOICE_CHANNEL_CONNECTION_LIMIT_DEFAULT, VOICE_CHANNEL_CONNECTION_LIMIT_MAX, VOICE_CHANNEL_CONNECTION_LIMIT_MIN, VOICE_CHANNEL_USER_LIMIT_MAX, encode_uri_component, normalize_audit_log_reason,

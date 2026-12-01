@@ -136,8 +136,8 @@ def shot(out: Path, ipc_path: Path | None = None) -> dict:
     import env  # noqa: PLC0415
 
     lane = _lanes.resolve_lane()
-    if lane == 0 and (os.environ.get("FLUXER_ENV_FORCE_BROKER") == "1" or not env.on_interactive_desktop()):
-        return shot_via_broker(out, lane=0)
+    if ipc_path is None and (os.environ.get("FLUXER_ENV_FORCE_BROKER") == "1" or not env.on_interactive_desktop()):
+        return shot_via_broker(out, lane=lane)
     return {"ok": True, "file": str(screenshot(out, ipc_path))}
 
 

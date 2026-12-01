@@ -1448,6 +1448,7 @@ pub(super) fn render_voice_tab(
                                 .iter()
                                 .map(|&(id, title, desc)| {
                                     let btn_id = format!("settings-entrance-scope-{id}");
+                                    let selected = view.prefs.data.entrance_sound_scope == id;
                                     div()
                                         .id(SharedString::from(btn_id))
                                         .w_full()
@@ -1456,14 +1457,17 @@ pub(super) fn render_voice_tab(
                                         .py(px(7.))
                                         .rounded(px(6.))
                                         .border_1()
-                                        .border_color(settings_border(theme))
+                                        .border_color(if selected { theme.brand } else { settings_border(theme) })
                                         .flex()
                                         .flex_col()
                                         .justify_center()
                                         .gap(px(1.))
                                         .cursor_pointer()
-                                        .on_click(cx.listener(|_, _, _, _| {
-                                            // TODO(backlog): wire entrance sound scope selection
+                                        // TODO(backlog): the scope is stored, but the server-side entrance sound library that
+                                        // plays it for other participants (and the per-server/channel pickers) does not exist yet.
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.prefs.set_entrance_sound_scope(id);
+                                            cx.notify();
                                         }))
                                         .child(
                                             div()
@@ -1521,8 +1525,9 @@ pub(super) fn render_voice_tab(
                             .ghost()
                             .small()
                             .label(l10n::tr("Play"))
-                            .on_click(cx.listener(|_, _, _, _| {
-                                // TODO(backlog): wire entrance sound preview playback
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.notifier.preview(crate::notify::Sound::UserJoin);
+                                cx.notify();
                             })),
                     ),
             )

@@ -2,8 +2,8 @@
 //! (`RestClient::send_message_with_files`) with an optimistic pending row
 //! and progress events.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use fluxer_client_core::rest::{
     MessageReference, RestError, SendMessageRequest, UploadFile, UploadOptions, UploadProgress,
@@ -21,6 +21,16 @@ pub(crate) struct SentUpload {
     pub request: SendMessageRequest,
     pub files: Vec<UploadFile>,
     pub max_file_size: u64,
+}
+
+/// `accessibility.sequentialFileSend`: file messages start uploading only after the previous one ended.
+static SEQUENTIAL_FILE_SEND: AtomicBool = AtomicBool::new(false);
+/// Completion signal of the most recently queued sequential upload (dropped when that upload ends).
+static UPLOAD_CHAIN: Mutex<Option<tokio::sync::oneshot::Receiver<()>>> = Mutex::new(None);
+
+/// Turns ordered (one at a time) file-message uploads on or off.
+pub(crate) fn set_sequential_file_send(enabled: bool) {
+    SEQUENTIAL_FILE_SEND.store(enabled, Ordering::Relaxed);
 }
 
 /// Reply target of a message with files: (message, ping the author).
@@ -117,7 +127,20 @@ impl Backend {
         let _ = self.events.send(UiEvent::StateChanged);
         let (rest, state, events) = (self.rest.clone(), self.state.clone(), self.events.clone());
         let options = UploadOptions { max_file_size, progress: Some(progress_events(nonce, events.clone())) };
+        // Sequential mode chains this upload behind the previous one in call order.
+        let (previous, done) = if SEQUENTIAL_FILE_SEND.load(Ordering::Relaxed) {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            let previous = UPLOAD_CHAIN.lock().unwrap_or_else(|e| e.into_inner()).replace(rx);
+            (previous, Some(tx))
+        } else {
+            (None, None)
+        };
         self.runtime.spawn(async move {
+            let _done = done;
+            if let Some(previous) = previous {
+                // Resolves with `Err` once the previous upload's sender is dropped.
+                let _ = previous.await;
+            }
             let result = rest.send_message_with_files(&channel_id.to_string(), &request, &files, &options).await;
             let failure = match result {
                 Ok(body) => {

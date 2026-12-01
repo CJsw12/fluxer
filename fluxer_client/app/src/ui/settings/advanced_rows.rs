@@ -193,13 +193,17 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     trust_all,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persist `privacy.preuploadMessageAttachments` (synced_preferences, F3-2).
+                // TODO(backlog): Stored locally only. This client sends files with the message in one multipart
+                // request, so there is no pre-upload step for the setting to switch on yet.
                 AdvRow::switch(
                     "chat-settings-preupload-attachments",
                     "Upload attachments before sending",
                     "Start uploading attachments as soon as they are added to the message input",
-                    true,
-                    |_, _, _, _| {},
+                    prefs.preupload_attachments,
+                    |view, checked, _, cx| {
+                        view.prefs.set_preupload_attachments(checked);
+                        cx.notify();
+                    },
                 ),
             ],
         },
@@ -489,13 +493,16 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "user.advanced-settings-tab.search-engines-control.configure-button",
                     AdvancedModalKind::SearchEngines,
                 ),
-                // TODO(backlog): Persist `accessibility.sequentialFileSend` (synced_preferences, F3-2).
                 AdvRow::switch(
                     "chat-settings-sequential-file-send",
                     "Send file messages in order",
                     "Ensures file messages appear in the order you sent them",
-                    false,
-                    |_, _, _, _| {},
+                    prefs.sequential_file_send,
+                    |view, checked, _, cx| {
+                        view.prefs.set_sequential_file_send(checked);
+                        crate::backend::set_sequential_file_send(checked);
+                        cx.notify();
+                    },
                 ),
                 // TODO(backlog): Persist `Inbox.skipMarkAllAsReadConfirmation` (local).
                 AdvRow::switch(
@@ -519,21 +526,27 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-media",
             title: "Media",
             rows: vec![
-                // TODO(backlog): Persist `VoiceSettings.screenShareAv1OptIn` and gate the AV1 codec on it.
+                // TODO(backlog): Stored locally only; the screen-share path picks its codec in the voice worker, so
+                // there is no codec selection for the opt-ins to gate yet.
                 AdvRow::switch(
                     "voice-video-screen-share-av1-opt-in",
                     "Allow AV1 for screen sharing",
                     "May cause compatibility issues for viewers. We're working on improving this.",
-                    false,
-                    |_, _, _, _| {},
+                    prefs.screen_share_av1_opt_in,
+                    |view, checked, _, cx| {
+                        view.prefs.set_screen_share_av1_opt_in(checked);
+                        cx.notify();
+                    },
                 ),
-                // TODO(backlog): Persist `VoiceSettings.screenShareHevcOptIn` and gate the HEVC codec on it.
                 AdvRow::switch(
                     "voice-video-screen-share-hevc-opt-in",
                     "Allow H.265 (HEVC) for screen sharing",
                     "May cause compatibility issues for viewers. We're working on improving this.",
-                    false,
-                    |_, _, _, _| {},
+                    prefs.screen_share_hevc_opt_in,
+                    |view, checked, _, cx| {
+                        view.prefs.set_screen_share_hevc_opt_in(checked);
+                        cx.notify();
+                    },
                 ),
                 // TODO(backlog): `prefs.video_codec` is the camera codec, so this control shows the official default
                 // (Automatic) and picking an option only closes the popup until a screen-share-specific preference
@@ -561,14 +574,17 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-voice",
             title: "Voice",
             rows: vec![
-                // TODO(backlog): Per-participant volume sliders are not implemented; persist
-                // `VoiceSettings.showConnectionVolumeControls` with them.
+                // TODO(backlog): Stored locally only. The per-user volume slider (core18/core24) is already shown;
+                // per-connection sliders need per-device remote volume control, which the voice worker lacks.
                 AdvRow::switch(
                     "voice-video-connection-volume-controls",
                     "Connection volume controls",
                     "Show per-device participant volume sliders in voice menus",
-                    false,
-                    |_, _, _, _| {},
+                    prefs.show_connection_volume_controls,
+                    |view, checked, _, cx| {
+                        view.prefs.set_show_connection_volume_controls(checked);
+                        cx.notify();
+                    },
                 ),
                 // TODO(backlog): Persist `NewDeviceMonitoring.suppressAlerts` (inverted) and the new-device prompt.
                 AdvRow::switch(

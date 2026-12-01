@@ -70,6 +70,7 @@ impl ClientView {
             self.voice_joined_at = Some(now);
         }
         self.voice = next;
+        self.start_pending_dm_video();
         for sound in sounds {
             self.notifier.play_voice(sound, now);
         }
@@ -160,12 +161,52 @@ impl ClientView {
         }
     }
 
-    /// DM header video-call button (`CallButtons.tsx` `VideoCallButton`): joins and rings the DM call.
-    /// TODO(backlog): no camera capture/publish path exists in the voice worker yet, so this only
-    /// joins and rings without turning the local camera on.
+    /// DM header video-call button (`CallButtons.tsx` `VideoCallButton`): joins and rings the DM call,
+    /// then turns the local camera on once the session is connected (`start_pending_dm_video`).
     pub(crate) fn start_dm_video_call(&mut self, cx: &mut Context<Self>) {
         let Some(channel_id) = self.selected_channel else { return };
+        // Warm the device list so the connected-state check below knows whether a camera exists.
+        self.backend.request_camera_devices();
         self.start_dm_call(channel_id, cx);
+        if self.voice.channel_id == Some(channel_id) {
+            self.pending_dm_video_call = Some(channel_id);
+            self.start_pending_dm_video();
+            self.flush_dm_video_notice(cx);
+            cx.notify();
+        }
+    }
+
+    /// Starts the camera for a pending DM video call once its voice session is connected. Without a
+    /// camera device the call stays up and only a notice is shown.
+    pub(crate) fn start_pending_dm_video(&mut self) {
+        use crate::backend::voice::VoiceConnectionState as S;
+        let Some(channel_id) = self.pending_dm_video_call else { return };
+        if self.voice.channel_id != Some(channel_id) || matches!(self.voice.state, S::Disconnected | S::Failed(_)) {
+            self.pending_dm_video_call = None;
+            return;
+        }
+        if self.voice.state != S::Connected {
+            return;
+        }
+        self.pending_dm_video_call = None;
+        if self.voice.self_video {
+            return;
+        }
+        if self.voice.camera_devices.is_empty() {
+            self.dm_video_notice = Some(l10n::tr("No camera found"));
+            return;
+        }
+        let opts = self.camera_options_from_prefs();
+        if let Err(err) = self.backend.start_camera(opts) {
+            self.dm_video_notice = Some(l10n::tr(err));
+        }
+    }
+
+    /// Shows the camera notice a DM video call left behind (the call itself stays up).
+    pub(crate) fn flush_dm_video_notice(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.dm_video_notice.take() {
+            self.show_error_toast(text, cx);
+        }
     }
 
     /// Recomputes the incoming call banner and synchronizes the looping ringtone

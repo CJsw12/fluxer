@@ -173,9 +173,10 @@ impl Default for StreamerModePrefs {
 }
 
 impl StreamerModePrefs {
-    /// Effective streamer mode state (OBS/XSplit auto-detection IPC is parked).
+    /// Effective streamer mode state: manual switch, or auto-detection while a capture app (OBS,
+    /// XSplit) runs (`StreamerModeState`: `manualEnabled || (autoEnable && autoDetectedCaptureApp)`).
     pub fn is_enabled(&self) -> bool {
-        self.manual_enabled
+        self.manual_enabled || (self.auto_enable && crate::streamer_detect::detected())
     }
 
     pub fn should_hide_personal_information(&self) -> bool {
@@ -232,6 +233,17 @@ pub struct Prefs {
     pub pause_own_screen_share_preview_on_unfocus: bool,
     pub disable_screen_share_pip_popout: bool,
     pub disable_stream_previews: bool,
+    /// Start uploading attachments as soon as they are added (`privacy.preuploadMessageAttachments`).
+    pub preupload_attachments: bool,
+    /// Send file messages one after another in the order sent (`accessibility.sequentialFileSend`).
+    pub sequential_file_send: bool,
+    /// Screen-share codec opt-ins (`VoiceSettings.screenShareAv1OptIn` / `screenShareHevcOptIn`).
+    pub screen_share_av1_opt_in: bool,
+    pub screen_share_hevc_opt_in: bool,
+    /// Per-device participant volume sliders in voice menus (`VoiceSettings.showConnectionVolumeControls`).
+    pub show_connection_volume_controls: bool,
+    /// Where the entrance sound plays: `off`, `all`, `servers` or `channels`.
+    pub entrance_sound_scope: String,
     pub show_voice_connection_id: bool,
     pub tray_icon_tone: crate::tray::TrayTone,
     /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
@@ -313,6 +325,12 @@ impl Default for Prefs {
             pause_own_screen_share_preview_on_unfocus: true,
             disable_screen_share_pip_popout: false,
             disable_stream_previews: false,
+            preupload_attachments: true,
+            sequential_file_send: false,
+            screen_share_av1_opt_in: false,
+            screen_share_hevc_opt_in: false,
+            show_connection_volume_controls: false,
+            entrance_sound_scope: "all".to_owned(),
             show_voice_connection_id: true,
             tray_icon_tone: crate::tray::TrayTone::Auto,
             update_feed_url: None,
@@ -468,6 +486,31 @@ impl Prefs {
                 .get("disable_stream_previews")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.disable_stream_previews),
+            preupload_attachments: value
+                .get("preupload_attachments")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.preupload_attachments),
+            sequential_file_send: value
+                .get("sequential_file_send")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.sequential_file_send),
+            screen_share_av1_opt_in: value
+                .get("screen_share_av1_opt_in")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.screen_share_av1_opt_in),
+            screen_share_hevc_opt_in: value
+                .get("screen_share_hevc_opt_in")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.screen_share_hevc_opt_in),
+            show_connection_volume_controls: value
+                .get("show_connection_volume_controls")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.show_connection_volume_controls),
+            entrance_sound_scope: value
+                .get("entrance_sound_scope")
+                .and_then(Value::as_str)
+                .filter(|scope| ["off", "all", "servers", "channels"].contains(scope))
+                .map_or_else(|| default.entrance_sound_scope.clone(), str::to_owned),
             show_voice_connection_id: value
                 .get("show_voice_connection_id")
                 .and_then(Value::as_bool)
@@ -745,6 +788,12 @@ impl Prefs {
             json!(self.disable_screen_share_pip_popout),
         );
         map.insert("disable_stream_previews".into(), json!(self.disable_stream_previews));
+        map.insert("preupload_attachments".into(), json!(self.preupload_attachments));
+        map.insert("sequential_file_send".into(), json!(self.sequential_file_send));
+        map.insert("screen_share_av1_opt_in".into(), json!(self.screen_share_av1_opt_in));
+        map.insert("screen_share_hevc_opt_in".into(), json!(self.screen_share_hevc_opt_in));
+        map.insert("show_connection_volume_controls".into(), json!(self.show_connection_volume_controls));
+        map.insert("entrance_sound_scope".into(), json!(self.entrance_sound_scope));
         map.insert("show_voice_connection_id".into(), json!(self.show_voice_connection_id));
         map.insert("tray_icon_tone".into(), json!(self.tray_icon_tone));
         if let Some(url) = &self.update_feed_url {
@@ -929,6 +978,36 @@ impl PrefsStore {
 
     pub fn set_disable_stream_previews(&mut self, disable: bool) {
         self.data.disable_stream_previews = disable;
+        self.persist();
+    }
+
+    pub fn set_preupload_attachments(&mut self, value: bool) {
+        self.data.preupload_attachments = value;
+        self.persist();
+    }
+
+    pub fn set_sequential_file_send(&mut self, value: bool) {
+        self.data.sequential_file_send = value;
+        self.persist();
+    }
+
+    pub fn set_screen_share_av1_opt_in(&mut self, value: bool) {
+        self.data.screen_share_av1_opt_in = value;
+        self.persist();
+    }
+
+    pub fn set_screen_share_hevc_opt_in(&mut self, value: bool) {
+        self.data.screen_share_hevc_opt_in = value;
+        self.persist();
+    }
+
+    pub fn set_show_connection_volume_controls(&mut self, value: bool) {
+        self.data.show_connection_volume_controls = value;
+        self.persist();
+    }
+
+    pub fn set_entrance_sound_scope(&mut self, scope: &str) {
+        self.data.entrance_sound_scope = scope.to_owned();
         self.persist();
     }
 
@@ -1417,6 +1496,12 @@ mod tests {
                 pause_own_screen_share_preview_on_unfocus: theme != ThemeKind::Light,
                 disable_screen_share_pip_popout: theme == ThemeKind::Dark,
                 disable_stream_previews: theme == ThemeKind::Darker,
+                preupload_attachments: theme != ThemeKind::Light,
+                sequential_file_send: theme == ThemeKind::Darker,
+                screen_share_av1_opt_in: theme == ThemeKind::Light,
+                screen_share_hevc_opt_in: theme == ThemeKind::Darker,
+                show_connection_volume_controls: theme == ThemeKind::Light,
+                entrance_sound_scope: if theme == ThemeKind::Darker { "off" } else { "servers" }.to_owned(),
                 show_voice_connection_id: theme == ThemeKind::Light,
                 tray_icon_tone: match theme {
                     ThemeKind::Dark => crate::tray::TrayTone::White,
@@ -1755,6 +1840,12 @@ mod tests {
             "pause_own_screen_share_preview_on_unfocus",
             "disable_screen_share_pip_popout",
             "disable_stream_previews",
+            "preupload_attachments",
+            "sequential_file_send",
+            "screen_share_av1_opt_in",
+            "screen_share_hevc_opt_in",
+            "show_connection_volume_controls",
+            "entrance_sound_scope",
             "show_voice_connection_id",
             "tray_icon_tone",
         ];
@@ -1766,6 +1857,30 @@ mod tests {
             assert!(!text.to_ascii_lowercase().contains(forbidden), "{forbidden}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn voice_and_attachment_settings_round_trip_and_default_for_legacy_files() {
+        let old = Prefs::from_value(&json!({}));
+        assert!(old.preupload_attachments);
+        assert!(!old.sequential_file_send);
+        assert!(!old.screen_share_av1_opt_in && !old.screen_share_hevc_opt_in);
+        assert!(!old.show_connection_volume_controls);
+        assert_eq!(old.entrance_sound_scope, "all");
+        let mut changed = old.clone();
+        changed.preupload_attachments = false;
+        changed.sequential_file_send = true;
+        changed.screen_share_av1_opt_in = true;
+        changed.screen_share_hevc_opt_in = true;
+        changed.show_connection_volume_controls = true;
+        changed.entrance_sound_scope = "channels".to_owned();
+        let restored = Prefs::from_value(&changed.to_value());
+        assert!(!restored.preupload_attachments && restored.sequential_file_send);
+        assert!(restored.screen_share_av1_opt_in && restored.screen_share_hevc_opt_in);
+        assert!(restored.show_connection_volume_controls);
+        assert_eq!(restored.entrance_sound_scope, "channels");
+        let bad = Prefs::from_value(&json!({ "entrance_sound_scope": "nope" }));
+        assert_eq!(bad.entrance_sound_scope, "all");
     }
 
     #[test]

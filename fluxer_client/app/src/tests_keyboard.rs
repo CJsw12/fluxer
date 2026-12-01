@@ -1115,6 +1115,30 @@ fn push_to_mute_closes_the_worker_gate_without_changing_manual_mute(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn priority_vad_hold_follows_key_down_and_up_only_without_push_to_talk(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend(&rt);
+    let (view, cx) = open(cx, backend, events);
+    view.update_in(cx, |v, window, cx| {
+        v.prefs.data.voice_push_to_talk = false;
+        v.prefs.data.custom_keybinds.push(crate::prefs::CustomKeybindEntry {
+            id: "pvad".to_owned(),
+            action: Some("voice_priority_vad".to_owned()),
+            combo: "ctrl-shift-p".to_owned(),
+            enabled: true,
+        });
+        assert!(!v.priority_vad_held);
+        assert!(v.intercept_keystroke(&gpui_kit::Keystroke::parse("ctrl-shift-p").unwrap(), window, cx));
+        assert!(v.priority_vad_held);
+        v.handle_ptt_key_up(&gpui_kit::Keystroke::parse("p").unwrap(), cx);
+        assert!(!v.priority_vad_held);
+        v.prefs.data.voice_push_to_talk = true;
+        v.intercept_keystroke(&gpui_kit::Keystroke::parse("ctrl-shift-p").unwrap(), window, cx);
+        assert!(!v.priority_vad_held);
+    });
+}
+
+#[gpui_kit::test]
 fn push_to_talk_gate_follows_key_hold_and_release_delay(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, events) = backend(&rt);

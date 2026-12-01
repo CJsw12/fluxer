@@ -233,8 +233,19 @@ impl ClientView {
         // TODO(backlog): soundboard popout is not implemented yet.
     }
 
-    pub(crate) fn switch_voice_channel(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): voice channel switcher shortcut is not implemented yet.
+    /// `voice_switch_channel` (official `defaultHandlers.ts`): connects to the voice channel that is
+    /// currently open, leaving the previous call; anything other than a guild voice channel is ignored.
+    pub(crate) fn switch_voice_channel(&mut self, cx: &mut Context<Self>) {
+        let Some(channel_id) = self.selected_channel else { return };
+        let is_guild_voice = self
+            .backend
+            .state()
+            .channels
+            .get(&channel_id)
+            .is_some_and(|ch| ch.kind == fluxer_client_core::state::ChannelKind::GuildVoice);
+        if is_guild_voice {
+            self.join_voice_channel(channel_id, cx);
+        }
     }
 
     /// Push-to-talk key down (also fires on key repeat): opens the mic gate while the key is held.
@@ -262,6 +273,9 @@ impl ClientView {
         if self.prefs.data.voice_push_to_talk || bindings_changed {
             self.ptm_held = false;
             self.ptm_local_key = None;
+        }
+        if self.prefs.data.voice_push_to_talk {
+            self.release_priority_vad();
         }
         self.update_voice_key_gate();
     }
@@ -316,12 +330,18 @@ impl ClientView {
 
     /// Key release: closes the gate after the configured release delay unless the key is pressed again.
     pub(crate) fn handle_ptt_key_up(&mut self, keystroke: &gpui_kit::Keystroke, cx: &mut Context<Self>) {
-        if !self.ptt_held && !self.ptm_held {
+        if !self.ptt_held && !self.ptm_held && !self.priority_vad_held {
             return;
         }
         let Some(key) = shortcuts::canonical_key_token(&keystroke.key) else {
             return;
         };
+        if self.priority_vad_held && self.priority_vad_local_key.as_ref() == Some(&key) {
+            self.release_priority_vad();
+        }
+        if !self.ptt_held && !self.ptm_held {
+            return;
+        }
         if self.ptm_held {
             if self.ptm_local_key.as_ref() == Some(&key) {
                 self.release_push_to_mute();
@@ -374,8 +394,19 @@ impl ClientView {
         }
     }
 
+    /// `voice_priority_vad` hold (official `HoldSources.priorityVadSources`): marks priority speaking
+    /// while the key is down, only when voice activity (not push-to-talk) is in effect. The official
+    /// client keeps this as local hold state (`prioritySpeakerHeld`) with no transport of its own, and
+    /// priority itself is the server `PRIORITY_SPEAKER` permission, so nothing else is sent.
     pub(crate) fn trigger_voice_priority_vad(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): priority speaker VAD is not implemented yet.
+        if !self.prefs.data.voice_push_to_talk {
+            self.priority_vad_held = true;
+        }
+    }
+
+    pub(crate) fn release_priority_vad(&mut self) {
+        self.priority_vad_held = false;
+        self.priority_vad_local_key = None;
     }
 
     pub(crate) fn start_voice_message(&mut self, cx: &mut Context<Self>) {
@@ -434,6 +465,9 @@ impl ClientView {
         };
         if action == "voice_push_to_mute" && !self.prefs.data.voice_push_to_talk && !self.ptm_held {
             self.ptm_local_key = shortcuts::canonical_key_token(&keystroke.key);
+        }
+        if action == "voice_priority_vad" && !self.priority_vad_held {
+            self.priority_vad_local_key = shortcuts::canonical_key_token(&keystroke.key);
         }
         self.dispatch_keybind_action(&action, window, cx)
     }

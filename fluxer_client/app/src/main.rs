@@ -32,6 +32,7 @@ mod nav;
 mod notify;
 mod parity_probe;
 mod global_ptt;
+mod streamer_detect;
 mod badge;
 mod platform;
 mod prefs;

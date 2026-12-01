@@ -203,6 +203,7 @@ mod search;
 mod settings;
 mod social;
 mod upload;
+pub(crate) use upload::set_sequential_file_send;
 pub(crate) mod voice;
 pub(crate) mod voice_ipc;
 

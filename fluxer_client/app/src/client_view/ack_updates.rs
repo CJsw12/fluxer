@@ -142,6 +142,38 @@ impl ClientView {
     /// Checks once shortly after start and then every few hours; only a found
     /// update changes the status (a failed or "up to date" check stays silent).
     #[cfg(not(test))]
+    /// Polls for a running capture app (OBS, XSplit) every `streamer_detect::POLL_INTERVAL` while
+    /// streamer mode's auto-enable is on. The process scan runs on the background executor; a change of
+    /// the result re-syncs the notifier's streamer gates and repaints.
+    pub(crate) fn start_streamer_detection(&mut self, cx: &mut Context<Self>) {
+        if self._streamer_detect_task.is_some() {
+            return;
+        }
+        let bg = cx.background_executor().clone();
+        self._streamer_detect_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(auto_enable) = this.update(cx, |view, _| view.prefs.data.streamer_mode.auto_enable) else {
+                    return;
+                };
+                let detected = if auto_enable {
+                    bg.spawn(async { crate::streamer_detect::scan_running_processes() }).await
+                } else {
+                    false
+                };
+                let alive = this.update(cx, |view, cx| {
+                    if crate::streamer_detect::set_detected(detected) {
+                        view.notifier.sync_streamer_mode(&view.prefs.data.streamer_mode);
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+                bg.timer(crate::streamer_detect::POLL_INTERVAL).await;
+            }
+        }));
+    }
+
     pub(crate) fn start_auto_update_checks(&mut self, cx: &mut Context<Self>) {
         const FIRST_DELAY: std::time::Duration = std::time::Duration::from_secs(20);
         const INTERVAL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);

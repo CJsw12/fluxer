@@ -414,6 +414,7 @@ pub struct ClientView {
     pub(crate) update_status: crate::updater::UpdateStatus,
     pub(crate) _update_task: Option<Task<()>>,
     pub(crate) _auto_update_task: Option<Task<()>>,
+    pub(crate) _streamer_detect_task: Option<Task<()>>,
     /// Persisted interactive layout sizes and active resize drag state.
     pub(crate) sidebar_width: f32,
     pub(crate) voice_call_height: f32,
@@ -435,6 +436,13 @@ pub struct ClientView {
     pub(crate) ptt_held: bool,
     pub(crate) ptm_held: bool,
     ptm_local_key: Option<String>,
+    /// Priority-speaker VAD hold (`voice_priority_vad`): true while its key is down.
+    pub(crate) priority_vad_held: bool,
+    priority_vad_local_key: Option<String>,
+    /// DM video call started from the header button: the camera starts once the call connects.
+    pub(crate) pending_dm_video_call: Option<Snowflake>,
+    /// Camera notice of a DM video call, shown as a toast by `flush_dm_video_notice`.
+    pub(crate) dm_video_notice: Option<String>,
     ptt_release_generation: u64,
     _ptt_release_task: Option<Task<()>>,
     _global_ptt_task: Option<Task<()>>,
@@ -702,6 +710,7 @@ impl ClientView {
             update_status: crate::updater::UpdateStatus::Idle,
             _update_task: None,
             _auto_update_task: None,
+            _streamer_detect_task: None,
             sidebar_width: SIDEBAR_WIDTH_DEFAULT as f32,
             voice_call_height: VOICE_CALL_HEIGHT_DEFAULT as f32,
             emoji_picker_width: EMOJI_PICKER_WIDTH_DEFAULT as f32,
@@ -720,6 +729,10 @@ impl ClientView {
             ptt_held: false,
             ptm_held: false,
             ptm_local_key: None,
+            priority_vad_held: false,
+            priority_vad_local_key: None,
+            pending_dm_video_call: None,
+            dm_video_notice: None,
             ptt_release_generation: 0,
             _ptt_release_task: None,
             _global_ptt_task: None,
@@ -765,12 +778,15 @@ impl ClientView {
             self.refresh_status_text();
         }
         self.prefs = prefs;
+        crate::backend::set_sequential_file_send(self.prefs.data.sequential_file_send);
         self.voice = self.backend.restore_voice_participants(&self.prefs.data.voice_participants);
         self.sync_ptt_gate();
         #[cfg(not(test))]
         self.start_global_ptt_listener(cx);
         #[cfg(not(test))]
         self.start_auto_update_checks(cx);
+        #[cfg(not(test))]
+        self.start_streamer_detection(cx);
         self.sidebar_width = self.prefs.data.sidebar_width as f32;
         self.voice_call_height = self.prefs.data.voice_call_height as f32;
         self.emoji_picker_width = self.prefs.data.emoji_picker_width as f32;

@@ -254,7 +254,11 @@ impl ClientView {
             if let Some(old_id) = old_channel {
                 self.stash_channel_draft(old_id, old_draft);
             }
-            let next_draft = self.drafts.remove(&channel_id).unwrap_or_else(|| InputContent::new(""));
+            let next_draft = self
+                .drafts
+                .remove(&channel_id)
+                .or_else(|| self.saved_draft(channel_id))
+                .unwrap_or_else(|| InputContent::new(""));
             self.set_composer_later(next_draft, cx);
         } else if let Some(restore) = self.composer_mode.channel_changed() {
             self.set_composer_later(restore, cx);

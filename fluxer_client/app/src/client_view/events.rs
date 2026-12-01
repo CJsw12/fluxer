@@ -376,6 +376,7 @@ impl ClientView {
                         }
                         None => {
                             self.drafts.remove(&channel_id);
+                            self.forget_saved_draft(channel_id);
                             self.last_channel.retain(|_, v| *v != channel_id);
                             if matches!(&self.overlay, Overlay::EditChannel(m) if m.channel_id == channel_id) {
                                 self.overlay = Overlay::None;
@@ -1005,6 +1006,9 @@ impl ClientView {
             let retains_channel = |id: Snowflake| state.channels.contains_key(&id) || state.is_unavailable_channel(id);
             if let Some(removed_id) = self.selected_channel.filter(|id| !retains_channel(*id)) {
                 self.drafts.remove(&removed_id);
+                if self.prefs.set_draft(removed_id, None) {
+                    self.prefs.persist();
+                }
                 self.last_channel.retain(|_, v| *v != removed_id);
                 self.selected_channel = None;
                 if matches!(self.place, Place::Guild(_)) {

@@ -438,6 +438,35 @@ pub enum TypingSignal {
     None,
 }
 
+/// Persistable form of a draft: text plus mention tokens (byte range, wire id).
+pub fn draft_record(content: &InputContent) -> crate::prefs::DraftRecord {
+    crate::prefs::DraftRecord {
+        text: content.text().to_string(),
+        tokens: content
+            .tokens()
+            .iter()
+            .map(|span| {
+                let range = span.range();
+                (range.start, range.end, span.token().id().to_string())
+            })
+            .collect(),
+    }
+}
+
+/// Inverse of [`draft_record`]. A token that no longer fits its text is
+/// dropped (the text stays).
+pub fn draft_content(record: &crate::prefs::DraftRecord) -> InputContent {
+    let mut content = InputContent::new(record.text.clone());
+    for (start, end, wire) in &record.tokens {
+        let Some(display) = record.text.get(*start..*end) else { continue };
+        let token = gpui_kit::component::input::InlineToken::new(wire.clone(), display.to_owned());
+        if let Ok(next) = content.clone().with_token(*start..*end, token) {
+            content = next;
+        }
+    }
+    content
+}
+
 /// The composer's mode machine.
 #[derive(Debug, Clone)]
 pub struct ComposerController {
@@ -992,6 +1021,19 @@ mod tests {
         assert_eq!(c.missing_target(|_, _| Some(false)), Some(reply));
         assert_eq!(c.message_deleted(reply), None);
         assert_eq!(c.mode(), &ComposerMode::Normal);
+    }
+
+    #[test]
+    fn draft_record_round_trips_tokens() {
+        use gpui_kit::component::input::InlineToken;
+        let draft = InputContent::new("hi @Ann 한")
+            .with_token(3..7, InlineToken::new("<@5>", "@Ann"))
+            .expect("token over its text");
+        let record = draft_record(&draft);
+        assert_eq!(record.tokens, vec![(3, 7, "<@5>".to_owned())]);
+        assert_eq!(draft_content(&record), draft);
+        let plain = draft_content(&crate::prefs::DraftRecord { text: "ab".into(), tokens: vec![(0, 9, "<@1>".into())] });
+        assert_eq!(plain, InputContent::new("ab"), "a token outside its text is dropped");
     }
 
     /// The stashed draft keeps its mention token, so restoring it after an

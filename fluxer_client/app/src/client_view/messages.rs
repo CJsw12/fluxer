@@ -175,6 +175,7 @@ impl ClientView {
         self.set_composer(String::new(), window, cx);
         if let Some(id) = self.selected_channel {
             self.drafts.remove(&id);
+            self.forget_saved_draft(id);
             self.start_slowmode_cooldown(id, cx);
         }
         self.typing.message_sent();
@@ -194,6 +195,7 @@ impl ClientView {
     /// entry if the `MAX_DRAFTS` map cap is reached).
     pub(super) fn stash_channel_draft(&mut self, channel_id: Snowflake, content: InputContent) {
         const MAX_DRAFTS: usize = 100;
+        self.save_draft(channel_id, &content);
         if content.text().is_empty() && content.tokens().is_empty() {
             self.drafts.remove(&channel_id);
             return;
@@ -205,6 +207,29 @@ impl ClientView {
             self.drafts.remove(&oldest);
         }
         self.drafts.insert(channel_id, content);
+    }
+
+    /// Writes `content` as the saved draft of `channel_id` right away
+    /// (an empty value deletes it, as `MessagingDrafts` does).
+    pub(super) fn save_draft(&mut self, channel_id: Snowflake, content: &InputContent) {
+        self._draft_flush = None;
+        let record = crate::ui::composer::draft_record(content);
+        if self.prefs.set_draft(channel_id, Some(record)) {
+            self.prefs.persist();
+        }
+    }
+
+    /// Deletes the saved draft of `channel_id` (sent, or the channel is gone).
+    pub(super) fn forget_saved_draft(&mut self, channel_id: Snowflake) {
+        self._draft_flush = None;
+        if self.prefs.set_draft(channel_id, None) {
+            self.prefs.persist();
+        }
+    }
+
+    /// The draft saved by an earlier session, if `channel_id` has one.
+    pub(super) fn saved_draft(&self, channel_id: Snowflake) -> Option<InputContent> {
+        self.prefs.data.drafts.get(&channel_id).map(crate::ui::composer::draft_content)
     }
 
     pub(super) fn current_composer_content(&mut self, cx: &mut Context<Self>) -> InputContent {
@@ -369,6 +394,26 @@ impl ClientView {
             TypingSignal::Stopped => self.typing.stopped(channel_id),
             TypingSignal::None => {}
         }
+        self.schedule_draft_save(channel_id, cx);
+    }
+
+    /// Debounced draft save (400 ms). Editing a message never saves (the
+    /// pre-edit draft stays stashed); the flush re-reads the composer.
+    #[inline(never)]
+    fn schedule_draft_save(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        if matches!(self.composer_mode.mode(), ComposerMode::Editing(_)) {
+            return;
+        }
+        self._draft_flush = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            let _ = this.update(cx, |v, cx| {
+                if v.selected_channel != Some(channel_id) || matches!(v.composer_mode.mode(), ComposerMode::Editing(_)) {
+                    return;
+                }
+                let content = v.pending_composer.clone().unwrap_or_else(|| v.composer.read(cx).content());
+                v.save_draft(channel_id, &content);
+            });
+        }));
     }
 
     /// Esc in the composer: during IME composition it only ends the

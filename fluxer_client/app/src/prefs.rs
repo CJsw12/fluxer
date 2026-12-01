@@ -299,6 +299,8 @@ pub struct Prefs {
     pub unread_badge_enabled: bool,
     pub unread_badge_customization_accounts: BTreeSet<Snowflake>,
     pub category_collapse: BTreeMap<Snowflake, BTreeMap<Snowflake, bool>>,
+    /// Unsent composer text per channel (`MessagingDrafts`), restored after a restart.
+    pub drafts: BTreeMap<Snowflake, DraftRecord>,
     pub time_format_24h: bool,
     pub reduced_motion: ReducedMotionPref,
     pub sidebar_width: u16,
@@ -393,6 +395,7 @@ impl Default for Prefs {
             unread_badge_enabled: true,
             unread_badge_customization_accounts: BTreeSet::new(),
             category_collapse: BTreeMap::new(),
+            drafts: BTreeMap::new(),
             time_format_24h: false,
             reduced_motion: ReducedMotionPref::System,
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
@@ -770,6 +773,11 @@ impl Prefs {
             category_collapse: value.get("category_collapse")
                 .and_then(|categories| BTreeMap::deserialize(categories).ok())
                 .unwrap_or_default(),
+            drafts: value
+                .get("drafts")
+                .and_then(|drafts| BTreeMap::<Snowflake, DraftRecord>::deserialize(drafts).ok())
+                .map(|drafts| drafts.into_iter().filter(|(_, d)| d.is_valid()).collect())
+                .unwrap_or_default(),
             time_format_24h: value
                 .get("time_format_24h")
                 .and_then(Value::as_bool)
@@ -918,6 +926,7 @@ impl Prefs {
         map.insert("unread_badge_enabled".into(), json!(self.unread_badge_enabled));
         map.insert("unread_badge_customization_accounts".into(), json!(self.unread_badge_customization_accounts));
         map.insert("category_collapse".into(), json!(self.category_collapse));
+        map.insert("drafts".into(), json!(self.drafts));
         map.insert("time_format_24h".into(), json!(self.time_format_24h));
         map.insert("reduced_motion".into(), json!(self.reduced_motion.as_str()));
         map.insert("sidebar_width".into(), json!(self.sidebar_width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)));
@@ -937,6 +946,32 @@ impl Prefs {
         map.insert("disable_builtin_keybinds".into(), json!(self.disable_builtin_keybinds));
         map.insert("disabled_builtin_actions".into(), json!(self.disabled_builtin_actions));
         Value::Object(map)
+    }
+}
+
+/// Most drafts kept in `prefs.json` (the oldest channel id is evicted first).
+pub const MAX_SAVED_DRAFTS: usize = 100;
+
+/// One saved composer draft: the text plus its mention tokens as UTF-8 byte
+/// ranges over `text` with their wire form (`<@id>`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct DraftRecord {
+    pub text: String,
+    #[serde(default)]
+    pub tokens: Vec<(usize, usize, String)>,
+}
+
+impl DraftRecord {
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty() && self.tokens.is_empty()
+    }
+
+    /// Every token range lies on char boundaries inside `text`.
+    fn is_valid(&self) -> bool {
+        !self.is_empty()
+            && self.tokens.iter().all(|(start, end, _)| {
+                start < end && self.text.is_char_boundary(*start) && self.text.is_char_boundary(*end) && *end <= self.text.len()
+            })
     }
 }
 
@@ -1422,6 +1457,28 @@ impl PrefsStore {
         self.persist();
     }
 
+    /// Stores (`Some`) or deletes (`None`, or an empty record) the saved
+    /// draft of `channel` in memory. Returns whether anything changed;
+    /// [`Self::persist`] writes it out.
+    pub fn set_draft(&mut self, channel: Snowflake, draft: Option<DraftRecord>) -> bool {
+        match draft.filter(|d| !d.is_empty()) {
+            Some(record) => {
+                if self.data.drafts.get(&channel) == Some(&record) {
+                    return false;
+                }
+                if !self.data.drafts.contains_key(&channel)
+                    && self.data.drafts.len() >= MAX_SAVED_DRAFTS
+                    && let Some(oldest) = self.data.drafts.keys().next().copied()
+                {
+                    self.data.drafts.remove(&oldest);
+                }
+                self.data.drafts.insert(channel, record);
+                true
+            }
+            None => self.data.drafts.remove(&channel).is_some(),
+        }
+    }
+
     pub fn set_time_format_24h(&mut self, enabled: bool) {
         self.data.time_format_24h = enabled;
         self.persist();
@@ -1609,6 +1666,7 @@ mod tests {
             store.data = Prefs {
                 unread_badge_customization_accounts: BTreeSet::new(),
                 category_collapse: BTreeMap::new(),
+                drafts: BTreeMap::new(),
                 theme,
                 notifications: theme != ThemeKind::Light,
                 dismiss_desktop_notification_notice: theme == ThemeKind::Light,
@@ -2007,6 +2065,7 @@ mod tests {
             "unread_badge_enabled",
             "unread_badge_customization_accounts",
             "category_collapse",
+            "drafts",
             "time_format_24h",
             "reduced_motion",
             "sidebar_width",
@@ -2075,6 +2134,7 @@ mod tests {
         let mut old = Prefs::from_value(&json!({ "unread_badge_enabled": true }));
         assert!(old.unread_badge_customization_accounts.is_empty());
         assert!(old.category_collapse.is_empty());
+        assert!(old.drafts.is_empty());
         assert_eq!(old.streamer_mode, StreamerModePrefs::default());
         assert!(old.pause_own_screen_share_preview_on_unfocus);
         assert!(!old.disable_screen_share_pip_popout);
@@ -2089,6 +2149,26 @@ mod tests {
         assert_eq!(restored.unread_badge_customization_accounts, BTreeSet::from([Snowflake(42)]));
         assert!(restored.unread_badge_enabled);
         assert_eq!(restored.category_collapse[&Snowflake(42)][&Snowflake(12)], false);
+    }
+
+    #[test]
+    fn drafts_round_trip_and_drop_invalid_records() {
+        let mut store = PrefsStore::default();
+        let record = DraftRecord { text: "hi @Ann ".into(), tokens: vec![(3, 7, "<@5>".into())] };
+        assert!(store.set_draft(Snowflake(10), Some(record.clone())));
+        assert!(!store.set_draft(Snowflake(10), Some(record.clone())), "same record is not a change");
+        assert!(store.set_draft(Snowflake(11), Some(DraftRecord { text: "x".into(), tokens: vec![] })));
+        assert!(!store.set_draft(Snowflake(12), Some(DraftRecord::default())), "empty draft is not stored");
+        let restored = Prefs::from_value(&store.data.to_value());
+        assert_eq!(restored.drafts.get(&Snowflake(10)), Some(&record));
+        assert_eq!(restored.drafts.len(), 2);
+        assert!(store.set_draft(Snowflake(11), None));
+        assert!(!store.data.drafts.contains_key(&Snowflake(11)));
+        let broken = Prefs::from_value(&json!({
+            "drafts": { "1": { "text": "é", "tokens": [[0, 1, "<@1>"]] }, "2": { "text": "ok" } }
+        }));
+        assert!(!broken.drafts.contains_key(&Snowflake(1)), "token range inside a char is dropped");
+        assert_eq!(broken.drafts[&Snowflake(2)].text, "ok");
     }
 
     #[test]

@@ -174,6 +174,8 @@ pub struct ClientView {
     /// Active desktop Voice Message composer modal (recording / review).
     pub(crate) voice_message_modal: Option<voice_message::VoiceMessageModal>,
     _voice_record_timer: Option<Task<()>>,
+    /// Debounced write of the composer draft to `prefs.json` (400 ms, like the web client).
+    _draft_flush: Option<Task<()>>,
     /// Received voice message playback engine.
     pub(crate) voice_message_player: voice_message::VoiceMessagePlayer,
     /// Video attachment playback (inline card + media viewer, one active video).
@@ -650,6 +652,7 @@ impl ClientView {
             custom_sounds: std::collections::HashSet::new(),
             voice_message_modal: None,
             _voice_record_timer: None,
+            _draft_flush: None,
             voice_message_player: voice_message::VoiceMessagePlayer::default(),
             video_playback: video_playback::VideoPlayback::default(),
             active_incoming_call: None,

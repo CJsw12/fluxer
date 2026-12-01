@@ -21,6 +21,7 @@ mod backend;
 mod clipboard_file;
 mod client_view;
 mod deep_links;
+mod downloads;
 mod format;
 mod frecency;
 mod http;
@@ -252,6 +253,7 @@ fn run(update_start: bool) -> Result<()> {
         .context("could not start the tokio runtime")?;
     let handle = runtime.handle().clone();
     let images = http::ImageHttpClient::new(handle.clone(), insecure)?;
+    http::init_downloader(handle.clone(), insecure)?;
     // Opened before the window so the store lock is held for the app's
     // lifetime; `--token-env` sessions never touch it.
     let store = match token {

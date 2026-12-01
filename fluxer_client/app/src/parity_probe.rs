@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{
     App, Bounds, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, OperatingSystem, ParentElement, Pixels, PlatformInput, Styled, Window,
-    AbsoluteLength, Div, ExternalPaths, FileDropEvent, Point, ScrollDelta, ScrollEvent, ScrollHandle, StyleRefinement, TouchPhase, canvas, point, px, size,
+    AbsoluteLength, Div, ExternalPaths, FileDropEvent, Point, ScrollDelta, ScrollEvent, ScrollHandle, ScrollSource, StyleRefinement, TouchPhase, canvas, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -696,6 +696,8 @@ pub fn execute(req: ProbeRequest, window: &mut Window, cx: &mut App, reply: Send
                         window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
                             position: point(px(x), px(y)),
                             delta,
+                            // Real wheel events are Pointer-sourced; smooth_wheel ignores other sources.
+                            source: ScrollSource::Pointer,
                             touch_phase: TouchPhase::Moved,
                             ..Default::default()
                         }), cx);

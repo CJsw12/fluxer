@@ -161,6 +161,9 @@ pub struct ClientView {
     _ack_timer: Option<Task<()>>,
     /// Success toast (official `ToastCommands.createToast`), cleared by `_toast_timer`.
     pub(crate) toast: Option<SharedString>,
+    /// Failure toast (warning icon) and an optional "Show in folder" action for a saved download.
+    pub(crate) toast_error: bool,
+    pub(crate) toast_reveal: Option<std::path::PathBuf>,
     _toast_timer: Option<Task<()>>,
     /// Sound ids (`"message"`, `"mute"`, ...) that currently have a local custom audio file.
     pub(crate) custom_sounds: std::collections::HashSet<String>,
@@ -453,7 +456,7 @@ impl ClientView {
         let composer = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Select a channel")));
         composer.update(cx, |s, cx| s.set_disabled(true, cx));
         let add_friend_input = cx.new(|cx| InputState::new(window, cx).placeholder("username#0000"));
-        let friends_search_input = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Search")));
+        let friends_search_input = cx.new(|cx| InputState::new(window, cx).placeholder(ui::friends::friends_search_placeholder(FriendsTab::Online)));
         let explore_search_input = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Search communities")));
         let group_dm_rename = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Group name")));
         let subscriptions = vec![
@@ -558,6 +561,8 @@ impl ClientView {
             acks: AckScheduler::default(),
             _ack_timer: None,
             toast: None,
+            toast_error: false,
+            toast_reveal: None,
             _toast_timer: None,
             custom_sounds: std::collections::HashSet::new(),
             voice_message_modal: None,
@@ -749,6 +754,7 @@ impl ClientView {
         crate::tray::set_minimize_to_tray(prefs.data.minimize_to_tray);
         crate::tray::apply(&prefs.data, cx);
         cx.set_reduce_motion(crate::platform::resolve_reduced_motion(prefs.data.reduced_motion));
+        crate::platform::set_wheel_smoothing_disabled(matches!(prefs.data.reduced_motion, crate::prefs::ReducedMotionPref::On));
         theme::set_display(prefs.data.display(), cx);
         if std::env::var_os("FLUXER_THEME").is_none() {
             theme::set_kind(prefs.data.theme, cx);
@@ -1248,7 +1254,7 @@ impl Render for ClientView {
             .children(overlay)
             .children(self.render_voice_message_modal(&theme, cx))
             .children(self.render_incoming_call(&theme, cx))
-            .children(self.render_toast(&theme))
+            .children(self.render_toast(&theme, cx))
             .child(ui::stream_hover::track_root())
             .children(self.render_stream_hover_card(window, cx))
             .children(

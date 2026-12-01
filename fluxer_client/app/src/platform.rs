@@ -32,6 +32,19 @@ pub const PROTOCOL_REGISTRY_KEY: &str = r"Software\Classes\fluxer";
 
 static OS_INTEGRATION_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+static WHEEL_SMOOTHING_DISABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The in-app "Reduced motion: On" choice. The wheel animation ignores the OS
+/// "animations off" flag because Chromium (the official app) keeps smoothing
+/// wheel scrolls in that state (measured 2026-12-01, core41).
+pub fn set_wheel_smoothing_disabled(disabled: bool) {
+    WHEEL_SMOOTHING_DISABLED.store(disabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn wheel_smoothing_disabled() -> bool {
+    WHEEL_SMOOTHING_DISABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Enables or disables OS integration (Start menu shortcut, protocol handler,
 /// and autostart registry writes). Intended for `--no-os-integration` isolated runs.
 pub fn set_os_integration_enabled(enabled: bool) {
@@ -126,6 +139,45 @@ pub fn sync_autostart_on_startup(enabled: bool) {
     }
     if let Err(err) = set_autostart_enabled(true) {
         tracing::warn!(error = %format!("{err:#}"), "could not refresh the autostart Run value");
+    }
+}
+
+/// The user's Downloads folder (`FOLDERID_Downloads` on Windows, `~/Downloads` elsewhere).
+pub fn downloads_dir() -> Option<std::path::PathBuf> {
+    #[cfg(all(target_os = "windows", not(test)))]
+    {
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+        // SAFETY: the returned PWSTR is read once and freed with CoTaskMemFree.
+        let known = unsafe {
+            let raw = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+            let text = raw.to_string().ok();
+            CoTaskMemFree(Some(raw.0.cast()));
+            text
+        };
+        if let Some(dir) = known.filter(|d| !d.is_empty()) {
+            return Some(dir.into());
+        }
+    }
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    Some(std::path::PathBuf::from(home).join("Downloads"))
+}
+
+/// Opens the file manager with `path` selected (official `shell.showItemInFolder`).
+pub fn reveal_in_folder(path: &std::path::Path) {
+    #[cfg(all(target_os = "windows", not(test)))]
+    {
+        use std::os::windows::process::CommandExt as _;
+        let spawned = std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn();
+        if let Err(err) = spawned {
+            tracing::warn!("could not open the downloads folder: {err}");
+        }
+    }
+    #[cfg(not(all(target_os = "windows", not(test))))]
+    {
+        let _ = path;
     }
 }
 

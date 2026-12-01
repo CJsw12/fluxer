@@ -234,7 +234,7 @@ pub(super) fn smooth_wheel(id: impl Into<ElementId>, retain_lines: bool) -> impl
                     animation.pending.clear();
                 }
                 let pixels = delta.y * WHEEL_PX_PER_LINE;
-                let reduced = cx.reduce_motion();
+                let reduced = crate::platform::wheel_smoothing_disabled();
                 let initial = if reduced { pixels } else { wheel_position(pixels, 0.0, retain_lines) };
                 if !reduced {
                     animation.pending.push(WheelStep {

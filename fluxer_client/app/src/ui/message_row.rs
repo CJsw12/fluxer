@@ -464,12 +464,10 @@ pub fn render(
                         .justify_center()
                         .cursor_pointer()
                         .tooltip(move |window, cx| Tooltip::new(download_tip.clone()).build(window, cx))
-                        .on_click(move |_, window, cx| {
+                        .on_click(move |_, _window, cx| {
                             cx.stop_propagation();
-                            let url = download_target.download_url().to_owned();
-                            if !url.is_empty() {
-                                let _ = view_download.update(cx, |v, cx| v.open_external_url(&url, window, cx));
-                            }
+                            let target = download_target.clone();
+                            let _ = view_download.update(cx, |v, cx| v.download_media(&target, cx));
                         })
                         .child(
                             div()
@@ -897,8 +895,10 @@ pub fn render(
                         ),
                 );
             if !url.is_empty() {
-                card = card.on_click(move |_, window, cx| {
-                    let _ = view_file.update(cx, |v, cx| v.open_external_url(&url, window, cx));
+                let target = MediaContextMenuTarget::new(MediaMenuKind::File, url.clone())
+                    .with_name(Some(file.filename.clone().into()));
+                card = card.on_click(move |_, _window, cx| {
+                    let _ = view_file.update(cx, |v, cx| v.download_media(&target, cx));
                 });
             }
             let file_url = file.url.clone();

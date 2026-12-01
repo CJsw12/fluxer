@@ -5,11 +5,40 @@ use super::*;
 impl ClientView {
     /// Success toast: official `Toast.module.css` pill (1.5s minimum timeout, top centre).
     pub(crate) fn show_toast(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.show_toast_ext(text, false, None, 1500, cx);
+    }
+
+    /// Toast with a warning icon (a failed download); stays a little longer.
+    pub(crate) fn show_error_toast(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.show_toast_ext(text, true, None, 5000, cx);
+    }
+
+    /// Success toast with a "Show in folder" action for the saved file.
+    pub(crate) fn show_saved_toast(
+        &mut self,
+        text: impl Into<SharedString>,
+        path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_toast_ext(text, false, Some(path), 6000, cx);
+    }
+
+    fn show_toast_ext(
+        &mut self,
+        text: impl Into<SharedString>,
+        error: bool,
+        reveal: Option<std::path::PathBuf>,
+        millis: u64,
+        cx: &mut Context<Self>,
+    ) {
         self.toast = Some(text.into());
+        self.toast_error = error;
+        self.toast_reveal = reveal;
         self._toast_timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+            cx.background_executor().timer(std::time::Duration::from_millis(millis)).await;
             let _ = this.update(cx, |view, cx| {
                 view.toast = None;
+                view.toast_reveal = None;
                 cx.notify();
             });
         }));
@@ -21,8 +50,10 @@ impl ClientView {
         Some(ui::incoming_call::render(call, theme, cx))
     }
 
-    pub(super) fn render_toast(&self, theme: &Theme) -> Option<AnyElement> {
+    pub(super) fn render_toast(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let text = self.toast.clone()?;
+        let error = self.toast_error;
+        let reveal = self.toast_reveal.clone();
         Some(
             div()
                 .absolute()
@@ -47,9 +78,13 @@ impl ClientView {
                         .border_color(theme.background_modifier_accent)
                         .bg(theme.background)
                         .child(
-                            gpui_kit::component::Icon::new(crate::icons::AppIcon::Check)
-                                .with_size(px(20.))
-                                .text_color(theme.status_online),
+                            gpui_kit::component::Icon::new(if error {
+                                crate::icons::AppIcon::WarningCircle
+                            } else {
+                                crate::icons::AppIcon::Check
+                            })
+                            .with_size(px(20.))
+                            .text_color(if error { theme.danger } else { theme.status_online }),
                         )
                         .child(
                             div()
@@ -58,7 +93,25 @@ impl ClientView {
                                 .line_height(px(22.))
                                 .text_color(theme.foreground)
                                 .child(text),
-                        ),
+                        )
+                        .when_some(reveal, |d, path| {
+                            d.child(
+                                div()
+                                    .id("toast-show-in-folder")
+                                    .debug_selector(|| "toast-show-in-folder".to_owned())
+                                    .cursor_pointer()
+                                    .text_size(px(14.))
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_link)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        crate::platform::reveal_in_folder(&path);
+                                        view.toast = None;
+                                        view.toast_reveal = None;
+                                        cx.notify();
+                                    }))
+                                    .child(l10n::tr("Show in folder")),
+                            )
+                        }),
                 )
                 .into_any_element(),
         )

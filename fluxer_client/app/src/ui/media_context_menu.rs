@@ -387,13 +387,10 @@ fn handle_copy_media(target: &MediaContextMenuTarget, cx: &mut App) {
 fn handle_download_media(
     view: &mut ClientView,
     target: &MediaContextMenuTarget,
-    window: &mut Window,
+    _window: &mut Window,
     cx: &mut gpui_kit::Context<ClientView>,
 ) {
-    let url = target.download_url().to_owned();
-    if !url.is_empty() {
-        view.open_external_url(&url, window, cx);
-    }
+    view.download_media(target, cx);
 }
 
 fn handle_copy_link(target: &MediaContextMenuTarget, cx: &mut App) {

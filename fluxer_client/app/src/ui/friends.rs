@@ -159,6 +159,13 @@ impl ClientView {
         self.refresh(cx);
     }
 
+    /// Tab switch from the UI: also swaps the search placeholder (`DMFriendsView.tsx` `searchPlaceholder`).
+    pub(crate) fn switch_friends_tab(&mut self, tab: FriendsTab, window: &mut Window, cx: &mut Context<Self>) {
+        let placeholder = friends_search_placeholder(tab);
+        self.friends_search_input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+        self.set_friends_tab(tab, cx);
+    }
+
     pub(crate) fn submit_add_friend(&mut self, cx: &mut Context<Self>) {
         let raw = self.add_friend_input.read(cx).value().trim().to_owned();
         if raw.is_empty() {
@@ -212,7 +219,7 @@ fn tab_button(
         .text_size(px(16.))
         .line_height(px(24.))
         .font_weight(FontWeight::SEMIBOLD)
-        .on_click(cx.listener(move |this, _, _, cx| this.set_friends_tab(tab, cx)));
+        .on_click(cx.listener(move |this, _, window, cx| this.switch_friends_tab(tab, window, cx)));
 
     let styled = if tab == FriendsTab::AddFriend {
         base.bg(theme.brand)
@@ -281,6 +288,15 @@ fn render_inbox_button(view: &ClientView, theme: &Theme, cx: &mut Context<Client
                 .child(Icon::new(AppIcon::Inbox).with_size(px(24.)).text_color(color)),
         )
         .when(hovered, |d| d.child(rail_tooltip::below(label, &["CTRL", "I"], true, theme)))
+}
+
+/// Search box hint per tab (official `SEARCH_ONLINE_FRIENDS` / `SEARCH_FRIENDS` / `SEARCH_PENDING_REQUESTS`).
+pub(crate) fn friends_search_placeholder(tab: FriendsTab) -> String {
+    match tab {
+        FriendsTab::Online => l10n::tr("Search online friends"),
+        FriendsTab::Pending => l10n::tr("Search pending requests"),
+        _ => l10n::tr("Search friends"),
+    }
 }
 
 fn render_empty_state(title: String, subtitle: Option<String>, theme: &Theme) -> AnyElement {
@@ -911,6 +927,21 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 .flex_col()
                 .gap_1()
                 .flx("channel.friends.views.friends-list.friends-list-container")
+                // Official `ListSection` title: "Online — N" / "All friends — N" (Pending and Blocked have none).
+                .when(matches!(tab, FriendsTab::Online | FriendsTab::All), |d| {
+                    let title = if tab == FriendsTab::Online { l10n::tr("Online") } else { l10n::tr("All friends") };
+                    d.child(
+                        div()
+                            .pl(px(4.))
+                            .pt(px(8.))
+                            .pb(px(12.))
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(format!("{title} — {}", filtered_rows.len())),
+                    )
+                })
                 .children(filtered_rows.into_iter().map(|row| render_row(row, theme, cx)))
                 .into_any_element()
         };

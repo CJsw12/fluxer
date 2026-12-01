@@ -46,6 +46,54 @@ pub(crate) struct ChannelDragState {
     pub(crate) hover_target: Option<Snowflake>,
     pub(crate) hover_indicator: Option<ChannelDropIndicator>,
     pub(crate) hover_valid: bool,
+    /// Voice participant being dragged (`VoiceParticipantItem` `isDragging`, opacity 0.5).
+    pub(crate) member_dragging: Option<Snowflake>,
+}
+
+/// Drag item of a voice participant row (`{userId, guildId, currentChannelId}`
+/// in `VoiceParticipantItem.tsx`); only started with `MOVE_MEMBERS`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VoiceMemberDragPayload {
+    pub(crate) guild_id: Snowflake,
+    pub(crate) user_id: Snowflake,
+    pub(crate) current_channel_id: Snowflake,
+    pub(crate) name: SharedString,
+}
+
+/// What dropping a participant on a voice channel row does (`ChannelItem.tsx:346-368`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VoiceDropAction {
+    /// The dragged participant is the current user: connect to the channel.
+    JoinSelf,
+    /// Move another member with `PATCH /guilds/{id}/members/{user}`.
+    MoveMember,
+}
+
+/// Drop rules: the dropper needs `MOVE_MEMBERS`; the same channel is ignored;
+/// another member must be able to `CONNECT` to the target.
+pub(crate) fn voice_drop_action(
+    can_move_members: bool,
+    current_channel: Snowflake,
+    target_channel: Snowflake,
+    target_is_voice: bool,
+    is_self: bool,
+    member_can_connect: bool,
+) -> Option<VoiceDropAction> {
+    if !can_move_members || !target_is_voice || current_channel == target_channel {
+        return None;
+    }
+    if is_self {
+        return Some(VoiceDropAction::JoinSelf);
+    }
+    member_can_connect.then_some(VoiceDropAction::MoveMember)
+}
+
+struct VoiceMemberDragPreview(SharedString);
+
+impl Render for VoiceMemberDragPreview {
+    fn render(&mut self, _: &mut gpui_kit::Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px_2().py_1().text_xs().child(self.0.clone())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1443,6 +1491,15 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                 this.reorder_guild_channel(drag.guild_id, drag.channel_id, close_id, drop_pos, cx);
             }))
         })
+        .when(is_voice && !is_dm, |d| {
+            let hover_bg = theme.hover_bg;
+            d.drag_over::<VoiceMemberDragPayload>(move |style, drag, _, _| {
+                if drag.current_channel_id == close_id { style } else { style.bg(hover_bg) }
+            })
+            .on_drop(cx.listener(move |this, drag: &VoiceMemberDragPayload, _, cx| {
+                this.drop_voice_member(drag, close_id, cx);
+            }))
+        })
         .when(is_dm, |d| d.on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
             cx.stop_propagation();
             view.close_overlay(window, cx);
@@ -1796,9 +1853,22 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         .flex_col()
         .gap(px(2.))
         .flx("app.voice-participants-list.container");
+    let can_drag_members = match view.place {
+        Place::Guild(guild) => view.backend.state().can_move_members(guild),
+        _ => false,
+    };
+    let weak_member_drag = cx.weak_entity();
     for member in members {
         let uid = member.user_id;
         let display = view.voice_member_name(member.guild_id, uid);
+        let drag_payload = member.guild_id.filter(|_| can_drag_members).map(|guild_id| VoiceMemberDragPayload {
+            guild_id,
+            user_id: uid,
+            current_channel_id: member.channel_id,
+            name: display.clone(),
+        });
+        let being_dragged = view.channel_drag.member_dragging == Some(uid) && cx.has_active_drag();
+        let weak_member_drag = weak_member_drag.clone();
         let member_avatar = view.voice_member_avatar_url(member.guild_id, uid);
         let is_muted = member.self_mute || member.mute;
         let is_deaf = member.self_deaf || member.deaf;
@@ -1819,6 +1889,17 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                 .gap(px(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.hover_bg))
+                .when(being_dragged, |row| row.opacity(0.5))
+                .when_some(drag_payload, |row, payload| {
+                    row.on_drag(payload, move |drag, _, _, cx| {
+                        let id = drag.user_id;
+                        let _ = weak_member_drag.update(cx, |this, cx| {
+                            this.channel_drag.member_dragging = Some(id);
+                            cx.notify();
+                        });
+                        cx.new(|_| VoiceMemberDragPreview(drag.name.clone()))
+                    })
+                })
                 .when(is_streaming, |row| {
                     row.on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
                         if ev.click_count() >= 2 {
@@ -2009,6 +2090,24 @@ fn render_drop_indicator(indicator: ChannelDropIndicator, valid: bool, theme: &T
     match indicator {
         ChannelDropIndicator::Top => bar.top_0().into_any_element(),
         ChannelDropIndicator::Bottom => bar.bottom_0().into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod voice_drop_tests {
+    use super::*;
+
+    #[test]
+    fn voice_drop_follows_official_rules() {
+        let (cur, tgt) = (Snowflake(1), Snowflake(2));
+        // Needs MOVE_MEMBERS, a voice target and a different channel.
+        assert_eq!(voice_drop_action(false, cur, tgt, true, false, true), None);
+        assert_eq!(voice_drop_action(true, cur, cur, true, false, true), None);
+        assert_eq!(voice_drop_action(true, cur, tgt, false, false, true), None);
+        // Another member must be able to CONNECT; the current user just joins.
+        assert_eq!(voice_drop_action(true, cur, tgt, true, false, false), None);
+        assert_eq!(voice_drop_action(true, cur, tgt, true, false, true), Some(VoiceDropAction::MoveMember));
+        assert_eq!(voice_drop_action(true, cur, tgt, true, true, false), Some(VoiceDropAction::JoinSelf));
     }
 }
 

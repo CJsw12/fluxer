@@ -239,6 +239,47 @@ impl ClientView {
         self.sync_watched_video_frame();
     }
 
+    /// A participant row was dropped on voice channel `target` (drag to move,
+    /// `ChannelItem.tsx:346-368`); the context menu's "Move to" shares the REST call.
+    pub(crate) fn drop_voice_member(
+        &mut self,
+        drag: &crate::ui::channel_list::VoiceMemberDragPayload,
+        target: Snowflake,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::ui::channel_list::{VoiceDropAction, voice_drop_action};
+        self.channel_drag.member_dragging = None;
+        let me = self.backend.state().current_user_id();
+        let action = {
+            let state = self.backend.state();
+            let target_is_voice = state
+                .channels
+                .get(&target)
+                .is_some_and(|c| c.kind == fluxer_client_core::state::ChannelKind::GuildVoice && c.guild_id == Some(drag.guild_id));
+            voice_drop_action(
+                state.can_move_members(drag.guild_id),
+                drag.current_channel_id,
+                target,
+                target_is_voice,
+                me == Some(drag.user_id),
+                state.member_can_connect(drag.user_id, target),
+            )
+        };
+        match action {
+            Some(VoiceDropAction::JoinSelf) => self.join_voice_channel(target, cx),
+            Some(VoiceDropAction::MoveMember) => {
+                let seq = self.next_moderation_seq();
+                let patch = fluxer_client_core::rest::GuildMemberPatch {
+                    channel_id: Some(Some(target)),
+                    ..Default::default()
+                };
+                self.backend.update_guild_member_moderation(seq, drag.guild_id, drag.user_id, false, patch, None);
+            }
+            None => {}
+        }
+        cx.notify();
+    }
+
     pub(crate) fn join_voice_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
         self.voice_join_preview = None;
         if self.voice.channel_id == Some(channel_id)

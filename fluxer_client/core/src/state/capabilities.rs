@@ -189,6 +189,16 @@ impl ClientState {
         has(self.guild_permissions(guild_id), bits::MOVE_MEMBERS)
     }
 
+    /// `PermissionUtils.can(CONNECT, userId, channel)` for another user: the
+    /// drag-to-move drop checks that the moved member may join the target
+    /// voice channel. False for unknown channels and guilds.
+    pub fn member_can_connect(&self, user_id: Snowflake, channel_id: Snowflake) -> bool {
+        let Some(channel) = self.channels.get(&channel_id) else { return false };
+        let Some(guild) = channel.guild_id.and_then(|g| self.guilds.get(&g)) else { return false };
+        let member = self.members.get(&guild.id).and_then(|m| m.get(&user_id));
+        has(compute_permissions(guild, user_id, member, Some(channel)), bits::CONNECT)
+    }
+
     pub fn can_manage_nicknames(&self, guild_id: Snowflake) -> bool {
         has(self.guild_permissions(guild_id), bits::MANAGE_NICKNAMES)
     }
@@ -369,6 +379,22 @@ mod tests {
         let changes = state.apply(&dispatch("READY", ready_payload()));
         assert_eq!(changes, vec![crate::state::StateChange::Ready]);
         state
+    }
+
+    #[test]
+    fn member_can_connect_follows_channel_overwrites() {
+        let mut payload = ready_payload();
+        payload["guilds"][0]["channels"].as_array_mut().unwrap().push(channel_json(
+            2010,
+            2,
+            vec![overwrite(GUILD, 0, 0, bits::CONNECT)],
+        ));
+        payload["guilds"][0]["channels"].as_array_mut().unwrap().push(channel_json(2011, 2, vec![]));
+        let mut state = ClientState::new();
+        state.apply(&dispatch("READY", payload));
+        assert!(state.member_can_connect(sf(777), sf(2011)));
+        assert!(!state.member_can_connect(sf(777), sf(2010)), "@everyone CONNECT denied");
+        assert!(!state.member_can_connect(sf(777), sf(DM)), "no guild, no permission");
     }
 
     #[test]

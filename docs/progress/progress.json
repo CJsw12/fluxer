@@ -113,6 +113,10 @@
     "core40_41": {
       "commit": "57d374b01",
       "note": "스트리머 모드 실동작·화면 공유 로컬 옵션·음소거 만료·음성 연결 ID(core40, 92732218e). core41: 첨부·미디어 다운로드를 브라우저 대신 다운로드 폴더 저장으로 바꾸고(중복 이름 번호, 512MB 상한, 실패 문구, 폴더에서 보기), OS 애니메이션 끔 상태에서도 휠 스무딩이 공식처럼 동작하게 고쳤으며(한 칸 100px·정착 186ms, 공식 194ms), 친구 목록에 Online — N 구역 제목과 탭별 검색 문구를 맞췄다. 스트리머 모드 켠 상태 tester2 DM 수신은 알림·소리 결과가 Nothing, 끄면 Toast로 실기 확인했다."
+    },
+    "core42_44": {
+      "commit": "82c146863",
+      "note": "core42(0edfdc6d0): DM 영상 통화 카메라 시작·음성 전환/우선 VAD 단축키·음성/첨부 설정 저장·스트리머 모드 자동 감지. core43(bea47c193): 화면 공유 Devices 탭이 카메라 목록을 보여 주고 선택한 장치로 송출. core44: 운영 공개 키 내장(FLUXER_UPDATE_PUBLIC_KEY가 있으면 우선), 기본 업데이트 피드를 GitHub 릴리스 latest.json으로 지정하고 GitHub 호스트 안 302 리다이렉트를 따라가도록 했으며, scripts/publish_github_release.ps1(-DryRun 지원)을 추가했다. 시험 키로 로컬 HTTP 피드에서 버전 0.1.0 → 0.1.1 업데이트(다운로드·서명 검증·재시작)를 실기로 확인했다(약 45초 이내). 그룹 DM 실기(tester3)는 도구가 tester3 로그인을 지원하지 않아 보류했고, 래칫은 markdown·light-theme missing +1과 settings-voice-video deltas 7→12를 allow-raise로 기록했다(voice-video는 원인 분석이 남음)."
     }
   },
   "areas": [
@@ -684,8 +688,8 @@
         {
           "name": "자동 업데이트",
           "status": "implemented",
-          "verified": false,
-          "note": "pkg1commit에서 서명 검증, 설치별 잠금, 업데이트 저널과 롤백, 커밋 후 정리를 통합했다. 공개키는 빌드 시 FLUXER_UPDATE_PUBLIC_KEY 환경 변수로 주입한다(core14, 패키징 스크립트는 값이 없으면 경고). 키 생성·등록과 실제 앱에서의 업데이트 적용 검증이 남았다."
+          "verified": true,
+          "note": "서명 검증, 설치별 잠금, 업데이트 저널과 롤백, 커밋 후 정리를 통합했다(pkg1). core44: 운영 공개 키를 내장하고 기본 피드를 GitHub 릴리스 latest.json으로 지정했으며 publish_github_release.ps1로 게시한다. 시험 키 + 로컬 HTTP 피드 실기에서 0.1.0 → 0.1.1 적용·재시작을 확인했다. 남은 일: 지시 세션의 첫 서명·릴리스 게시와 게시본 기준 실제 GitHub 리다이렉트 확인."
         }
       ]
     },

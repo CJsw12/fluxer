@@ -109,6 +109,10 @@
     "core37_39": {
       "commit": "9e4372836",
       "note": "링크 밑줄·취소선 흐림·DM 미리보기 설정 연결(core37, 6e510df96), 사용자 지정 알림 소리와 음성 메시지 다듬기·볼륨(0334a44bb), probe 클릭 전 scroll-into-view(4468e55c2), TTS 알림 모드(모든 채널/현재 채널/끔)·편집 첨부 유지·즐겨찾기 표시 설정과 헤더 우클릭 메뉴(9e4372836), 길드 레일 툴팁 앵커 정렬과 래칫 재기준(98de736d7)."
+    },
+    "core40_41": {
+      "commit": "57d374b01",
+      "note": "스트리머 모드 실동작·화면 공유 로컬 옵션·음소거 만료·음성 연결 ID(core40, 92732218e). core41: 첨부·미디어 다운로드를 브라우저 대신 다운로드 폴더 저장으로 바꾸고(중복 이름 번호, 512MB 상한, 실패 문구, 폴더에서 보기), OS 애니메이션 끔 상태에서도 휠 스무딩이 공식처럼 동작하게 고쳤으며(한 칸 100px·정착 186ms, 공식 194ms), 친구 목록에 Online — N 구역 제목과 탭별 검색 문구를 맞췄다. 스트리머 모드 켠 상태 tester2 DM 수신은 알림·소리 결과가 Nothing, 끄면 Toast로 실기 확인했다."
     }
   },
   "areas": [
@@ -230,8 +234,8 @@
         {
           "name": "스크롤 반응속도·부드러움",
           "status": "partial",
-          "verified": false,
-          "note": "시나리오 scroll-bulk가 대량 메시지 스크롤을 검증했다(별도 항목). 긴 멤버 목록의 휠 한 칸 이동량은 실기 확인이 남았다. core9: 릴리스 빌드 프레임 간격 p95 3.7ms·최대 11.3ms·33ms 초과 0(scn-bulk, probe_scroll), 유휴 renders 2.2/s. 멤버 목록 휠 이동량은 멤버 2명이라 미측정(parked)."
+          "verified": true,
+          "note": "core41 실측(메시지 목록, 릴리스): 한 칸 이동량 Rust 100px·공식 100px, 정착 186ms·194ms, 5칸@60ms 500px·500px(정착 185ms·168ms), 첫 이동 1ms·19ms(공식보다 빠름), 33ms 초과 0. OS 애니메이션 끔 상태에서 Rust만 스무딩이 꺼져 즉시 이동하던 차이를 고쳤다. 남은 차이: 16ms 간격 연속 입력의 정착이 공식 102ms·Rust 187ms(실제 휠 간격 밖). 멤버 목록 휠은 인원 2명이라 parked. 시나리오 scroll-bulk가 대량 메시지 스크롤을 검증했다(별도 항목). 긴 멤버 목록의 휠 한 칸 이동량은 실기 확인이 남았다. core9: 릴리스 빌드 프레임 간격 p95 3.7ms·최대 11.3ms·33ms 초과 0(scn-bulk, probe_scroll), 유휴 renders 2.2/s. 멤버 목록 휠 이동량은 멤버 2명이라 미측정(parked)."
         },
         {
           "name": "대량 메시지 스크롤·과거 페이지 로드",
@@ -513,8 +517,8 @@
         {
           "name": "친구 목록",
           "status": "implemented",
-          "verified": false,
-          "note": "core5 friends-tabs: 탭 4개 전환·행 수가 관계 목록과 일치. 시험 계정이 친구가 아니어서 온라인 표시·행 렌더는 미확인이다."
+          "verified": true,
+          "note": "core41 실기: Online·All 탭 행 1개·온라인 점·이름이 공식(tester2)과 같고 Pending은 둘 다 빈 목록이다. 구역 제목(Online — 1, All friends — 1)과 탭별 검색 문구를 공식에 맞췄다. 남은 차이: 공식은 행 우측이 메시지·더보기 원형 아이콘 버튼이고 Rust는 Message·Remove friend·Block 텍스트 버튼이며, 검색 문구 x 오프셋이 10px 크다. 그룹 DM은 tester3 등록 막힘(403 REGISTRATION_CLOSED)으로 parked."
         },
         {
           "name": "프로필 팝업",

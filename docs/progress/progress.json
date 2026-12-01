@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 610,
+    "tests_passed": 633,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -117,6 +117,10 @@
     "core42_44": {
       "commit": "82c146863",
       "note": "core42(0edfdc6d0): DM 영상 통화 카메라 시작·음성 전환/우선 VAD 단축키·음성/첨부 설정 저장·스트리머 모드 자동 감지. core43(bea47c193): 화면 공유 Devices 탭이 카메라 목록을 보여 주고 선택한 장치로 송출. core44: 운영 공개 키 내장(FLUXER_UPDATE_PUBLIC_KEY가 있으면 우선), 기본 업데이트 피드를 GitHub 릴리스 latest.json으로 지정하고 GitHub 호스트 안 302 리다이렉트를 따라가도록 했으며, scripts/publish_github_release.ps1(-DryRun 지원)을 추가했다. 시험 키로 로컬 HTTP 피드에서 버전 0.1.0 → 0.1.1 업데이트(다운로드·서명 검증·재시작)를 실기로 확인했다(약 45초 이내). 그룹 DM 실기(tester3)는 도구가 tester3 로그인을 지원하지 않아 보류했고, 래칫은 markdown·light-theme missing +1과 settings-voice-video deltas 7→12를 allow-raise로 기록했다(voice-video는 원인 분석이 남음)."
+    },
+    "core45_47": {
+      "commit": "aba201454",
+      "note": "core45(e31e37f95): publish_github_release.ps1 인자 스플래팅·스테이징 루트 보강. core46(7a5486783): 화면 공유 포커스/그리드 전환·전체 화면·떠 있는 PiP·Stream ended·음성 패널 불필요 버튼 제거. core47(ed40354c9·4deb742a6·08210a9f1·aba201454): 길드/DM 사이드바·채널 헤더 하단 구분선 공식 user_area_divider 정렬, 사이드바 LIVE 더블클릭 미접속 자동 입장·시청·포커스, 스트림 우클릭 메뉴(Watch/Stop·Focus·Stream volume·Mute playback·Disable video locally·Copy stats JSON·Show non-video·내 화면/카메라 숨기기), 화질/시청자 pill, 다중 스트림 시청·원격 카메라 자동 재생(voice_worker 다중 트랙 구독), env.py/cdp_rest.mjs/probe_api.py 다계정 REST 지원(tester3 /auth/login CAPTCHA로 그룹 DM 실기 보류)."
     }
   },
   "areas": [
@@ -712,7 +716,7 @@
           "name": "화면 공유 수신",
           "status": "done",
           "verified": true,
-          "note": "core26: 사이드바 LIVE 호버 카드가 다른 행으로 옮겨가면 150ms 뒤 이전 카드를 닫고 스트림 종료 시 카드를 정리하며, 미리보기를 24개 LRU·60초 신선도 캐시로 재사용한다(safePolygon·위치 수치는 기존 단위 테스트로 고정). 실기 카드 스크린샷은 공유 세션이 없어 미검증이다."
+          "note": "core46~47: 포커스/그리드 전환·전체 화면·떠 있는 PiP·사이드바 LIVE 더블클릭(미접속 자동 입장·시청)·스트림 우클릭 메뉴·오디오 음소거/볼륨·화질/시청자 pill·다중 스트림 시청·원격 카메라 자동 재생을 구현하고 실기 스크린샷으로 확인했다(인벤토리 55건 중 있음 46·부분 3·없음 6)."
         },
         {
           "name": "오디오 장치·볼륨",

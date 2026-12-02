@@ -881,7 +881,10 @@ def failed_gates(result: dict) -> list[str]:
         if isinstance(value, list):
             return {gate for verdict in value for gate in failures(verdict, name)}
         if isinstance(value, str):
-            verdict = re.sub(r"\b0\s+failed\b", "", value, flags=re.I)
+            if re.match(r"\s*(PASS|OK|SKIP)\b", value, re.I):
+                return set()
+            verdict = re.sub(r"\b0\s+(?:failed|fail)\b", "", value, flags=re.I)
+            verdict = re.sub(r"/\s*0\s+fail\b", "", verdict, flags=re.I)
             match = re.search(r"\bFAIL(?:ED)?\b", verdict, re.I)
             if match:
                 return {name if name != "gate" else verdict[:match.start()].strip(" :") or name}

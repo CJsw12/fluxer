@@ -536,12 +536,12 @@ fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx:
 
 /// 16:9 media tile (`VoiceParticipantTile.tsx`) used when video or screen share is active in the room.
 #[inline(never)]
-#[inline(never)]
 fn render_participant_tile(
     view: &ClientView,
     participant: &StageParticipant,
     compact: bool,
     connected: bool,
+    hud_visible: bool,
     watched_sid: Option<&str>,
     grid_frame: Option<Arc<RenderImage>>,
     theme: &Theme,
@@ -710,6 +710,7 @@ fn render_participant_tile(
                 .py_1()
                 .rounded(px(6.))
                 .bg(pill_bg)
+                .opacity(if hud_visible { 1.0 } else { 0.0 })
                 .flex()
                 .flex_row()
                 .items_center()
@@ -1490,6 +1491,7 @@ fn render_stage(
         .border_b_1()
         .border_color(theme.border)
         .bg(theme.background_secondary)
+        .opacity(if hud_visible { 1.0 } else { 0.0 })
         .flex()
         .flex_row()
         .items_center()
@@ -1598,6 +1600,7 @@ fn render_stage(
                 p,
                 compact_tiles,
                 is_connected,
+                hud_visible,
                 watched_sid,
                 grid_frame_for(p),
                 theme,
@@ -2207,6 +2210,7 @@ fn render_stage(
         .pb(px(12.))
         .px(px(16.))
         .bg(rgb(0x000000))
+        .opacity(if hud_visible { 1.0 } else { 0.0 })
         .flex()
         .flex_col()
         .items_center()
@@ -2237,7 +2241,7 @@ fn render_stage(
         0.35
     };
 
-    let corner_visible = hud_visible || !has_main;
+    let corner_visible = hud_visible;
     let corner_controls = (!in_popout).then(|| render_corner_controls(is_split_view, fullscreen, corner_visible, theme, cx));
     let popout_button = (!in_popout).then(|| render_popout_button(is_split_view, corner_visible, theme, cx));
     let pin_button = in_popout.then(|| {
@@ -2256,9 +2260,10 @@ fn render_stage(
             }))
         })
         .on_mouse_move(cx.listener(|this, _, _, cx| this.note_voice_pointer_activity(cx)))
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.note_voice_pointer_activity(cx)))
         .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-            if !*hovered {
-                this.pointer_left_voice_stage(cx);
+            if *hovered {
+                this.note_voice_pointer_activity(cx);
             }
         }))
         .role(Role::Region)

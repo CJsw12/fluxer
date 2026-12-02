@@ -1064,9 +1064,17 @@ impl ClientView {
     /// Official `VOICE_HUD_IDLE_TIMEOUT_MS`.
     const VOICE_HUD_IDLE: std::time::Duration = std::time::Duration::from_millis(2500);
 
-    /// Whether the call HUD (corner controls, focus toggles) is shown: after recent pointer activity.
+    /// Whether call chrome is pinned open by an active popout, context menu, or split resize.
+    pub(crate) fn voice_hud_pinned(&self) -> bool {
+        self.voice_popout.is_some()
+            || self.voice_context_menu.is_some()
+            || matches!(self.active_resize, Some(super::ActiveResize::VoiceCallHeight { .. }))
+    }
+
+    /// Whether the call HUD (header, controls, corner buttons, tile pills) is shown.
     pub(crate) fn voice_hud_visible(&self) -> bool {
-        self.voice_hud_active_at.is_some_and(|at| at.elapsed() < Self::VOICE_HUD_IDLE)
+        self.voice_hud_pinned()
+            || self.voice_hud_active_at.is_some_and(|at| at.elapsed() < Self::VOICE_HUD_IDLE)
     }
 
     /// Pointer moved over the call stage: show the HUD and hide it again after the idle timeout.
@@ -1102,6 +1110,9 @@ impl ClientView {
     }
 
     pub(crate) fn pointer_left_voice_stage(&mut self, cx: &mut Context<Self>) {
+        if self.voice_hud_pinned() {
+            return;
+        }
         if self.voice_hud_active_at.take().is_some() {
             self._voice_hud_task = None;
             cx.notify();

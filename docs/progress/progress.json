@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 732,
+    "tests_passed": 744,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -245,6 +245,18 @@
     "core77": {
       "commit": "79168227e",
       "note": "A: 사용자 영역 팝아웃의 Set a custom status가 공식 편집기(이모지 피커 재사용, 128자 카운터, Clear after 9종, Update my status, 지우기)를 열고 PATCH /users/@me/settings로 저장하며, 본인 상태가 사용자 영역·팝아웃·프로필 팝아웃·1:1 DM 목록(미리보기 없을 때)에 표시된다. 필드 없는 PRESENCE_UPDATE가 타인 상태를 지우던 결함도 고쳤다. 실기로 tester1 이모지+만료 상태가 공식 tester2 멤버 목록에 보이고 지워짐을 확인했다. 상단 프로필 미리보기 카드는 parked. C: 반응 툴팁이 pill 위 8px 중앙(위가 좁으면 아래로 뒤집기)에 뜨고 공식 앱과 같은 좌표임을 확인했다. 반응 목록 필터 우클릭 메뉴(Copy Emoji ID·Remove reaction)를 추가했고 Favorite·Clone·Reverse image search는 대응 기능이 없어 parked. Guild·GuildPatch에 message_history_cutoff를 추가하고 Roles 탭 사이드바 하단 버튼이 여는 Message history threshold 모달(스위치+날짜 입력, 달력 팝오버는 parked)을 실기로 저장·재조회·원복했다. app 732·core 353 테스트와 빠른 게이트 통과."
+    },
+    "core78": {
+      "commit": "b4102763d",
+      "note": "시간·날짜·지역 형식 설정(12/24시간, 날짜 순서)을 메시지 시각 표시에 적용하고, 즐겨찾기 음소거를 별도 @favorites 상태로 분리해 PATCH(400이면 로컬 유지)한다. 화면 공유 선택기에서 창 목록에 앱 아이콘을 보여 준다. user-area 단계의 general 글리프 1건은 Rust 측 잉크 배열이 core73 통과 때와 같아 공식 기준 캡처 쪽 차이로 보고 parked."
+    },
+    "core79": {
+      "commit": "fbc891ff9",
+      "note": "맞춤법 설정(사용 여부·엔진·언어·개인 사전)과 즐겨찾기 이모지를 synced preferences로 동기화하고, 입력창 맞춤법 하위 메뉴, 상태 편집기 미리보기 카드, 반응 필터 메뉴의 Favorite·Clone emoji를 추가했다. 개인 사전 구역은 앱 내장 엔진 선택 때만 보인다(d0e7afcb7). 개인 단어 입력 칸·반응 pill의 실기 조작은 probe 태그 부재로 미확인이었고 core80에서 태그를 붙였다."
+    },
+    "core80": {
+      "commit": "cccd2f5cc",
+      "note": "A: 레일 Favorites가 DM Home 대신 즐겨찾기 사이드바(320px 폭·56px 헤더·36px 행, 카테고리 그룹, 행 아이콘으로 길드 표시, 안읽음 점·멘션 배지, Hide muted channels, 빈 상태 환영 화면, 삭제된 채널 건너뛰기)를 열고 채널을 열어도 Favorites 경로와 뒤로 가기 이력이 유지된다. 별표 토글은 다른 항목의 parent_id·별명·카테고리·모르는 필드를 보존하고 제거 시 position을 다시 매기며 왕복 단위 테스트가 있다. 실기로 시험 채널 2개를 별표로 넣어 목록·이동·뒤로 가기·메뉴 해제를 확인하고 원복했다(공식 tester2 Favorites 나란히 비교, 카테고리·별명·Move to 쓰기는 parked/T3). B(551064b9e): 헤더 Restart to update와 Advanced Downloaded 카드가 확인 모달을 거쳐 초안 즉시 저장·음성 퇴장 후 기존 서명 검증 헬퍼 경로로만 재시작하고, 서명 없는 자산 카드는 설치 불가 사유를 표시한다(Opus 검토 반영)."
     }
   },
   "areas": [

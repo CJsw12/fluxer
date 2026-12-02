@@ -258,6 +258,31 @@ fn settings_modal_updates_reduced_motion(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn os_notifications_disabled_shows_dismissible_global_notice(cx: &mut TestAppContext) {
+    use crate::notify::DesktopNotificationStatus;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+    let selector = "desktop-notification-nagbar";
+    draw(cx);
+    assert!(cx.debug_bounds(selector).is_none());
+    view.update(cx, |view, cx| {
+        view.notifier.enabled = true;
+        view.notifier.desktop_status = DesktopNotificationStatus::Disabled;
+        cx.notify();
+    });
+    draw(cx);
+    assert!(cx.debug_bounds(selector).is_some());
+    view.update(cx, |view, cx| {
+        view.prefs.dismiss_desktop_notification_notice();
+        cx.notify();
+    });
+    draw(cx);
+    assert!(cx.debug_bounds(selector).is_none());
+}
+
+#[gpui_kit::test]
 fn settings_modal_selects_enumerated_voice_devices(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, events) = backend_with_fixture(&rt);

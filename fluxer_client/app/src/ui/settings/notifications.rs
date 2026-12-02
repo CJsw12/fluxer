@@ -6,10 +6,11 @@ use crate::notify::DesktopNotificationStatus;
 const WINDOWS_NOTIFICATION_SETTINGS: &str = "ms-settings:notifications";
 
 impl ClientView {
+    #[inline(never)]
     pub(crate) fn render_desktop_notification_notice(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.notifier.enabled
             || self.prefs.data.dismiss_desktop_notification_notice
-            || self.notifier.desktop_status != DesktopNotificationStatus::Disabled
+            || !matches!(self.notifier.desktop_status, DesktopNotificationStatus::Disabled | DesktopNotificationStatus::DisabledByPolicy)
         {
             return None;
         }
@@ -26,12 +27,12 @@ impl ClientView {
                 .items_center()
                 .justify_center()
                 .gap(px(8.))
-                .bg(theme.nagbar_neutral)
+                .bg(theme.brand)
                 .text_color(theme.on_fill)
                 .text_size(px(14.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .debug_selector(|| "desktop-notification-nagbar".to_owned())
-                .child(l10n::tr("Windows notifications are turned off."))
+                .child(l10n::tr("Enable desktop notifications to stay updated on new messages."))
                 .child(
                     Button::new("desktop-notification-nagbar-settings")
                         .small()

@@ -915,6 +915,7 @@ impl ClientView {
             "subscribed": self.voice.subscribed_tracks.iter().map(track_json).collect::<Vec<_>>(),
         });
         let incoming_call_info = self.active_incoming_call.as_ref().map(|c| {
+            "entrance_speaking": self.voice.entrance_speaking_until.iter().filter(|(_, until)| **until > std::time::Instant::now()).map(|(u, _)| u.0.to_string()).collect::<Vec<_>>(),
             json!({
                 "channel_id": c.channel_id.0.to_string(),
                 "caller_name": c.caller_name,

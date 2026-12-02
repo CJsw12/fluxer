@@ -83,6 +83,15 @@ impl ClientView {
         let lost_primary = self.voice.watched_video_track.as_ref().is_some_and(|w| {
             next.watched_video_track.is_none() && !next.published_tracks.iter().any(|t| t.track_sid == w.track_sid)
         });
+        let mut next = next;
+        let same_channel = next.state == crate::backend::voice::VoiceConnectionState::Connected
+            && self.voice.channel_id == next.channel_id;
+        if same_channel {
+            next.entrance_speaking_until = std::mem::take(&mut self.voice.entrance_speaking_until);
+        } else if next.state != crate::backend::voice::VoiceConnectionState::Connecting {
+            // Left the channel (a reconnect keeps it): effects waiting for a chime are void.
+            self.entrance_gate.clear();
+        }
         self.voice = next;
         let voice_connected = matches!(
             self.voice.state,
@@ -124,13 +133,22 @@ impl ClientView {
                 self.notifier.play_voice(sound, now);
             }
         }
+        // The chimes started above: entrance effects of the same users play after them.
+        let mut chimed = joined_remotes;
+        if local_join {
+            chimed.extend(me);
+        }
+        if !chimed.is_empty() {
+            crate::notify::entrance::record_event(format!("join chime started for {} user(s)", chimed.len()));
+            for request in self.entrance_gate.chime_started(&chimed, now) {
+                self.start_entrance_effect(request, now);
+            }
+        }
     }
 
-    /// `ENTRANCE_SOUND_PLAY` (`EntranceSoundPlay.ts` + `EntranceSoundPlaybackEngine.play`): only for the
-    /// connected channel, then skipped for a muted sender, a deafened listener, streamer mode or
-    /// sounds off, and played at listener volume x output volume.
-    pub(crate) fn on_entrance_sound_play(&self, user_id: Snowflake, channel_id: Snowflake, hash: &str, url: &str) {
-        let skip = if self.voice.state != crate::backend::voice::VoiceConnectionState::Connected
+    /// Why an entrance effect must not play now (`EntranceSoundPlay.ts` + `EntranceSoundPlaybackEngine.play`).
+    fn entrance_skip_reason(&self, user_id: Snowflake, channel_id: Snowflake) -> Option<&'static str> {
+        if self.voice.state != crate::backend::voice::VoiceConnectionState::Connected
             || self.voice.channel_id != Some(channel_id)
         {
             Some("other channel")
@@ -144,15 +162,93 @@ impl ClientView {
             Some("sounds off")
         } else {
             None
-        };
+        }
+    }
+
+    /// Plays one entrance effect now and keeps the sender's speaking ring on for its duration + 80 ms.
+    fn start_entrance_effect(&mut self, request: crate::notify::entrance::PendingEntrance, now: std::time::Instant) {
+        if let Some(reason) = self.entrance_skip_reason(request.user_id, request.channel_id) {
+            crate::notify::entrance::record_event(format!("user {}: dropped after chime ({reason})", request.user_id));
+            return;
+        }
+        crate::notify::entrance::record_event(format!(
+            "user {} channel {}: play {}ms after the event",
+            request.user_id,
+            request.channel_id,
+            now.saturating_duration_since(request.received_at).as_millis()
+        ));
+        self.backend.play_entrance_sound_clip(request.url, request.hash, request.volume);
+        let until = now
+            + std::time::Duration::from_millis(request.duration_ms)
+            + crate::notify::entrance::SPEAKING_RELEASE_PADDING;
+        self.voice.entrance_speaking_until.insert(request.user_id, until);
+    }
+
+    /// Keeps a short timer alive while an effect waits for its chime or a speaking ring is on, so the ring
+    /// turns off at `duration + 80 ms` without a state change in render.
+    pub(crate) fn sync_entrance_tick(&mut self, cx: &mut Context<Self>) {
+        let now = std::time::Instant::now();
+        let active = !self.voice.entrance_speaking_until.is_empty() || self.entrance_gate.has_pending(now);
+        if !active {
+            self._entrance_tick = None;
+        } else if self._entrance_tick.is_none() {
+            self._entrance_tick = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(40)).await;
+                    let keep_running = this.update(cx, |view, cx| view.entrance_tick(cx)).unwrap_or(false);
+                    if !keep_running {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    fn entrance_tick(&mut self, cx: &mut Context<Self>) -> bool {
+        let now = std::time::Instant::now();
+        let before = self.voice.entrance_speaking_until.len();
+        self.voice.entrance_speaking_until.retain(|_, until| *until > now);
+        if self.voice.entrance_speaking_until.len() != before {
+            cx.notify();
+        }
+        let keep = !self.voice.entrance_speaking_until.is_empty() || self.entrance_gate.has_pending(now);
+        if !keep {
+            self._entrance_tick = None;
+        }
+        keep
+    }
+
+    /// `ENTRANCE_SOUND_PLAY` (`EntranceSoundPlay.ts` + `EntranceSoundPlaybackEngine.play`): only for the
+    /// connected channel, then skipped for a muted sender, a deafened listener, streamer mode or
+    /// sounds off, played at listener volume x output volume after the sender's join chime started.
+    pub(crate) fn on_entrance_sound_play(
+        &mut self,
+        user_id: Snowflake,
+        channel_id: Snowflake,
+        hash: &str,
+        url: &str,
+        duration_ms: u64,
+    ) {
+        let skip = self.entrance_skip_reason(user_id, channel_id);
         crate::notify::entrance::record_event(format!("user {user_id} channel {channel_id}: {}", skip.unwrap_or("play")));
         if skip.is_some() {
             return;
         }
         let listener = u32::from(self.prefs.entrance_sound_volume(user_id));
         let output = u32::from(self.prefs.data.voice_output_volume);
-        let volume = u16::try_from(listener * output / 100).unwrap_or(u16::MAX);
-        self.backend.play_entrance_sound_clip(url.to_owned(), hash.to_owned(), volume);
+        let now = std::time::Instant::now();
+        let request = crate::notify::entrance::PendingEntrance {
+            user_id,
+            channel_id,
+            hash: hash.to_owned(),
+            url: url.to_owned(),
+            volume: u16::try_from(listener * output / 100).unwrap_or(u16::MAX),
+            duration_ms,
+            received_at: now,
+        };
+        if let Some(ready) = self.entrance_gate.submit(request, now) {
+            self.start_entrance_effect(ready, now);
+        }
     }
 
     fn maybe_play_local_entrance_sound(&self) {
@@ -409,7 +505,7 @@ impl ClientView {
             return false;
         }
         let me = self.backend.state().current_user_id();
-        if !self.voice.self_mute && !self.voice.self_deaf && me.is_some_and(|id| self.voice.is_speaking(id)) {
+        if !self.voice.self_mute && !self.voice.self_deaf && me.is_some_and(|id| self.voice.active_speakers.contains(&id)) {
             self.last_input_at = std::time::Instant::now();
             return true;
         }

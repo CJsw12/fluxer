@@ -166,6 +166,10 @@ pub struct ClientView {
     pub(crate) last_input_at: std::time::Instant,
     /// Periodic 10-second timer checking guild AFK channel auto-move while connected to guild voice.
     _afk_timer: Option<Task<()>>,
+    /// Entrance effects waiting for the sender's join chime (`waitForVoiceJoinChimeSequence`).
+    entrance_gate: crate::notify::entrance::ChimeGate,
+    /// Ticks while an entrance effect waits or its speaking ring is on.
+    _entrance_tick: Option<Task<()>>,
     /// Success toast (official `ToastCommands.createToast`), cleared by `_toast_timer`.
     pub(crate) toast: Option<SharedString>,
     /// Failure toast (warning icon) and an optional "Show in folder" action for a saved download.
@@ -678,6 +682,8 @@ impl ClientView {
             _ack_timer: None,
             last_input_at: std::time::Instant::now(),
             _afk_timer: None,
+            entrance_gate: crate::notify::entrance::ChimeGate::default(),
+            _entrance_tick: None,
             toast: None,
             toast_error: false,
             toast_reveal: None,

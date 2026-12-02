@@ -195,6 +195,9 @@ pub struct VoiceSnapshot {
     pub camera_devices: Vec<CameraDeviceInfo>,
     pub screen_source_thumbnails: BTreeMap<(String, u64), Arc<gpui_kit::RenderImage>>,
     pub active_speakers: BTreeSet<Snowflake>,
+    /// Entrance-effect playback keeps the speaking ring on until this instant (`EntranceSoundPlaybackEngine`:
+    /// effect duration + 80 ms). Owned by the view, so a manager snapshot starts empty.
+    pub entrance_speaking_until: BTreeMap<Snowflake, std::time::Instant>,
     /// Quantized audio level per speaking participant (`0..=1000`, representing `0.0..=1.0`).
     pub audio_levels: BTreeMap<Snowflake, u16>,
     pub channel_members: BTreeMap<(Option<Snowflake>, Snowflake), ChannelVoiceMember>,
@@ -234,6 +237,7 @@ impl Default for VoiceSnapshot {
             camera_devices: Vec::new(),
             screen_source_thumbnails: BTreeMap::new(),
             active_speakers: BTreeSet::new(),
+            entrance_speaking_until: BTreeMap::new(),
             audio_levels: BTreeMap::new(),
             channel_members: BTreeMap::new(),
             playback_muted_users: BTreeSet::new(),
@@ -272,9 +276,15 @@ impl VoiceSnapshot {
             || (self.state == VoiceConnectionState::Connecting && self.reconnect_attempt > 0)
     }
 
-    /// True when `user_id` is currently reported in LiveKit `ActiveSpeakersChanged`.
+    /// True when `user_id` is currently reported in LiveKit `ActiveSpeakersChanged` or while an entrance
+    /// effect of that user is playing.
     pub fn is_speaking(&self, user_id: Snowflake) -> bool {
-        self.active_speakers.contains(&user_id)
+        self.active_speakers.contains(&user_id) || self.is_entrance_speaking(user_id, std::time::Instant::now())
+    }
+
+    /// True while `user_id`'s entrance effect keeps the speaking indicator on at `now`.
+    pub fn is_entrance_speaking(&self, user_id: Snowflake, now: std::time::Instant) -> bool {
+        self.entrance_speaking_until.get(&user_id).is_some_and(|until| *until > now)
     }
 
     /// Quantized audio level (`0..=1000`) for `user_id` (`0` when not speaking).

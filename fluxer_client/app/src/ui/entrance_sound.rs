@@ -300,6 +300,7 @@ impl ClientView {
             "remote_failed": crate::notify::entrance::FAILED.load(std::sync::atomic::Ordering::Relaxed),
             "last_event": crate::notify::entrance::last_event(),
         })
+            "event_log": crate::notify::entrance::event_log(),
     }
 
     fn preview_entrance_trim(&mut self) {

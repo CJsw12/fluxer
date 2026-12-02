@@ -24,14 +24,17 @@ impl ClientView {
                         }
                     }
                     self.set_voice(next);
+                    self.sync_entrance_tick(cx);
                     self.sync_voice_afk_timer(cx);
                     self.sync_call_popout(cx);
                     self.flush_dm_video_notice(cx);
                     self.sync_watched_video_frame();
                     self.sync_incoming_call();
                 }
-                UiEvent::EntranceSoundPlay { user_id, channel_id, hash, url, .. } => {
-                    self.on_entrance_sound_play(user_id, channel_id, &hash, &url);
+                UiEvent::EntranceSoundPlay { user_id, channel_id, hash, url, duration_ms } => {
+                    self.on_entrance_sound_play(user_id, channel_id, &hash, &url, duration_ms);
+                    self.sync_entrance_tick(cx);
+                    cx.notify();
                 }
                 UiEvent::GuildAvailable { guild_id } => {
                     guild_available |= self.place == Place::Guild(guild_id);

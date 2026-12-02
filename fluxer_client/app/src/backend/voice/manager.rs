@@ -325,6 +325,7 @@ impl VoiceManager {
             camera_devices: self.camera_devices.clone(),
             screen_source_thumbnails: self.screen_source_thumbnails.clone(),
             active_speakers: self.active_speakers.clone(),
+            entrance_speaking_until: std::collections::BTreeMap::new(),
             audio_levels: self.audio_levels.clone(),
             channel_members: self.channel_members.clone(),
             playback_muted_users: self.playback_muted_users.clone(),

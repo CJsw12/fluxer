@@ -3,6 +3,7 @@
 //! gradient icon mark, the channel name and a `Join voice channel` button.
 
 use fluxer_client_core::state::{Snowflake, bits};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
@@ -39,6 +40,58 @@ impl ClientView {
         self.voice_stage_open = false;
         self.voice_join_preview = Some(channel_id);
         cx.notify();
+    }
+
+    /// Sidebar click on a voice channel (official `ChannelItem.handleClick` and `handleDoubleClick`).
+    /// With "Require double-click" off, a single click on a channel that is not connected joins it
+    /// (behind the confirm modal when enabled); with it on, a single click shows the join screen and
+    /// the double-click joins without the modal. Connected channels reopen the stage.
+    #[inline(never)]
+    pub(crate) fn voice_channel_row_clicked(
+        &mut self,
+        channel_id: Snowflake,
+        click_count: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let connected_here = self.voice.channel_id == Some(channel_id)
+            && self.voice.state != crate::backend::voice::VoiceConnectionState::Disconnected;
+        let raw = self.backend.state().user_settings.raw.clone();
+        let double_click =
+            fluxer_client_core::rest::UserSettingsPatch::voice_channel_join_requires_double_click(&raw);
+        if connected_here || (double_click && click_count < 2) {
+            self.preview_voice_channel(channel_id, cx);
+        } else if double_click {
+            self.join_voice_channel(channel_id, cx);
+        } else {
+            let confirm = fluxer_client_core::rest::UserSettingsPatch::confirm_before_joining_voice_channels(&raw)
+                && self.backend.state().channels.get(&channel_id).is_some_and(|c| c.guild_id.is_some());
+            if confirm {
+                self.confirm_join_voice_channel(channel_id, window, cx);
+            } else {
+                self.join_voice_channel(channel_id, cx);
+            }
+        }
+    }
+
+    /// Official `usePendingVoiceConnection` confirm modal ("Join voice channel").
+    #[inline(never)]
+    fn confirm_join_voice_channel(&mut self, channel_id: Snowflake, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.weak_entity();
+        let description = l10n::tr("Are you sure you want to join this voice channel?");
+        window.open_alert_dialog(cx, move |alert, window, _| {
+            let view = view.clone();
+            alert
+                .confirm()
+                .margin_top(crate::ui::alert_center::alert_margin_top(window, &description, 0.0))
+                .title(l10n::tr("Join voice channel"))
+                .description(description.clone())
+                .ok_text(l10n::tr("Join voice channel"))
+                .on_ok(move |_, _, cx| {
+                    let _ = view.update(cx, |v, cx| v.join_voice_channel(channel_id, cx));
+                    true
+                })
+        });
     }
 }
 

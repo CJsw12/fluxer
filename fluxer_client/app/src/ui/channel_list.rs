@@ -2107,19 +2107,9 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         row = row.on_click(cx.listener(move |this, _, _, cx| this.select_channel(id, cx)));
     } else if is_voice {
         let id = c.id;
-        // Official `ChannelItem.handleDoubleClick`: with "Require double-click to join voice channels" on, a single
-        // click only selects (join screen) and a double-click on a channel that is not connected joins it.
-        let double_click_join = fluxer_client_core::rest::UserSettingsPatch::voice_channel_join_requires_double_click(
-            &view.backend.state().user_settings.raw,
-        );
-        row = row.on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
-            let connected_here = this.voice.channel_id == Some(id)
-                && this.voice.state != crate::backend::voice::VoiceConnectionState::Disconnected;
-            if double_click_join && ev.click_count() >= 2 && !connected_here {
-                this.join_voice_channel(id, cx);
-            } else {
-                this.preview_voice_channel(id, cx);
-            }
+        // Official `ChannelItem.handleClick`/`handleDoubleClick`: see `voice_channel_row_clicked`.
+        row = row.on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+            this.voice_channel_row_clicked(id, ev.click_count(), window, cx);
         }));
     }
     if !is_voice {

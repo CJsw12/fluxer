@@ -1433,3 +1433,27 @@ fn voice_focus_members_row_height_drag_and_double_click_reset(cx: &mut TestAppCo
     assert!(view.read_with(vcx, |v, _| v.voice_focus_members_height.is_none()));
     assert!(view.read_with(vcx, |v, _| v.prefs.data.voice_focus_members_row_height.is_none()));
 }
+
+#[gpui_kit::test]
+fn voice_channel_single_click_joins_by_default_and_reopens_when_connected(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    view.update(vcx, |v: &mut ClientView, cx| v.select_place(Place::Guild(GUILD), cx));
+    draw(vcx);
+
+    // Official default (double-click off, confirm off): one click joins at once, no join screen.
+    view.update_in(vcx, |v, window, cx| v.voice_channel_row_clicked(VOICE_OPEN, 1, window, cx));
+    draw(vcx);
+    assert_eq!(lock(&backend.sent_voice_states).len(), 1);
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.voice.channel_id, Some(VOICE_OPEN));
+        assert!(v.voice_join_preview.is_none());
+    });
+
+    // Connected here: a click only reopens the stage, it does not send another join.
+    view.update_in(vcx, |v, window, cx| v.voice_channel_row_clicked(VOICE_OPEN, 1, window, cx));
+    draw(vcx);
+    assert_eq!(lock(&backend.sent_voice_states).len(), 1);
+}

@@ -378,7 +378,14 @@ pub(super) fn render_account_tab(
         let backup_button = account_button(
             "settings-account-backup-codes", l10n::tr("View codes"), AccountButtonVariant::Secondary,
             "settings-account-backup-codes", theme,
-            |this, _, window, cx| this.settings_open_totp_step(totp::TotpStep::View, window, cx), cx,
+            |this, _, window, cx| {
+                // Codes a finished enable/regenerate returned after its dialog was gone come first.
+                if this.pending_backup_codes.is_some() {
+                    this.settings_show_pending_backup_codes(window, cx);
+                } else {
+                    this.settings_open_totp_step(totp::TotpStep::View, window, cx);
+                }
+            }, cx,
         );
         two_factor_rows.push(account_card_row(
             l10n::tr("Backup codes"),

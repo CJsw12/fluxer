@@ -257,6 +257,47 @@ async fn account_security_routes_serialize_and_hide_credentials() {
 }
 
 #[tokio::test]
+async fn account_security_errors_keep_plain_codes_and_flag_unknown_outcomes() {
+    let fixture = Fixture::start(|_, index| match index {
+        0 => Resp::json(400, json!({ "code": "TWO_FA_ALREADY_ENABLED", "message": "fake-seed 123456", "secret": "fake-seed" })),
+        1 => Resp::json(400, json!({ "code": "INVALID_FORM_BODY", "errors": [{ "path": "x", "code": "PASSWORD_NOT_SET", "message": "fake-seed" }] })),
+        2 => Resp::json(400, json!({ "code": "fake-seed 123456", "errors": [{ "code": "lower_case" }] })),
+        3 => Resp::json(503, json!({ "message": "fake-seed" })),
+        4 => Resp { status: 200, headers: Vec::new(), body: b"not json".to_vec(), omit_length: false },
+        _ => Resp::json(401, json!({ "code": "UNAUTHORIZED" })),
+    }).await;
+    let client = authed(&fixture).await;
+    let code = Secret::new("123456");
+
+    let error = client.disable_totp(&code).await.unwrap_err();
+    assert_eq!(error.code(), Some("TWO_FA_ALREADY_ENABLED"));
+    assert!(!error.outcome_unknown());
+    let diagnostic = format!("{error:?} {error}");
+    for sensitive in ["fake-seed", "123456"] {
+        assert!(!diagnostic.contains(sensitive));
+    }
+
+    let error = client.disable_totp(&code).await.unwrap_err();
+    assert_eq!(error.code(), Some("INVALID_FORM_BODY"), "top-level plain code wins over field codes");
+
+    let error = client.disable_totp(&code).await.unwrap_err();
+    assert_eq!(error.code(), Some("HTTP_400"), "codes that are not plain constants are dropped");
+    assert!(!format!("{error:?}").contains("fake-seed"));
+
+    let error = client.disable_totp(&code).await.unwrap_err();
+    assert_eq!(error.status(), Some(503));
+    assert!(error.outcome_unknown());
+
+    let error = client.disable_totp(&code).await.unwrap_err();
+    assert!(matches!(error, RestError::Decode(_)));
+    assert!(error.outcome_unknown());
+
+    let error = client.disable_totp(&code).await.unwrap_err();
+    assert_eq!(error.code(), Some("UNAUTHORIZED"));
+    assert!(!error.outcome_unknown());
+}
+
+#[tokio::test]
 async fn auth_sessions_logout_rechecks_current_session_and_confirmed_targets() {
     let fixture = Fixture::start(|_, index| match index {
         0 | 1 => Resp::json(200, json!([

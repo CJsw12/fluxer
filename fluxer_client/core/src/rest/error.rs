@@ -81,6 +81,17 @@ impl RestError {
             _ => None,
         }
     }
+
+    /// Whether a non-idempotent write may have been applied even though it failed: the request
+    /// was sent but no definite answer came back (transport error or timeout, unreadable or
+    /// oversized body, server 5xx). Callers must re-read state instead of retrying blindly.
+    pub fn outcome_unknown(&self) -> bool {
+        match self {
+            RestError::Transport(_) | RestError::Decode(_) | RestError::ResponseTooLarge { .. } => true,
+            RestError::Api(api) => api.status >= 500,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

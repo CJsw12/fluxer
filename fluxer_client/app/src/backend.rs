@@ -65,19 +65,77 @@ pub(crate) enum TotpAction {
     BackupCodes { regenerate: bool },
 }
 
-fn account_security_error(error: RestError) -> String {
+/// Which two-factor write a [`UiEvent::TotpActionFinished`] answers (the dialog may be gone by then).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TotpKind {
+    Enable,
+    Disable,
+    View,
+    Regenerate,
+}
+
+impl TotpAction {
+    fn kind(&self) -> TotpKind {
+        match self {
+            TotpAction::Enable { .. } => TotpKind::Enable,
+            TotpAction::Disable(_) => TotpKind::Disable,
+            TotpAction::BackupCodes { regenerate: false } => TotpKind::View,
+            TotpAction::BackupCodes { regenerate: true } => TotpKind::Regenerate,
+        }
+    }
+}
+
+/// A failed account-security request, already worded for the user.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AccountSecurityError {
+    pub message: String,
+    /// The write may have been applied; the UI must not retry on its own and re-reads the state.
+    pub outcome_unknown: bool,
+}
+
+/// Error codes whose meaning is "the account state is not what this client showed".
+fn security_state_is_stale(code: Option<&str>) -> bool {
+    matches!(code, Some("TWO_FA_ALREADY_ENABLED" | "TOTP_NOT_ENABLED"))
+}
+
+pub(crate) fn account_security_failure(error: &RestError) -> AccountSecurityError {
     use crate::ui::l10n::tr;
-    match error.code() {
+    let outcome_unknown = error.outcome_unknown();
+    let message = match error.code() {
         Some("SUDO_MODE_REQUIRED") => tr("Verification is required. Use your current password or authenticator code when prompted, or finish in the web client if your account uses a different verification method."),
         Some("INVALID_PASSWORD") => tr("That password is incorrect."),
         Some("INVALID_MFA_CODE") => tr("That authenticator code is invalid or expired."),
+        // Official `ErrorI18nMessages.ts` wording.
+        Some("TWO_FA_ALREADY_ENABLED") => tr("Two-factor authentication is already enabled."),
+        Some("TOTP_NOT_ENABLED") => tr("Two-factor authentication using an authenticator app isn't enabled for this account."),
+        Some("PASSWORD_NOT_SET") => tr("Password isn't set."),
+        Some("SUDO_SECOND_FACTOR_REQUIRED") => tr("Confirm it's you with your authenticator app, passkey or a backup code."),
+        Some("MFA_EMAIL_VERIFICATION_REQUIRED") => tr("Confirm your email address to use two-factor authentication or passkeys."),
+        Some(code) if !code.starts_with("HTTP_") && !outcome_unknown => {
+            format!("{} ({code})", tr("The account security request failed. Try again."))
+        }
+        _ if outcome_unknown => tr("We couldn't confirm whether the change was applied. Check your account security settings before trying again."),
         _ => match error {
             RestError::RateLimited { .. } => tr("Too many requests. Try again in a moment."),
             RestError::NotAuthenticated => tr("Sign in again to manage account security."),
             RestError::InvalidArgument(_) => tr("The current device could not be identified. Refresh the device list and try again."),
             _ => tr("The account security request failed. Try again."),
         },
+    };
+    AccountSecurityError { message, outcome_unknown }
+}
+
+/// Re-reads `authenticator_types` after a security write whose outcome is unknown or contradicted
+/// the cached state, then asks the UI to redraw the Account card.
+async fn resync_authenticators(rest: &RestClient, state: &Arc<Mutex<ClientState>>, events: &mpsc::UnboundedSender<UiEvent>) {
+    if let Ok(me) = rest.get_me().await {
+        lock(state).sync_authenticator_types(&me);
+        let _ = events.send(UiEvent::StateChanged);
     }
+}
+
+fn account_security_error(error: RestError) -> String {
+    account_security_failure(&error).message
 }
 
 /// Something the UI should react to. The UI re-reads the state on every
@@ -194,9 +252,9 @@ pub enum UiEvent {
     WebAuthnCredentialsLoaded { result: Result<Vec<WebAuthnCredential>, String> },
     /// Passkey registration or deletion finished (`error: None` means success).
     WebAuthnMutationFinished { status: Option<String>, error: Option<String> },
-    TotpActionFinished { request: u64, result: Result<Vec<BackupCode>, String> },
+    TotpActionFinished { request: u64, kind: TotpKind, result: Result<Vec<BackupCode>, AccountSecurityError> },
     AuthSessionsLoaded { request: u64, result: Result<Vec<AuthSession>, String> },
-    OtherDevicesLoggedOut { request: u64, result: Result<(), String> },
+    OtherDevicesLoggedOut { request: u64, result: Result<(), AccountSecurityError> },
     /// `GET /users/@me/connections` finished.
     ConnectionsLoaded { result: Result<Vec<UserConnection>, String> },
     /// `PATCH /users/@me/connections/{type}/{id}` finished.
@@ -669,13 +727,22 @@ impl Backend {
     pub(crate) fn run_totp_action(&self, request: u64, action: TotpAction, verification: Option<SecurityVerification>) {
         let rest = self.rest.clone();
         let events = self.events.clone();
+        let state = self.state.clone();
+        let kind = action.kind();
         self.runtime.spawn(async move {
             let result = match action {
                 TotpAction::Enable { key, code } => rest.enable_totp(&key, &code, verification.as_ref()).await,
                 TotpAction::Disable(code) => rest.disable_totp(&code).await.map(|()| Vec::new()),
                 TotpAction::BackupCodes { regenerate } => rest.backup_codes(regenerate, verification.as_ref()).await,
-            }.map_err(account_security_error);
-            let _ = events.send(UiEvent::TotpActionFinished { request, result });
+            };
+            let stale = result.as_ref().err().is_some_and(|error| {
+                error.outcome_unknown() || security_state_is_stale(error.code())
+            });
+            let result = result.map_err(|error| account_security_failure(&error));
+            let _ = events.send(UiEvent::TotpActionFinished { request, kind, result });
+            if stale {
+                resync_authenticators(&rest, &state, &events).await;
+            }
         });
     }
 
@@ -692,7 +759,10 @@ impl Backend {
         let rest = self.rest.clone();
         let events = self.events.clone();
         self.runtime.spawn(async move {
-            let result = rest.logout_other_sessions(&targets, verification.as_ref()).await.map_err(account_security_error);
+            let result = rest
+                .logout_other_sessions(&targets, verification.as_ref())
+                .await
+                .map_err(|error| account_security_failure(&error));
             let _ = events.send(UiEvent::OtherDevicesLoggedOut { request, result });
         });
     }

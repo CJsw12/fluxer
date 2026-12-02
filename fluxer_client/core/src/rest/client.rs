@@ -729,19 +729,29 @@ pub(crate) async fn read_body_capped(mut response: reqwest::Response, limit: usi
     Ok(body)
 }
 
+/// A server error code that is a plain `UPPER_SNAKE` constant carries no secret, so it is kept.
+fn is_plain_error_code(code: &str) -> bool {
+    !code.is_empty()
+        && code.len() <= 64
+        && code.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
 fn security_api_error(status: u16, body: &Value) -> ApiError {
     let top_level = body.get("code").and_then(Value::as_str);
     let fields = body.get("errors").and_then(Value::as_array).into_iter().flatten();
-    let code = std::iter::once(top_level).chain(fields.map(|field| field.get("code").and_then(Value::as_str)))
-        .find_map(|code| match code {
-            Some("SUDO_MODE_REQUIRED" | "SUDO_REQUIRED") => Some("SUDO_MODE_REQUIRED"),
-            Some("INVALID_MFA_CODE" | "INVALID_CODE") => Some("INVALID_MFA_CODE"),
-            Some("INVALID_PASSWORD") => Some("INVALID_PASSWORD"),
-            _ => None,
-        });
-    let code = match code {
-        Some(code) => code,
-        _ => return api_error(status, &Value::Null),
+    let codes = std::iter::once(top_level)
+        .chain(fields.map(|field| field.get("code").and_then(Value::as_str)))
+        .flatten()
+        .collect::<Vec<_>>();
+    let known = codes.iter().find_map(|code| match *code {
+        "SUDO_MODE_REQUIRED" | "SUDO_REQUIRED" => Some("SUDO_MODE_REQUIRED"),
+        "INVALID_MFA_CODE" | "INVALID_CODE" => Some("INVALID_MFA_CODE"),
+        "INVALID_PASSWORD" => Some("INVALID_PASSWORD"),
+        _ => None,
+    });
+    // Message and body are always dropped; only a plain code string survives.
+    let Some(code) = known.or_else(|| codes.iter().copied().find(|code| is_plain_error_code(code))) else {
+        return api_error(status, &Value::Null);
     };
     ApiError {
         status,

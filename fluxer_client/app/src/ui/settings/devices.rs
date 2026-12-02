@@ -1,5 +1,6 @@
 use super::totp::{VerificationInput, security_dialog};
 use super::*;
+use crate::backend::AccountSecurityError;
 use fluxer_client_core::rest::{AuthSession, Secret};
 
 #[derive(Default)]
@@ -48,6 +49,7 @@ impl ClientView {
         let request = rand::random();
         modal.devices.load = Some(request);
         modal.devices.error = None;
+        modal.devices.notice = None;
         self.backend.load_auth_sessions(request);
     }
 
@@ -60,8 +62,17 @@ impl ClientView {
         }
         modal.devices.load = None;
         match result {
-            Ok(sessions) => modal.devices.sessions = sessions,
-            Err(error) => modal.devices.error = Some(error),
+            Ok(sessions) => {
+                // "Signed out other devices" only stands while the fresh list has no other device.
+                if !other_sessions(&sessions).is_empty() {
+                    modal.devices.notice = None;
+                }
+                modal.devices.sessions = sessions;
+            }
+            Err(error) => {
+                modal.devices.notice = None;
+                modal.devices.error = Some(error);
+            }
         }
     }
 
@@ -113,7 +124,7 @@ impl ClientView {
         cx.notify();
     }
 
-    pub(crate) fn settings_devices_logout_finished(&mut self, id: u64, result: Result<(), String>) {
+    pub(crate) fn settings_devices_logout_finished(&mut self, id: u64, result: Result<(), AccountSecurityError>) {
         let Overlay::Settings(modal) = &mut self.overlay else {
             return;
         };
@@ -127,10 +138,19 @@ impl ClientView {
         match result {
             Ok(()) => {
                 modal.devices.dialog = None;
-                modal.devices.notice = Some(l10n::tr("Signed out other devices"));
                 self.settings_load_devices();
+                if let Overlay::Settings(modal) = &mut self.overlay {
+                    modal.devices.notice = Some(l10n::tr("Signed out other devices"));
+                }
             }
-            Err(message) => *error = Some(message),
+            Err(failure) => {
+                *error = Some(failure.message);
+                // The logout may have gone through; the list shows what is actually left. The
+                // request is not repeated automatically.
+                if failure.outcome_unknown {
+                    self.settings_load_devices();
+                }
+            }
         }
     }
 

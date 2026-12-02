@@ -528,7 +528,7 @@ impl ClientView {
                         }
                     }
                 }
-                UiEvent::TotpActionFinished { request, result } => self.settings_totp_finished(request, result),
+                UiEvent::TotpActionFinished { request, kind, result } => self.settings_totp_finished(request, kind, result, cx),
                 UiEvent::AuthSessionsLoaded { request, result } => self.settings_devices_loaded(request, result),
                 UiEvent::OtherDevicesLoggedOut { request, result } => self.settings_devices_logout_finished(request, result),
                 UiEvent::WebAuthnCredentialsLoaded { result } => {

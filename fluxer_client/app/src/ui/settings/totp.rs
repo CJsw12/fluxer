@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::TotpAction;
+use crate::backend::{AccountSecurityError, TotpAction, TotpKind};
 use fluxer_client_core::rest::{BackupCode, Secret, SecurityVerification, encode_uri_component};
 use gpui_kit::{ClipboardItem, Focusable as _};
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -239,33 +239,140 @@ impl ClientView {
         cx.notify();
     }
 
-    pub(crate) fn settings_totp_finished(&mut self, request: u64, result: Result<Vec<BackupCode>, String>) {
-        let Overlay::Settings(modal) = &mut self.overlay else {
-            return;
-        };
-        let Some(totp) = modal.totp.as_mut().filter(|totp| totp.request == Some(request)) else {
-            return;
-        };
-        totp.request = None;
-        match result {
-            Ok(_) if matches!(totp.step, TotpStep::Disable) => {
-                self.backend.state().set_totp_authenticator(false);
-                modal.totp = None;
-                modal.account_notice = Some(l10n::tr("Two-factor authentication disabled").into());
-            }
-            Ok(codes) => {
-                if matches!(totp.step, TotpStep::Enable { .. }) {
-                    self.backend.state().set_totp_authenticator(true);
+    pub(crate) fn settings_totp_finished(
+        &mut self,
+        request: u64,
+        kind: TotpKind,
+        result: Result<Vec<BackupCode>, AccountSecurityError>,
+        cx: &mut Context<Self>,
+    ) {
+        // The dialog is gone when Settings closed or was replaced (`events.rs`) while the request ran.
+        let live = matches!(
+            &self.overlay,
+            Overlay::Settings(modal) if modal.totp.as_ref().is_some_and(|totp| totp.request == Some(request))
+        );
+        let plan = plan_totp_result(kind, live, result);
+        if let Some(enabled) = plan.authenticator {
+            self.backend.state().set_totp_authenticator(enabled);
+        }
+        match plan.ui {
+            TotpUi::Ignore => {}
+            TotpUi::Toast { text, error } => {
+                if error {
+                    self.show_error_toast(text, cx);
+                } else {
+                    self.show_toast(text, cx);
                 }
-                *totp = TotpModal {
-                    step: TotpStep::Codes(codes),
-                    code: None,
-                    verification: None,
-                    request: None,
-                    error: None,
-                };
             }
-            Err(error) => totp.error = Some(error),
+            TotpUi::Pending(codes) => {
+                self.pending_backup_codes = Some(codes);
+                self.show_backup_codes_toast(l10n::tr("Your backup codes are ready"), cx);
+            }
+            TotpUi::Notice(message) => {
+                if let Overlay::Settings(modal) = &mut self.overlay {
+                    modal.totp = None;
+                    modal.account_notice = Some(message.into());
+                }
+            }
+            TotpUi::Codes(codes) => {
+                if let Overlay::Settings(modal) = &mut self.overlay
+                    && let Some(totp) = &mut modal.totp
+                {
+                    *totp = TotpModal {
+                        step: TotpStep::Codes(codes),
+                        code: None,
+                        verification: None,
+                        request: None,
+                        error: None,
+                    };
+                }
+            }
+            TotpUi::Error(message) => {
+                if let Overlay::Settings(modal) = &mut self.overlay
+                    && let Some(totp) = &mut modal.totp
+                {
+                    totp.request = None;
+                    totp.error = Some(message);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Opens the backup codes held after an enable/regenerate finished without its dialog.
+    pub(crate) fn settings_show_pending_backup_codes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(codes) = self.pending_backup_codes.take() else {
+            return;
+        };
+        if !matches!(self.overlay, Overlay::Settings(_)) {
+            self.open_settings(window, cx);
+        }
+        self.settings_open_totp_step(TotpStep::Codes(codes), window, cx);
+    }
+}
+
+/// What the UI does with a finished two-factor request.
+#[derive(Debug, PartialEq)]
+pub(super) enum TotpUi {
+    /// The dialog closes and the Account card shows this text.
+    Notice(String),
+    /// The dialog switches to the codes.
+    Codes(Vec<BackupCode>),
+    /// The dialog stays open with an error line.
+    Error(String),
+    /// The dialog is gone: keep the codes and offer a toast to view them.
+    Pending(Vec<BackupCode>),
+    /// The dialog is gone: plain toast.
+    Toast { text: String, error: bool },
+    Ignore,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct TotpPlan {
+    /// New cached "authenticator app is set up" flag, when the request proved it.
+    authenticator: Option<bool>,
+    ui: TotpUi,
+}
+
+/// Pure decision for [`ClientView::settings_totp_finished`]. A write is never retried here: when
+/// its outcome is unknown the dialog closes with a "check your settings" notice (the backend
+/// re-reads `authenticator_types`), and a result that arrives after the dialog was replaced is
+/// not dropped (new backup codes are held, errors become toasts).
+pub(super) fn plan_totp_result(
+    kind: TotpKind,
+    live: bool,
+    result: Result<Vec<BackupCode>, AccountSecurityError>,
+) -> TotpPlan {
+    match result {
+        Ok(_) if kind == TotpKind::Disable => {
+            let text = l10n::tr("Two-factor authentication disabled");
+            TotpPlan {
+                authenticator: Some(false),
+                ui: if live { TotpUi::Notice(text) } else { TotpUi::Toast { text, error: false } },
+            }
+        }
+        Ok(codes) => TotpPlan {
+            authenticator: (kind == TotpKind::Enable).then_some(true),
+            ui: if live {
+                TotpUi::Codes(codes)
+            } else if kind == TotpKind::View {
+                TotpUi::Ignore
+            } else {
+                TotpUi::Pending(codes)
+            },
+        },
+        Err(error) => {
+            let write = kind != TotpKind::View;
+            let mut text = error.message;
+            if error.outcome_unknown && kind == TotpKind::Regenerate {
+                text = format!("{text} {}", l10n::tr("Use View codes to see your current backup codes."));
+            }
+            let ui = match (live, error.outcome_unknown && write) {
+                (false, _) => TotpUi::Toast { text, error: true },
+                (true, true) => TotpUi::Notice(text),
+                (true, false) => TotpUi::Error(text),
+            };
+            TotpPlan { authenticator: None, ui }
         }
     }
 }
@@ -510,5 +617,53 @@ mod tests {
         assert!(qr.size() >= 21);
         assert!(qr.get_module(0, 0) && qr.get_module(qr.size() - 1, 0));
         assert!(!qr.get_module(-QR_QUIET_MODULES, 0));
+    }
+
+    fn code(value: &str) -> BackupCode {
+        BackupCode { code: Secret::new(value), consumed: false }
+    }
+
+    fn failure(message: &str, outcome_unknown: bool) -> AccountSecurityError {
+        AccountSecurityError { message: message.to_owned(), outcome_unknown }
+    }
+
+    #[test]
+    fn unknown_write_outcome_closes_the_dialog_with_a_notice_and_never_claims_success() {
+        for kind in [TotpKind::Enable, TotpKind::Disable, TotpKind::Regenerate] {
+            let plan = plan_totp_result(kind, true, Err(failure("timed out", true)));
+            assert_eq!(plan.authenticator, None, "{kind:?}: the cached flag is left to the re-read");
+            let TotpUi::Notice(text) = plan.ui else { panic!("{kind:?}: {:?}", plan.ui) };
+            assert!(text.starts_with("timed out"));
+            assert_eq!(text.contains("View codes"), kind == TotpKind::Regenerate);
+        }
+        // Viewing is read-only, so a failure stays in the dialog where the user can retry.
+        let plan = plan_totp_result(TotpKind::View, true, Err(failure("timed out", true)));
+        assert_eq!(plan.ui, TotpUi::Error("timed out".to_owned()));
+        let plan = plan_totp_result(TotpKind::Enable, true, Err(failure("invalid code", false)));
+        assert_eq!(plan.ui, TotpUi::Error("invalid code".to_owned()));
+    }
+
+    #[test]
+    fn backup_codes_arriving_after_the_dialog_was_replaced_are_held_not_dropped() {
+        for kind in [TotpKind::Enable, TotpKind::Regenerate] {
+            let plan = plan_totp_result(kind, false, Ok(vec![code("abcd-1234")]));
+            assert_eq!(plan.authenticator, (kind == TotpKind::Enable).then_some(true));
+            assert_eq!(plan.ui, TotpUi::Pending(vec![code("abcd-1234")]));
+        }
+        assert_eq!(plan_totp_result(TotpKind::View, false, Ok(vec![code("x")])).ui, TotpUi::Ignore);
+        let plan = plan_totp_result(TotpKind::Disable, false, Ok(Vec::new()));
+        assert_eq!(plan.authenticator, Some(false));
+        assert!(matches!(plan.ui, TotpUi::Toast { error: false, .. }));
+        let plan = plan_totp_result(TotpKind::Enable, false, Err(failure("boom", true)));
+        assert_eq!(plan.ui, TotpUi::Toast { text: "boom".to_owned(), error: true });
+    }
+
+    #[test]
+    fn live_success_shows_codes_or_the_disabled_notice() {
+        let plan = plan_totp_result(TotpKind::Enable, true, Ok(vec![code("abcd-1234")]));
+        assert_eq!((plan.authenticator, plan.ui), (Some(true), TotpUi::Codes(vec![code("abcd-1234")])));
+        let plan = plan_totp_result(TotpKind::Disable, true, Ok(Vec::new()));
+        assert_eq!(plan.authenticator, Some(false));
+        assert!(matches!(plan.ui, TotpUi::Notice(_)));
     }
 }

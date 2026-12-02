@@ -234,6 +234,20 @@ impl ClientState {
         self.current_user_mfa_enabled = Some(!self.current_user_authenticator_types.is_empty());
     }
 
+    /// Re-reads the second-factor fields from a `GET /users/@me` payload, so the Account card
+    /// follows the server after a security write whose outcome was never confirmed.
+    pub fn sync_authenticator_types(&mut self, me: &serde_json::Value) {
+        if let Some(types) = me.get("authenticator_types")
+            && let Ok(types) = serde_json::from_value(types.clone())
+        {
+            self.current_user_authenticator_types = types;
+            self.current_user_mfa_enabled = me
+                .get("mfa_enabled")
+                .and_then(serde_json::Value::as_bool)
+                .or(Some(!self.current_user_authenticator_types.is_empty()));
+        }
+    }
+
     /// Apply one gateway dispatch at the current wall-clock time. Unknown
     /// events are ignored.
     pub fn apply(&mut self, dispatch: &Dispatch) -> Vec<StateChange> {

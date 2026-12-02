@@ -23,6 +23,13 @@ impl ClientView {
         self.show_toast_ext(text, false, Some(path), 6000, cx);
     }
 
+    /// Toast that opens the backup codes held in `pending_backup_codes` (a security write finished
+    /// after its dialog had been replaced).
+    pub(crate) fn show_backup_codes_toast(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.show_toast_ext(text, false, None, 10_000, cx);
+        self.toast_codes = true;
+    }
+
     fn show_toast_ext(
         &mut self,
         text: impl Into<SharedString>,
@@ -34,11 +41,13 @@ impl ClientView {
         self.toast = Some(text.into());
         self.toast_error = error;
         self.toast_reveal = reveal;
+        self.toast_codes = false;
         self._toast_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(millis)).await;
             let _ = this.update(cx, |view, cx| {
                 view.toast = None;
                 view.toast_reveal = None;
+                view.toast_codes = false;
                 cx.notify();
             });
         }));
@@ -54,6 +63,7 @@ impl ClientView {
         let text = self.toast.clone()?;
         let error = self.toast_error;
         let reveal = self.toast_reveal.clone();
+        let show_codes = self.toast_codes && self.pending_backup_codes.is_some();
         Some(
             div()
                 .absolute()
@@ -110,6 +120,23 @@ impl ClientView {
                                         cx.notify();
                                     }))
                                     .child(l10n::tr("Show in folder")),
+                            )
+                        })
+                        .when(show_codes, |d| {
+                            d.child(
+                                div()
+                                    .id("toast-view-backup-codes")
+                                    .debug_selector(|| "toast-view-backup-codes".to_owned())
+                                    .cursor_pointer()
+                                    .text_size(px(14.))
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_link)
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.toast = None;
+                                        view.toast_codes = false;
+                                        view.settings_show_pending_backup_codes(window, cx);
+                                    }))
+                                    .child(l10n::tr("View backup codes")),
                             )
                         }),
                 )

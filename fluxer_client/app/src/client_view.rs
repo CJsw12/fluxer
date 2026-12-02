@@ -175,6 +175,10 @@ pub struct ClientView {
     /// Failure toast (warning icon) and an optional "Show in folder" action for a saved download.
     pub(crate) toast_error: bool,
     pub(crate) toast_reveal: Option<std::path::PathBuf>,
+    /// The toast offers "View backup codes" (`pending_backup_codes` was filled after Settings closed).
+    pub(crate) toast_codes: bool,
+    /// Backup codes a finished enable/regenerate returned while its dialog was gone; shown once.
+    pub(crate) pending_backup_codes: Option<Vec<fluxer_client_core::rest::BackupCode>>,
     _toast_timer: Option<Task<()>>,
     /// Session-tracked favorite memes saved from media viewer / context menu (`POST .../memes`).
     pub(crate) favorite_memes: Vec<ui::media_viewer::SavedFavoriteMeme>,
@@ -687,6 +691,8 @@ impl ClientView {
             toast: None,
             toast_error: false,
             toast_reveal: None,
+            toast_codes: false,
+            pending_backup_codes: None,
             _toast_timer: None,
             favorite_memes: Vec::new(),
             custom_sounds: std::collections::HashSet::new(),

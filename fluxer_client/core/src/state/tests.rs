@@ -1200,6 +1200,19 @@ fn user_update_merges_into_current_user() {
 }
 
 #[test]
+fn authenticator_types_resync_from_users_me_payload() {
+    let mut state = ready_state();
+    state.sync_authenticator_types(&json!({"id": ME.to_string(), "authenticator_types": [0], "mfa_enabled": true}));
+    assert!(state.has_totp_authenticator() && state.has_mfa_authenticator());
+    state.sync_authenticator_types(&json!({"id": ME.to_string(), "authenticator_types": []}));
+    assert!(!state.has_totp_authenticator() && !state.has_mfa_authenticator());
+    // A payload without the field leaves the known state alone.
+    state.set_totp_authenticator(true);
+    state.sync_authenticator_types(&json!({"id": ME.to_string()}));
+    assert!(state.has_totp_authenticator());
+}
+
+#[test]
 fn ready_without_user_is_ignored_and_malformed_items_are_skipped() {
     let mut state = ready_state();
     assert!(state.apply(&dispatch("READY", json!({"session_id": "x"}))).is_empty());

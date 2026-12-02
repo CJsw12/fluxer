@@ -484,21 +484,37 @@ impl UserSettingsPatch {
         read().unwrap_or(false)
     }
 
+    /// Adds `channel` (appended, `position` = current count) or removes it and renumbers the
+    /// remaining entries like official `Favorites.ts` (`removeChannel` + `reorderChannels`).
+    /// Every other entry keeps its `parent_id`, `nickname` and unknown fields, and the group's
+    /// categories, collapsed ids and flags are copied byte for byte.
     pub fn toggle_channel_favorite(raw: &Value, channel: &str, guild: &str) -> Option<Self> {
         let snapshot = preference_snapshot(raw)?;
         let group = nested_preference(&snapshot, FAVORITES)?;
-        let mut bytes = Vec::new();
+        let fields = preference_fields(&group)?;
         let mut existing = false;
-        let mut count = 0;
-        for field in preference_fields(&group)? {
+        for field in &fields {
+            if field.number == FAVORITE_CHANNEL && field.wire == 2 && favorite_id(field.value)? == channel.as_bytes() {
+                existing = true;
+            }
+        }
+        let mut bytes = Vec::new();
+        let mut count: u64 = 0;
+        for field in &fields {
             if field.number == FAVORITE_CHANNEL && field.wire == 2 {
                 if favorite_id(field.value)? == channel.as_bytes() {
-                    existing = true;
                     continue;
                 }
+                if existing {
+                    let entry = with_favorite_position(field.value, count)?;
+                    push_message(&mut bytes, FAVORITE_CHANNEL, &entry);
+                } else {
+                    bytes.extend_from_slice(field.bytes);
+                }
                 count += 1;
+            } else {
+                bytes.extend_from_slice(field.bytes);
             }
-            bytes.extend_from_slice(field.bytes);
         }
         if !existing {
             let mut entry = Vec::new();
@@ -510,6 +526,118 @@ impl UserSettingsPatch {
         }
         preference_patch(&snapshot, FAVORITES, &bytes)
     }
+
+    /// `FavoritesState` (group 40) decoded for display; unreadable data yields an empty list.
+    pub fn favorites_list(raw: &Value) -> FavoritesList {
+        read_favorites(raw).unwrap_or_default()
+    }
+
+    /// `FavoritesState.hide_muted_channels`; the rest of the group is kept.
+    pub fn with_favorites_hide_muted(raw: &Value, hide: bool) -> Option<Self> {
+        write_varint_pref(raw, FAVORITES, FAVORITES_HIDE_MUTED, u64::from(hide))
+    }
+}
+
+const FAVORITE_CATEGORY: u64 = 2;
+const FAVORITE_COLLAPSED: u64 = 3;
+const FAVORITES_HIDE_MUTED: u64 = 4;
+
+/// `FavoriteChannel` (`preferences.proto`): `channel_id=1, guild_id=2, parent_id=3, position=4, nickname=5`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FavoriteChannel {
+    pub channel_id: String,
+    pub guild_id: String,
+    /// Category id; `None` = uncategorized.
+    pub parent_id: Option<String>,
+    pub position: i32,
+    pub nickname: Option<String>,
+}
+
+/// `FavoriteCategory`: `id=1, name=2, position=3`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FavoriteCategory {
+    pub id: String,
+    pub name: String,
+    pub position: i32,
+}
+
+/// Read-only view of `FavoritesState`; channels and categories are sorted by `position`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FavoritesList {
+    pub channels: Vec<FavoriteChannel>,
+    pub categories: Vec<FavoriteCategory>,
+    pub collapsed_category_ids: Vec<String>,
+    pub hide_muted_channels: bool,
+}
+
+fn utf8(bytes: &[u8]) -> Option<String> {
+    String::from_utf8(bytes.to_vec()).ok()
+}
+
+fn read_favorite_channel(bytes: &[u8]) -> Option<FavoriteChannel> {
+    let mut out = FavoriteChannel { channel_id: String::new(), guild_id: String::new(), parent_id: None, position: 0, nickname: None };
+    for field in preference_fields(bytes)? {
+        match (field.number, field.wire) {
+            (1, 2) => out.channel_id = utf8(field.value)?,
+            (2, 2) => out.guild_id = utf8(field.value)?,
+            (3, 2) => out.parent_id = Some(utf8(field.value)?).filter(|s| !s.is_empty()),
+            (4, 0) => out.position = take_varint(&mut &*field.value)? as i32,
+            (5, 2) => out.nickname = Some(utf8(field.value)?).filter(|s| !s.is_empty()),
+            _ => {}
+        }
+    }
+    (!out.channel_id.is_empty()).then_some(out)
+}
+
+fn read_favorite_category(bytes: &[u8]) -> Option<FavoriteCategory> {
+    let mut out = FavoriteCategory { id: String::new(), name: String::new(), position: 0 };
+    for field in preference_fields(bytes)? {
+        match (field.number, field.wire) {
+            (1, 2) => out.id = utf8(field.value)?,
+            (2, 2) => out.name = utf8(field.value)?,
+            (3, 0) => out.position = take_varint(&mut &*field.value)? as i32,
+            _ => {}
+        }
+    }
+    (!out.id.is_empty()).then_some(out)
+}
+
+fn read_favorites(raw: &Value) -> Option<FavoritesList> {
+    let snapshot = preference_snapshot(raw)?;
+    let group = nested_preference(&snapshot, FAVORITES)?;
+    let mut list = FavoritesList::default();
+    for field in preference_fields(&group)? {
+        match (field.number, field.wire) {
+            (FAVORITE_CHANNEL, 2) => {
+                // A malformed entry is skipped; the first entry of a channel id wins.
+                if let Some(entry) = read_favorite_channel(field.value)
+                    && !list.channels.iter().any(|c| c.channel_id == entry.channel_id)
+                {
+                    list.channels.push(entry);
+                }
+            }
+            (FAVORITE_CATEGORY, 2) => list.categories.extend(read_favorite_category(field.value)),
+            (FAVORITE_COLLAPSED, 2) => list.collapsed_category_ids.extend(utf8(field.value)),
+            (FAVORITES_HIDE_MUTED, 0) => list.hide_muted_channels = take_varint(&mut &*field.value)? != 0,
+            _ => {}
+        }
+    }
+    list.channels.sort_by_key(|c| c.position);
+    list.categories.sort_by_key(|c| c.position);
+    Some(list)
+}
+
+/// Rewrites only `position` (field 4) of one serialized `FavoriteChannel`.
+fn with_favorite_position(entry: &[u8], position: u64) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(entry.len() + 2);
+    for field in preference_fields(entry)? {
+        if !(field.number == 4 && field.wire == 0) {
+            out.extend_from_slice(field.bytes);
+        }
+    }
+    push_varint(&mut out, 4 << 3);
+    push_varint(&mut out, position);
+    Some(out)
 }
 
 const SPELLCHECK: u64 = 101;
@@ -873,6 +1001,97 @@ mod tests {
         let removed = UserSettingsPatch::toggle_channel_favorite(&favorite_raw, "42", "@me").unwrap();
         assert!(!UserSettingsPatch::is_channel_favorite(&raw(removed.synced_preferences.unwrap()), "42"));
         assert!(UserSettingsPatch::with_scroll_on_send(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), false).is_none());
+    }
+
+    fn favorite_entry(channel: &str, guild: &str, parent: Option<&str>, position: u64, nickname: Option<&str>, unknown: bool) -> Vec<u8> {
+        let mut entry = Vec::new();
+        push_message(&mut entry, 1, channel.as_bytes());
+        push_message(&mut entry, 2, guild.as_bytes());
+        if let Some(parent) = parent {
+            push_message(&mut entry, 3, parent.as_bytes());
+        }
+        push_varint(&mut entry, 4 << 3);
+        push_varint(&mut entry, position);
+        if let Some(nickname) = nickname {
+            push_message(&mut entry, 5, nickname.as_bytes());
+        }
+        if unknown {
+            push_message(&mut entry, 9, b"future");
+        }
+        entry
+    }
+
+    #[test]
+    fn favorites_toggle_keeps_parent_nickname_categories_and_unknown_fields() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |patch: UserSettingsPatch| serde_json::json!({"synced_preferences": patch.synced_preferences.unwrap()});
+        let mut group = Vec::new();
+        push_message(&mut group, FAVORITE_CHANNEL, &favorite_entry("10", "1", Some("c1"), 0, Some("General"), true));
+        push_message(&mut group, FAVORITE_CHANNEL, &favorite_entry("20", "1", None, 1, None, false));
+        push_message(&mut group, FAVORITE_CHANNEL, &favorite_entry("30", "2", Some("c1"), 2, Some("Chat"), false));
+        let mut category = Vec::new();
+        push_message(&mut category, 1, b"c1");
+        push_message(&mut category, 2, "Best".as_bytes());
+        push_varint(&mut category, 3 << 3);
+        push_varint(&mut category, 0);
+        push_message(&mut group, FAVORITE_CATEGORY, &category);
+        push_message(&mut group, FAVORITE_COLLAPSED, b"c1");
+        push_varint(&mut group, FAVORITES_HIDE_MUTED << 3);
+        push_varint(&mut group, 1);
+        push_message(&mut group, 15, b"unknown-group-field");
+        let mut input = Vec::new();
+        push_message(&mut input, ACCESSIBILITY, &[0x28, 0x01]);
+        push_message(&mut input, FAVORITES, &group);
+        let base = serde_json::json!({"synced_preferences": STANDARD.encode(&input)});
+
+        let list = UserSettingsPatch::favorites_list(&base);
+        assert_eq!(list.channels.len(), 3);
+        assert_eq!(list.channels[0].nickname.as_deref(), Some("General"));
+        assert_eq!(list.channels[0].parent_id.as_deref(), Some("c1"));
+        assert_eq!(list.channels[1].parent_id, None);
+        assert_eq!((list.categories[0].id.as_str(), list.categories[0].name.as_str()), ("c1", "Best"));
+        assert_eq!(list.collapsed_category_ids, ["c1"]);
+        assert!(list.hide_muted_channels);
+
+        // Adding keeps every existing entry byte for byte and appends at position = count.
+        let added = raw(UserSettingsPatch::toggle_channel_favorite(&base, "40", "2").unwrap());
+        let list = UserSettingsPatch::favorites_list(&added);
+        assert_eq!(list.channels.len(), 4);
+        assert_eq!(list.channels[3].channel_id, "40");
+        assert_eq!(list.channels[3].position, 3);
+        let bytes = preference_snapshot(&added).unwrap();
+        let group_after = nested_preference(&bytes, FAVORITES).unwrap();
+        assert!(group_after.starts_with(&group[..group.len() - 21]), "existing entries are unchanged");
+        assert!(group_after.windows(19).any(|w| w == b"unknown-group-field"));
+        assert!(nested_preference(&bytes, ACCESSIBILITY).unwrap().starts_with(&[0x28, 0x01]));
+
+        // Removing a middle entry renumbers the rest and keeps parent/nickname/unknown fields.
+        let removed = raw(UserSettingsPatch::toggle_channel_favorite(&added, "20", "1").unwrap());
+        let list = UserSettingsPatch::favorites_list(&removed);
+        let ids: Vec<_> = list.channels.iter().map(|c| (c.channel_id.as_str(), c.position)).collect();
+        assert_eq!(ids, [("10", 0), ("30", 1), ("40", 2)]);
+        assert_eq!(list.channels[0].nickname.as_deref(), Some("General"));
+        assert_eq!(list.channels[1].parent_id.as_deref(), Some("c1"));
+        assert_eq!(list.categories.len(), 1);
+        assert_eq!(list.collapsed_category_ids, ["c1"]);
+        assert!(list.hide_muted_channels);
+        let bytes = preference_snapshot(&removed).unwrap();
+        let group_after = nested_preference(&bytes, FAVORITES).unwrap();
+        assert!(group_after.windows(6).any(|w| w == b"future"));
+        assert!(group_after.windows(19).any(|w| w == b"unknown-group-field"));
+
+        // A later add does not collide with an existing position.
+        let again = raw(UserSettingsPatch::toggle_channel_favorite(&removed, "50", "1").unwrap());
+        let positions: Vec<_> = UserSettingsPatch::favorites_list(&again).channels.iter().map(|c| c.position).collect();
+        assert_eq!(positions, [0, 1, 2, 3]);
+
+        // hide_muted toggles without losing channels.
+        let shown = raw(UserSettingsPatch::with_favorites_hide_muted(&again, false).unwrap());
+        let list = UserSettingsPatch::favorites_list(&shown);
+        assert!(!list.hide_muted_channels);
+        assert_eq!(list.channels.len(), 4);
+        assert_eq!(list.channels[0].nickname.as_deref(), Some("General"));
+        assert_eq!(UserSettingsPatch::favorites_list(&serde_json::json!({})), FavoritesList::default());
     }
 
     #[test]

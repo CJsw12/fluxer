@@ -520,20 +520,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             }),
                             cx.listener(move |this, _, _, cx| {
                                 let Some(channel_id) = channel_id else { return };
-                                let state = this.backend.state();
-                                let Some(channel) = state.channels.get(&channel_id) else { return };
-                                if state.current_user_id().is_none() {
-                                    return;
-                                }
-                                let guild = channel.guild_id.map_or_else(|| "@me".to_owned(), |id| id.to_string());
-                                let patch = fluxer_client_core::rest::UserSettingsPatch::toggle_channel_favorite(
-                                    &state.user_settings.raw, &channel_id.to_string(), &guild,
-                                );
-                                drop(state);
-                                if let Some(patch) = patch {
-                                    this.backend.update_user_settings(patch);
-                                    cx.notify();
-                                }
+                                this.toggle_favorite_channel(channel_id, cx);
                             }),
                             Some(Box::new(cx.listener(
                                 |this, ev: &gpui_kit::MouseDownEvent, _, cx| {

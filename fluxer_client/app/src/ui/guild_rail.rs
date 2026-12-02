@@ -141,7 +141,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     ));
 
     // Official `FavoritesGuildButton` wrapped in the same `rail_item` with left white indicator bar
-    let fav_selected = view.place == Place::Home && view.favorites_selected;
+    let fav_selected = view.favorites_selected;
     let fav_hovered = view.hovered_rail_item == Some(RailHoverTarget::Favorites);
     let fav_active = fav_selected || fav_hovered;
     let fav_fg = if fav_active {
@@ -222,7 +222,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .collect();
         drop(state);
         for (dm_id, name, user_id, avatar_url, unread) in inline_dms {
-            let selected = view.place == Place::Home && view.selected_channel == Some(dm_id);
+            let selected = view.place == Place::Home && !view.favorites_selected && view.selected_channel == Some(dm_id);
             let avatar = super::avatar::render_avatar(
                 super::avatar::AvatarSpec {
                     user_id,
@@ -285,7 +285,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
 
     for g in &view.guilds {
         let id = g.id;
-        let selected = view.place == Place::Guild(id);
+        let selected = view.place == Place::Guild(id) && !view.favorites_selected;
         let hovered = view.hovered_rail_item == Some(RailHoverTarget::Guild(id));
         let active = selected || hovered;
         let initials_fg = if active {

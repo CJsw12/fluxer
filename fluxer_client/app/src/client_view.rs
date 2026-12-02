@@ -466,6 +466,10 @@ pub struct ClientView {
     pub(crate) hovered_user_control: Option<UserControlHoverTarget>,
     /// True when the `Favorites` virtual rail button (`FavoritesGuildButton`) is selected.
     pub(crate) favorites_selected: bool,
+    /// Categories collapsed in this session (`None` = as stored in the synced favorites).
+    pub(crate) favorites_collapsed: Option<std::collections::HashSet<String>>,
+    /// Last channel opened from the Favorites list (restored when the rail button is clicked again).
+    pub(crate) favorites_last: Option<Snowflake>,
     /// True while the user is running the interactive Microphone Test monitor in Settings -> Voice & Video.
     pub(crate) mic_test_active: bool,
     /// Input capture feeding the mic test meter while the test runs (`mic_meter.rs`).
@@ -836,6 +840,8 @@ impl ClientView {
             hovered_header_item: None,
             hovered_user_control: None,
             favorites_selected: false,
+            favorites_collapsed: None,
+            favorites_last: None,
             mic_test_active: false,
             mic_meter: None,
             _mic_meter_task: None,
@@ -1264,7 +1270,10 @@ impl Render for ClientView {
         let show_voice_stage = self.voice_stage_open
             && self.voice.channel_id.is_some()
             && self.voice.state != crate::backend::voice::VoiceConnectionState::Disconnected;
-        let show_friends = !show_voice_stage && self.place == Place::Home && self.selected_channel.is_none();
+        let show_friends = !show_voice_stage
+            && self.place == Place::Home
+            && self.selected_channel.is_none()
+            && !self.favorites_selected;
         let show_explore = !show_voice_stage && self.place == Place::Explore;
         let call_fs = self.voice_call_fullscreen && show_voice_stage;
         let sidebar_w = self.effective_sidebar_width();

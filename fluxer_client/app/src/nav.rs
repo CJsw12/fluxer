@@ -115,6 +115,8 @@ pub fn record_visit(visits: &mut Vec<Snowflake>, channel_id: Snowflake) {
 pub struct HistoryEntry {
     pub place: Place,
     pub channel_id: Snowflake,
+    /// Opened from the Favorites list (the Favorites route stays selected).
+    pub favorites: bool,
 }
 
 /// Browser-like back/forward navigation stack for visited channels.
@@ -186,10 +188,10 @@ mod tests {
     #[test]
     fn history_push_back_forward_truncates_and_skips_invalid() {
         let mut h = NavHistory::default();
-        let e1 = HistoryEntry { place: Place::Home, channel_id: Snowflake(1) };
-        let e2 = HistoryEntry { place: Place::Guild(Snowflake(10)), channel_id: Snowflake(2) };
-        let e3 = HistoryEntry { place: Place::Guild(Snowflake(10)), channel_id: Snowflake(3) };
-        let e4 = HistoryEntry { place: Place::Home, channel_id: Snowflake(4) };
+        let e1 = HistoryEntry { place: Place::Home, channel_id: Snowflake(1), favorites: false };
+        let e2 = HistoryEntry { place: Place::Guild(Snowflake(10)), channel_id: Snowflake(2), favorites: false };
+        let e3 = HistoryEntry { place: Place::Guild(Snowflake(10)), channel_id: Snowflake(3), favorites: false };
+        let e4 = HistoryEntry { place: Place::Home, channel_id: Snowflake(4), favorites: false };
 
         assert_eq!(h.current(), None);
         h.push(e1);
@@ -211,10 +213,22 @@ mod tests {
     }
 
     #[test]
+    fn history_keeps_the_favorites_route_apart_from_the_same_channel() {
+        let mut h = NavHistory::default();
+        let plain = HistoryEntry { place: Place::Guild(Snowflake(10)), channel_id: Snowflake(2), favorites: false };
+        let fav = HistoryEntry { favorites: true, ..plain };
+        h.push(plain);
+        h.push(fav);
+        assert_eq!(h.current(), Some(fav), "same channel via Favorites is its own entry");
+        assert_eq!(h.back_matching(|_| true), Some(plain));
+        assert_eq!(h.forward_matching(|e| e.favorites), Some(fav));
+    }
+
+    #[test]
     fn history_caps_at_max_entries() {
         let mut h = NavHistory::default();
         for n in 1..=120u64 {
-            h.push(HistoryEntry { place: Place::Home, channel_id: Snowflake(n) });
+            h.push(HistoryEntry { place: Place::Home, channel_id: Snowflake(n), favorites: false });
         }
         assert_eq!(h.current().map(|e| e.channel_id), Some(Snowflake(120)));
         let mut count = 0;

@@ -350,6 +350,17 @@ impl ClientView {
                 // `ClientView > Composer > Input` shortcut context stays live.
                 .child(div().h(px(0.)).overflow_hidden().child(composer))
                 .into_any_element()
+        } else if self.favorites_selected && self.selected_channel.is_none() {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(ui::favorites_list::render_welcome(theme, cx))
+                // Keep the composer mounted in a 0px hidden slot so the shortcut context stays live.
+                .child(div().h(px(0.)).overflow_hidden().child(composer))
+                .into_any_element()
         } else {
             div()
                 .flex()

@@ -410,6 +410,7 @@ impl ClientView {
         };
         if let Some(entry) = target {
             self.navigating_history = true;
+            self.favorites_selected = entry.favorites && self.favorites_visible();
             self.open_channel(place_key(entry.place), entry.channel_id, cx);
             self.navigating_history = false;
         }

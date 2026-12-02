@@ -22,6 +22,7 @@ pub mod custom_status_modal;
 pub mod downloads_panel;
 pub mod emoji_picker;
 pub mod explore;
+pub(crate) mod favorites_list;
 pub mod forward_modal;
 pub mod friends;
 pub mod group_dm;

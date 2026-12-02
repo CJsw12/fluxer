@@ -156,10 +156,116 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Rail Favorites button: opens the favorites sidebar (own route, not the DM Home) and
+    /// the last-used or first accessible favorite channel; with none, the welcome screen.
     pub(crate) fn select_favorites(&mut self, cx: &mut Context<Self>) {
-        self.select_place(Place::Home, cx);
+        let now_ms = i64::try_from(crate::accounts::now_ms()).unwrap_or(i64::MAX);
+        let target = {
+            let state = self.backend.state();
+            let list = fluxer_client_core::rest::UserSettingsPatch::favorites_list(&state.user_settings.raw);
+            let accessible = ui::favorites_list::accessible_channels(&state, &list, now_ms);
+            self.favorites_last.filter(|id| accessible.contains(id)).or_else(|| accessible.first().copied())
+        };
+        self.voice_stage_open = false;
+        self.voice_join_preview = None;
         self.favorites_selected = true;
+        match target {
+            Some(id) => self.select_favorite_channel(id, cx),
+            None => {
+                self.place = Place::Home;
+                self.clear_selection(cx);
+            }
+        }
         cx.notify();
+    }
+
+    /// A row of the favorites list: opens the real channel while the Favorites route stays selected.
+    pub(crate) fn select_favorite_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        let guild = {
+            let state = self.backend.state();
+            let Some(channel) = state.channels.get(&channel_id) else { return };
+            channel.guild_id
+        };
+        let place = guild.map_or(Place::Home, Place::Guild);
+        self.favorites_selected = true;
+        if self.place != place {
+            self.place = place;
+            if let Some(id) = guild {
+                self.last_guild = Some(id);
+                self.backend.subscribe_guild(id);
+            }
+        }
+        self.select_channel(channel_id, cx);
+        self.refresh(cx);
+    }
+
+    pub(crate) fn toggle_favorites_category(&mut self, category_id: &str, cx: &mut Context<Self>) {
+        let mut set = match self.favorites_collapsed.take() {
+            Some(set) => set,
+            None => fluxer_client_core::rest::UserSettingsPatch::favorites_list(&self.backend.state().user_settings.raw)
+                .collapsed_category_ids
+                .into_iter()
+                .collect(),
+        };
+        if !set.remove(category_id) {
+            set.insert(category_id.to_owned());
+        }
+        self.favorites_collapsed = Some(set);
+        cx.notify();
+    }
+
+    /// Adds or removes `channel_id` in the synced favorites (`Remove from favorites` / header star).
+    pub(crate) fn toggle_favorite_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        let patch = {
+            let state = self.backend.state();
+            let Some(channel) = state.channels.get(&channel_id) else { return };
+            if state.current_user_id().is_none() {
+                return;
+            }
+            let guild = channel.guild_id.map_or_else(|| "@me".to_owned(), |id| id.to_string());
+            fluxer_client_core::rest::UserSettingsPatch::toggle_channel_favorite(
+                &state.user_settings.raw,
+                &channel_id.to_string(),
+                &guild,
+            )
+        };
+        if let Some(patch) = patch {
+            self.backend.update_user_settings(patch);
+            cx.notify();
+        }
+    }
+
+    /// `Hide muted channels` of the favorites list (`FavoritesState.hide_muted_channels`).
+    pub(crate) fn toggle_favorites_hide_muted(&mut self, cx: &mut Context<Self>) {
+        let patch = {
+            let state = self.backend.state();
+            let hide = fluxer_client_core::rest::UserSettingsPatch::favorites_list(&state.user_settings.raw).hide_muted_channels;
+            fluxer_client_core::rest::UserSettingsPatch::with_favorites_hide_muted(&state.user_settings.raw, !hide)
+        };
+        if let Some(patch) = patch {
+            self.backend.update_user_settings(patch);
+            cx.notify();
+        }
+    }
+
+    /// `Mark as read` of a favorite row.
+    pub(crate) fn mark_favorite_read(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+        let last = {
+            let state = self.backend.state();
+            let unread = state.channel_unread(channel_id);
+            state
+                .channels
+                .get(&channel_id)
+                .filter(|_| unread.unread || unread.mention_count > 0)
+                .and_then(|channel| channel.last_message_id)
+        };
+        if let Some(last) = last {
+            if self.selected_channel == Some(channel_id) {
+                self.cancel_ack();
+            }
+            self.backend.ack(channel_id, last);
+            self.refresh(cx);
+        }
     }
 
     pub(crate) fn set_rail_hover(&mut self, target: RailHoverTarget, hovered: bool, cx: &mut Context<Self>) {
@@ -232,10 +338,18 @@ impl ClientView {
         self.cancel_ack();
         let old_channel = self.selected_channel;
         self.selected_channel = Some(channel_id);
+        if self.favorites_selected {
+            // The Favorites route holds only favorite channels; any other destination leaves it.
+            if ui::favorites_list::is_channel_favorite_id(&self.backend.state(), channel_id) {
+                self.favorites_last = Some(channel_id);
+            } else {
+                self.favorites_selected = false;
+            }
+        }
         nav::record_visit(&mut self.recent_visits, channel_id);
         self.last_channel.insert(nav::place_key(self.place), channel_id);
         if !self.navigating_history {
-            self.nav_history.push(nav::HistoryEntry { place: self.place, channel_id });
+            self.nav_history.push(nav::HistoryEntry { place: self.place, channel_id, favorites: self.favorites_selected });
         }
         self.autocomplete = None;
         self.error = None;

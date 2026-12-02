@@ -77,6 +77,8 @@ mod tests_deep_links;
 #[cfg(test)]
 mod tests_emoji_picker;
 #[cfg(test)]
+mod tests_favorites;
+#[cfg(test)]
 mod tests_explore;
 #[cfg(test)]
 mod tests_group_dm;

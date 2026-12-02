@@ -38,7 +38,7 @@ pub use api::{
     CreateThreadFromMessageRequest, CreateThreadRequest, CustomStatus, DiscoveryCategory, DiscoveryCategoryCount,
     DiscoveryGuild, DiscoveryGuildList, Gif, DiscoveryGuildQuery, DmMessagePreviewMode, EditMessageRequest, ExistingAttachment, GroupDmPatch, GuildBanEntry,
     GuildChannelPatch, GuildMemberPatch, GuildMemberSearchHit, GuildMemberSearchRequest,
-    GuildMemberSearchResponse, GuildPatch, MAX_AFK_TIMEOUT_SECONDS, MAX_FAVORITE_EMOJI, SpellcheckPrefs, MAX_GUILD_NAME_UTF16,
+    GuildMemberSearchResponse, GuildPatch, MAX_AFK_TIMEOUT_SECONDS, MAX_FAVORITE_EMOJI, FavoriteCategory, FavoriteChannel, FavoritesList, SpellcheckPrefs, MAX_GUILD_NAME_UTF16,
     MAX_MEMBER_SEARCH_LIMIT, MAX_MEMBER_SEARCH_ROLES, MIN_AFK_TIMEOUT_SECONDS, SUPPRESS_JOIN_NOTIFICATIONS_FLAG,
     validate_create_guild_request, validate_guild_patch, validate_member_search_request, GuildSettingsPatch, MAX_AUDIT_LOG_REASON_UTF16,
     MAX_BAN_DELETE_MESSAGE_SECONDS, MAX_CHANNEL_NAME_UTF16, MAX_CHANNEL_RATE_LIMIT_PER_USER,

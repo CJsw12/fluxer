@@ -499,7 +499,7 @@ pub fn channel_items_with_active(
     }
 }
 
-fn channel_item(
+pub(crate) fn channel_item(
     state: &ClientState,
     channel: &Channel,
     nested: bool,

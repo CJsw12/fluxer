@@ -22,6 +22,10 @@ use crate::ui::overlay::Overlay;
 pub(crate) enum SidebarMenuKind {
     FluxerButton,
     Favorites,
+    /// Right-click menu of the favorites list background (`FavoritesChannelListContextMenu`).
+    FavoritesList,
+    /// Right-click menu of a favorites row (`FavoritesChannelContextMenu`).
+    FavoriteChannel(Snowflake),
     /// Right-click menu of a guild icon in the server rail (`GuildContextMenu.tsx`).
     Guild(Snowflake),
     AddGuild,
@@ -425,6 +429,54 @@ pub(crate) fn render_context_menu(
                     close_context_menu(view, cx);
                 })),
             ),
+        SidebarMenuKind::FavoritesList => {
+            let hide_muted = fluxer_client_core::rest::UserSettingsPatch::favorites_list(&view.backend.state().user_settings.raw)
+                .hide_muted_channels;
+            content.flx("ui.action-menu.favorites-channel-list-context-menu.menu-group").child(
+                row("favorites-list-menu-hide-muted", "ui.action-menu.favorites-channel-list-context-menu.checkbox-item", l10n::tr("Hide muted channels"))
+                    .child(div().flex_none().size(px(16.)).children(
+                        hide_muted.then(|| Icon::new(AppIcon::Check).size(px(16.)).text_color(theme.brand)),
+                    ))
+                    .justify_between()
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.toggle_favorites_hide_muted(cx);
+                    })),
+            )
+        }
+        SidebarMenuKind::FavoriteChannel(channel_id) => {
+            // TODO(backlog): `Change nickname`, `Move to`, `Invite people`, `Mute channel`, notification
+            // settings and `Edit`/`Delete` need the favorites write path or guild actions (T3 / later batch).
+            let (unread, guild) = {
+                let state = view.backend.state();
+                let channel = state.channels.get(&channel_id)?;
+                let unread = state.channel_unread(channel_id);
+                (unread.unread || unread.mention_count > 0, channel.guild_id)
+            };
+            content
+                .flx("ui.action-menu.favorites-channel-context-menu.menu-group")
+                .child(
+                    row("favorite-menu-remove", "ui.action-menu.favorites-channel-context-menu.menu-item.remove-from-favorites", l10n::tr("Remove from favorites"))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.toggle_favorite_channel(channel_id, cx);
+                        })),
+                )
+                .children(unread.then(|| {
+                    row("favorite-menu-mark-read", "ui.action-menu.favorites-channel-context-menu.menu-item.mark-as-read", l10n::tr("Mark as read"))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.mark_favorite_read(channel_id, cx);
+                        }))
+                }))
+                .children(guild.map(|guild_id| {
+                    row("favorite-menu-open-in-community", "ui.action-menu.favorites-channel-context-menu.menu-item.open-in-community", l10n::tr("Open in community"))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.open_channel(Some(guild_id), channel_id, cx);
+                        }))
+                }))
+        }
         SidebarMenuKind::Guild(guild_id) => {
             if !view.guild_has_unread(guild_id) {
                 return None;

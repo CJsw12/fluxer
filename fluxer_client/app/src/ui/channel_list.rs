@@ -527,6 +527,9 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
     if view.place == Place::Explore {
         return super::explore::render_sidebar(view, theme, cx);
     }
+    if view.favorites_selected {
+        return super::favorites_list::render_sidebar(view, theme, cx);
+    }
     let header_bar = match view.place {
         Place::Home => div()
             .h(px(theme.sizes.header_height))

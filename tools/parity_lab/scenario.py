@@ -3,6 +3,7 @@
     python -I tools/parity_lab/scenario.py --list
     python -I tools/parity_lab/scenario.py run message            # one scenario
     python -I tools/parity_lab/scenario.py run all [--timeout 90]  # every scenario, one table line each
+    python -I tools/parity_lab/scenario.py run --suite smoke       # release smoke: voice, message, screen-share
 
 Rust side (tester1) uses the probe IPC (`probe_api.py`, client started by `env.py`/`cycle.py` with the probe on);
 the other account (tester2) and server state go through the official app's session (`cdp_rest.mjs`, CDP 9334).
@@ -2793,6 +2794,44 @@ def sc_voice_picker(ctx: Ctx) -> str:
     return "; ".join(detail)
 
 
+def sc_screen_share(ctx: Ctx) -> str:
+    """tool3-T1 smoke. In voice, picking the first picker source starts a self stream and the share button stops it (Rust state only; the two-way video check stays in share_check.py)."""
+    gid, vid = p.guild_id(), p.channel_id(VOICE_CHANNEL)
+    p.resize(1280, 800)
+    detail: list[str] = []
+    try:
+        time.sleep(4)
+        p.link(f"fluxer://scene/voice/{gid}/{vid}")
+        must(p.wait(lambda: p.state()["voice"]["state"] == "Connected", 35, 0.5), "Rust did not connect to voice")
+        time.sleep(1.5)
+        must(p.click(SHARE_BTN).get("ok"), "could not click the screen share button")
+        must(p.wait(lambda: overlay() == "ScreenSharePicker", 6), f"screen share picker did not open (overlay={overlay()})")
+        time.sleep(1.0)
+        must(p.click(PICKER_TAB, 1).get("ok"), "could not click the Screens tab")
+        time.sleep(1.2)
+        cards = p.elements(f"{PICKER_PREFIX}.card.button")
+        must(cards, "Screens tab lists no source card")
+        must(p.click(f"{PICKER_PREFIX}.card.button", 0).get("ok"), "could not click the first source card")
+        must(p.wait(lambda: p.state()["voice"]["stream"].get("self_stream"), 25, 0.5), f"stream did not start: {p.state()['voice']['stream']}")
+        detail.append("첫 화면 소스 선택으로 송출 시작(self_stream)")
+        time.sleep(3)
+        ctx.shot("screen_share_on")
+        must(p.click(SHARE_BTN).get("ok"), "could not click the share button to stop")
+        must(p.wait(lambda: not p.state()["voice"]["stream"].get("self_stream"), 15, 0.5), f"stream did not stop: {p.state()['voice']['stream']}")
+        detail.append("공유 버튼으로 송출 종료")
+    finally:
+        try:
+            if p.state()["voice"]["stream"].get("self_stream") and p.click(SHARE_BTN).get("ok"):
+                p.wait(lambda: not p.state()["voice"]["stream"].get("self_stream"), 10, 0.5)
+        except Exception:
+            pass
+        close_overlays()
+        p.link("fluxer://scene/voice-leave")
+        p.wait(lambda: p.state()["voice"]["state"] == "Disconnected", 10)
+    ctx.notes.append("영상 수신·색 확인은 share_check.py 담당(릴리스+워커 필요)")
+    return "; ".join(detail)
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "profile-popout": (sc_profile_popout, "멤버 클릭 프로필 팝아웃 열림·이름·역할 수 서버 일치·닫힘"),
     "trusted-domain": (sc_trusted_domain, "외부 링크 신뢰 도메인 경고 모달 열림·취소(신뢰 저장 없음)"),
@@ -2844,6 +2883,12 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "logout-confirm": (sc_logout_confirm, "설정 Sign out 확인 패널 열림·취소·세션 유지(실제 로그아웃 없음)"),
     "totp-card": (sc_totp_card, "계정 탭 2FA·패스키 카드 표시·mfa_enabled 불변(클릭 없음, T3)"),
     "ptt-gate": (sc_ptt_gate, "푸시투토크 켬 → 마이크 게이트 닫힘·키 누름 시 열림·전역 훅 설치·원복"),
+    "screen-share": (sc_screen_share, "음성 중 화면 소스 선택으로 송출 시작·공유 버튼으로 종료(Rust 상태, 스모크용)"),
+}
+
+# Named scenario suites (`run --suite smoke`): the release gate in scripts/publish_github_release.ps1.
+SUITES: dict[str, list[str]] = {
+    "smoke": ["voice", "message", "screen-share"],
 }
 
 # Scenarios that run for minutes: skipped by `run all`, named explicitly (`run reconnect-idle --timeout 800`).
@@ -2977,7 +3022,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--lane", type=int, default=None, metavar="N", help="parallel lane index (default: $FLUXER_LANE or 0)")
     sub = ap.add_subparsers(dest="cmd")
     run = sub.add_parser("run")
-    run.add_argument("names", nargs="+", help="scenario names or `all`")
+    run.add_argument("names", nargs="*", help="scenario names or `all`")
+    run.add_argument("--suite", choices=sorted(SUITES), help="run a named suite (smoke = voice, message, screen-share)")
     args = ap.parse_args(argv)
     if args.lane is not None:
         import os  # noqa: PLC0415
@@ -2990,6 +3036,11 @@ def main(argv: list[str]) -> int:
         for n, (_, title) in SCENARIOS.items():
             print(f"{n:24} {title}")
         return 0
+    if args.suite:
+        args.names = [*SUITES[args.suite], *args.names]
+    if not args.names:
+        print("run needs scenario names, `all`, or --suite")
+        return 2
     names = [n for n in SCENARIOS if n not in LONG] if "all" in args.names else args.names
     unknown = [n for n in names if n not in SCENARIOS]
     if unknown:

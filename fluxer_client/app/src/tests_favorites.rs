@@ -95,6 +95,30 @@ fn favorites_list_opens_rows_keeps_the_route_and_walks_history(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn removing_the_open_favorite_selects_the_next_or_the_welcome_screen(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&ready(&[(GENERAL, "1"), (RANDOM, "1")]));
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    view.update(cx, |v, cx| v.select_favorites(cx));
+
+    for (removed, next) in [(GENERAL, Some(RANDOM)), (RANDOM, None)] {
+        let mut state = backend.state();
+        let patch = UserSettingsPatch::toggle_channel_favorite(&state.user_settings.raw, &removed.to_string(), "1").unwrap();
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 0,
+            d: json!({ "synced_preferences": patch.synced_preferences.unwrap() }),
+        });
+        drop(state);
+        view.update(cx, |v, cx| v.refresh(cx));
+        assert_eq!(view.read_with(cx, |v, _| (v.favorites_selected, v.selected_channel)), (true, next));
+    }
+    draw(cx);
+    assert!(cx.debug_bounds("favorites-welcome-disable").is_some());
+}
+
+#[gpui_kit::test]
 fn empty_favorites_show_the_welcome_screen(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);

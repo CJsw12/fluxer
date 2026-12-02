@@ -179,6 +179,20 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Wait for the synced favorites snapshot before moving away from a removed channel.
+    pub(super) fn reconcile_favorites_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(channel_id) = self.selected_channel.filter(|_| self.favorites_selected) else { return false };
+        let removed = {
+            let state = self.backend.state();
+            fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw)
+                && !ui::favorites_list::is_channel_favorite_id(&state, channel_id)
+        };
+        if removed {
+            self.select_favorites(cx);
+        }
+        removed
+    }
+
     /// A row of the favorites list: opens the real channel while the Favorites route stays selected.
     pub(crate) fn select_favorite_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
         let guild = {

@@ -1054,6 +1054,9 @@ impl ClientView {
     /// Re-reads the state and updates every snapshot, the scroller rows and
     /// the composer.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.reconcile_favorites_selection(cx) {
+            return;
+        }
         self.sync_format_settings();
         self.set_voice(self.backend.voice_snapshot());
         self.sync_media_playback(cx);

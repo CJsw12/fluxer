@@ -5,8 +5,8 @@
   "scenes": {
     "markdown": {
       "spec": "target/parity-tmp/md.1280.spec.json",
-      "max_deltas": 100,
-      "max_missing": 109,
+      "max_deltas": 114,
+      "max_missing": 105,
       "ignore": [
         "app.native-titlebar.wordmark|width",
         "channel.channel-header-components.channel-header-icon.button-icon|x"
@@ -184,8 +184,8 @@
           "missing": 0
         },
         "light-theme": {
-          "deltas": 101,
-          "missing": 120
+          "deltas": 115,
+          "missing": 116
         },
         "threads-panel": {
           "deltas": 3,

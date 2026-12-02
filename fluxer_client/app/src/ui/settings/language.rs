@@ -30,12 +30,12 @@ const REGIONAL_FORMAT_CHOICES: &[RegionalFormatChoice] = &[
         sample: "24/11/2026, 14:30 · 1,234.56",
     },
     RegionalFormatChoice {
-        id: "ja",
+        id: "ja-JP",
         name: "Japanese",
         sample: "2026/11/24 14:30 · 1,234.56",
     },
     RegionalFormatChoice {
-        id: "ko",
+        id: "ko-KR",
         name: "Korean",
         sample: "2026. 11. 24. 오후 2:30 · 1,234.56",
     },
@@ -391,7 +391,6 @@ pub(super) fn render_language_tab(
                             m.regional_format = choice_id;
                             m.regional_dropdown_open = false;
                         }
-                        // TODO(backlog): apply the regional format to number/date rendering.
                         this.patch_format_settings(UserSettingsPatch {
                             regional_format: Some((choice_id != "language").then(|| choice_id.to_owned())),
                             ..Default::default()
@@ -451,7 +450,7 @@ pub(super) fn render_language_tab(
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.time_format_mode = 0;
                         }
-                        // Auto shows the en-US sample ("2:30 PM"), so the effective clock is 12-hour.
+                        // Auto follows the regional format; `ClientView::sync_format_settings` resolves the clock.
                         this.prefs.set_time_format_24h(false);
                         this.patch_format_settings(UserSettingsPatch { time_format: Some(0), ..Default::default() });
                         cx.notify();
@@ -513,7 +512,6 @@ pub(super) fn render_language_tab(
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.date_format_mode = 0;
                 }
-                // TODO(backlog): apply the chosen timestamp format when rendering message times.
                 this.patch_format_settings(UserSettingsPatch { timestamp_format: Some(0), ..Default::default() });
                 cx.notify();
             },
@@ -530,7 +528,6 @@ pub(super) fn render_language_tab(
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.date_format_mode = 1;
                 }
-                // TODO(backlog): apply the chosen timestamp format when rendering message times.
                 this.patch_format_settings(UserSettingsPatch { timestamp_format: Some(1), ..Default::default() });
                 cx.notify();
             },
@@ -547,7 +544,6 @@ pub(super) fn render_language_tab(
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.date_format_mode = 2;
                 }
-                // TODO(backlog): apply the chosen timestamp format when rendering message times.
                 this.patch_format_settings(UserSettingsPatch { timestamp_format: Some(2), ..Default::default() });
                 cx.notify();
             },
@@ -564,7 +560,6 @@ pub(super) fn render_language_tab(
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.date_format_mode = 3;
                 }
-                // TODO(backlog): apply the chosen timestamp format when rendering message times.
                 this.patch_format_settings(UserSettingsPatch { timestamp_format: Some(3), ..Default::default() });
                 cx.notify();
             },

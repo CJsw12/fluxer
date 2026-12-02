@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use chrono::{DateTime, Datelike, TimeZone, Weekday};
+use chrono::{DateTime, Datelike, TimeZone, Timelike, Weekday};
 use fluxer_client_core::state::{MESSAGE_TYPE_REPLY, Message, Snowflake};
 
 use crate::ui::l10n;
@@ -60,37 +60,226 @@ pub fn message_time<Tz: TimeZone>(m: &Message, tz: &Tz) -> Option<DateTime<Tz>> 
     tz.timestamp_millis_opt(ms).single()
 }
 
-static TIME_24H: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Process-wide timestamp settings: `TimeFormatTypes` (0 auto, 1 12-hour, 2 24-hour), `TimestampFormatTypes`
+/// (0 auto, 1 ISO 8601, 2 D/M/Y, 3 M/D/Y) and the `regional_format` (empty = same as language, `system`, or
+/// a locale code). Tests keep them per thread so parallel tests never see each other's settings.
+#[cfg(not(test))]
+mod settings_store {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU8, Ordering};
 
-/// Mirrors the Language setting "24-hour time" for message timestamps.
-pub fn set_time_24h(enabled: bool) {
-    TIME_24H.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    static TIME_FORMAT: AtomicU8 = AtomicU8::new(0);
+    static TIMESTAMP_FORMAT: AtomicU8 = AtomicU8::new(0);
+    static REGIONAL_FORMAT: Mutex<String> = Mutex::new(String::new());
+
+    pub(super) fn time_format() -> u8 {
+        TIME_FORMAT.load(Ordering::Relaxed)
+    }
+    pub(super) fn timestamp_format() -> u8 {
+        TIMESTAMP_FORMAT.load(Ordering::Relaxed)
+    }
+    pub(super) fn regional() -> String {
+        REGIONAL_FORMAT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    pub(super) fn store(time_format: u8, timestamp_format: u8, regional: &str) {
+        TIME_FORMAT.store(time_format, Ordering::Relaxed);
+        TIMESTAMP_FORMAT.store(timestamp_format, Ordering::Relaxed);
+        let mut slot = REGIONAL_FORMAT.lock().unwrap_or_else(|e| e.into_inner());
+        slot.clear();
+        slot.push_str(regional);
+    }
 }
 
-/// Official message timestamp (en-US `toLocaleString`): "11/18/2026, 1:17 AM",
-/// or "11/18/2026, 13:17" when the 24-hour setting is on.
-pub fn format_message_time<Tz: TimeZone>(at: &DateTime<Tz>, _now: &DateTime<Tz>) -> String
+#[cfg(test)]
+mod settings_store {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static SETTINGS: RefCell<(u8, u8, String)> = const { RefCell::new((0, 0, String::new())) };
+    }
+
+    pub(super) fn time_format() -> u8 {
+        SETTINGS.with(|s| s.borrow().0)
+    }
+    pub(super) fn timestamp_format() -> u8 {
+        SETTINGS.with(|s| s.borrow().1)
+    }
+    pub(super) fn regional() -> String {
+        SETTINGS.with(|s| s.borrow().2.clone())
+    }
+    pub(super) fn store(time_format: u8, timestamp_format: u8, regional: &str) {
+        SETTINGS.with(|s| *s.borrow_mut() = (time_format, timestamp_format, regional.to_owned()));
+    }
+}
+
+/// Forces the 12/24-hour clock (tests).
+#[cfg(test)]
+pub fn set_time_24h(enabled: bool) {
+    set_format_settings(if enabled { 2 } else { 1 }, settings_store::timestamp_format(), Some(&settings_store::regional()));
+}
+
+/// Applies the server user settings `time_format`, `timestamp_format` and `regional_format`
+/// that drive every timestamp rendering (`UserSettings.timeFormat` etc.).
+pub fn set_format_settings(time_format: u8, timestamp_format: u8, regional: Option<&str>) {
+    settings_store::store(time_format.min(2), timestamp_format.min(3), regional.unwrap_or_default());
+}
+
+/// Resets to defaults (tests).
+#[cfg(test)]
+pub fn reset_format_settings() {
+    set_format_settings(0, 0, None);
+}
+
+#[cfg(windows)]
+#[inline(never)]
+fn system_locale() -> Option<&'static str> {
+    use std::sync::OnceLock;
+
+    use windows::Win32::Globalization::GetUserDefaultLocaleName;
+    static LOCALE: OnceLock<Option<String>> = OnceLock::new();
+    LOCALE
+        .get_or_init(|| {
+            let mut buf = [0u16; 85];
+            // SAFETY: `buf` is a valid writable buffer; the call writes at most `buf.len()` code units.
+            let len = unsafe { GetUserDefaultLocaleName(&mut buf) };
+            (len > 1).then(|| String::from_utf16_lossy(&buf[..len as usize - 1]))
+        })
+        .as_deref()
+}
+
+#[cfg(not(windows))]
+fn system_locale() -> Option<&'static str> {
+    None
+}
+
+/// `getFormattingLocale`: the regional format locale, `system` (OS locale) or the interface language.
+pub fn formatting_locale() -> String {
+    let regional = settings_store::regional();
+    match regional.as_str() {
+        "" => l10n::current().locale().to_owned(),
+        "system" => system_locale().map_or_else(|| l10n::current().locale().to_owned(), str::to_owned),
+        other => other.to_owned(),
+    }
+}
+
+/// `localeUses12Hour` (Intl `hour12` of the locale's default hour cycle).
+fn locale_uses_12h(locale: &str) -> bool {
+    let mut parts = locale.split(['-', '_']);
+    let lang = parts.next().unwrap_or_default().to_ascii_lowercase();
+    let region = parts.next().unwrap_or_default().to_ascii_uppercase();
+    match lang.as_str() {
+        "en" => !matches!(region.as_str(), "GB" | "IE"),
+        "ko" | "ar" | "hi" => true,
+        _ => false,
+    }
+}
+
+/// `resolveHour12`: explicit 12/24-hour setting, otherwise ISO 8601 means 24-hour and auto follows the locale.
+pub fn resolve_hour12() -> bool {
+    match settings_store::time_format() {
+        1 => true,
+        2 => false,
+        _ => settings_store::timestamp_format() != 1 && locale_uses_12h(&formatting_locale()),
+    }
+}
+
+fn timestamp_preset() -> u8 {
+    settings_store::timestamp_format()
+}
+
+/// Clock part. `two_digit_hour` is the ISO preset (`hour: '2-digit'`).
+fn clock<Tz: TimeZone>(at: &DateTime<Tz>, hour12: bool, seconds: bool, locale: &str, two_digit_hour: bool) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
-    if TIME_24H.load(std::sync::atomic::Ordering::Relaxed) {
-        at.format("%-m/%-d/%Y, %H:%M").to_string()
+    if !hour12 {
+        return at.format(if seconds { "%H:%M:%S" } else { "%H:%M" }).to_string();
+    }
+    let hour_pattern = if two_digit_hour { "%I" } else { "%-I" };
+    let rest = if seconds { ":%M:%S" } else { ":%M" };
+    if base_lang(locale) == "ko" {
+        let marker = if at.hour() < 12 { "오전" } else { "오후" };
+        return format!("{marker} {}", at.format(&format!("{hour_pattern}{rest}")));
+    }
+    at.format(&format!("{hour_pattern}{rest} %p")).to_string()
+}
+
+/// Locale numeric date ("11/18/2026", "18/11/2026", "2026. 11. 18.") plus the date/time joiner.
+fn numeric_date_and_joiner<Tz: TimeZone>(at: &DateTime<Tz>, locale: &str) -> (String, &'static str)
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let (y, m, d) = (at.year(), at.month(), at.day());
+    let region = locale.split(['-', '_']).nth(1).unwrap_or_default().to_ascii_uppercase();
+    match base_lang(locale).as_str() {
+        "ko" => (format!("{y}. {m}. {d}."), " "),
+        "ja" | "zh" => (format!("{y}/{m}/{d}"), " "),
+        "de" | "ru" => (format!("{d}.{m}.{y}"), ", "),
+        "fr" => (format!("{d:02}/{m:02}/{y}"), " "),
+        "es" | "pt" => (format!("{d:02}/{m:02}/{y}"), ", "),
+        "en" if matches!(region.as_str(), "GB" | "IE" | "AU" | "NZ" | "IN") => (format!("{d:02}/{m:02}/{y}"), ", "),
+        _ => (format!("{m}/{d}/{y}"), ", "),
+    }
+}
+
+/// `formatPresetDate`: ISO `YYYY-MM-DD`, D/M/Y or M/D/Y with two-digit day and month.
+fn preset_date<Tz: TimeZone>(at: &DateTime<Tz>, preset: u8) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let (y, m, d) = (at.year(), at.month(), at.day());
+    match preset {
+        1 => format!("{y}-{m:02}-{d:02}"),
+        2 => format!("{d:02}/{m:02}/{y}"),
+        _ => format!("{m:02}/{d:02}/{y}"),
+    }
+}
+
+/// Absolute date and time of the user's date/time settings (preset or regional base format).
+fn format_date_time_with<Tz: TimeZone>(at: &DateTime<Tz>, seconds: bool) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let (locale, hour12, preset) = (formatting_locale(), resolve_hour12(), timestamp_preset());
+    if preset != 0 {
+        return format!("{} {}", preset_date(at, preset), clock(at, hour12, seconds, &locale, preset == 1));
+    }
+    let (date, joiner) = numeric_date_and_joiner(at, &locale);
+    format!("{date}{joiner}{}", clock(at, hour12, seconds, &locale, false))
+}
+
+/// Official message header timestamp (`getRelativeDateString`): "Today at 1:17 AM", "Yesterday at 1:17 AM",
+/// otherwise the absolute date and time. The clock follows the 12/24-hour, date format and regional settings.
+pub fn format_message_time<Tz: TimeZone>(at: &DateTime<Tz>, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let (locale, hour12, preset) = (formatting_locale(), resolve_hour12(), timestamp_preset());
+    let day = at.date_naive();
+    let today = now.date_naive();
+    let label = if day == today {
+        Some("Today at")
+    } else if today.pred_opt() == Some(day) {
+        Some("Yesterday at")
     } else {
-        at.format("%-m/%-d/%Y, %-I:%M %p").to_string()
+        None
+    };
+    match label {
+        Some(label) => format!("{} {}", l10n::tr(label), clock(at, hour12, false, &locale, preset == 1)),
+        None => format_date_time_with(at, false),
     }
 }
 
 /// `getFormattedDateTimeWithSeconds` (en-US): "Wednesday, December 2, 2026 3:41:07 PM" (24-hour
-/// setting: "... 15:41:07"). Shown by the message timestamp tooltip.
+/// setting: "... 15:41:07"; date format presets: "12/02/2026 3:41:07 PM"). Shown by the message timestamp tooltip.
 pub fn format_full_date_time_with_seconds<Tz: TimeZone>(at: &DateTime<Tz>) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
-    let time = if TIME_24H.load(std::sync::atomic::Ordering::Relaxed) {
-        at.format("%H:%M:%S").to_string()
-    } else {
-        at.format("%-I:%M:%S %p").to_string()
-    };
+    if timestamp_preset() != 0 {
+        return format_date_time_with(at, true);
+    }
+    let time = clock(at, resolve_hour12(), true, &formatting_locale(), false);
     format!("{} {time}", format_full_date(at))
 }
 
@@ -99,11 +288,7 @@ pub fn format_short_time<Tz: TimeZone>(at: &DateTime<Tz>) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
-    if TIME_24H.load(std::sync::atomic::Ordering::Relaxed) {
-        at.format("%H:%M").to_string()
-    } else {
-        at.format("%-I:%M %p").to_string()
-    }
+    clock(at, resolve_hour12(), false, &formatting_locale(), timestamp_preset() == 1)
 }
 
 pub const IMAGE_MAX_WIDTH: f32 = 400.;
@@ -120,25 +305,31 @@ pub fn fit_image(width: Option<u32>, height: Option<u32>) -> (f32, f32) {
     ((w * scale).round().max(1.), (h * scale).round().max(1.))
 }
 
-/// `getFormattedShortDate`: "Nov 21, 2029" (en-US), "2029년 11월 21일" (ko).
+/// `getFormattedShortDate`: "Nov 21, 2029" (en-US), "2029년 11월 21일" (ko); the date format presets
+/// replace it with `YYYY-MM-DD`, `DD/MM/YYYY` or `MM/DD/YYYY`.
 pub fn format_short_date<Tz: TimeZone>(at: &DateTime<Tz>) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let preset = timestamp_preset();
+    if preset != 0 {
+        return preset_date(at, preset);
+    }
     let (y, m, d) = (at.year(), at.month(), at.day());
-    if base_lang(l10n::current().locale()) == "ko" {
+    if base_lang(&formatting_locale()) == "ko" {
         return format!("{y}년 {m}월 {d}일");
     }
     format!("{} {d}, {y}", MONTHS[(m as usize).saturating_sub(1).min(11)])
 }
 
-/// `getFormattedFullDate` (en-US): "Wednesday, November 18, 2026".
+/// `getFormattedFullDate` (en-US): "Wednesday, November 18, 2026". The date format presets do not apply
+/// (the official day divider ignores them); the regional format decides the locale.
 pub fn format_full_date<Tz: TimeZone>(at: &DateTime<Tz>) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
-    format_date_divider_for_locale(at, l10n::current().locale())
+    format_date_divider_for_locale(at, &formatting_locale())
 }
 
 fn base_lang(locale: &str) -> String {
@@ -525,10 +716,21 @@ mod tests {
         assert_eq!(at.timestamp_millis(), 1_763_000_000_000);
     }
 
+    /// Serializes tests that touch the process-wide format settings and the interface locale.
+    static FORMAT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn format_guard() -> std::sync::MutexGuard<'static, ()> {
+        let guard = FORMAT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset_format_settings();
+        l10n::set_locale("en-US");
+        guard
+    }
+
     #[test]
     fn times_use_official_en_us_format() {
+        let _guard = format_guard();
         let kst = FixedOffset::east_opt(9 * 3600).expect("offset");
-        let now = kst.with_ymd_and_hms(2026, 11, 18, 20, 0, 0).single().expect("now");
+        let now = kst.with_ymd_and_hms(2026, 11, 20, 20, 0, 0).single().expect("now");
         let parse = |s: &str| DateTime::parse_from_rfc3339(s).expect("ts").with_timezone(&kst);
         // 10:20 UTC is 19:20 in UTC+9.
         assert_eq!(format_message_time(&parse("2026-11-18T10:20:30+00:00"), &now), "11/18/2026, 7:20 PM");
@@ -539,6 +741,80 @@ mod tests {
             "Wednesday, November 18, 2026 7:20:30 PM"
         );
         assert_eq!(format_short_time(&parse("2026-11-17T16:00:00+00:00")), "1:00 AM");
+    }
+
+    #[test]
+    fn message_time_is_relative_for_today_and_yesterday() {
+        let _guard = format_guard();
+        let now = utc().with_ymd_and_hms(2026, 11, 18, 20, 0, 0).single().expect("now");
+        let today = utc().with_ymd_and_hms(2026, 11, 18, 9, 5, 0).single().expect("today");
+        let yesterday = utc().with_ymd_and_hms(2026, 11, 17, 23, 59, 0).single().expect("yesterday");
+        assert_eq!(format_message_time(&today, &now), "Today at 9:05 AM");
+        assert_eq!(format_message_time(&yesterday, &now), "Yesterday at 11:59 PM");
+        set_format_settings(2, 0, None);
+        assert_eq!(format_message_time(&today, &now), "Today at 09:05");
+        reset_format_settings();
+    }
+
+    #[test]
+    fn time_format_setting_switches_the_clock_and_auto_follows_the_locale() {
+        let _guard = format_guard();
+        let at = utc().with_ymd_and_hms(2026, 11, 24, 14, 30, 7).single().expect("at");
+        let now = utc().with_ymd_and_hms(2026, 12, 24, 0, 0, 0).single().expect("now");
+        set_format_settings(1, 0, None);
+        assert_eq!(format_short_time(&at), "2:30 PM");
+        assert_eq!(format_message_time(&at, &now), "11/24/2026, 2:30 PM");
+        set_format_settings(2, 0, None);
+        assert_eq!(format_short_time(&at), "14:30");
+        assert_eq!(format_message_time(&at, &now), "11/24/2026, 14:30");
+        assert_eq!(format_full_date_time_with_seconds(&at), "Tuesday, November 24, 2026 14:30:07");
+        // Auto: en-US 12-hour, en-GB and ja 24-hour, ko 12-hour.
+        set_format_settings(0, 0, None);
+        assert_eq!(format_short_time(&at), "2:30 PM");
+        set_format_settings(0, 0, Some("en-GB"));
+        assert_eq!(format_message_time(&at, &now), "24/11/2026, 14:30");
+        set_format_settings(0, 0, Some("ja"));
+        assert_eq!(format_message_time(&at, &now), "2026/11/24 14:30");
+        set_format_settings(0, 0, Some("ko"));
+        assert_eq!(format_message_time(&at, &now), "2026. 11. 24. 오후 2:30");
+        reset_format_settings();
+    }
+
+    #[test]
+    fn timestamp_presets_change_times_and_short_dates_but_not_day_dividers() {
+        let _guard = format_guard();
+        let at = utc().with_ymd_and_hms(2026, 11, 4, 14, 30, 7).single().expect("at");
+        let now = utc().with_ymd_and_hms(2026, 12, 24, 0, 0, 0).single().expect("now");
+        // ISO 8601 forces the 24-hour clock under the auto time format.
+        set_format_settings(0, 1, None);
+        assert_eq!(format_message_time(&at, &now), "2026-11-04 14:30");
+        assert_eq!(format_short_date(&at), "2026-11-04");
+        assert_eq!(format_full_date_time_with_seconds(&at), "2026-11-04 14:30:07");
+        // ISO with an explicit 12-hour clock uses a two-digit hour.
+        let morning = utc().with_ymd_and_hms(2026, 11, 4, 9, 5, 0).single().expect("morning");
+        set_format_settings(1, 1, None);
+        assert_eq!(format_message_time(&morning, &now), "2026-11-04 09:05 AM");
+        set_format_settings(0, 2, None);
+        assert_eq!(format_message_time(&at, &now), "04/11/2026 2:30 PM");
+        assert_eq!(format_short_date(&at), "04/11/2026");
+        set_format_settings(0, 3, None);
+        assert_eq!(format_message_time(&at, &now), "11/04/2026 2:30 PM");
+        assert_eq!(format_short_date(&at), "11/04/2026");
+        assert_eq!(format_full_date(&at), "Wednesday, November 4, 2026");
+        reset_format_settings();
+    }
+
+    #[test]
+    fn regional_format_decides_the_divider_locale() {
+        let _guard = format_guard();
+        let sun = utc().with_ymd_and_hms(2026, 11, 22, 12, 0, 0).single().expect("date");
+        set_format_settings(0, 0, Some("ko"));
+        assert_eq!(format_full_date(&sun), "2026년 11월 22일 일요일");
+        assert_eq!(format_short_date(&sun), "2026년 11월 22일");
+        set_format_settings(0, 0, Some("system"));
+        assert!(!formatting_locale().is_empty());
+        reset_format_settings();
+        assert_eq!(format_full_date(&sun), "Sunday, November 22, 2026");
     }
 
     #[test]
@@ -553,6 +829,7 @@ mod tests {
 
     #[test]
     fn full_dates_are_long_en_us() {
+        let _guard = format_guard();
         let at = utc().with_ymd_and_hms(2026, 11, 18, 1, 17, 0).single().expect("date");
         assert_eq!(format_full_date(&at), "Wednesday, November 18, 2026");
         let at = utc().with_ymd_and_hms(2026, 1, 4, 0, 0, 0).single().expect("date");
@@ -561,6 +838,7 @@ mod tests {
 
     #[test]
     fn date_dividers_localize_by_locale() {
+        let _guard = format_guard();
         let sun = utc().with_ymd_and_hms(2026, 11, 22, 12, 0, 0).single().expect("date");
         assert_eq!(format_date_divider_for_locale(&sun, "ko"), "2026년 11월 22일 일요일");
         assert_eq!(format_date_divider_for_locale(&sun, "ko-KR"), "2026년 11월 22일 일요일");

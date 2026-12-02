@@ -3,6 +3,8 @@
 //! a two-column thumbnail grid (clicking a card starts the share), and a footer
 //! with the streaming-mode summary plus the gear settings menu.
 
+use std::sync::Arc;
+
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Hsla, ImageSource, MouseButton, ObjectFit, Role, SharedString, Stateful,
@@ -792,6 +794,9 @@ pub fn render(
                     .screen_source_thumbnails
                     .get(&(src_kind.clone(), src_id))
                     .cloned();
+                let app_icon = (!is_screen && !is_devices_tab)
+                    .then(|| view.voice.screen_source_thumbnails.get(&(format!("{src_kind}-icon"), src_id)).cloned())
+                    .flatten();
                 let idle_border = if device_selected { theme.brand_button_border } else { white_alpha(0.14) };
                 let hover_border = if device_selected { theme.brand_button_border } else { white_alpha(0.26) };
                 let preview = div()
@@ -859,21 +864,10 @@ pub fn render(
                             .flex_none()
                             .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-body.card-source-icon")
                             .child(
-                                // TODO(backlog): per-application icons need icon extraction in voice_worker.
                                 div()
                                     .size(px(20.))
                                     .flx("voice.screen-share-picker-modal.card-source-icon-image")
-                                    .child(
-                                        Icon::new(if is_devices_tab {
-                                            AppIcon::VideoCameraFill
-                                        } else if is_screen {
-                                            AppIcon::DesktopFill
-                                        } else {
-                                            AppIcon::AppWindowFill
-                                        })
-                                            .with_size(px(20.))
-                                            .text_color(theme.text_secondary),
-                                    ),
+                                    .child(source_icon_element(app_icon, is_devices_tab, is_screen, &theme)),
                             ),
                     )
                     .child(
@@ -1113,5 +1107,29 @@ mod device_tab_tests {
         assert!(device_sources(&[]).is_empty());
         // The Devices tab never leaks screen/window sources.
         assert!(sources_for_tab(&sources, ScreenShareTab::Devices).is_empty());
+    }
+}
+
+/// 20px card icon: the application icon of a window source (`object-fit: contain`), otherwise the placeholder
+/// glyph of the tab.
+#[inline(never)]
+fn source_icon_element(
+    app_icon: Option<Arc<gpui_kit::RenderImage>>,
+    is_devices_tab: bool,
+    is_screen: bool,
+    theme: &Theme,
+) -> AnyElement {
+    match app_icon {
+        Some(image) => img(ImageSource::Render(image)).object_fit(ObjectFit::Contain).size_full().into_any_element(),
+        None => Icon::new(if is_devices_tab {
+            AppIcon::VideoCameraFill
+        } else if is_screen {
+            AppIcon::DesktopFill
+        } else {
+            AppIcon::AppWindowFill
+        })
+        .with_size(px(20.))
+        .text_color(theme.text_secondary)
+        .into_any_element(),
     }
 }

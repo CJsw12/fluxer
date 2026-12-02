@@ -697,8 +697,8 @@ where
     let channel = state.channels.get(&channel_id);
     let guild_id = channel.and_then(|c| c.guild_id);
     let tz = now.timezone();
-    // 24-hour clock, like the message times.
-    let time = TimeFormat { now_ms: now.timestamp_millis(), ..TimeFormat::local(false) };
+    // Inline `<t:..>` timestamps follow the same 12/24-hour setting as the message times.
+    let time = TimeFormat { now_ms: now.timestamp_millis(), ..TimeFormat::local(crate::format::resolve_hour12()) };
     let mut documents = Documents {
         previous: DOCUMENTS.with(|cache| std::mem::take(&mut *cache.borrow_mut())),
         current: HashMap::with_capacity(window.messages.len()),
@@ -1260,7 +1260,7 @@ mod tests {
         let document = rows[0].document.as_ref().expect("parsed body");
         assert_eq!(document.plain_text(), "@Ali @Carol general @Mods <:wave:5>");
         assert_eq!(rows[0].author.as_ref(), "Ali", "member nick is the author name");
-        assert_eq!(rows[0].time.as_ref(), "11/18/2026, 10:01 AM");
+        assert_eq!(rows[0].time.as_ref(), "Today at 10:01 AM", "same-day messages use the relative header");
         let starts: Vec<bool> = rows.iter().map(|r| r.group_start).collect();
         assert_eq!(starts, [true, false, true]);
         assert_eq!(

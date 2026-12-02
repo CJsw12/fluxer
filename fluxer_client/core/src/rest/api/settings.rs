@@ -647,6 +647,12 @@ impl RestClient {
         self.patch_guild_settings("/users/@me/guilds/@me/settings", patch).await
     }
 
+    /// `PATCH /users/@me/guilds/@favorites/settings` (official `FAVORITES_GUILD_ID`): the Favorites mute.
+    /// Servers that only accept snowflake guild ids answer 400.
+    pub async fn update_favorites_settings(&self, patch: &GuildSettingsPatch) -> Result<Value, RestError> {
+        self.patch_guild_settings("/users/@me/guilds/@favorites/settings", patch).await
+    }
+
     /// Test probe: use the full channel_threads view for snapshots and restoration.
     #[doc(hidden)]
     pub async fn probe_notification_overrides(

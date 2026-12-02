@@ -165,6 +165,9 @@ pub struct ClientState {
     pub user_settings: UserSettings,
     /// guild id (`None` = DMs) -> the user's notification settings.
     pub guild_settings: BTreeMap<Option<Snowflake>, UserGuildSettings>,
+    /// Settings of the `@favorites` pseudo guild (`USER_GUILD_SETTINGS_UPDATE` with `guild_id: "@favorites"`),
+    /// kept apart so they never overwrite the DM scope (`None` key).
+    pub favorites_settings: Option<UserGuildSettings>,
     /// guild id -> custom emojis.
     pub emojis: BTreeMap<Snowflake, Vec<GuildEmoji>>,
     /// guild id -> stickers (guild payload `stickers`, GUILD_STICKERS_UPDATE).

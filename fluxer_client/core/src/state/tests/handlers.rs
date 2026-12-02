@@ -517,6 +517,27 @@ fn guild_settings_mutes_overrides_and_merge() {
     assert!(!state.is_guild_muted(Some(sf(6000)), 0), "no settings = not muted");
 }
 
+#[test]
+fn favorites_settings_stay_apart_from_the_dm_scope() {
+    let mut payload = ready_payload();
+    payload["user_guild_settings"] = json!([
+        {"guild_id": null, "muted": false},
+        {"guild_id": "@favorites", "muted": true},
+        {"guild_id": "not-an-id", "muted": true},
+    ]);
+    let mut state = ClientState::new();
+    state.apply(&dispatch("READY", payload));
+    assert!(!state.guild_settings[&None].muted, "@favorites must not overwrite the DM scope");
+    assert!(state.favorites_settings.as_ref().is_some_and(|s| s.muted));
+
+    let changes = state.apply(&dispatch("USER_GUILD_SETTINGS_UPDATE", json!({"guild_id": "@favorites", "muted": false})));
+    assert_eq!(changes, vec![StateChange::UserSettingsChanged]);
+    assert!(state.favorites_settings.as_ref().is_some_and(|s| !s.muted));
+    assert!(!state.guild_settings[&None].muted);
+    assert!(state.apply(&dispatch("USER_GUILD_SETTINGS_UPDATE", json!({"guild_id": "bogus", "muted": true}))).is_empty());
+    assert!(!state.guild_settings[&None].muted, "unknown ids are ignored");
+}
+
 // ---- emojis ---------------------------------------------------------------
 
 #[test]

@@ -29,6 +29,8 @@ mod camera;
 mod screen_audio;
 #[cfg(windows)]
 mod win_volume;
+#[cfg(windows)]
+mod window_icon;
 
 use camera::CameraDeviceInfo;
 
@@ -748,6 +750,27 @@ fn enumerate_sources_for_type(
     out
 }
 
+/// Sends the application icon of every window source as a `window-icon` thumbnail event (32x32 RGBA).
+#[cfg(windows)]
+#[inline(never)]
+fn send_window_icons(tx: &mpsc::Sender<WorkerEvent>, sources: &[ScreenSourceInfo]) {
+    for source in sources.iter().filter(|source| source.kind == "window") {
+        let Some(rgba) = window_icon::window_icon_rgba(source.id, &source.title) else {
+            continue;
+        };
+        let event = WorkerEvent::ScreenSourceThumbnail {
+            id: source.id,
+            kind: "window-icon".to_owned(),
+            width: window_icon::ICON_SIZE,
+            height: window_icon::ICON_SIZE,
+            rgba_b64: base64::engine::general_purpose::STANDARD.encode(rgba),
+        };
+        if tx.blocking_send(event).is_err() {
+            return;
+        }
+    }
+}
+
 fn capture_screen_source_thumbnails(tx: mpsc::Sender<WorkerEvent>) {
     let mut sources = enumerate_sources_for_type(DesktopCaptureSourceType::Screen, "screen");
     sources.extend(enumerate_sources_for_type(
@@ -762,6 +785,9 @@ fn capture_screen_source_thumbnails(tx: mpsc::Sender<WorkerEvent>) {
     {
         return;
     }
+
+    #[cfg(windows)]
+    send_window_icons(&tx, &sources);
 
     let deadline = Instant::now() + Duration::from_secs(2);
     for source in sources {

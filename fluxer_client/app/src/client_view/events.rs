@@ -1025,9 +1025,26 @@ impl ClientView {
         self.maybe_ack(cx);
     }
 
+    /// Applies the server `time_format`, `timestamp_format` and `regional_format` user settings to the
+    /// timestamp formatting before rows are built; without server values the local 12/24-hour pref is kept.
+    #[inline(never)]
+    pub(crate) fn sync_format_settings(&self) {
+        let state = self.backend.state();
+        let settings = &state.user_settings;
+        let time_format = if settings.raw.get("time_format").is_some() {
+            settings.time_format()
+        } else if self.prefs.data.time_format_24h {
+            2
+        } else {
+            0
+        };
+        crate::format::set_format_settings(time_format, settings.timestamp_format(), settings.regional_format().as_deref());
+    }
+
     /// Re-reads the state and updates every snapshot, the scroller rows and
     /// the composer.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.sync_format_settings();
         self.set_voice(self.backend.voice_snapshot());
         self.sync_media_playback(cx);
         let mut edit_restore = None;
@@ -1069,6 +1086,11 @@ impl ClientView {
                     {
                         self.prefs.set_time_format_24h(server_24h);
                     }
+                }
+                if let Some(server_muted) = state.favorites_settings.as_ref().and_then(|s| s.raw.get("muted")).and_then(|v| v.as_bool())
+                    && self.prefs.data.favorites_muted != server_muted
+                {
+                    self.prefs.set_favorites_muted(server_muted);
                 }
                 if state.user_settings.raw.get("trusted_domains").is_some() {
                     self.prefs.set_trusted_domains(state.user_settings.trusted_domains());

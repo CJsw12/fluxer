@@ -410,7 +410,7 @@ fn build_search_images(msg: &Message) -> Vec<ImagePreview> {
 
 fn build_hits(state: &ClientState, media: Option<&str>, page: &MessageSearchPage) -> Vec<SearchHit> {
     let now = Local::now();
-    let time_fmt = TimeFormat { now_ms: now.timestamp_millis(), ..TimeFormat::local(false) };
+    let time_fmt = TimeFormat { now_ms: now.timestamp_millis(), ..TimeFormat::local(crate::format::resolve_hour12()) };
     let show_embeds_setting = render_embeds(state);
     page.messages
         .iter()

@@ -290,9 +290,9 @@ pub(crate) fn render_context_menu(
                     l10n::tr(if view.prefs.data.favorites_muted { "Unmute Favorites" } else { "Mute Favorites" }),
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
-                    // TODO(backlog): also PATCH `@favorites` guild settings once the state model keys non-snowflake guilds.
                     let muted = !view.prefs.data.favorites_muted;
                     view.prefs.set_favorites_muted(muted);
+                    view.backend.update_favorites_muted(muted);
                     close_context_menu(view, cx);
                 })),
             ),

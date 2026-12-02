@@ -243,9 +243,25 @@ fn merge_object(base: &Value, patch: &Value) -> Value {
     }
 }
 
-/// `guild_id` of a guild settings entry: `None` for null / missing / `@me`.
-fn settings_guild_id(value: &Value) -> Option<Snowflake> {
-    value.get("guild_id").and_then(id_value)
+/// Which settings scope an entry addresses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingsScope {
+    /// Null / missing / `@me`: DMs and group DMs.
+    Dm,
+    Guild(Snowflake),
+    /// `@favorites` pseudo guild (official `AppConstants.FAVORITES_GUILD_ID`).
+    Favorites,
+    /// Any other non-snowflake id: ignored so it cannot overwrite the DM scope.
+    Ignored,
+}
+
+fn settings_scope(value: &Value) -> SettingsScope {
+    match value.get("guild_id") {
+        None | Some(Value::Null) => SettingsScope::Dm,
+        Some(Value::String(id)) if id == "@me" => SettingsScope::Dm,
+        Some(Value::String(id)) if id == "@favorites" => SettingsScope::Favorites,
+        Some(id) => id_value(id).map_or(SettingsScope::Ignored, SettingsScope::Guild),
+    }
 }
 
 impl ClientState {
@@ -256,8 +272,19 @@ impl ClientState {
 
     pub(in crate::state) fn load_ready_guild_settings(&mut self, d: &Value) {
         self.guild_settings.clear();
+        self.favorites_settings = None;
         for item in d.get("user_guild_settings").and_then(Value::as_array).into_iter().flatten() {
-            self.guild_settings.insert(settings_guild_id(item), UserGuildSettings::from_raw(item.clone()));
+            let settings = UserGuildSettings::from_raw(item.clone());
+            match settings_scope(item) {
+                SettingsScope::Dm => {
+                    self.guild_settings.insert(None, settings);
+                }
+                SettingsScope::Guild(id) => {
+                    self.guild_settings.insert(Some(id), settings);
+                }
+                SettingsScope::Favorites => self.favorites_settings = Some(settings),
+                SettingsScope::Ignored => {}
+            }
         }
     }
 
@@ -275,7 +302,20 @@ impl ClientState {
         if !d.is_object() {
             return;
         }
-        let guild_id = settings_guild_id(d);
+        let guild_id = match settings_scope(d) {
+            SettingsScope::Dm => None,
+            SettingsScope::Guild(id) => Some(id),
+            SettingsScope::Favorites => {
+                let merged = match &self.favorites_settings {
+                    Some(existing) => merge_object(&existing.raw, d),
+                    None => d.clone(),
+                };
+                self.favorites_settings = Some(UserGuildSettings::from_raw(merged));
+                out.push(StateChange::UserSettingsChanged);
+                return;
+            }
+            SettingsScope::Ignored => return,
+        };
         let merged = match self.guild_settings.get(&guild_id) {
             Some(existing) => merge_object(&existing.raw, d),
             None => d.clone(),

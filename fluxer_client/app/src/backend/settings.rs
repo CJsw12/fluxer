@@ -496,6 +496,28 @@ impl Backend {
         let _ = self.events.send(UiEvent::StateChanged);
     }
 
+    /// Favorites mute: applied to the `@favorites` state entry and sent with
+    /// `PATCH /users/@me/guilds/@favorites/settings`. Servers that reject the pseudo guild id (400, the
+    /// self-hosted server only takes snowflakes) keep the local value, so a failure is only logged.
+    pub fn update_favorites_muted(&self, muted: bool) {
+        {
+            let mut state = self.state();
+            state.apply(&Dispatch {
+                t: "USER_GUILD_SETTINGS_UPDATE".to_owned(),
+                s: 0,
+                d: json!({ "guild_id": "@favorites", "muted": muted }),
+            });
+        }
+        let _ = self.events.send(UiEvent::StateChanged);
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            let patch = GuildSettingsPatch { muted: Some(muted), ..GuildSettingsPatch::default() };
+            if let Err(err) = rest.update_favorites_settings(&patch).await {
+                tracing::debug!(%err, muted, "favorites mute was not saved to the server");
+            }
+        });
+    }
+
     /// Optimistically updates top-level guild notification settings fields
     /// (`muted`, `message_notifications`, `suppress_everyone`, `suppress_roles`,
     /// `hide_muted_channels`) via `PATCH /users/@me/guilds/{g}/settings`.

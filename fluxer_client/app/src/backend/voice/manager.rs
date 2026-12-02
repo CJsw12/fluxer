@@ -1245,10 +1245,12 @@ impl VoiceManager {
                 true
             }
             VoiceRoomEvent::ScreenSourceThumbnail { id, kind, image } => {
+                // `<kind>-icon` entries carry the application icon of a window source.
+                let source_kind = kind.strip_suffix("-icon").unwrap_or(&kind);
                 if self
                     .screen_sources
                     .iter()
-                    .any(|source| source.id == id && source.kind == kind)
+                    .any(|source| source.id == id && source.kind == source_kind)
                 {
                     self.screen_source_thumbnails.insert((kind, id), image);
                     return true;

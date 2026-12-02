@@ -1247,7 +1247,6 @@ impl Render for ClientView {
             let focus = self.focus.clone();
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
-        crate::format::set_time_24h(self.prefs.data.time_format_24h);
         let theme = Theme::current(cx);
         let mut right_panel = if self.thread_panel.is_some() {
             Some(ui::thread_panel::render(self, &theme, window, cx))

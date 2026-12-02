@@ -355,26 +355,102 @@ def tools_behind_lines() -> list[str]:
     return lines
 
 
+def runner_dir() -> Path:
+    return REPO / "target" / "parity-tmp" / "runner"
+
+
+def read_autopilot_stop() -> dict | None:
+    """Last autopilot stop record ({code, reason, next, utc}) written by run_autopilot's stop()."""
+    try:
+        data = json.loads((runner_dir() / "autopilot_stop.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_autopilot_stop(code: int, reason: str, next_id: str) -> None:
+    path = runner_dir() / "autopilot_stop.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"code": code, "reason": reason, "next": next_id, "utc": iso_utc()},
+                                   ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
+    except OSError:
+        pass  # a stop record is advisory; never mask the autopilot exit code
+
+
+def autopilot_lock_held() -> bool:
+    """True while an autopilot process owns the coordinator lock (the one run_autopilot holds)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # Python -I excludes the script directory.
+    from coordinator_runner import DEFAULT_LOCK_PATH, ExclusiveFileLock, RunnerError
+    try:
+        with ExclusiveFileLock(STATE_PATH.with_name(DEFAULT_LOCK_PATH.name)):
+            return False
+    except RunnerError:
+        return True
+
+
+def terminal_alive(handle: str) -> bool:
+    rc, out = run_cmd([ORCA_BIN, "terminal", "show", "--terminal", handle, "--json"], timeout=20)
+    return rc == 0 and '"ok":true' in out.replace(" ", "")
+
+
+def stop_after_start(stop: dict | None, state: dict) -> bool:
+    """True when the recorded stop belongs to the current autopilot run (written after it started)."""
+    if not stop:
+        return False
+    started = parse_iso(state.get("autopilot_started_utc"))
+    stopped = parse_iso(stop.get("utc"))
+    return started is None or stopped is None or stopped >= started
+
+
 def autopilot_terminal_status(state: dict) -> str:
     """If autopilot runs in its own Orca terminal, warn the new director not to steal the Run binding."""
     handle = state.get("autopilot_terminal")
     if not handle:
         return ""
-    log = REPO / "target" / "parity-tmp" / "runner" / "autopilot_run.log"
-    try:
-        text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
-    except OSError:
-        text = ""
-    if "STOP (" in text or "Traceback" in text:
-        return (f"AUTOPILOT STOPPED ({handle}): {text.strip().splitlines()[-2:] if text.strip() else ''} -> "
-                f"now run: orca orchestration run-use --environment local --id {state.get('orca_run_id')} --json")
-    rc, out = run_cmd([ORCA_BIN, "terminal", "show", "--terminal", handle, "--json"], timeout=20)
-    if rc != 0 or '"ok":true' not in out.replace(" ", ""):
-        return (f"AUTOPILOT TERMINAL GONE ({handle}) -> run: orca orchestration run-use --environment local "
-                f"--id {state.get('orca_run_id')} --json, then re-check queue.json")
+    log = runner_dir() / "autopilot_run.log"
+    run_use = f"orca orchestration run-use --environment local --id {state.get('orca_run_id')} --json"
+    stop = read_autopilot_stop()
+    if stop_after_start(stop, state):
+        return (f"AUTOPILOT STOPPED ({handle}) code={stop.get('code')} at {stop.get('utc')}: "
+                f"{str(stop.get('reason') or '')[:300]} | NEXT {stop.get('next') or '-'} -> now run: {run_use}")
+    if not autopilot_lock_held():
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+        except OSError:
+            text = ""
+        tail = " / ".join(text.strip().splitlines()[-2:]) if text.strip() else "no log"
+        return f"AUTOPILOT NOT RUNNING ({handle}, no stop record; log tail: {tail[:200]}) -> run: {run_use}"
+    if not terminal_alive(handle):
+        return (f"AUTOPILOT TERMINAL GONE ({handle}) but its lock is held (process alive?) -> check the process before run-use: {run_use}")
     return (f"AUTOPILOT RUNNING in Orca terminal {handle} (log {log.relative_to(REPO)}). "
             "DO NOT run run-use / check / finish / start: the Run is bound to that terminal. "
-            "Wait for STOP in the log (Monitor) and only then run-use and intervene.")
+            "Wait for autopilot_stop.json (Monitor) and only then run-use and intervene.")
+
+
+def chat_tabs_to_close(state: dict) -> list[str]:
+    """Settled chat-type agent tabs (structured-agent-session) in the Run worktree.
+
+    `orca terminal close` only takes terminal handles; a chat pane key answers terminal_handle_stale
+    and `orca agent` has no close command (checked 2026-12-02), so these are listed for the user.
+    """
+    wt = (state.get("worktree_id") or "").removeprefix("id:")
+    if not wt:
+        return []
+    rc, out = run_cmd([ORCA_BIN, "agent", "list", "--json"], timeout=30)
+    if rc != 0:
+        return []
+    try:
+        res = json.loads(out)["result"]
+        items = res if isinstance(res, list) else next(v for v in res.values() if isinstance(v, list))
+    except Exception:
+        return []
+    mine = (state.get("current_director") or {}).get("session") or os.environ.get("ORCA_AGENT_SESSION_ID") or ""
+    return [
+        f"{a.get('title') or '?'} ({str(a.get('orcaSessionId') or '')[:8]})" for a in items
+        if a.get("worktreeId") == wt and a.get("kind") == "chat" and a.get("state") == "done"
+        and a.get("orcaSessionId") not in (mine, mine.removeprefix("orca_session_id:"))
+    ]
 
 
 def cmd_boot(_args: argparse.Namespace) -> int:
@@ -636,7 +712,15 @@ def cmd_finish(args: argparse.Namespace) -> int:
     started_dt = dt.datetime.fromisoformat(started_str.replace("Z", "+00:00"))
     elapsed_min = (now_utc() - started_dt).total_seconds() / 60.0
 
-    res_path = REPO / (args.result or aw.get("result_file", ""))
+    res_rel = args.result or aw.get("result_file", "")
+    res_path = REPO / res_rel
+    lane_tree = aw.get("worktree")
+    if not res_path.is_file() and lane_tree and Path(lane_tree).resolve() != REPO.resolve():
+        # Lane workers write the result JSON in their own worktree (same relative path).
+        lane_path = Path(lane_tree) / res_rel
+        if lane_path.is_file():
+            res_path = lane_path
+            print(f"NOTE: result JSON read from lane worktree {lane_path}")
     res_data = {}
     if res_path.is_file():
         res_data = json.loads(res_path.read_text(encoding="utf-8-sig"))
@@ -716,14 +800,15 @@ def cmd_finish(args: argparse.Namespace) -> int:
             row = dict(result=res_data, elapsed_min=elapsed_min, kpi=kpi_str, alerts=alerts)
             added = append_autopilot_retro(aw, row, "수동 finish")
             print("retro row " + ("appended to worker_retro.md" if added else "already present (skipped)"))
-        state.setdefault("completed_batches", []).append({
-            "batch_id": aw.get("batch_id"),
-            "commit": "; ".join(commit.partition(" ")[0] for commit in result_commits(res_data)) or None,
-            "agent": f"{aw.get('agent')}/{aw.get('model')}-{aw.get('effort')}",
-            "duration_min": round(elapsed_min, 1),
-            "result": (res_data.get("summary") or "")[:160],
-            "failed_gates": failed_gates(res_data),
-        })
+        if not getattr(args, "paused", False):  # a paused batch is not finished: no audit record, so it can restart
+            state.setdefault("completed_batches", []).append({
+                "batch_id": aw.get("batch_id"),
+                "commit": "; ".join(commit.partition(" ")[0] for commit in result_commits(res_data)) or None,
+                "agent": f"{aw.get('agent')}/{aw.get('model')}-{aw.get('effort')}",
+                "duration_min": round(elapsed_min, 1),
+                "result": (res_data.get("summary") or "")[:160],
+                "failed_gates": failed_gates(res_data),
+            })
         down_cmd = lane_down_cmd(int(lane_key) if str(lane_key).isdigit() else 0)
         if down_cmd:
             rc_dn, dn = run_cmd(down_cmd, timeout=90)
@@ -963,6 +1048,7 @@ def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
         print(f"STOP ({code}) {' '.join(reason.split())[:400]}")
         next_item = next((item for item in queue if not item.get("done")), None)
         print(f"NEXT {next_item['id'] if next_item else '-'}")
+        write_autopilot_stop(code, ' '.join(reason.split())[:400], next_item['id'] if next_item else '-')
         return code
 
     try:
@@ -1079,14 +1165,20 @@ def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
                 kind = "큐 밖 워커" if queued is None else "T3 워커"
                 return stop(4, f"{batch_id} worker_done ({kind}): 지시 세션이 finish·검토해야 합니다.")
             outcome = _msg_payload(message).get("outcome")
+            paused = outcome == "paused"
             report = {}
             with redirect_stdout(StringIO()):
-                rc = cmd_finish(argparse.Namespace(id=batch_id, result="", dry_run=False, report=report))
+                rc = cmd_finish(argparse.Namespace(id=batch_id, result="", dry_run=False, report=report, paused=paused))
             if rc:
                 return stop(rc, f"{batch_id} finish 실패")
 
             result = report["result"]
             append_autopilot_retro(worker, report, outcome)
+            if paused:
+                # Normal interruption: keep the item pending (no audit record) and let the next start resume its WIP.
+                queued["resume_wip"] = True
+                save_queue(path, queue)
+                return stop(0, f"{batch_id} 워커가 paused로 정상 중단했습니다. 큐 항목은 resume_wip로 남겨 두었습니다.")
             queued["done"] = True
             save_queue(path, queue)
 
@@ -1138,13 +1230,112 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
         from coordinator_runner import DEFAULT_LOCK_PATH, ExclusiveFileLock, RunnerError
         try:
             with ExclusiveFileLock(STATE_PATH.with_name(DEFAULT_LOCK_PATH.name)):
+                if getattr(args, "use_run", False):
+                    return run_supervised(path, args.max_batches)
                 return run_autopilot(path, load_queue(path), args.max_batches)
         except RunnerError as exc:
             print(f"STOP ({exc.exit_code}) {exc}")
             return exc.exit_code
     except (OSError, ValueError) as exc:
         print(f"STOP (2) {exc}")
+        if not args.dry_run:
+            write_autopilot_stop(2, str(exc), "-")
         return 2
+
+
+class _Tee:
+    """Mirror stdout into the autopilot log so boot and a new Director can read the tail."""
+
+    def __init__(self, *streams) -> None:
+        self.streams = streams
+
+    def write(self, text: str) -> int:
+        for stream in self.streams:
+            stream.write(text)
+            stream.flush()
+        return len(text)
+
+    def flush(self) -> None:
+        for stream in self.streams:
+            stream.flush()
+
+
+def run_supervised(path: Path, limit: int | None) -> int:
+    """Autopilot in its own Orca terminal: bind the Run to this terminal first, log to autopilot_run.log."""
+    log = runner_dir() / "autopilot_run.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    (runner_dir() / "autopilot_stop.json").unlink(missing_ok=True)
+    with log.open("w", encoding="utf-8") as handle, redirect_stdout(_Tee(sys.stdout, handle)):
+        run_id = load_state().get("orca_run_id")
+        if not run_id:
+            print("STOP (2) DIRECTOR_STATE.json에 orca_run_id가 없습니다.")
+            write_autopilot_stop(2, "orca_run_id 없음", "-")
+            return 2
+        rc, out = run_cmd([ORCA_BIN, "orchestration", "run-use", "--environment", "local", "--id", run_id, "--json"], timeout=60)
+        print(f"run-use {run_id}: {'ok' if rc == 0 else out[:200]}")
+        if rc:
+            print("STOP (2) run-use 실패")
+            write_autopilot_stop(2, f"run-use 실패: {out[:200]}", "-")
+            return 2
+        return run_autopilot(path, load_queue(path), limit)
+
+
+def autopilot_command(path: Path) -> str:
+    """Command typed into the autopilot terminal (PowerShell; cwd is the main repository)."""
+    try:
+        queue_arg = path.relative_to(REPO).as_posix()
+    except ValueError:
+        queue_arg = str(path)
+    return f'python -I tools/agents/director_ctl.py autopilot --queue "{queue_arg}" --use-run'
+
+
+def cmd_autopilot_start(args: argparse.Namespace) -> int:
+    """Launch (or reuse) the standing autopilot in a separate Orca terminal of the main repository."""
+    path = Path(args.queue).resolve()
+    try:
+        queue = load_queue(path)
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}")
+        return 2
+    state = load_state()
+    if not state.get("orca_run_id"):
+        print("ERROR: DIRECTOR_STATE.json has no orca_run_id (run boot / start a batch first).")
+        return 2
+    next_item = next((item for item in queue if not item.get("done")), None)
+    if next_item is None:
+        print("ERROR: queue is exhausted; nothing to run.")
+        return 2
+    handle = state.get("autopilot_terminal") or ""
+    if autopilot_lock_held():
+        print(f"AUTOPILOT already running (lock held, terminal {handle or '?'}); reuse it, do not start another.")
+        return 0
+    command = autopilot_command(path)
+    if args.dry_run:
+        print(f"DRY RUN NEXT {next_item['id']} -> terminal {'reuse ' + handle if handle else 'new'}: {command}")
+        return 0
+    (runner_dir() / "autopilot_stop.json").unlink(missing_ok=True)
+    if handle and terminal_alive(handle):
+        # The previous autopilot stopped but its tab is still open: type the command again.
+        rc, out = run_cmd([ORCA_BIN, "terminal", "send", "--terminal", handle, "--text", command, "--enter", "--json"], timeout=30)
+        mode = "reused"
+    else:
+        rc, out = run_cmd([ORCA_BIN, "terminal", "create", "--worktree", f"path:{REPO.as_posix()}",
+                           "--title", "AUTOPILOT", "--keep-open", "--command", command, "--json"], timeout=45)
+        mode = "created"
+        if rc == 0:
+            try:
+                handle = json.loads(out)["result"]["terminal"]["handle"]
+            except (ValueError, KeyError, TypeError):
+                print(f"ERROR: could not read the terminal handle from: {out[:200]}")
+                return 2
+    if rc != 0:
+        print(f"ERROR: terminal {mode} failed (rc={rc}): {out[:300]}")
+        return rc
+    state["autopilot_terminal"] = handle
+    state["autopilot_started_utc"] = iso_utc()
+    save_state(state)
+    print(f"AUTOPILOT {mode.upper()}: terminal {handle} NEXT {next_item['id']} (stop record: target/parity-tmp/runner/autopilot_stop.json)")
+    return 0
 
 
 def cmd_rotate(args: argparse.Namespace) -> int:
@@ -1869,6 +2060,75 @@ def selftest_autopilot() -> None:
             assert append_autopilot_retro({"batch_id": "dup2"}, probe, "수동 finish") is True
             assert (root / "dedupe_retro.md").read_text(encoding="utf-8").count("abc12345") == 2
 
+        # worker_done outcome=paused: 정상 중단(코드 0), 큐 항목은 미완료 + resume_wip, 중단 사유 파일 기록.
+        rc, out, actions, _, done = scenario(active=True, outcome="paused")
+        assert rc == 0 and "paused" in out and done == [] and "start beta" not in actions, (out, actions)
+        saved = json.loads(queue_path.read_text(encoding="utf-8"))
+        assert saved[0].get("resume_wip") is True and not saved[1].get("resume_wip"), saved
+        stop = json.loads((root / "target" / "parity-tmp" / "runner" / "autopilot_stop.json").read_text(encoding="utf-8"))
+        assert stop["code"] == 0 and stop["next"] == "alpha" and "paused" in stop["reason"] and stop["utc"].endswith("Z"), stop
+
+        # boot 표시: 멈춤 사유·NEXT, 실행 중, 터미널 소실, 채팅 탭 목록.
+        boot_state = {"autopilot_terminal": "term_x", "orca_run_id": "run-1", "autopilot_started_utc": "2020-01-01T00:00:00Z",
+                      "worktree_id": "id:wt1", "current_director": {"session": "me"}}
+        with patch.object(module, "REPO", root), patch.object(module, "run_cmd", return_value=(0, '{"ok": true}')),                 patch.object(module, "autopilot_lock_held", return_value=False):
+            line = autopilot_terminal_status(boot_state)
+            assert line.startswith("AUTOPILOT STOPPED (term_x) code=0") and "NEXT alpha" in line and "paused" in line, line
+            (root / "target" / "parity-tmp" / "runner" / "autopilot_stop.json").unlink()
+            assert autopilot_terminal_status(boot_state).startswith("AUTOPILOT NOT RUNNING"), line
+        with patch.object(module, "REPO", root), patch.object(module, "run_cmd", return_value=(0, '{"ok": true}')),                 patch.object(module, "autopilot_lock_held", return_value=True):
+            assert autopilot_terminal_status(boot_state).startswith("AUTOPILOT RUNNING in Orca terminal term_x")
+        with patch.object(module, "REPO", root), patch.object(module, "run_cmd", return_value=(1, "gone")),                 patch.object(module, "autopilot_lock_held", return_value=True):
+            assert "TERMINAL GONE" in autopilot_terminal_status(boot_state)
+        assert autopilot_terminal_status({}) == ""
+        agents = {"result": [
+            {"orcaSessionId": "aaaa1111-x", "kind": "chat", "state": "done", "worktreeId": "wt1", "title": "parity-batch-old"},
+            {"orcaSessionId": "bbbb2222-x", "kind": "chat", "state": "working", "worktreeId": "wt1", "title": "parity-batch-live"},
+            {"orcaSessionId": "me", "kind": "chat", "state": "done", "worktreeId": "wt1", "title": "director"},
+            {"orcaSessionId": "cccc3333-x", "kind": "terminal", "state": "done", "worktreeId": "wt1", "title": "term"},
+            {"orcaSessionId": "dddd4444-x", "kind": "chat", "state": "done", "worktreeId": "other", "title": "elsewhere"},
+        ]}
+        with patch.object(module, "run_cmd", return_value=(0, json.dumps(agents))):
+            assert chat_tabs_to_close(boot_state) == ["parity-batch-old (aaaa1111)"], chat_tabs_to_close(boot_state)
+
+        # finish: 메인 경로에 결과 JSON이 없으면 레인 워크트리의 같은 상대 경로를 읽는다.
+        lane_tree = root / "lane1"
+        rel = "target/parity-tmp/selftest_lane_missing/res.json"
+        (lane_tree / rel).parent.mkdir(parents=True)
+        (lane_tree / rel).write_text(json.dumps({"summary": "레인 결과", "commits": ["1234567 lane"]}), encoding="utf-8")
+        lane_worker = {"batch_id": "lane1b", "started_utc": iso_utc(), "result_file": rel, "worktree": str(lane_tree)}
+        with patch.object(module, "load_state", return_value={"active_workers": {"1": lane_worker}}),                 patch.object(module, "run_cmd", return_value=(1, "")), patch.object(module, "parse_usage", return_value=("", {})),                 redirect_stdout(StringIO()) as lane_out:
+            assert cmd_finish(argparse.Namespace(result="", dry_run=True)) == 0
+        assert "read from lane worktree" in lane_out.getvalue() and "Commits (1): 1234567" in lane_out.getvalue(), lane_out.getvalue()
+
+        # autopilot-start: 큐 검증 후 새 터미널 생성·핸들 기록, 락이 잡혀 있으면 재사용(생성 없음).
+        queue_path.write_text(json.dumps(entries), encoding="utf-8")
+        saved_states: list[dict] = []
+        calls: list[list[str]] = []
+
+        def fake_terminal(cmd, timeout=30):
+            calls.append(cmd)
+            if cmd[1:3] == ["terminal", "create"]:
+                return 0, json.dumps({"ok": True, "result": {"terminal": {"handle": "term_new"}}})
+            return 0, '{"ok": true}'
+
+        start_state = {"orca_run_id": "run-1"}
+        with patch.object(module, "REPO", root), patch.object(module, "load_state", return_value=start_state),                 patch.object(module, "save_state", side_effect=lambda st: saved_states.append(dict(st))),                 patch.object(module, "run_cmd", side_effect=fake_terminal),                 patch.object(module, "autopilot_lock_held", return_value=False), redirect_stdout(StringIO()) as start_out:
+            assert cmd_autopilot_start(argparse.Namespace(queue=queue_path, dry_run=False)) == 0
+        create = next(c for c in calls if c[1:3] == ["terminal", "create"])
+        assert "--keep-open" in create and create[create.index("--command") + 1].endswith("--use-run"), create
+        assert "autopilot --queue" in create[create.index("--command") + 1]
+        assert saved_states[-1]["autopilot_terminal"] == "term_new" and "AUTOPILOT CREATED" in start_out.getvalue()
+        calls.clear()
+        with patch.object(module, "REPO", root), patch.object(module, "load_state", return_value={**start_state, "autopilot_terminal": "term_new"}),                 patch.object(module, "save_state"), patch.object(module, "run_cmd", side_effect=fake_terminal),                 patch.object(module, "autopilot_lock_held", return_value=True), redirect_stdout(StringIO()) as reuse_out:
+            assert cmd_autopilot_start(argparse.Namespace(queue=queue_path, dry_run=False)) == 0
+        assert calls == [] and "already running" in reuse_out.getvalue(), (calls, reuse_out.getvalue())
+        calls.clear()
+        with patch.object(module, "REPO", root), patch.object(module, "load_state", return_value={**start_state, "autopilot_terminal": "term_new"}),                 patch.object(module, "save_state"), patch.object(module, "run_cmd", side_effect=fake_terminal),                 patch.object(module, "autopilot_lock_held", return_value=False), redirect_stdout(StringIO()) as send_out:
+            assert cmd_autopilot_start(argparse.Namespace(queue=queue_path, dry_run=False)) == 0
+        assert any(c[1:3] == ["terminal", "send"] for c in calls) and not any(c[1:3] == ["terminal", "create"] for c in calls)
+        assert "AUTOPILOT REUSED" in send_out.getvalue()
+
         queue_path.write_text(json.dumps(entries), encoding="utf-8")
         original = queue_path.read_bytes()
         with patch.object(module, "load_state", side_effect=AssertionError("dry-run read state")), \
@@ -1905,6 +2165,10 @@ def main() -> int:
     p_ap.add_argument("--queue", required=True)
     p_ap.add_argument("--max-batches", type=int)
     p_ap.add_argument("--dry-run", action="store_true")
+    p_ap.add_argument("--use-run", action="store_true", help="run-use the Orca Run first and log to autopilot_run.log (set by autopilot-start)")
+    p_as = sub.add_parser("autopilot-start", help="Start (or reuse) the standing autopilot in its own Orca terminal")
+    p_as.add_argument("--queue", required=True)
+    p_as.add_argument("--dry-run", action="store_true")
     p_rt = sub.add_parser("rotate", help="Hand off to a new Claude Director terminal (pauses if no Codex/Gemini worker quota)")
     p_rt.add_argument("--dry-run", action="store_true")
     p_rt.add_argument("--force", action="store_true")
@@ -1922,6 +2186,7 @@ def main() -> int:
         "start": cmd_start,
         "finish": cmd_finish,
         "autopilot": cmd_autopilot,
+        "autopilot-start": cmd_autopilot_start,
         "rotate": cmd_rotate,
         "pause": cmd_pause,
         "resume-check": cmd_resume_check,

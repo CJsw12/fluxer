@@ -376,7 +376,8 @@
         {
           "name": "길드·채널 트리",
           "status": "done",
-          "verified": true
+          "verified": true,
+          "note": "core93: 채널 목록 하단 여백을 떠 있는 사용자 영역 실측 높이(음성 연결 패널 포함)+15px로 잡고 공식 bottom-drop-zone(10px)에 맞춰, 음성 연결 중에도 맨 아래 채널·참여자 행이 패널에 가려지지 않는다(창 높이 600·800에서 공식과 목록 끝 위치 일치)."
         },
         {
           "name": "안읽음 배지·pill",
@@ -897,7 +898,7 @@
           "name": "음성 UI",
           "status": "implemented",
           "verified": true,
-          "note": "user_share(f5b318fb5)에서 화면·창 선택 창을 공식 전체 창 모달(탭 3종, 548x303 썸네일, 설정 메뉴)로 재작성하고 share_check 양방향 PASS를 확인했다. 공식 사이드바 미리보기 팝오버 실측이 남았다. verify1(2026-12-02, lane2): 시나리오 voice-picker PASS(lane2): 음성 중 화면 공유 버튼이 선택기를 열고 Applications·Screens·Devices 탭 3개가 전환·렌더되며 Escape로 닫힌다(송출 시작 없음). 공식 사이드바 미리보기 팝오버 실측과 썸네일 내용은 남았다."
+          "note": "user_share(f5b318fb5)에서 화면·창 선택 창을 공식 전체 창 모달(탭 3종, 548x303 썸네일, 설정 메뉴)로 재작성하고 share_check 양방향 PASS를 확인했다. 공식 사이드바 미리보기 팝오버 실측이 남았다. verify1(2026-12-02, lane2): 시나리오 voice-picker PASS(lane2): 음성 중 화면 공유 버튼이 선택기를 열고 Applications·Screens·Devices 탭 3개가 전환·렌더되며 Escape로 닫힌다(송출 시작 없음). 공식 사이드바 미리보기 팝오버 실측과 썸네일 내용은 남았다. core93: 말하는 링을 LiveKit 서버 신호만 쓰던 방식에서 마이크·원격 트랙 오디오 레벨(RMS 0.0003, 해제 220ms, VAD 게이트 사용 시 게이트 상태)과 LiveKit 신호의 합집합(공식과 동일)으로 바꿔 원격 링 켜짐 지연이 약 750ms에서 약 150ms로, 본인 링 켜짐이 약 40ms로 줄었다."
         },
         {
           "name": "화면 공유 시스템 오디오(Windows 기본 출력)",

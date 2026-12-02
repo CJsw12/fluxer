@@ -2,7 +2,7 @@
 //! `GuildChannelView.tsx`, `ChannelIndexPage.module.css` `.voiceJoinEmpty*`): a black pane with a
 //! gradient icon mark, the channel name and a `Join voice channel` button.
 
-use fluxer_client_core::state::{Snowflake, bits};
+use fluxer_client_core::state::{ChannelE2eeStatus, Snowflake, bits};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
@@ -95,6 +95,39 @@ impl ClientView {
     }
 }
 
+/// Official `VoiceE2EEIndicator` (`variant="voice_channel"`): a centred status line under the join button,
+/// green when every participant is `e2ee_capable`, red when an unsupported one is connected, absent otherwise.
+/// TODO(backlog): the P2P variant and the DM call banner (`variant="call"`) are not ported.
+#[inline(never)]
+fn e2ee_indicator(status: ChannelE2eeStatus, theme: &Theme) -> Option<AnyElement> {
+    let (text, color, flx) = match status {
+        ChannelE2eeStatus::None => return None,
+        ChannelE2eeStatus::Encrypted => (
+            l10n::tr("Microphone, camera, and screen share content are end-to-end encrypted."),
+            theme.status_online,
+            "voice.voice-e2ee-indicator.encrypted.voice_channel",
+        ),
+        ChannelE2eeStatus::Broken => (
+            l10n::tr("End-to-end encryption is unavailable because an unsupported participant is in this voice channel."),
+            theme.danger,
+            "voice.voice-e2ee-indicator.broken.voice_channel",
+        ),
+    };
+    Some(
+        div()
+            .debug_selector(|| "voice-e2ee-indicator".to_owned())
+            .max_w(px(512.))
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .line_height(px(13. * 1.3))
+            .text_center()
+            .text_color(color)
+            .flx(flx)
+            .child(text)
+            .into_any_element(),
+    )
+}
+
 /// Header (channel glyph and name) plus the join pane.
 pub fn render(
     view: &ClientView,
@@ -103,13 +136,16 @@ pub fn render(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let (name, locked) = {
+    let (name, locked, e2ee) = {
         let state = view.backend.state();
         let channel = state.channels.get(&channel_id);
         let name = channel.and_then(|c| c.name.clone()).unwrap_or_default();
         let locked =
             channel.is_some_and(|c| c.guild_id.is_some()) && state.channel_permissions(channel_id) & bits::CONNECT == 0;
-        (name, locked)
+        let e2ee = channel
+            .and_then(|c| c.guild_id)
+            .map_or(ChannelE2eeStatus::None, |guild_id| state.channel_e2ee_status(guild_id, channel_id));
+        (name, locked, e2ee)
     };
     // The pane is the window minus the title bar and channel header.
     let pane_height = (f32::from(window.viewport_size().height) - 32. - theme.sizes.header_height).max(200.);
@@ -180,7 +216,8 @@ pub fn render(
                 .truncate()
                 .child(name),
         )
-        .child(div().debug_selector(|| "voice-join-button".to_owned()).flx("voice.voice-join.join-button").child(join));
+        .child(div().debug_selector(|| "voice-join-button".to_owned()).flx("voice.voice-join.join-button").child(join))
+        .children(e2ee_indicator(e2ee, theme));
 
     div()
         .debug_selector(|| "voice-join-screen".to_owned())

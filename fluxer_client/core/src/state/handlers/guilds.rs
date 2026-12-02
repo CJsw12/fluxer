@@ -37,6 +37,7 @@ impl ClientState {
         let clone_emoji_allowed = props.has_feature("CLONE_EMOJI_ENABLED");
         let unlimited_emoji = props.has_feature("UNLIMITED_EMOJI");
         let max_voice_bitrate = props.max_voice_bitrate();
+        let voice_e2ee = props.has_feature("VOICE_E2EE");
         let guild = Guild {
             id,
             default_message_notifications: props.default_message_notifications,
@@ -91,6 +92,7 @@ impl ClientState {
             members.insert(m.user.id, m);
         }
         self.guilds.insert(id, guild);
+        self.set_voice_e2ee_feature(id, voice_e2ee);
         self.load_guild_emojis(id, g);
         self.load_guild_stickers(id, g);
         self.load_guild_presences(id, g);
@@ -133,6 +135,7 @@ impl ClientState {
         self.emojis.remove(&guild_id);
         self.stickers.remove(&guild_id);
         self.guild_voice.remove(&guild_id);
+        self.voice_e2ee_guilds.remove(&guild_id);
         self.guild_online_counts.remove(&guild_id);
         self.member_lists.remove_guild(guild_id);
         self.remove_guild_channels(guild_id, &BTreeSet::new(), false);
@@ -195,6 +198,11 @@ impl ClientState {
             guild.afk_timeout = timeout;
         }
         guild.max_voice_bitrate = props.max_voice_bitrate();
+        if props.has_feature("VOICE_E2EE") {
+            self.voice_e2ee_guilds.insert(id);
+        } else {
+            self.voice_e2ee_guilds.remove(&id);
+        }
         guild.message_history_cutoff = props.message_history_cutoff;
         guild.name = props.name;
         guild.icon = props.icon;

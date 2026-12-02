@@ -44,6 +44,7 @@ pub use handlers::member_list::{
 };
 pub use handlers::messages::ReplyPreview;
 pub use handlers::presence::{CustomStatus, Presence, Status};
+pub use handlers::voice::ChannelE2eeStatus;
 pub use handlers::relationships::{Relationship, RelationshipKind};
 pub use handlers::typing::{TYPING_EXPIRY_MS, Typer};
 pub use handlers::user_settings::{

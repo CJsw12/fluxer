@@ -1457,3 +1457,48 @@ fn voice_channel_single_click_joins_by_default_and_reopens_when_connected(cx: &m
     draw(vcx);
     assert_eq!(lock(&backend.sent_voice_states).len(), 1);
 }
+
+/// `VoiceE2EEIndicator` (voice_channel variant) under the join button: only in a `VOICE_E2EE` guild, green while
+/// every participant is `e2ee_capable`, red as soon as an unsupported one is connected.
+#[gpui_kit::test]
+fn join_screen_shows_the_voice_e2ee_indicator(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    view.update(vcx, |v: &mut ClientView, cx| v.select_place(Place::Guild(GUILD), cx));
+    view.update(vcx, |v: &mut ClientView, cx| v.preview_voice_channel(VOICE_OPEN, cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("voice-join-screen").is_some(), "join screen open");
+    assert!(vcx.debug_bounds("voice-e2ee-indicator").is_none(), "no VOICE_E2EE feature: nothing shown");
+
+    let state_update = |user: &str, capable: Option<bool>| {
+        let mut d = json!({"guild_id": "1", "user_id": user, "connection_id": user, "channel_id": VOICE_OPEN.to_string()});
+        if let Some(capable) = capable {
+            d["e2ee_capable"] = json!(capable);
+        }
+        Dispatch { t: "VOICE_STATE_UPDATE".to_owned(), s: 90, d }
+    };
+    backend.state().apply(&Dispatch {
+        t: "GUILD_UPDATE".to_owned(),
+        s: 91,
+        d: json!({"id": "1", "name": "Guild", "features": ["VOICE_E2EE"]}),
+    });
+    view.update(vcx, |v: &mut ClientView, cx| v.refresh(cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("voice-e2ee-indicator").is_some(), "empty channel of a VOICE_E2EE guild is encrypted");
+
+    backend.state().apply(&state_update("300", Some(true)));
+    assert_eq!(
+        backend.state().channel_e2ee_status(GUILD, VOICE_OPEN),
+        fluxer_client_core::state::ChannelE2eeStatus::Encrypted
+    );
+    backend.state().apply(&state_update("301", None));
+    assert_eq!(
+        backend.state().channel_e2ee_status(GUILD, VOICE_OPEN),
+        fluxer_client_core::state::ChannelE2eeStatus::Broken
+    );
+    view.update(vcx, |v: &mut ClientView, cx| v.refresh(cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("voice-e2ee-indicator").is_some(), "broken state still shows the line");
+}

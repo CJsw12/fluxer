@@ -10,6 +10,22 @@ use super::{id_field, id_value};
 use crate::state::client::{ClientState, StateChange};
 use crate::state::ids::Snowflake;
 
+/// `e2ee_capable` of a voice state (`GatewaySchemas`); absent means not capable.
+fn e2ee_capable(v: &Value) -> bool {
+    v.get("e2ee_capable").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// `ChannelE2EEStatus` of a guild voice channel (`computeChannelE2EEStatus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelE2eeStatus {
+    /// Feature off, or nobody in the channel is capable: no indicator.
+    None,
+    /// Everyone connected is capable (also an empty channel of a `VOICE_E2EE` guild).
+    Encrypted,
+    /// Some, but not all, connected participants are capable.
+    Broken,
+}
+
 fn connection_key(v: &Value) -> Option<(Snowflake, String)> {
     let user = id_field(v, "user_id")?;
     let conn = v.get("connection_id").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -25,7 +41,7 @@ impl ClientState {
             let (Some(key), Some(channel)) = (connection_key(v), v.get("channel_id").and_then(id_value)) else {
                 continue;
             };
-            self.guild_voice.entry(guild_id).or_default().insert(key, channel);
+            self.guild_voice.entry(guild_id).or_default().insert(key, (channel, e2ee_capable(v)));
         }
     }
 
@@ -33,7 +49,10 @@ impl ClientState {
         let (Some(guild_id), Some(key)) = (id_field(d, "guild_id"), connection_key(d)) else { return };
         let channel = d.get("channel_id").and_then(id_value);
         let changed = match channel {
-            Some(channel) => self.guild_voice.entry(guild_id).or_default().insert(key, channel) != Some(channel),
+            Some(channel) => {
+                let value = (channel, e2ee_capable(d));
+                self.guild_voice.entry(guild_id).or_default().insert(key, value) != Some(value)
+            }
             None => {
                 let removed = self.guild_voice.get_mut(&guild_id).is_some_and(|m| m.remove(&key).is_some());
                 if self.guild_voice.get(&guild_id).is_some_and(|m| m.is_empty()) {
@@ -45,6 +64,35 @@ impl ClientState {
         if changed {
             // Guild list badge redraw.
             out.push(StateChange::GuildUpserted { guild_id });
+        }
+    }
+
+    pub(in crate::state) fn set_voice_e2ee_feature(&mut self, guild_id: Snowflake, enabled: bool) {
+        if enabled {
+            self.voice_e2ee_guilds.insert(guild_id);
+        } else {
+            self.voice_e2ee_guilds.remove(&guild_id);
+        }
+    }
+
+    /// `computeChannelE2EEStatus(guildId, channelId, {emptyChannelStatus: 'encrypted'})` for a guild voice
+    /// channel: needs the `VOICE_E2EE` guild feature, then compares how many connections are `e2ee_capable`.
+    pub fn channel_e2ee_status(&self, guild_id: Snowflake, channel_id: Snowflake) -> ChannelE2eeStatus {
+        if !self.voice_e2ee_guilds.contains(&guild_id) {
+            return ChannelE2eeStatus::None;
+        }
+        let (mut total, mut capable) = (0usize, 0usize);
+        for (channel, cap) in self.guild_voice.get(&guild_id).into_iter().flat_map(|m| m.values()) {
+            if *channel == channel_id {
+                total += 1;
+                capable += usize::from(*cap);
+            }
+        }
+        match (total, capable) {
+            (0, _) => ChannelE2eeStatus::Encrypted,
+            (_, 0) => ChannelE2eeStatus::None,
+            (t, c) if t == c => ChannelE2eeStatus::Encrypted,
+            _ => ChannelE2eeStatus::Broken,
         }
     }
 
@@ -61,7 +109,7 @@ impl ClientState {
                 .get(&guild)?
                 .iter()
                 .find(|((user, _), _)| *user == user_id)
-                .map(|(_, channel)| (guild, *channel))
+                .map(|(_, (channel, _))| (guild, *channel))
         };
         guild_id.and_then(find).or_else(|| self.guild_voice.keys().find_map(|g| find(*g)))
     }
@@ -110,6 +158,51 @@ mod tests {
         // Malformed (no user) is ignored.
         let bad = Dispatch { t: "VOICE_STATE_UPDATE".into(), s: 0, d: json!({"guild_id": "10"}) };
         assert!(s.apply(&bad).is_empty());
+    }
+
+    fn e2ee_guild(features: &[&str]) -> ClientState {
+        let mut s = ClientState::new();
+        s.apply(&Dispatch {
+            t: "GUILD_CREATE".into(),
+            s: 0,
+            d: json!({"id": "10", "properties": {"name": "G", "features": features}}),
+        });
+        s
+    }
+
+    fn cap(user: &str, conn: &str, channel: &str, capable: Option<bool>) -> Dispatch {
+        let mut d = json!({"guild_id": "10", "user_id": user, "connection_id": conn, "channel_id": channel});
+        if let Some(capable) = capable {
+            d["e2ee_capable"] = json!(capable);
+        }
+        Dispatch { t: "VOICE_STATE_UPDATE".into(), s: 0, d }
+    }
+
+    #[test]
+    fn channel_e2ee_status_follows_capable_participants() {
+        use super::ChannelE2eeStatus::{Broken, Encrypted, None};
+        let (g, c) = (Snowflake(10), Snowflake(100));
+        // Without the guild feature nothing is shown, even if everyone is capable.
+        let mut s = e2ee_guild(&[]);
+        s.apply(&cap("1", "a", "100", Some(true)));
+        assert_eq!(s.channel_e2ee_status(g, c), None);
+
+        let mut s = e2ee_guild(&["VOICE_E2EE"]);
+        assert_eq!(s.channel_e2ee_status(g, c), Encrypted, "empty channel of a VOICE_E2EE guild");
+        s.apply(&cap("1", "a", "100", Some(true)));
+        assert_eq!(s.channel_e2ee_status(g, c), Encrypted);
+        // A participant that does not advertise e2ee_capable (this client) breaks it.
+        s.apply(&cap("2", "b", "100", std::option::Option::None));
+        assert_eq!(s.channel_e2ee_status(g, c), Broken);
+        // Other channels are independent: only the incapable one is there -> none.
+        s.apply(&cap("2", "b", "101", Some(false)));
+        assert_eq!(s.channel_e2ee_status(g, c), Encrypted);
+        assert_eq!(s.channel_e2ee_status(g, Snowflake(101)), None);
+        // A capability change on the same channel is a state change.
+        assert!(!s.apply(&cap("2", "b", "101", Some(true))).is_empty());
+        assert_eq!(s.channel_e2ee_status(g, Snowflake(101)), Encrypted);
+        s.apply(&Dispatch { t: "GUILD_DELETE".into(), s: 0, d: json!({"id": "10"}) });
+        assert_eq!(s.channel_e2ee_status(g, c), None);
     }
 
     #[test]

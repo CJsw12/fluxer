@@ -30,7 +30,12 @@ fn estimated_lines(description: &str) -> f32 {
 /// `margin_top` that vertically centers an alert dialog with the given description in the area
 /// below the title bar. `extra_height` covers content beyond the text lines (input, preview).
 pub fn alert_margin_top(window: &Window, description: &str, extra_height: f32) -> Pixels {
-    let height = ALERT_BASE_HEIGHT + ALERT_LINE_HEIGHT * estimated_lines(description) + extra_height;
+    alert_margin_top_min(window, description, extra_height, 0.0)
+}
+
+/// Like `alert_margin_top` for a dialog with a minimum height (official small ConfirmModal: 200px).
+pub fn alert_margin_top_min(window: &Window, description: &str, extra_height: f32, min_height: f32) -> Pixels {
+    let height = (ALERT_BASE_HEIGHT + ALERT_LINE_HEIGHT * estimated_lines(description) + extra_height).max(min_height);
     let viewport = f32::from(window.viewport_size().height);
     let center = TITLEBAR_HEIGHT + (viewport - TITLEBAR_HEIGHT) / 2.0;
     px((center - height / 2.0).max(TITLEBAR_HEIGHT))

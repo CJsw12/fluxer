@@ -695,12 +695,14 @@ impl ClientView {
         let view = cx.weak_entity();
         let description = l10n::tr("Are you sure you want to delete this attachment? This action cannot be undone and will remove the attachment from this message.");
         window.open_alert_dialog(cx, move |alert, window, _| {
-            let margin_top = crate::ui::alert_center::alert_margin_top(window, &description, 0.0);
+            let margin_top = crate::ui::alert_center::alert_margin_top_min(window, &description, 0.0, 200.0);
             let view = view.clone();
             let attachment_id = attachment_id.clone();
             alert
                 .confirm()
                 .margin_top(margin_top)
+                .width(px(440.))
+                .min_h(px(200.))
                 .title(l10n::tr("Delete Attachment"))
                 .description(description.clone())
                 .ok_text(l10n::tr("Delete Attachment"))
@@ -793,9 +795,14 @@ fn viewer_icon_button(
         .into_any_element()
 }
 
-/// Official `.bottomInfoBar`: `[file name, dimensions, zoom %]`, bottom right, gap 1.125rem, .8125rem white text.
+/// Official `.bottomInfoBar`: `[file name, dimensions, file size, zoom %]`, bottom right, gap 1.125rem, .8125rem white text.
 #[inline(never)]
-fn viewer_info_bar(name: Option<String>, dims: Option<(f32, f32)>, zoom: Option<String>) -> AnyElement {
+fn viewer_info_bar(
+    name: Option<String>,
+    dims: Option<(f32, f32)>,
+    size: Option<String>,
+    zoom: Option<String>,
+) -> AnyElement {
     let mut bar = div()
         .absolute()
         .right(px(10.))
@@ -814,10 +821,39 @@ fn viewer_info_bar(name: Option<String>, dims: Option<(f32, f32)>, zoom: Option<
     if let Some((w, h)) = dims {
         bar = bar.child(div().flx("messaging.media-modal.bottom-info-item").child(format!("{}×{}", w.round() as u32, h.round() as u32)));
     }
+    if let Some(size) = size {
+        bar = bar.child(div().flx("messaging.media-modal.bottom-info-item").child(size));
+    }
     if let Some(zoom) = zoom {
         bar = bar.child(div().flx("messaging.media-modal.bottom-info-item").child(zoom));
     }
     bar.into_any_element()
+}
+
+/// Attachment size for the info bar: file rows carry it, images are looked up in the message cache.
+#[inline(never)]
+fn viewer_item_size_bytes(item: &MediaViewerItem, client: &ClientView) -> Option<u64> {
+    if let Some(file) = &item.file {
+        return Some(file.size_bytes);
+    }
+    let (channel_id, message_id, attachment_id) = (item.channel_id?, item.message_id?, item.attachment_id.as_deref()?);
+    let state = client.backend.state();
+    let message = state.messages.message(channel_id, message_id)?;
+    message.attachments.iter().find(|a| a.id.to_string() == attachment_id).map(|a| a.size)
+}
+
+/// Official `formatFileSize` (`FileUtils.ts`): 1024-based, `Intl` narrow units (`12.4kB`, `2MB`), at most one
+/// fraction digit, promoted to the next unit when the rounded value reaches 1024.
+fn format_file_size_narrow(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
+    let mut unit = if bytes == 0 { 0 } else { (((bytes as f64).ln() / 1024f64.ln()).floor() as usize).min(4) };
+    let mut value = bytes as f64 / 1024f64.powi(unit as i32);
+    if (value * 10.0).round() / 10.0 >= 1024.0 && unit < 4 {
+        unit += 1;
+        value /= 1024.0;
+    }
+    let rounded = (value * 10.0).round() / 10.0;
+    if rounded.fract() == 0.0 { format!("{}{}", rounded as u64, UNITS[unit]) } else { format!("{rounded:.1}{}", UNITS[unit]) }
 }
 
 /// Official `.floatingNavButton`: 3rem square, radius 1.125rem, dark surface, vertically centred at the side.
@@ -1195,7 +1231,13 @@ pub fn render(
         .map(|l| l.to_string())
         .or_else(|| url_file_name(item.url.as_ref()));
     let zoom_text = if rot_deg > 0 { format!("{zoom_pct}% · {rot_deg}°") } else { format!("{zoom_pct}%") };
-    let info_bar = viewer_info_bar(info_name, (!is_file && item.natural_w > 0.).then_some((item.natural_w, item.natural_h)), (!is_file).then_some(zoom_text));
+    let size_text = viewer_item_size_bytes(&item, client).map(format_file_size_narrow);
+    let info_bar = viewer_info_bar(
+        info_name,
+        (!is_file && item.natural_w > 0.).then_some((item.natural_w, item.natural_h)),
+        size_text,
+        (!is_file).then_some(zoom_text),
+    );
 
     // Official floating prev/next buttons and (multi-attachment) thumbnail strip.
     let mut extras: Vec<AnyElement> = Vec::new();
@@ -1524,6 +1566,15 @@ mod tests {
             item.fallback_url.as_deref(),
             Some("https://media.example/external/media.tenor.com/x.png")
         );
+    }
+
+    #[test]
+    fn file_size_matches_official_intl_narrow_format() {
+        assert_eq!(format_file_size_narrow(0), "0B");
+        assert_eq!(format_file_size_narrow(512), "512B");
+        assert_eq!(format_file_size_narrow(12_698), "12.4kB");
+        assert_eq!(format_file_size_narrow(2_097_152), "2MB");
+        assert_eq!(format_file_size_narrow(1_048_575), "1MB");
     }
 
     #[test]

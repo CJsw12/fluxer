@@ -3,8 +3,12 @@
 //! and the reactors of the selected emoji (avatar, name, tag, remove X) in a scrolling list. Reactors
 //! load 100 per page and continue `after` the last user id once the list is scrolled past 80%.
 //!
-//! TODO(backlog): the filter buttons' right-click menu (emoji menu items and `Remove reaction`),
-//! their `:name:` tooltip, and closing the modal when the message or its last reaction disappears.
+//! Right-clicking a filter opens `ExpressionContextMenuItems` + `Remove reaction` (Manage Messages); a
+//! unicode emoji without that permission opens no menu.
+//!
+//! TODO(backlog): the filter `:name:` tooltip, the menu's Favorite/Unfavorite, Clone Emoji and Reverse
+//! image search items (no favorite-emoji store, clone flow or image search in the client), and closing the
+//! modal when the message or its last reaction disappears.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -14,8 +18,8 @@ use fluxer_client_core::state::{PartialEmoji, Reaction, Snowflake, User, bits};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::component::input::Escape;
 use gpui_kit::{
-    AnyElement, Context, FocusHandle, FontWeight, ObjectFit, ScrollHandle, SharedString, StyledImage as _, Window, div,
-    img, prelude::*, px,
+    Anchor, AnyElement, ClipboardItem, Context, FocusHandle, FontWeight, MouseButton, ObjectFit, Pixels, Point, Role,
+    ScrollHandle, SharedString, StyledImage as _, Window, anchored, div, img, prelude::*, px,
 };
 
 use crate::client_view::ClientView;
@@ -54,6 +58,27 @@ pub struct ReactionsModal {
     pub lists: HashMap<String, ReactorList>,
     pub focus: FocusHandle,
     pub scroll: ScrollHandle,
+    /// Open filter context menu: window-space anchor and the emoji it was opened on.
+    pub menu: Option<(Point<Pixels>, PartialEmoji)>,
+}
+
+/// Items of a filter's context menu (`MessageReactionsModal.tsx` `handleContextMenu`): `Copy Emoji ID`
+/// for a custom emoji, `Remove reaction` with Manage Messages. No items means no menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterMenuItem {
+    CopyEmojiId,
+    RemoveReaction,
+}
+
+pub fn filter_menu_items(emoji: &PartialEmoji, can_manage: bool) -> Vec<FilterMenuItem> {
+    let mut items = Vec::new();
+    if emoji.id.is_some() {
+        items.push(FilterMenuItem::CopyEmojiId);
+    }
+    if can_manage {
+        items.push(FilterMenuItem::RemoveReaction);
+    }
+    items
 }
 
 /// Map key of an emoji: the custom emoji id, else the unicode emoji.
@@ -88,6 +113,7 @@ impl ClientView {
             lists: HashMap::new(),
             focus: focus.clone(),
             scroll: ScrollHandle::new(),
+            menu: None,
         });
         window.focus(&focus, cx);
         self.load_reactors(emoji, cx);
@@ -177,6 +203,36 @@ impl ClientView {
         }
     }
 
+    /// Right-click on a filter: opens its context menu unless it would be empty.
+    #[inline(never)]
+    fn open_filter_menu(&mut self, anchor: Point<Pixels>, emoji: PartialEmoji, cx: &mut Context<Self>) {
+        let Overlay::ReactionsModal(modal) = &self.overlay else { return };
+        let can_manage = self.backend.state().channel_permissions(modal.channel_id) & bits::MANAGE_MESSAGES != 0;
+        if filter_menu_items(&emoji, can_manage).is_empty() {
+            return;
+        }
+        if let Overlay::ReactionsModal(modal) = &mut self.overlay {
+            modal.menu = Some((anchor, emoji));
+        }
+        cx.notify();
+    }
+
+    #[inline(never)]
+    fn run_filter_menu_item(&mut self, item: FilterMenuItem, cx: &mut Context<Self>) {
+        let Overlay::ReactionsModal(modal) = &mut self.overlay else { return };
+        let Some((_, emoji)) = modal.menu.take() else { return };
+        let (channel_id, message_id) = (modal.channel_id, modal.message_id);
+        match item {
+            FilterMenuItem::CopyEmojiId => {
+                if let Some(id) = emoji.id {
+                    cx.write_to_clipboard(ClipboardItem::new_string(id.to_string()));
+                }
+            }
+            FilterMenuItem::RemoveReaction => self.backend.remove_reaction_emoji(channel_id, message_id, emoji),
+        }
+        cx.notify();
+    }
+
     /// Reactor row X: your own reaction, or another user's with Manage Messages.
     #[inline(never)]
     fn remove_reactor(&mut self, user_id: Snowflake, cx: &mut Context<Self>) {
@@ -194,6 +250,75 @@ impl ClientView {
     }
 }
 
+/// The filter context menu (`ContextMenu` popup) at the pointer.
+#[inline(never)]
+fn render_filter_menu(
+    anchor: Point<Pixels>,
+    items: &[FilterMenuItem],
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let hover_bg = theme.hover_bg;
+    let mut col = div().flex().flex_col().p(px(6.));
+    for item in items.iter().copied() {
+        let (label, icon, danger) = match item {
+            FilterMenuItem::CopyEmojiId => (l10n::tr("Copy Emoji ID"), AppIcon::Copy, false),
+            FilterMenuItem::RemoveReaction => (l10n::tr("Remove reaction"), AppIcon::Trash, true),
+        };
+        let color = if danger { theme.danger } else { theme.foreground };
+        let id = format!("reactions-menu-{item:?}");
+        let selector = id.clone();
+        col = col.child(
+            div()
+                .id(SharedString::from(id))
+                .debug_selector(move || selector.clone())
+                .role(Role::Button)
+                .min_h(px(32.))
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(color)
+                .on_click(cx.listener(move |this, _, _, cx| this.run_filter_menu_item(item, cx)))
+                .child(div().flex_1().min_w_0().child(label))
+                .child(div().size(px(18.)).flex_none().child(Icon::new(icon).with_size(px(18.)).text_color(color))),
+        );
+    }
+    let panel = div()
+        .id("reactions-filter-menu")
+        .debug_selector(|| "reactions-filter-menu".to_owned())
+        .w(px(208.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .shadow_lg()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            if let Overlay::ReactionsModal(modal) = &mut this.overlay {
+                modal.menu = None;
+            }
+            cx.notify();
+        }))
+        .child(col);
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .child(anchored().position(anchor).anchor(Anchor::TopLeft).child(panel))
+        .into_any_element()
+}
+
 #[inline(never)]
 fn filter_button(
     reaction: &Reaction,
@@ -203,6 +328,7 @@ fn filter_button(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let emoji = reaction.emoji.clone();
+    let menu_emoji = emoji.clone();
     let key = emoji_key(&emoji);
     let glyph = match media.and_then(|m| reactions::emoji_url(m, &emoji)) {
         Some(url) => img(SharedString::from(url)).size(px(24.)).object_fit(ObjectFit::Contain).into_any_element(),
@@ -237,6 +363,13 @@ fn filter_button(
         .child(glyph)
         .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(reaction.count.to_string()))
         .on_click(cx.listener(move |this, _, _, cx| this.select_reactions_emoji(emoji.clone(), cx)))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.open_filter_menu(ev.position, menu_emoji.clone(), cx);
+            }),
+        )
         .flx("modal.reactions-modal.filter-button.click")
         .into_any_element()
 }
@@ -428,6 +561,12 @@ pub fn render(view: &ClientView, modal: &ReactionsModal, theme: &Theme, cx: &mut
         }))
         .child(header)
         .child(div().flex_1().min_h_0().flex().flex_row().child(sidebar).child(list_panel))
+        .children(
+            modal
+                .menu
+                .as_ref()
+                .map(|(anchor, emoji)| render_filter_menu(*anchor, &filter_menu_items(emoji, can_manage), theme, cx)),
+        )
         .flx("modal.reactions-modal");
 
     let view = cx.weak_entity();

@@ -8,7 +8,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, DragMoveEvent, FontWeight, MouseButton, Render, Role, SharedString, deferred,
-    div, prelude::*, px, rgb, rgba,
+    div, img, prelude::*, px, rgb, rgba,
 };
 use fluxer_client_core::state::{
     Channel, ChannelKind, ClientState, Snowflake,
@@ -1653,7 +1653,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         || voice_active
         || view.voice_join_preview == Some(c.id);
     let is_dm = c.icon == ChannelIcon::Dm;
-    let (typing_mode, show_faded_muted_unread, dm_preview_mode, channel_typers, pinned, nickname) = {
+    let (typing_mode, show_faded_muted_unread, dm_preview_mode, channel_typers, pinned, nickname, dm_status) = {
         let state = view.backend.state();
         let typing_mode = fluxer_client_core::rest::UserSettingsPatch::channel_typing_indicator_mode(
             &state.user_settings.raw,
@@ -1674,8 +1674,15 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
             .and_then(|channel| channel.recipients.iter().find(|user| Some(user.id) != state.current_user_id()))
             .and_then(|user| state.friend_nickname(user.id))
             .map(|nick| SharedString::from(nick.to_owned()));
-        (typing_mode, show_faded, dm_preview, typers, is_dm && state.pinned_dms.contains(&c.id), nickname)
+        // `DMListItem.tsx`: a 1:1 DM without a message preview shows the peer's custom status instead.
+        let one_to_one = state.channels.get(&c.id).is_some_and(|channel| channel.kind == ChannelKind::Dm);
+        let dm_status = if is_dm && one_to_one { c.dm_user_id } else { None }
+            .and_then(|user| state.presences.get(&user))
+            .and_then(|p| p.custom_status.as_ref())
+            .and_then(|s| super::custom_status_modal::display_parts(s, view.backend.media(), chrono::Utc::now()));
+        (typing_mode, show_faded, dm_preview, typers, is_dm && state.pinned_dms.contains(&c.id), nickname, dm_status)
     };
+    let dm_status = dm_status.filter(|_| c.dm_user_id.is_some());
     let display_name = nickname.unwrap_or_else(|| c.name.clone());
     let unread_disp = channel_unread_display_for(view, c, show_faded_muted_unread);
     let highlight_unread = unread_disp.is_highlight;
@@ -1686,6 +1693,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
             fluxer_client_core::rest::DmMessagePreviewMode::UnreadOnly => c.unread.unread,
             fluxer_client_core::rest::DmMessagePreviewMode::None => false,
         };
+    let dm_status = dm_status.filter(|_| !show_dm_preview);
     let can_edit_row = view.place != Place::Home && c.can_manage;
     // Keep scoped permissions reachable when the server denies the channel editor.
     let row_permissions = if can_edit_row { None } else { permissions };
@@ -1889,7 +1897,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                         .flex()
                         .flex_col()
                         .justify_center()
-                        .when(!show_dm_preview, |d| d.h(px(20.)))
+                        .when(!show_dm_preview && dm_status.is_none(), |d| d.h(px(20.)))
                         .flx("channel.direct-message.dm-list-item.dm-item-info--2")
                         .child(
                             div()
@@ -1913,6 +1921,25 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                                         .child(Icon::new(AppIcon::PushPin).with_size(px(14.)).text_color(theme.muted_foreground)),
                                 )),
                         );
+                    let info = info.children(dm_status.map(|(text, emoji, url)| {
+                        div()
+                            .min_w_0()
+                            .h(px(16.))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(4.))
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .text_color(theme.muted_foreground)
+                            .children(emoji.map(|emoji| {
+                                div().flex_none().size(px(14.)).flex().items_center().justify_center().child(match url {
+                                    Some(url) => img(url).size(px(14.)).into_any_element(),
+                                    None => div().child(emoji).into_any_element(),
+                                })
+                            }))
+                            .children((!text.is_empty()).then(|| div().min_w_0().truncate().child(text)))
+                    }));
                     if show_dm_preview && let Some(preview) = &c.dm_preview {
                         info.child(
                             div()

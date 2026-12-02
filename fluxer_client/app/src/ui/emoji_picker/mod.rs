@@ -443,6 +443,11 @@ impl ClientView {
             PickerTarget::Reaction { channel_id, message_id } => {
                 self.toggle_reaction(channel_id, message_id, choice.partial_emoji(tone), cx);
             }
+            PickerTarget::CustomStatus => {
+                // The editor takes the emoji over from the closing picker (always closes, even on keep-open).
+                self.custom_status_emoji_picked(Some(choice.partial_emoji(tone)), window, cx);
+                return;
+            }
         }
         if !keep_open {
             self.close_overlay(window, cx);

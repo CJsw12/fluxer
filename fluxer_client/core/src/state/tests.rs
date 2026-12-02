@@ -178,6 +178,7 @@ fn guild(owner: Option<u64>, roles: &[(u64, u64)]) -> Guild {
         afk_channel_id: None,
         afk_timeout: 300,
         max_voice_bitrate: VOICE_BITRATE_MAX_STANDARD,
+        message_history_cutoff: None,
         roles: roles
             .iter()
             .map(|&(id, permissions)| {

@@ -193,6 +193,8 @@ pub struct ClientView {
     pub(crate) outgoing_ring_targets: std::collections::BTreeMap<Snowflake, Vec<Snowflake>>,
     /// Sidebar LIVE participant hover card (`ui::stream_hover`).
     pub(crate) stream_hover: ui::stream_hover::StreamHover,
+    /// Reaction pill hover tooltip (`ui::reaction_tooltip`).
+    pub(crate) reaction_hover: ui::reaction_tooltip::ReactionHover,
     /// First gateway connection attempt (drives the 3 s boot-stall connection banner).
     pub(crate) boot_started: std::time::Instant,
     /// A gateway READY was seen, so later drops read as "Connection lost".
@@ -268,6 +270,8 @@ pub struct ClientView {
     /// Modal that stays underneath a profile popout opened from it (server settings Members list); restored
     /// when the profile is dismissed with Escape or an outside click.
     pub(crate) overlay_parent: Option<Overlay>,
+    /// Custom status edit parked while the emoji picker is open (`ui::custom_status_modal`).
+    pub(crate) custom_status_draft: Option<crate::ui::custom_status_modal::CustomStatusDraft>,
     /// Fetched user profiles keyed by `(user_id, guild_id)`.
     pub(crate) profile_cache: crate::ui::profile_popout::ProfileCache,
     /// In-flight profile fetches to coalesce duplicate opens.
@@ -682,6 +686,7 @@ impl ClientView {
             ignored_incoming_calls: std::collections::BTreeSet::new(),
             outgoing_ring_targets: std::collections::BTreeMap::new(),
             stream_hover: Default::default(),
+            reaction_hover: Default::default(),
             boot_started: std::time::Instant::now(),
             gateway_ever_ready: false,
             _boot_notice_timer: Some(cx.spawn(async move |this, cx| {
@@ -726,6 +731,7 @@ impl ClientView {
             member_subscriptions,
             overlay: Overlay::None,
             overlay_parent: None,
+            custom_status_draft: None,
             profile_cache: crate::ui::profile_popout::ProfileCache::default(),
             profile_in_flight: BTreeSet::new(),
             prefs: PrefsStore::default(),
@@ -1010,9 +1016,14 @@ impl ClientView {
         if !self.overlay.is_open() {
             return;
         }
+        // The emoji picker of the custom status editor hands back to the editor, picked or dismissed.
+        if matches!(&self.overlay, Overlay::EmojiPicker(p) if p.target == ui::emoji_picker::sections::PickerTarget::CustomStatus) {
+            self.custom_status_emoji_picked(None, window, cx);
+            return;
+        }
         self.prepare_overlay_replace(cx);
         // A moderation modal or image crop modal opened over a parent modal returns to it.
-        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_) | Overlay::ImageCrop(_)) {
+        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_) | Overlay::ImageCrop(_) | Overlay::MessageHistory(_)) {
             self.overlay_parent.take()
         } else {
             None
@@ -1043,6 +1054,8 @@ impl ClientView {
                 | Overlay::Access(_)
                 | Overlay::ForwardMessage(_)
                 | Overlay::CreateThread(_)
+                | Overlay::CustomStatus(_)
+                | Overlay::MessageHistory(_)
                 | Overlay::InviteMembers(_)
                 | Overlay::GuildNotifications(_)
                 | Overlay::GuildPrivacy(_)
@@ -1485,6 +1498,7 @@ impl Render for ClientView {
             .children(self.render_pip_overlay(show_voice_stage, window, &theme, cx))
             .child(ui::stream_hover::track_root())
             .children(self.render_stream_hover_card(window, cx))
+            .children(self.render_reaction_tooltip(window, cx))
             .children(self.render_audio_device_notice(&theme, cx))
             .children(
                 ui::connection_notice::notice_for(

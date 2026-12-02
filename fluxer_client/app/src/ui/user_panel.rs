@@ -152,9 +152,79 @@ pub(crate) fn user_panel_presence(
     }
 }
 
+/// The own active custom status (text, emoji label, custom emoji URL), `None` when unset or expired.
+fn own_custom_status(view: &ClientView) -> Option<(SharedString, Option<SharedString>, Option<SharedString>)> {
+    let state = view.backend.state();
+    let status = state.user_settings.custom_status.as_ref()?;
+    super::custom_status_modal::display_parts(status, view.backend.media(), chrono::Utc::now())
+}
+
+/// Content of the user-area popout's custom status row: the status (emoji + text) or the dashed
+/// "Set a custom status" placeholder (`UserAreaPopout.tsx` `openCustomStatus`).
+#[inline(never)]
+fn popout_custom_status(
+    status: Option<(SharedString, Option<SharedString>, Option<SharedString>)>,
+    secondary: Hsla,
+) -> Vec<AnyElement> {
+    let Some((text, emoji, url)) = status else {
+        return vec![
+            div()
+                .size(px(14.))
+                .flex_none()
+                .flx("app.floating.user-area-popout.custom-status-placeholder-icon")
+                .child(Icon::new(AppIcon::SmileyRegular).with_size(px(14.)).text_color(secondary))
+                .into_any_element(),
+            div()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(secondary)
+                .flx("app.floating.user-area-popout.custom-status-placeholder-text")
+                .child(l10n::tr("Set a custom status"))
+                .into_any_element(),
+        ];
+    };
+    let mut parts = Vec::new();
+    if let Some(emoji) = emoji {
+        parts.push(
+            div()
+                .size(px(14.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.))
+                .child(match url {
+                    Some(url) => gpui_kit::img(url).size(px(14.)).into_any_element(),
+                    None => div().child(emoji).into_any_element(),
+                })
+                .into_any_element(),
+        );
+    }
+    if !text.is_empty() {
+        parts.push(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(secondary)
+                .child(text)
+                .into_any_element(),
+        );
+    }
+    parts
+}
+
 pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> impl IntoElement {
     let sizes = theme.sizes;
-    let (dot, label) = user_panel_presence(view.connection, view.own_status, theme);
+    let (dot, mut label) = user_panel_presence(view.connection, view.own_status, theme);
+    // The own custom status text replaces the status label while connected (`UserArea.tsx` default state).
+    let own_custom = own_custom_status(view);
+    if view.connection != Connection::Offline
+        && let Some((text, _, _)) = own_custom.as_ref().filter(|(text, _, _)| !text.is_empty())
+    {
+        label = text.clone();
+    }
     let (picture, name) = match &view.user {
         Some(user) => (
             render_avatar_tagged(
@@ -210,7 +280,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
 
     // Only roll the status line on hover when a custom status is active; swapping
     // "Online" for the username exceeds the 150px phantom-hover guard (174px).
-    let has_custom_status = false;
+    let has_custom_status = own_custom.as_ref().is_some_and(|(text, _, _)| !text.is_empty());
     let hover_username = {
         let state = view.backend.state();
         state
@@ -745,21 +815,9 @@ pub fn render_popout(view: &ClientView, theme: &Theme, viewport: Size<Pixels>, c
                 .items_center()
                 .gap(px(3.))
                 .flx("app.floating.user-area-popout.custom-status-row")
-                .child(
-                    div()
-                        .size(px(14.))
-                        .flex_none()
-                        .flx("app.floating.user-area-popout.custom-status-placeholder-icon")
-                        .child(Icon::new(AppIcon::SmileyRegular).with_size(px(14.)).text_color(secondary)),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .text_color(secondary)
-                        .flx("app.floating.user-area-popout.custom-status-placeholder-text")
-                        .child(l10n::tr("Set a custom status")),
-                ),
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, window, cx| this.open_custom_status_modal(window, cx)))
+                .children(popout_custom_status(own_custom_status(view), secondary)),
         );
 
     let action_row = |id: &'static str, flx: &'static str| {

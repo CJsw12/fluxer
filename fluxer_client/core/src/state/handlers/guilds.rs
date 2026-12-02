@@ -51,6 +51,7 @@ impl ClientState {
             afk_channel_id: props.afk_channel_id,
             afk_timeout: props.afk_timeout.unwrap_or(300),
             max_voice_bitrate,
+            message_history_cutoff: props.message_history_cutoff,
             name: props.name,
             icon: props.icon,
             banner: props.banner,
@@ -188,6 +189,7 @@ impl ClientState {
             guild.afk_timeout = timeout;
         }
         guild.max_voice_bitrate = props.max_voice_bitrate();
+        guild.message_history_cutoff = props.message_history_cutoff;
         guild.name = props.name;
         guild.icon = props.icon;
         guild.banner = props.banner;

@@ -1685,6 +1685,7 @@ mod default_focus_tests {
                 afk_channel_id: Some(afk_ch),
                 afk_timeout: 60,
                 max_voice_bitrate: fluxer_client_core::state::VOICE_BITRATE_MAX_STANDARD,
+                message_history_cutoff: None,
             },
         );
         let mut voice = VoiceSnapshot::default();

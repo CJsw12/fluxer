@@ -22,6 +22,8 @@ pub const SKIN_TONES: [&str; 6] = ["👋", "👋🏻", "👋🏼", "👋🏽", "
 pub enum PickerTarget {
     Composer,
     Reaction { channel_id: Snowflake, message_id: Snowflake },
+    /// The custom status editor (`CustomStatusModal`), which is rebuilt from its parked draft afterwards.
+    CustomStatus,
 }
 
 /// What a picker section lists.

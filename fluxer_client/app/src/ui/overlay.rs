@@ -68,6 +68,8 @@ pub enum Overlay {
     Access(AccessModal),
     ForwardMessage(ForwardMessageModal),
     CreateThread(CreateThreadModal),
+    CustomStatus(crate::ui::custom_status_modal::CustomStatusModal),
+    MessageHistory(crate::ui::message_history_modal::MessageHistoryModal),
     EditAttachment(crate::ui::attachments::tray::EditAttachmentModal),
     InviteMembers(InviteMembersModal),
     GuildNotifications(GuildNotificationsModal),

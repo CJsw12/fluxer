@@ -1692,6 +1692,35 @@ pub fn render(view: &ClientView, modal: &AccessModal, theme: &Theme, cx: &mut Co
                 .flex()
                 .flex_col()
                 .child(sidebar_list),
+        )
+        // The Roles tab's sidebar footer button (`DesktopEntitySettingsView` `thresholdTargetId`).
+        .when_some(
+            can_manage_guild.then_some(()).and(match modal.scope {
+                Scope::Guild(guild_id) => Some(guild_id),
+                Scope::Channel { .. } => None,
+            }),
+            |d, guild_id| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px_3()
+                        .py_3()
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .child(
+                            div().debug_selector(|| "access-message-history".to_owned()).child(
+                                Button::new("access-message-history")
+                                    .small()
+                                    .ghost()
+                                    .w_full()
+                                    .label(l10n::tr("Message history threshold"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_message_history_modal(guild_id, window, cx)
+                                    })),
+                            ),
+                        ),
+                )
+            },
         );
 
     let full_body = body

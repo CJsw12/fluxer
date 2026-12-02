@@ -1164,6 +1164,8 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::Access(_) => "Access",
         O::ForwardMessage(_) => "ForwardMessage",
         O::CreateThread(_) => "CreateThread",
+        O::CustomStatus(_) => "CustomStatus",
+        O::MessageHistory(_) => "MessageHistory",
         O::EditAttachment(_) => "EditAttachment",
         O::InviteMembers(_) => "InviteMembers",
         O::GuildNotifications(_) => "GuildNotifications",

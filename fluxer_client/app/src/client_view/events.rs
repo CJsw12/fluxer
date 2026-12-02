@@ -785,7 +785,9 @@ impl ClientView {
                     }
                 }
                 UiEvent::GuildUpdated { seq, guild_id, error } => {
-                    if let Overlay::GuildOverview(modal) = &mut self.overlay
+                    if matches!(&self.overlay, Overlay::MessageHistory(m) if m.guild_id == guild_id) {
+                        self.message_history_saved(seq, error, cx);
+                    } else if let Overlay::GuildOverview(modal) = &mut self.overlay
                         && modal.guild_id == guild_id
                         && modal.saving_seq == Some(seq)
                     {

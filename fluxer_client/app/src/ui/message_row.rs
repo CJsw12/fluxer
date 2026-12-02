@@ -1406,8 +1406,10 @@ pub fn render(
                 let on_open: std::rc::Rc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)> =
                     std::rc::Rc::new(move |window, cx| {
                         let emoji = emoji.clone();
-                        let _ = view_open
-                            .update(cx, |v, cx| v.open_reactions_modal(channel_id, message_id, emoji, window, cx));
+                        let _ = view_open.update(cx, |v, cx| {
+                            v.close_reaction_tip(cx);
+                            v.open_reactions_modal(channel_id, message_id, emoji, window, cx)
+                        });
                     });
                 reaction_tooltip::ReactionTooltip::open(
                     backend,

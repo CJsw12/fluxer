@@ -174,6 +174,10 @@ pub struct Guild {
     /// Voice channel bitrate ceiling in bps from the `AUDIO_BITRATE_*` features
     /// (`getMaxVoiceChannelBitrate`, `GuildConstants.ts`).
     pub max_voice_bitrate: u32,
+    /// `message_history_cutoff` (ISO 8601): members without Read Message History only see messages sent
+    /// after it; `None` = the threshold is off.
+    #[serde(default)]
+    pub message_history_cutoff: Option<String>,
 }
 
 /// `VOICE_CHANNEL_BITRATE_MAX_STANDARD` (`LimitConstants.ts`).
@@ -245,6 +249,8 @@ pub(crate) struct GuildProperties {
     pub afk_timeout: Option<u32>,
     #[serde(default, deserialize_with = "null_default")]
     pub features: Vec<String>,
+    #[serde(default)]
+    pub message_history_cutoff: Option<String>,
 }
 
 impl GuildProperties {

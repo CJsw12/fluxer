@@ -85,6 +85,7 @@ pub fn reaction_bar(
         let on_toggle = on_toggle.clone();
         let on_tooltip = on_tooltip.clone();
         let tip_pill = pill.clone();
+        let tip_view = view.clone();
         let emoji = pill.emoji.clone();
         let id: SharedString = format!("reaction-{message_key}-{ix}").into();
         let interaction = emoji.animated && playback.active && !playback.emoji;
@@ -148,9 +149,18 @@ pub fn reaction_bar(
             .child(glyph)
             .child(count)
             .flx("channel.message-reactions.message-reaction-item.reaction-inner");
+        let key = (message_key, ix);
+        let make_tip: Rc<dyn Fn(&mut App) -> AnyView> = Rc::new(move |cx| on_tooltip(&tip_pill, cx));
+        let anim_hover = interaction.then(|| super::attachments::animation_hover_handler(id.clone(), view.clone()));
         let button = div()
             .id(id.clone())
-            .when(interaction, |d| d.on_hover(super::attachments::animation_hover_handler(id, view.clone())))
+            .on_hover(move |hovered, window, cx| {
+                if let Some(anim) = &anim_hover {
+                    anim(hovered, window, cx);
+                }
+                let make = make_tip.clone();
+                let _ = tip_view.update(cx, |v, cx| v.reaction_pill_hover(key, *hovered, make, cx));
+            })
             .debug_selector(|| format!("reaction-{message_key}-{ix}"))
             .rounded(px(8.))
             .border_1()
@@ -159,7 +169,7 @@ pub fn reaction_bar(
             .cursor_pointer()
             .hover(move |s| s.bg(bg_hover).border_color(border_hover))
             .child(inner)
-            .hoverable_tooltip(move |_, cx| on_tooltip(&tip_pill, cx))
+            .child(super::reaction_tooltip::track_pill(key))
             .on_click(move |_, window, cx| on_toggle(&emoji, window, cx))
             .flx("channel.message-reactions.message-reaction-item.reaction-button.click");
         div()

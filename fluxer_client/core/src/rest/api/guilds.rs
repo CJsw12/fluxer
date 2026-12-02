@@ -337,6 +337,9 @@ pub struct GuildPatch {
     /// Toggleable guild feature flags (e.g. `INVITES_DISABLED`, `TEXT_CHANNEL_FLEXIBLE_NAMES`, `HIDE_OWNER_CROWN`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub features: Option<Vec<String>>,
+    /// `Some(Some(iso))` sets the message history threshold; `Some(None)` turns it off (`"message_history_cutoff": null`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_history_cutoff: Option<Option<String>>,
 }
 
 pub fn validate_create_guild_request(req: &CreateGuildRequest) -> Result<(), RestError> {
@@ -363,8 +366,14 @@ pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
         && patch.afk_timeout.is_none()
         && patch.default_message_notifications.is_none()
         && patch.features.is_none()
+        && patch.message_history_cutoff.is_none()
     {
         return Err(RestError::InvalidArgument("patch"));
+    }
+    if let Some(Some(cutoff)) = &patch.message_history_cutoff
+        && crate::state::parse_timestamp_ms(cutoff).is_none()
+    {
+        return Err(RestError::InvalidArgument("message_history_cutoff"));
     }
     if let Some(name) = &patch.name {
         let trimmed = name.trim();
@@ -451,6 +460,7 @@ impl RestClient {
             afk_timeout: patch.afk_timeout,
             default_message_notifications: patch.default_message_notifications,
             features: patch.features.clone(),
+            message_history_cutoff: patch.message_history_cutoff.clone(),
         };
         let body = serde_json::to_value(&body).map_err(|e| RestError::Decode(e.to_string()))?;
         let path = format!("/guilds/{guild_id}");
@@ -798,6 +808,14 @@ mod tests {
             serde_json::to_value(&wide).unwrap(),
             json!({ "banner": valid_icon, "splash": null, "embed_splash": valid_icon })
         );
+        let history = GuildPatch { message_history_cutoff: Some(Some("2026-11-01T12:30:00.000Z".to_owned())), ..Default::default() };
+        assert!(validate_guild_patch(&history).is_ok());
+        assert_eq!(serde_json::to_value(&history).unwrap(), json!({ "message_history_cutoff": "2026-11-01T12:30:00.000Z" }));
+        let history_off = GuildPatch { message_history_cutoff: Some(None), ..Default::default() };
+        assert!(validate_guild_patch(&history_off).is_ok());
+        assert_eq!(serde_json::to_value(&history_off).unwrap(), json!({ "message_history_cutoff": null }));
+        let bad_history = GuildPatch { message_history_cutoff: Some(Some("yesterday".to_owned())), ..Default::default() };
+        assert!(matches!(validate_guild_patch(&bad_history), Err(RestError::InvalidArgument("message_history_cutoff"))));
         let aligned = GuildPatch { splash_card_alignment: Some(2), ..Default::default() };
         assert!(validate_guild_patch(&aligned).is_ok());
         assert_eq!(serde_json::to_value(&aligned).unwrap(), json!({ "splash_card_alignment": 2 }));

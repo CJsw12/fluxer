@@ -426,6 +426,34 @@ impl ClientView {
     }
 }
 
+/// The custom status line under the name and tag (`UserProfilePopout.tsx` `CustomStatusDisplay`).
+#[inline(never)]
+fn profile_custom_status((text, emoji, url): (String, Option<String>, Option<String>), theme: &Theme) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.))
+        .min_w_0()
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(theme.text_secondary)
+        .children(emoji.map(|emoji| {
+            div()
+                .flex_none()
+                .size(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(match url {
+                    Some(url) => gpui_kit::img(gpui_kit::SharedString::from(url)).size(px(16.)).into_any_element(),
+                    None => div().child(emoji).into_any_element(),
+                })
+        }))
+        .children((!text.is_empty()).then(|| div().min_w_0().child(text)))
+        .into_any_element()
+}
+
 pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let card = &pop.card;
     let banner = div()
@@ -567,7 +595,8 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                         .as_ref()
                         .filter(|p| !p.trim().is_empty())
                         .map(|p| div().text_xs().text_color(theme.muted_foreground).child(p.clone())),
-                ),
+                )
+                .children(card.custom_status.clone().map(|status| profile_custom_status(status, theme))),
         );
 
     if !card.is_self {

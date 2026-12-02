@@ -93,8 +93,18 @@ struct PresenceWire {
     afk: Option<bool>,
     #[serde(default)]
     mobile: Option<bool>,
-    #[serde(default)]
-    custom_status: Option<CustomStatus>,
+    /// `Some(None)` is an explicit `null` (cleared); `None` means the field was absent (kept, like
+    /// `Object.hasOwn(presence, 'custom_status')` in the official member sidebar).
+    #[serde(default, deserialize_with = "present_option")]
+    custom_status: Option<Option<CustomStatus>>,
+}
+
+fn present_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -156,7 +166,9 @@ impl ClientState {
         if let Some(mobile) = p.mobile {
             entry.mobile = mobile;
         }
-        entry.custom_status = p.custom_status;
+        if let Some(custom_status) = p.custom_status {
+            entry.custom_status = custom_status;
+        }
         entry.guild_ids.insert(p.guild_id);
         (*entry != before).then_some(user_id)
     }

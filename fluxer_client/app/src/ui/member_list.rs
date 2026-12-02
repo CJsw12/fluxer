@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use fluxer_client_core::gateway::normalize_member_list_ranges;
-use fluxer_client_core::state::{ClientState, MemberListRow, PartialEmoji, Snowflake, Status};
+use fluxer_client_core::state::{ClientState, MemberListRow, Snowflake, Status};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
@@ -211,17 +211,7 @@ pub fn member_panel(state: &ClientState, guild_id: Snowflake, channel_id: Snowfl
                     let is_owner = guild.is_some_and(|g| g.owner_id == Some(user.id));
                     let custom_status = entry.presence.as_ref().and_then(|p| p.custom_status.as_ref())
                         .or_else(|| state.presences.get(&user.id).and_then(|p| p.custom_status.as_ref()))
-                        .filter(|s| !s.expires_at.as_deref().and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
-                            .is_some_and(|at| at <= chrono::Utc::now()))
-                        .and_then(|s| {
-                            let text = s.text.as_deref().unwrap_or("").replace(['\r', '\n'], " ").trim().to_owned();
-                            let emoji = s.emoji_name.as_deref().filter(|s| !s.is_empty());
-                            let url = media.and_then(|media| super::reactions::emoji_url(media, &PartialEmoji {
-                                id: s.emoji_id, name: emoji.unwrap_or("").to_owned(), animated: false,
-                            }));
-                            (!text.is_empty() || emoji.is_some() || url.is_some())
-                                .then(|| (text.into(), emoji.or(s.emoji_id.map(|_| "emoji")).map(Into::into), url.map(Into::into)))
-                        });
+                        .and_then(|s| super::custom_status_modal::display_parts(s, media, chrono::Utc::now()));
                     MemberRowView::Member(MemberItem {
                         user_id: user.id,
                         name: name.to_owned().into(),

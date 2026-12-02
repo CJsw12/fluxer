@@ -83,6 +83,8 @@ pub struct ProfileCard {
     pub relationship: Option<RelationshipKind>,
     pub bot: bool,
     pub loaded: bool,
+    /// Active custom status (text, emoji glyph label, custom emoji image URL); `None` when unset or expired.
+    pub custom_status: Option<(String, Option<String>, Option<String>)>,
 }
 
 /// The fields shared by `ProfileUser` and `state::User`.
@@ -421,6 +423,13 @@ pub fn build_profile_card(
         relationship,
         bot: base.as_ref().is_some_and(|user| user.bot),
         loaded: fetched.is_some(),
+        custom_status: if state.current_user_id() == Some(user_id) {
+            state.user_settings.custom_status.as_ref()
+        } else {
+            state.presences.get(&user_id).and_then(|p| p.custom_status.as_ref())
+        }
+        .and_then(|status| crate::ui::custom_status_modal::display_parts(status, media, chrono::Utc::now()))
+        .map(|(text, emoji, url)| (text.to_string(), emoji.map(|e| e.to_string()), url.map(|u| u.to_string()))),
     }
 }
 
@@ -503,6 +512,7 @@ mod tests {
             afk_channel_id: None,
             afk_timeout: 300,
             max_voice_bitrate: fluxer_client_core::state::VOICE_BITRATE_MAX_STANDARD,
+            message_history_cutoff: None,
         }
     }
 

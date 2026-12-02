@@ -355,6 +355,20 @@ fn presences_from_ready_guilds_and_updates() {
     assert_eq!(p.custom_status.as_ref().and_then(|c| c.text.as_deref()), Some("busy"));
     assert!(state.apply(&dispatch("PRESENCE_UPDATE", update)).is_empty(), "unchanged");
 
+    // An update without the field keeps the custom status (`Object.hasOwn`); an explicit null clears it.
+    state.apply(&dispatch("PRESENCE_UPDATE", presence(OTHER, "idle")));
+    let p = &state.presences[&sf(OTHER)];
+    assert_eq!(p.status, Status::Idle);
+    assert_eq!(p.custom_status.as_ref().and_then(|c| c.text.as_deref()), Some("busy"));
+    let mut cleared = presence(OTHER, "idle");
+    cleared["custom_status"] = json!(null);
+    state.apply(&dispatch("PRESENCE_UPDATE", cleared));
+    assert_eq!(state.presences[&sf(OTHER)].custom_status, None);
+    let mut restore = presence(OTHER, "online");
+    restore["custom_status"] = json!({"text": "busy", "emoji_name": "🔥"});
+    restore["mobile"] = json!(true);
+    state.apply(&dispatch("PRESENCE_UPDATE", restore));
+
     assert_eq!(
         state.apply(&dispatch("PRESENCE_UPDATE", presence(OTHER, "offline"))),
         vec![StateChange::PresenceUpdated { user_id: sf(OTHER) }]

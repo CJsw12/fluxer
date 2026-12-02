@@ -195,6 +195,8 @@ impl ClientView {
             Overlay::Access(modal) => Some(ui::access::render(self, modal, theme, cx)),
             Overlay::ForwardMessage(modal) => Some(ui::forward_modal::render(self, modal, theme, cx)),
             Overlay::CreateThread(modal) => Some(ui::create_thread_modal::render(modal, theme, cx)),
+            Overlay::CustomStatus(modal) => Some(ui::custom_status_modal::render(self, modal, theme, cx)),
+            Overlay::MessageHistory(modal) => Some(ui::message_history_modal::render(modal, theme, cx)),
             Overlay::EditAttachment(modal) => Some(ui::attachments::tray::render_edit(modal, theme, cx)),
             Overlay::InviteMembers(modal) => Some(ui::invite_modal::render(self, modal, theme, cx)),
             Overlay::GuildNotifications(modal) => {

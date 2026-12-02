@@ -74,6 +74,11 @@ pub(crate) fn track_root() -> impl IntoElement {
     .size_full()
 }
 
+/// Window-space origin of the `ClientView` root, recorded by [`track_root`].
+pub(crate) fn root_origin() -> Point<Pixels> {
+    ROOT_ORIGIN.with(Cell::get)
+}
+
 fn row_bounds(user_id: Snowflake) -> Option<Bounds<Pixels>> {
     ROW_BOUNDS.with(|m| m.borrow().get(&user_id.0).copied())
 }

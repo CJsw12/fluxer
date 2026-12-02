@@ -630,8 +630,15 @@ pub(super) fn render_language_tab(
             .flex_row()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().min_w_0().child(Input::new(&modal.spellcheck_personal_word)))
             .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flx("app.settings.spellcheck-personal-dictionary.word-input")
+                    .child(Input::new(&modal.spellcheck_personal_word)),
+            )
+            .child(
+                div().flex_none().flx("app.settings.spellcheck-personal-dictionary.add-button").child(
                 Button::new("settings-spellcheck-add-word")
                     .small()
                     .label(l10n::tr("Add"))
@@ -651,6 +658,7 @@ pub(super) fn render_language_tab(
                         }
                         cx.notify();
                     })),
+                ),
             );
         let word_list = if words.is_empty() {
             div()
@@ -676,10 +684,12 @@ pub(super) fn render_language_tab(
                         .flex_row()
                         .items_center()
                         .gap(px(4.))
+                        .flx("app.settings.spellcheck-personal-dictionary.word-pill")
                         .child(word.clone())
                         .child(
                             div()
                                 .id(("settings-spellcheck-remove-word", ix))
+                                .flx("app.settings.spellcheck-personal-dictionary.remove-word")
                                 .cursor_pointer()
                                 .text_color(theme.muted_foreground)
                                 .on_click(cx.listener(move |this, _, _, cx| {

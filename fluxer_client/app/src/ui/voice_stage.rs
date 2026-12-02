@@ -211,7 +211,7 @@ fn render_extra_streams_bar(
 fn render_focus_toggles(
     view: &ClientView,
     focus_participants_expanded: bool,
-    hud_visible: bool,
+    hud_opacity: f32,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -243,7 +243,7 @@ fn render_focus_toggles(
     };
     div()
         .absolute()
-        .opacity(if hud_visible { 1.0 } else { 0.0 })
+        .opacity(hud_opacity)
         .right_3()
         .bottom(px(52.))
         .flex()
@@ -541,7 +541,7 @@ fn render_participant_tile(
     participant: &StageParticipant,
     compact: bool,
     connected: bool,
-    hud_visible: bool,
+    hud_opacity: f32,
     watched_sid: Option<&str>,
     grid_frame: Option<Arc<RenderImage>>,
     theme: &Theme,
@@ -710,7 +710,7 @@ fn render_participant_tile(
                 .py_1()
                 .rounded(px(6.))
                 .bg(pill_bg)
-                .opacity(if hud_visible { 1.0 } else { 0.0 })
+                .opacity(hud_opacity)
                 .flex()
                 .flex_row()
                 .items_center()
@@ -1104,7 +1104,7 @@ fn render_camera_popout(
 fn render_corner_controls(
     is_split_view: bool,
     fullscreen: bool,
-    visible: bool,
+    visible: f32,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -1127,7 +1127,7 @@ fn render_corner_controls(
         .border_1()
         .border_color(theme.vc_separator_bg)
         .bg(theme.vc_surface_bg)
-        .opacity(if visible { 1.0 } else { 0.0 })
+        .opacity(visible)
         .flex()
         .items_center()
         .justify_center()
@@ -1145,7 +1145,7 @@ fn render_corner_controls(
 
 /// Pop out button of `VoiceCallCornerControls.tsx` (`Pop out call`), left of the fullscreen toggle.
 #[inline(never)]
-fn render_popout_button(is_split_view: bool, visible: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn render_popout_button(is_split_view: bool, visible: f32, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let label = l10n::tr("Pop out call");
     let corner_top = if is_split_view { 12. } else { theme.sizes.header_height + 12. };
     div()
@@ -1165,7 +1165,7 @@ fn render_popout_button(is_split_view: bool, visible: bool, theme: &Theme, cx: &
         .border_1()
         .border_color(theme.vc_separator_bg)
         .bg(theme.vc_surface_bg)
-        .opacity(if visible { 1.0 } else { 0.0 })
+        .opacity(visible)
         .flex()
         .items_center()
         .justify_center()
@@ -1179,7 +1179,7 @@ fn render_popout_button(is_split_view: bool, visible: bool, theme: &Theme, cx: &
 
 /// "Stay on top" pin of the pop-out window (`PopoutTitlebar.tsx`), top right of the call view.
 #[inline(never)]
-fn render_pin_button(pinned: bool, visible: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn render_pin_button(pinned: bool, visible: f32, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let label = if pinned { l10n::tr("Remove from top") } else { l10n::tr("Stay on top") };
     div()
         .id("voice-popout-pin-btn")
@@ -1198,7 +1198,7 @@ fn render_pin_button(pinned: bool, visible: bool, theme: &Theme, cx: &mut Contex
         .border_1()
         .border_color(if pinned { theme.vc_corner_hover_border } else { theme.vc_separator_bg })
         .bg(theme.vc_surface_bg)
-        .opacity(if visible { 1.0 } else { 0.0 })
+        .opacity(visible)
         .flex()
         .items_center()
         .justify_center()
@@ -1451,7 +1451,8 @@ fn render_stage(
     let local_focus = view.voice_focus_local_screen && view.voice.self_stream;
     let main_track = watched_track.clone().filter(|_| !local_focus && !view.voice_stream_grid);
     let has_main = main_track.is_some() || local_focus;
-    let hud_visible = view.voice_hud_visible();
+    // Official `--voice-hud-opacity` with a 220ms `cubic-bezier(.2,0,0,1)` transition (`VoiceCallView.module.css`).
+    let hud_opacity = view.voice_hud_opacity(cx);
     let fullscreen = view.voice_call_fullscreen && !in_popout;
     let has_renderable_media = watched_track.is_some()
         || view.stream_ended.is_some()
@@ -1491,7 +1492,7 @@ fn render_stage(
         .border_b_1()
         .border_color(theme.border)
         .bg(theme.background_secondary)
-        .opacity(if hud_visible { 1.0 } else { 0.0 })
+        .opacity(hud_opacity)
         .flex()
         .flex_row()
         .items_center()
@@ -1600,7 +1601,7 @@ fn render_stage(
                 p,
                 compact_tiles,
                 is_connected,
-                hud_visible,
+                hud_opacity,
                 watched_sid,
                 grid_frame_for(p),
                 theme,
@@ -1710,7 +1711,7 @@ fn render_stage(
     }
 
     let focus_toggles = focus_has_participants
-        .then(|| render_focus_toggles(view, focus_participants_expanded, hud_visible, theme, cx));
+        .then(|| render_focus_toggles(view, focus_participants_expanded, hud_opacity, theme, cx));
 
     let effective_muted = view.voice.effective_muted();
     let effective_deafened = view.voice.effective_deafened();
@@ -2210,7 +2211,7 @@ fn render_stage(
         .pb(px(12.))
         .px(px(16.))
         .bg(rgb(0x000000))
-        .opacity(if hud_visible { 1.0 } else { 0.0 })
+        .opacity(hud_opacity)
         .flex()
         .flex_col()
         .items_center()
@@ -2241,7 +2242,7 @@ fn render_stage(
         0.35
     };
 
-    let corner_visible = hud_visible;
+    let corner_visible = hud_opacity;
     let corner_controls = (!in_popout).then(|| render_corner_controls(is_split_view, fullscreen, corner_visible, theme, cx));
     let popout_button = (!in_popout).then(|| render_popout_button(is_split_view, corner_visible, theme, cx));
     let pin_button = in_popout.then(|| {

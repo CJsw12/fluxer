@@ -1139,6 +1139,59 @@ impl ClientView {
             || self.voice_hud_active_at.is_some_and(|at| at.elapsed() < Self::VOICE_HUD_IDLE)
     }
 
+    /// Official `--voice-hud-transition-duration`.
+    const VOICE_HUD_FADE: std::time::Duration = std::time::Duration::from_millis(220);
+
+    /// Opacity of the call HUD: eases between 0 and 1 over 220ms (`cubic-bezier(.2,0,0,1)`) whenever
+    /// `voice_hud_visible` flips, and keeps the view repainting until the transition ends.
+    pub(crate) fn voice_hud_opacity(&self, cx: &mut Context<Self>) -> f32 {
+        let target = self.voice_hud_visible();
+        if cx.reduce_motion() {
+            self.voice_hud_fade.set((target, None, if target { 1.0 } else { 0.0 }));
+            return if target { 1.0 } else { 0.0 };
+        }
+        let now = std::time::Instant::now();
+        let progress = |since: Option<std::time::Instant>| {
+            since.map_or(1.0, |t| (now.saturating_duration_since(t).as_secs_f32() / Self::VOICE_HUD_FADE.as_secs_f32()).clamp(0.0, 1.0))
+        };
+        let value = |shown: bool, since: Option<std::time::Instant>, from: f32| {
+            let to = if shown { 1.0 } else { 0.0 };
+            from + (to - from) * hud_ease(progress(since))
+        };
+        let (mut shown, mut since, mut from) = self.voice_hud_fade.get();
+        if shown != target {
+            from = value(shown, since, from);
+            shown = target;
+            since = Some(now);
+            self.voice_hud_fade.set((shown, since, from));
+        }
+        let opacity = value(shown, since, from);
+        if progress(since) < 1.0 && !self.voice_hud_fade_running.get() {
+            self.voice_hud_fade_running.set(true);
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+                    let Ok(done) = this.update(cx, |view, cx| {
+                        cx.notify();
+                        let (_, since, _) = view.voice_hud_fade.get();
+                        let done = since.is_none_or(|t| t.elapsed() >= Self::VOICE_HUD_FADE);
+                        if done {
+                            view.voice_hud_fade_running.set(false);
+                        }
+                        done
+                    }) else {
+                        return;
+                    };
+                    if done {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
+        opacity
+    }
+
     /// Pointer moved over the call stage: show the HUD and hide it again after the idle timeout.
     pub(crate) fn note_voice_pointer_activity(&mut self, cx: &mut Context<Self>) {
         let was_visible = self.voice_hud_visible();
@@ -1644,5 +1697,43 @@ mod default_focus_tests {
         let both: std::collections::BTreeSet<Snowflake> = [Snowflake(3), Snowflake(4)].into();
         assert_eq!(pick_default_screen_share(&published, me, &both), None);
         assert_eq!(pick_default_screen_share(&published[..1], me, &none), None);
+    }
+}
+
+/// `cubic-bezier(.2, 0, 0, 1)` (official `--voice-hud-transition-easing`) solved for `t` in `0..=1`.
+fn hud_ease(t: f32) -> f32 {
+    const P1X: f32 = 0.2;
+    const P1Y: f32 = 0.0;
+    const P2X: f32 = 0.0;
+    const P2Y: f32 = 1.0;
+    let bezier = |u: f32, a: f32, b: f32| 3.0 * (1.0 - u).powi(2) * u * a + 3.0 * (1.0 - u) * u * u * b + u.powi(3);
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    for _ in 0..16 {
+        let mid = (lo + hi) * 0.5;
+        if bezier(mid, P1X, P2X) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    bezier((lo + hi) * 0.5, P1Y, P2Y)
+}
+
+#[cfg(test)]
+mod hud_ease_tests {
+    use super::hud_ease;
+
+    #[test]
+    fn hud_ease_is_monotonic_and_front_loaded() {
+        assert!(hud_ease(0.0).abs() < 1e-3);
+        assert!((hud_ease(1.0) - 1.0).abs() < 1e-3);
+        let mut prev = 0.0;
+        for i in 1..=20 {
+            let v = hud_ease(i as f32 / 20.0);
+            assert!(v >= prev - 1e-4, "not monotonic at {i}");
+            prev = v;
+        }
+        // cubic-bezier(.2, 0, 0, 1) is an ease-out: well past half way at 30% of the duration.
+        assert!(hud_ease(0.3) > 0.6);
     }
 }

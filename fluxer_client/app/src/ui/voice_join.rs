@@ -11,6 +11,7 @@ use gpui_kit::{
 
 use crate::client_view::ClientView;
 use crate::icons::AppIcon;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
 
@@ -126,7 +127,7 @@ pub fn render(
                 .truncate()
                 .child(name),
         )
-        .child(div().debug_selector(|| "voice-join-button".to_owned()).child(join));
+        .child(div().debug_selector(|| "voice-join-button".to_owned()).flx("voice.voice-join.join-button").child(join));
 
     div()
         .debug_selector(|| "voice-join-screen".to_owned())

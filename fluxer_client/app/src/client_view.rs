@@ -409,6 +409,9 @@ pub struct ClientView {
     pub(crate) voice_call_fullscreen: bool,
     /// Last pointer activity over the call stage; the HUD fades after `VOICE_HUD_IDLE`.
     pub(crate) voice_hud_active_at: Option<std::time::Instant>,
+    /// Call HUD fade state: (visible target, time of the last flip, opacity at that flip); see `voice_hud_opacity`.
+    pub(crate) voice_hud_fade: std::cell::Cell<(bool, Option<std::time::Instant>, f32)>,
+    pub(crate) voice_hud_fade_running: std::cell::Cell<bool>,
     /// Keyboard focus of the call stage tiles: Enter / Space activate `voice_tile_target`.
     pub(crate) voice_tile_focus: FocusHandle,
     /// Owner of the watched stream, kept to label a stream that ends while watched.
@@ -795,6 +798,8 @@ impl ClientView {
             voice_stream_grid: false,
             voice_call_fullscreen: false,
             voice_hud_active_at: None,
+            voice_hud_fade: std::cell::Cell::new((false, None, 0.0)),
+            voice_hud_fade_running: std::cell::Cell::new(false),
             voice_tile_focus: cx.focus_handle(),
             watched_video_owner: None,
             stream_ended: None,

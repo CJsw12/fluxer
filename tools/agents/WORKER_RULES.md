@@ -29,7 +29,7 @@
 - 임시 파일은 `target/parity-tmp/`에 둔다. Python 패치의 Windows 경로는 raw 문자열(`r"..."`)이나 `/` 구분자로 쓰고 패치 스크립트는 한 번만 실행한다. 빌드·테스트·게이트 원문은 파일에 남기고 `tail -40`·`rg -m 20` 등으로 필요한 줄만 읽는다.
 - `../Logs`·`Logs/`·`%APPDATA%`·`~/.cargo/registry`(GPUI는 `fluxer_client/vendor/`)·`%USERPROFILE%\.fluxer-release`·키·자격 증명은 열람하지 않는다.
 - 실기를 썼으면 다크·1280×800·`#markdown`·작성창 비움·패널/모달/메뉴 닫기·양쪽 마이크와 스피커 켜짐·음성 퇴장·온라인으로 복원한다. 바꾼 시험 설정도 원복한다.
-- 결과 JSON에는 한국어 `summary`, 항목별 `items`의 `done`/`parked` 상태와 근거, `screenshots`, `tests` 합계, `gates` 결과, `commits` 목록, `friction`(0~3건)을 기록한다. 게이트 실패 시 `failed_gate`에 이름을 쓴다. 배치 시간 목표는 35분이며 막힌 항목은 확인한 이유와 함께 `parked`에 기록하고 나머지를 진행한다.
+- 결과 JSON에는 한국어 `summary`, 항목별 `items`의 `done`/`parked` 상태와 근거, `screenshots`, `tests` 합계, `gates` 결과, `commits` 목록, `friction`(0~3건)을 기록한다. 게이트 실패 시 `failed_gate`에 이름을 쓴다. 결과 JSON은 손으로 쓰지 말고 `json.dump(..., ensure_ascii=False)`로 저장한 뒤 `json.load`로 다시 읽어 확인한다(Windows 경로 역슬래시 미이스케이프로 autopilot이 멈춘 사례, core92). 배치 시간 목표는 35분이며 막힌 항목은 확인한 이유와 함께 `parked`에 기록하고 나머지를 진행한다.
 
 ## 금지
 - 사용자 개인 공식 앱 조작, `SSL_CERT_FILE` 설정, 병렬 하위 워커의 커밋·push.

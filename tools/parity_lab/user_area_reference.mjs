@@ -36,6 +36,26 @@ const at = async (suffix, text = null) => cdp.eval(`(() => {
 	const r = el.getBoundingClientRect();
 	return {x: r.x + r.width / 2, y: r.y + r.height / 2};
 })()`);
+// Official rect of an element by data-flx suffix (optional exact text), or null when absent.
+const rectOf = (suffix, text = null) => cdp.eval(`(() => {
+	const el = [...document.querySelectorAll('[data-flx$="' + ${JSON.stringify(suffix)} + '"]')].find(e => {
+		return e.getBoundingClientRect().width && (${JSON.stringify(text)} === null || e.textContent.trim() === ${JSON.stringify(text)});
+	});
+	if (!el) return null;
+	const r = el.getBoundingClientRect();
+	return [r.x, r.y, r.width, r.height];
+})()`);
+// Scroll every scrolled ancestor of the guild header / rail buttons to the top so the sidebar
+// and rail geometry does not depend on where the official app was last scrolled.
+const normalizeSidebarScroll = () => cdp.eval(`(() => {
+	let moved = 0;
+	for (const sel of ['[data-flx$="app.guild-header.header-wrapper"]', '[data-flx$="app.sidebar-nav.discovery-button.div--2"]', '[data-flx$="app.sidebar-nav.add-guild-button.div--2"]', '[data-flx$="app.channel-item-content.channel-name"]']) {
+		for (let el = document.querySelector(sel); el && el !== document.documentElement; el = el.parentElement) {
+			if (el.scrollTop > 0) { el.scrollTop = 0; moved++; }
+		}
+	}
+	return moved;
+})()`);
 const move = p => cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', ...p});
 const click = async p => {
 	await move(p);
@@ -63,10 +83,21 @@ try {
 	const expiry = await cdp.eval(`document.querySelector('[data-flx$="expiry-popup"]').getBoundingClientRect().toJSON()`);
 	await shot('official_popout.png');
 	await click({x: 1000, y: 210});
+	console.error(`sidebar scroll normalized: ${await normalizeSidebarScroll()} container(s) moved`);
+	await sleep(120);
 	await move(await at('app.guild-header.header-wrapper'));
 	await sleep(120);
 	await shot('official_hover.png');
-	console.log(JSON.stringify({dark, light, expiry}));
+	// Official rects at the hover screenshot: the checker compares each official sample against
+	// the official element's own position (relative), not the Rust element's position.
+	const rects = {
+		guild: await rectOf('app.guild-header.header-wrapper'),
+		frame: await rectOf('app.outline-frame.frame'),
+		discovery: await rectOf('app.sidebar-nav.discovery-button.div--2'),
+		add: await rectOf('app.sidebar-nav.add-guild-button.div--2'),
+		general: await rectOf('app.channel-item-content.channel-name', 'general'),
+	};
+	console.log(JSON.stringify({dark, light, expiry, rects}));
 } finally {
 	await cdp.eval(`document.documentElement.className = ${JSON.stringify(rootClass)}`);
 	// A failed run must not leave the popout open (Escape does not close it, and the

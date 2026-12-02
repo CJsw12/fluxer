@@ -167,9 +167,15 @@ def main(out):
         corner = (x + 1, y + 1)
         official_hover = Image.open(out / "official_hover.png").convert("RGB")
         cx = x + w // 2
-        top_rows = {row: (hovered.getpixel((cx, row)), official_hover.getpixel((cx, row)))
+        # Sample the official image at the official element's own position: the official sidebar scroll
+        # and guild list can differ from Rust. Old reference output without "rects" falls back to Rust geometry.
+        orects = official.get("rects") or {}
+        o_guild = orects.get("guild")
+        o_cx = round(o_guild[0] + o_guild[2] // 2) if o_guild else cx
+        o_frame_y = round(orects["frame"][1]) if orects.get("frame") else frame_y
+        top_rows = {row: (hovered.getpixel((cx, row)), official_hover.getpixel((o_cx, o_frame_y + row - frame_y)))
                     for row in (frame_y, frame_y + 1)}
-        rust_top, official_top = hover_fill_top(hovered, cx, frame_y), hover_fill_top(official_hover, cx, frame_y)
+        rust_top, official_top = hover_fill_top(hovered, cx, frame_y), hover_fill_top(official_hover, o_cx, o_frame_y)
         check("guild hover top rows match official (frame line + fill start)",
               all(distance(r, o) <= 3 for r, o in top_rows.values()) and rust_top == official_top is not None,
               f"rows {top_rows} fill_top Rust {rust_top} official {official_top} header_y {y} frame_y {frame_y}")
@@ -177,17 +183,18 @@ def main(out):
               distance(resting.getpixel(corner), hovered.getpixel(corner)) <= 2)
         for button in ("discovery-button", "add-guild-button"):
             flx = RAIL + button + ".div--2"
-            official_dashes = count_dashes(official_hover, rect(data, flx))
+            official_dashes = count_dashes(official_hover, orects.get(button.split("-")[0]) or rect(data, flx))
             dashes = count_dashes(hovered, rect(data, flx))
             check(f"{button} has 13 dashes", dashes == official_dashes == 13, f"Rust {dashes}, official {official_dashes}")
 
         x, y, _, h = map(round, rect(data, CHANNEL, "general"))
+        ox, oy, _, oh = map(round, orects.get("general") or (x, y, 0, h))
         bg = hovered.getpixel((x - 2, y + h - 2))
-        def glyph_rows(image):
-            return [sum(distance(image.getpixel((col, row)), bg) > 28 for col in range(x, x + 9))
-                    for row in range(y - 1, y + h + 4)]
+        def glyph_rows(image, gx, gy, gh):
+            return [sum(distance(image.getpixel((col, row)), bg) > 28 for col in range(gx, gx + 9))
+                    for row in range(gy - 1, gy + gh + 4)]
 
-        ink, reference_ink = glyph_rows(hovered), glyph_rows(official_hover)
+        ink, reference_ink = glyph_rows(hovered, x, y, h), glyph_rows(official_hover, ox, oy, oh)
         painted = [i for i, count in enumerate(ink) if count]
         check("general descender matches official painted height and lower edge",
               bool(painted) and sum(bool(n) for n in ink) == sum(bool(n) for n in reference_ink)

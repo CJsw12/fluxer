@@ -714,7 +714,8 @@ pub(super) fn render_language_tab(
             false,
             theme,
             |this, checked: &bool, _, cx| {
-                // TODO(backlog): wire native spellcheck enabled setting
+                // TODO(backlog): sync with the server `spellcheck` preference (process-local until then).
+                crate::ui::spellcheck::set_enabled(*checked);
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.spellcheck_enabled = *checked;
                 }

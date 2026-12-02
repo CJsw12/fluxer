@@ -602,7 +602,7 @@ impl ClientView {
             regional_format: "language",
             time_format_mode: 0,
             date_format_mode: 0,
-            spellcheck_enabled: true,
+            spellcheck_enabled: crate::ui::spellcheck::is_enabled(),
             spellcheck_engine: 0,
             spellcheck_auto_detect: true,
             spellcheck_personal_word,

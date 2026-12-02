@@ -5,7 +5,7 @@
 use crate::ui::alert_center::alert_margin_top;
 use gpui_kit::component::{Icon, WindowExt as _, button::ButtonVariant};
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, Context, ElementId, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
 };
 use fluxer_client_core::state::{ChannelKind, RelationshipKind, Snowflake};
 
@@ -115,6 +115,68 @@ const SETTINGS_MENU_TABS: [SettingsTab; 15] = [
     SettingsTab::Advanced,
     SettingsTab::Applications,
 ];
+
+/// Official `TextareaContextMenu` spelling block for the word at the composer caret: up to six suggestions
+/// (replace the word), "Add to dictionary", then a separator. Empty when the word is spelled correctly.
+#[inline(never)]
+fn composer_spellcheck_rows(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> Vec<AnyElement> {
+    let (text, cursor) = {
+        let composer = view.composer.read(cx);
+        (composer.value().to_string(), composer.cursor())
+    };
+    let Some(miss) = crate::ui::spellcheck::misspelling_at(&text, cursor) else { return Vec::new() };
+    let item = |id: ElementId, tag: &'static str, label: String| {
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .min_h(px(30.))
+            .px_2()
+            .py_1()
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .gap_2()
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.control_hover_bg))
+            .flx(tag)
+            .child(div().min_w_0().child(label))
+    };
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for (ix, suggestion) in miss.suggestions.iter().enumerate() {
+        let range = miss.range.clone();
+        let replacement = suggestion.clone();
+        rows.push(
+            item(
+                ("composer-menu-spell-suggestion", ix).into(),
+                "channel.textarea.textarea-context-menu.menu-item.spellcheck-suggestion",
+                suggestion.clone(),
+            )
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .on_click(cx.listener(move |view, _, window, cx| {
+                close_context_menu(view, cx);
+                view.replace_composer_word(range.clone(), &replacement, window, cx);
+            }))
+            .into_any_element(),
+        );
+    }
+    let word = miss.word.clone();
+    rows.push(
+        item(
+            "composer-menu-spell-add".into(),
+            "channel.textarea.textarea-context-menu.menu-item.spellcheck-add-word",
+            l10n::tr("Add to dictionary"),
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            close_context_menu(view, cx);
+            crate::ui::spellcheck::add_to_dictionary(&word);
+            cx.notify();
+        }))
+        .into_any_element(),
+    );
+    rows.push(div().mx_1().my_1().h(px(1.)).bg(theme.border).into_any_element());
+    rows
+}
 
 fn close_context_menu(view: &mut ClientView, cx: &mut Context<ClientView>) {
     view.sidebar_context_menu = None;
@@ -425,8 +487,8 @@ pub(crate) fn render_context_menu(
                 (false, ComposerMenuAction::Paste, "composer-menu-paste", "channel.textarea.textarea-context-menu.menu-item.paste", "Paste", false),
                 (false, ComposerMenuAction::SelectAll, "composer-menu-select-all", "channel.textarea.textarea-context-menu.menu-item.exec-command--5", "Select all", false),
             ];
-            // TODO(backlog): Inline spellcheck suggestions & dictionary (needs a spellcheck engine).
             let mut content = content.flx("channel.textarea.textarea-context-menu.menu-group");
+            content = content.children(composer_spellcheck_rows(view, theme, cx));
             for (separator, action, id, tag, label, needs_selection) in items {
                 if separator {
                     content = content.child(div().mx_1().my_1().h(px(1.)).bg(theme.border));

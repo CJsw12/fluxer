@@ -876,6 +876,27 @@ impl ClientView {
     /// Runs a textarea menu item on the focused composer by dispatching the
     /// input's own edit action, so paste keeps the clipboard image path of
     /// `on_paste`.
+    /// Spellcheck suggestion: replaces `range` (UTF-8 bytes of the composer text) with `replacement` when the
+    /// text there is still the word that was checked.
+    pub(crate) fn replace_composer_word(
+        &mut self,
+        range: std::ops::Range<usize>,
+        replacement: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::Focusable as _;
+        let focus = self.composer.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        let replacement = replacement.to_owned();
+        self.composer.update(cx, |s, cx| {
+            if s.value().get(range.clone()).is_some() {
+                s.set_selected_range(range, cx);
+                s.replace(replacement, window, cx);
+            }
+        });
+    }
+
     pub(crate) fn run_composer_menu_action(
         &mut self,
         action: ComposerMenuAction,

@@ -15,6 +15,7 @@ pub mod stream_hover;
 pub(crate) mod stream_preview_cache;
 pub mod channel_popouts;
 pub mod composer;
+pub mod spellcheck;
 pub mod create_thread_modal;
 pub mod downloads_panel;
 pub mod emoji_picker;

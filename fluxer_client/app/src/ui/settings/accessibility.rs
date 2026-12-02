@@ -479,15 +479,16 @@ fn tts_rate_row(open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyE
         .into_any_element()
 }
 
-/// Official `KeyboardTabContent`: five switches (the last one carries a description).
+/// Keyboard controls, including the synced voice-channel join preference.
 fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let (focus_ring, escape_exits, context_shortcuts) = {
+    let (focus_ring, escape_exits, context_shortcuts, voice_join_double_click) = {
         let state = view.backend.state();
         let raw = &state.user_settings.raw;
         (
             fluxer_client_core::rest::UserSettingsPatch::show_textarea_focus_ring(raw),
             fluxer_client_core::rest::UserSettingsPatch::escape_exits_keyboard_mode(raw),
             fluxer_client_core::rest::UserSettingsPatch::show_context_menu_shortcuts(raw),
+            fluxer_client_core::rest::UserSettingsPatch::voice_channel_join_requires_double_click(raw),
         )
     };
     content_column()
@@ -527,6 +528,23 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             |view, checked, _, cx| {
                 // TODO(backlog): context menus do not draw keybinds yet; the value is only stored.
                 patch_synced_flag(view, *checked, fluxer_client_core::rest::UserSettingsPatch::with_show_context_menu_shortcuts, cx);
+            },
+            cx,
+        ))
+        .child(settings_switch_row(
+            "settings-a11y-voice-join-double-click",
+            l10n::tr("Require double-click to join voice channels"),
+            None,
+            voice_join_double_click,
+            false,
+            theme,
+            |view, checked, _, cx| {
+                patch_synced_flag(
+                    view,
+                    *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_voice_channel_join_requires_double_click,
+                    cx,
+                );
             },
             cx,
         ))

@@ -220,7 +220,7 @@ fn settings_modal_updates_reduced_motion(cx: &mut TestAppContext) {
     cx.run_until_parked();
     draw(cx);
 
-    for selector in ["reduced-motion-system", "reduced-motion-on", "reduced-motion-off"] {
+    for selector in ["reduced-motion-system", "reduced-motion-on", "reduced-motion-off", "settings-a11y-voice-join-double-click"] {
         assert!(cx.debug_bounds(selector).is_some(), "{selector} should be drawn");
     }
 

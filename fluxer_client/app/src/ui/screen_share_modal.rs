@@ -154,6 +154,9 @@ impl ScreenSharePickerModal {
             fps: Some(self.fps),
             codec,
             max_bitrate,
+            video_encoder: None,
+            scalability_mode: None,
+            content_hint: None,
         }
     }
 }

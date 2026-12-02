@@ -27,6 +27,7 @@ pub(crate) mod favorites_list;
 pub mod forward_modal;
 pub mod friends;
 pub mod group_dm;
+pub mod guild_emoji;
 pub mod guild_invites_tab;
 pub mod guild_members_modal;
 pub mod guild_modal;

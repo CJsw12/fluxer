@@ -847,7 +847,8 @@ impl ClientView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.overlay.is_open() {
+        // `Accessibility.messageDoubleClickActions` (default off): the Advanced > Chat switch.
+        if self.overlay.is_open() || !self.prefs.advanced_flag("chat-settings-double-click-message-actions", false) {
             return;
         }
         if own {

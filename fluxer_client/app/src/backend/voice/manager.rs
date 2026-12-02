@@ -226,6 +226,8 @@ pub(crate) struct VoiceManager {
     pub(super) active_speakers: BTreeSet<Snowflake>,
     pub(super) audio_levels: BTreeMap<Snowflake, u16>,
     pub(super) last_screen_share_options: ScreenShareOptions,
+    /// Advanced > Encoder path / SVC mode / Content hint, applied to every screen share this backend starts.
+    pub(super) screen_share_encoder: ScreenShareEncoderPrefs,
     pub(super) channel_members: BTreeMap<(Option<Snowflake>, Snowflake), ChannelVoiceMember>,
     pub(super) playback_muted_users: BTreeSet<Snowflake>,
     pub(super) user_volumes: BTreeMap<Snowflake, u16>,
@@ -286,6 +288,7 @@ impl VoiceManager {
             active_speakers: BTreeSet::new(),
             audio_levels: BTreeMap::new(),
             last_screen_share_options: ScreenShareOptions::default(),
+            screen_share_encoder: ScreenShareEncoderPrefs::default(),
             channel_members: BTreeMap::new(),
             playback_muted_users: BTreeSet::new(),
             user_volumes: BTreeMap::new(),

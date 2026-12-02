@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use futures_util::StreamExt as _;
-use livekit::options::{TrackPublishOptions, VideoCodec, VideoEncoding};
+use livekit::options::{
+    DegradationPreference, TrackPublishOptions, VideoCodec, VideoEncoderBackend, VideoEncoding,
+};
 use livekit::prelude::*;
 use livekit::webrtc::desktop_capturer::{
     CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
@@ -119,6 +121,15 @@ enum WorkerCommand {
         codec: Option<String>,
         #[serde(default)]
         max_bitrate: Option<u64>,
+        /// Advanced > Encoder path: `auto` | `hardware` | `software`.
+        #[serde(default)]
+        video_encoder: Option<String>,
+        /// Advanced > SVC mode as an RTP scalability mode (`L1T1`, `L1T3`); `None` keeps the SDK default.
+        #[serde(default)]
+        scalability_mode: Option<String>,
+        /// Advanced > Content hint: `motion` | `detail` | `text`; `None` keeps the SDK default.
+        #[serde(default)]
+        content_hint: Option<String>,
     },
     SetAudioSettings {
         input_device: Option<String>,
@@ -206,6 +217,9 @@ impl fmt::Debug for WorkerCommand {
                 fps,
                 codec,
                 max_bitrate,
+                video_encoder,
+                scalability_mode,
+                content_hint,
             } => f
                 .debug_struct("SetScreenShare")
                 .field("active", active)
@@ -217,6 +231,9 @@ impl fmt::Debug for WorkerCommand {
                 .field("fps", fps)
                 .field("codec", codec)
                 .field("max_bitrate", max_bitrate)
+                .field("video_encoder", video_encoder)
+                .field("scalability_mode", scalability_mode)
+                .field("content_hint", content_hint)
                 .finish(),
             Self::SetAudioSettings {
                 input_device,
@@ -699,6 +716,25 @@ fn default_bitrate_for_resolution(width: Option<u32>, height: Option<u32>) -> u6
         5_000_000
     } else {
         8_000_000
+    }
+}
+
+/// Advanced > Encoder path (`screenShareEncoderMode`): hardware/software preference, otherwise the SDK default.
+fn parse_video_encoder(raw: Option<&str>) -> VideoEncoderBackend {
+    match raw {
+        Some("hardware") => VideoEncoderBackend::Hardware,
+        Some("software") => VideoEncoderBackend::Software,
+        _ => VideoEncoderBackend::Auto,
+    }
+}
+
+/// Advanced > Content hint, mapped like the official `resolveScreenShareDegradationPreference`:
+/// text/detail keep resolution, motion keeps the frame rate; anything else keeps the SDK default.
+fn parse_content_hint(raw: Option<&str>) -> Option<DegradationPreference> {
+    match raw {
+        Some("text" | "detail") => Some(DegradationPreference::MaintainResolution),
+        Some("motion") => Some(DegradationPreference::MaintainFramerate),
+        _ => None,
     }
 }
 
@@ -1548,6 +1584,9 @@ async fn run_worker() -> i32 {
                                 fps,
                                 codec,
                                 max_bitrate,
+                                video_encoder,
+                                scalability_mode,
+                                content_hint,
                             } => {
                                 screen_share_request = screen_share_request.wrapping_add(1);
                                 if !active {
@@ -1556,6 +1595,9 @@ async fn run_worker() -> i32 {
                                     let video_options = WorkerCommand::SetScreenShare {
                                         active, with_audio: false, source_id, source_kind: source_kind.clone(),
                                         width, height, fps, codec: codec.clone(), max_bitrate,
+                                        video_encoder: video_encoder.clone(),
+                                        scalability_mode: scalability_mode.clone(),
+                                        content_hint: content_hint.clone(),
                                     };
                                     if let Some(share) = &mut active_screen_share
                                         && share.video_options == video_options
@@ -1641,6 +1683,9 @@ async fn run_worker() -> i32 {
                                         source: TrackSource::Screenshare,
                                         video_encoding: Some(video_encoding),
                                         video_codec: parse_video_codec(codec.as_deref()),
+                                        video_encoder: parse_video_encoder(video_encoder.as_deref()),
+                                        scalability_mode: scalability_mode.clone().filter(|m| !m.is_empty()),
+                                        degradation_preference: parse_content_hint(content_hint.as_deref()),
                                         ..Default::default()
                                     };
                                     let pub_handle = match room

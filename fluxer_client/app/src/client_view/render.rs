@@ -219,6 +219,7 @@ impl ClientView {
             Overlay::GuildBans(modal) => Some(ui::moderation_modal::render_bans(modal, theme, cx)),
             Overlay::GuildMembers(modal) => Some(ui::guild_members_modal::render(self, modal, theme, cx)),
             Overlay::GuildInvites(modal) => Some(ui::guild_invites_tab::render(self, modal, theme, cx)),
+            Overlay::GuildExpressions(modal) => Some(ui::guild_emoji::render(self, modal, theme, cx)),
             Overlay::GuildOverview(modal) => Some(ui::guild_overview_tab::render(self, modal, theme, cx)),
             Overlay::Access(modal) => Some(ui::access::render(self, modal, theme, cx)),
             Overlay::ForwardMessage(modal) => Some(ui::forward_modal::render(self, modal, theme, cx)),

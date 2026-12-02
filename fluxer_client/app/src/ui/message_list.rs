@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
+use super::message_actions;
 use super::message_row::{self, RowBar};
 use crate::client_view::ClientView;
 use crate::parity_probe::FlxExt as _;
@@ -54,6 +55,15 @@ pub(crate) fn compute_row_groups(rows: &[MessageRow]) -> Vec<Range<usize>> {
 const RUN_CHUNK_MIN_ROWS: usize = 24;
 /// A run is always cut once its item holds this many rows.
 const RUN_CHUNK_MAX_ROWS: usize = 64;
+
+/// Advanced > Message action bar switches (`advanced_flags` ids of the modal rows).
+fn bar_prefs(prefs: &crate::prefs::PrefsStore) -> message_actions::BarPrefs {
+    message_actions::BarPrefs {
+        show: prefs.advanced_flag("advanced-modal-action-bar", true),
+        only_more: prefs.advanced_flag("advanced-modal-action-bar-more", false),
+        quick_reactions: prefs.advanced_flag("advanced-modal-action-bar-reactions", true),
+    }
+}
 
 /// A same-author run of hundreds of messages would be one scroller item: every frame lays out all of its
 /// rows and a page splice replaces the whole item (the reading position is lost). Cut such runs into
@@ -159,6 +169,7 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
     let row_groups = view.row_groups.clone();
     let leave = handle.clone();
     let (picker, hovered) = (view.reaction_picker, view.hovered_message);
+    let bar_prefs = bar_prefs(&view.prefs);
     let highlighted_id = view
         .highlighted_message
         .filter(|(ch, _)| Some(*ch) == view.selected_channel)
@@ -187,6 +198,7 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
             picker,
             hovered,
             highlighted_id,
+            bar_prefs,
             window,
             cx,
         )
@@ -387,6 +399,7 @@ fn render_group(
     picker: Option<fluxer_client_core::state::Snowflake>,
     hovered: Option<fluxer_client_core::state::Snowflake>,
     highlighted_id: Option<fluxer_client_core::state::Snowflake>,
+    bar_prefs: message_actions::BarPrefs,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -505,7 +518,14 @@ fn render_group(
         } else {
             RowBar::None
         };
-        let mut message = message_row::render(row, theme, handle, bar, scale, cx);
+        let mut message = if bar == RowBar::Actions && !bar_prefs.is_default() {
+            // Only the hovered row carries the Advanced > Message action bar switches.
+            let mut shaped = row.clone();
+            shaped.actions.bar = bar_prefs;
+            message_row::render(&shaped, theme, handle, bar, scale, cx)
+        } else {
+            message_row::render(row, theme, handle, bar, scale, cx)
+        };
         if highlighted_id == Some(row.id) {
             message = highlight_wrapper(message, theme);
         }

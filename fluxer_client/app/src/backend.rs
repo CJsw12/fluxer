@@ -185,6 +185,11 @@ pub enum UiEvent {
     AvatarUpdated { error: Option<String> },
     /// Result of `POST /guilds/{id}/emojis/clone` (the reactions modal `Clone emoji to...` item).
     EmojiCloned { source: String, target: String, error: Option<String> },
+    /// `GET /guilds/{g}/emojis` or `/stickers` finished (Community settings Emoji / Stickers tabs).
+    GuildExpressionsLoaded { seq: u64, guild_id: Snowflake, sticker: bool, result: Result<serde_json::Value, String> },
+    /// Upload, rename or delete of a guild emoji or sticker finished; `error` is the server message (a bulk upload
+    /// joins its per-file failures).
+    GuildExpressionChanged { seq: u64, guild_id: Snowflake, sticker: bool, error: Option<String> },
     /// Friend request by username/tag finished.
     FriendRequestSent { input: String, error: Option<String> },
     /// `GET /invites/{code}` preview finished.

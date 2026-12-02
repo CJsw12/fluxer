@@ -29,7 +29,7 @@ impl Backend {
     }
 
     /// Starts or updates screen sharing with explicit source and encoding options.
-    pub fn start_screen_share_with_options(&self, opts: ScreenShareOptions) -> Result<(), &'static str> {
+    pub fn start_screen_share_with_options(&self, mut opts: ScreenShareOptions) -> Result<(), &'static str> {
         let (guild_id, channel_id) = {
             let mgr = lock(&self.voice);
             if mgr.state != VoiceConnectionState::Connected {
@@ -65,6 +65,10 @@ impl Backend {
             }
             mgr.self_stream = true;
             mgr.screen_share_audio = opts.with_audio;
+            let encoder = mgr.screen_share_encoder.clone();
+            opts.video_encoder = encoder.video_encoder;
+            opts.scalability_mode = encoder.scalability_mode;
+            opts.content_hint = encoder.content_hint;
             mgr.last_screen_share_options = opts.clone();
             if let Some(media) = &mut mgr.media {
                 if !opts.with_audio {
@@ -82,6 +86,11 @@ impl Backend {
         }
         let _ = self.events.send(UiEvent::VoiceChanged);
         Ok(())
+    }
+
+    /// Stores the Advanced-tab encoder picks used by the next screen share start (a running share keeps its encoder).
+    pub fn set_screen_share_encoder(&self, prefs: ScreenShareEncoderPrefs) {
+        lock(&self.voice).screen_share_encoder = prefs;
     }
 
     /// Stops screen sharing (video and audio tasks) while keeping the voice session active.

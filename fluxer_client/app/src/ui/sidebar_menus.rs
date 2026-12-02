@@ -7,7 +7,7 @@ use gpui_kit::component::{Icon, WindowExt as _, button::ButtonVariant};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, ElementId, MouseDownEvent, Pixels, Point, Role, SharedString, Size, Window, div, prelude::*, px,
 };
-use fluxer_client_core::state::{ChannelKind, RelationshipKind, Snowflake};
+use fluxer_client_core::state::{ChannelKind, RelationshipKind, Snowflake, bits};
 
 use super::settings::SettingsTab;
 use super::{l10n, overlay};
@@ -338,7 +338,9 @@ fn guild_menu_info(view: &ClientView, guild_id: Snowflake) -> Option<GuildMenuIn
     Some(GuildMenuInfo {
         unread,
         can_invite: super::invite_modal::can_invite_in_guild(&state, guild_id, None),
-        can_settings: state.can_manage_guild(guild_id) || state.can_manage_guild_roles(guild_id),
+        can_settings: state.can_manage_guild(guild_id)
+            || state.can_manage_guild_roles(guild_id)
+            || state.guild_permissions(guild_id) & (bits::CREATE_EXPRESSIONS | bits::MANAGE_EXPRESSIONS) != 0,
         can_manage_channels: state.can_manage_guild_channels(guild_id),
         is_owner: me.is_some() && guild.owner_id == me,
         muted: state.is_guild_muted(Some(guild_id), chrono::Utc::now().timestamp_millis()),
@@ -348,12 +350,14 @@ fn guild_menu_info(view: &ClientView, guild_id: Snowflake) -> Option<GuildMenuIn
 
 /// Community settings tabs the Rust client implements, in official order and filtered by
 /// permission (`GuildSettingsConstants.ts`).
-// TODO(backlog): moderation, activity log, emoji, stickers, discovery, vanity URL and webhooks tabs
-// have no Rust screen yet, so the submenu omits them.
+// TODO(backlog): moderation, activity log, discovery, vanity URL and webhooks tabs have no Rust screen yet,
+// so the submenu omits them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GuildSettingsEntry {
     Overview,
     Roles,
+    Emoji,
+    Stickers,
     Members,
     Invites,
     Bans,
@@ -364,6 +368,8 @@ impl GuildSettingsEntry {
         match self {
             Self::Overview => "guild-settings-menu-overview",
             Self::Roles => "guild-settings-menu-roles",
+            Self::Emoji => "guild-settings-menu-emoji",
+            Self::Stickers => "guild-settings-menu-stickers",
             Self::Members => "guild-settings-menu-members",
             Self::Invites => "guild-settings-menu-invites",
             Self::Bans => "guild-settings-menu-bans",
@@ -374,6 +380,8 @@ impl GuildSettingsEntry {
         match self {
             Self::Overview => "Overview",
             Self::Roles => "Roles",
+            Self::Emoji => "Emoji",
+            Self::Stickers => "Stickers",
             Self::Members => "Members",
             Self::Invites => "Invites",
             Self::Bans => "Bans",
@@ -382,7 +390,14 @@ impl GuildSettingsEntry {
 
     /// Entry the plain "Community settings" click opens (`handleCommunitySettings`).
     fn default_for(view: &ClientView, guild_id: Snowflake) -> Self {
-        if view.backend.state().can_manage_guild(guild_id) { Self::Overview } else { Self::Roles }
+        let state = view.backend.state();
+        if state.can_manage_guild(guild_id) {
+            Self::Overview
+        } else if state.can_manage_guild_roles(guild_id) {
+            Self::Roles
+        } else {
+            Self::Emoji
+        }
     }
 }
 
@@ -395,6 +410,10 @@ fn guild_settings_tabs(view: &ClientView, guild_id: Snowflake) -> Vec<GuildSetti
     }
     if state.can_manage_guild_roles(guild_id) {
         tabs.push(GuildSettingsEntry::Roles);
+    }
+    if super::guild_emoji::can_open(view, guild_id) {
+        tabs.push(GuildSettingsEntry::Emoji);
+        tabs.push(GuildSettingsEntry::Stickers);
     }
     if manage {
         tabs.push(GuildSettingsEntry::Members);
@@ -418,6 +437,12 @@ fn open_guild_settings_tab(
     match tab {
         GuildSettingsEntry::Overview => view.open_guild_overview(guild_id, window, cx),
         GuildSettingsEntry::Invites => view.open_guild_invites(guild_id, window, cx),
+        GuildSettingsEntry::Emoji | GuildSettingsEntry::Stickers => {
+            if view.place != crate::view_model::Place::Guild(guild_id) {
+                view.select_place(crate::view_model::Place::Guild(guild_id), cx);
+            }
+            view.open_guild_expressions(guild_id, tab == GuildSettingsEntry::Stickers, window, cx);
+        }
         GuildSettingsEntry::Roles | GuildSettingsEntry::Members | GuildSettingsEntry::Bans => {
             if view.place != crate::view_model::Place::Guild(guild_id) {
                 view.select_place(crate::view_model::Place::Guild(guild_id), cx);

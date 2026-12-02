@@ -183,6 +183,12 @@ pub(crate) enum WorkerCommand {
         codec: Option<String>,
         #[serde(default)]
         max_bitrate: Option<u64>,
+        #[serde(default)]
+        video_encoder: Option<String>,
+        #[serde(default)]
+        scalability_mode: Option<String>,
+        #[serde(default)]
+        content_hint: Option<String>,
     },
     SetAudioSettings {
         input_device: Option<String>,
@@ -265,6 +271,9 @@ impl fmt::Debug for WorkerCommand {
                 fps,
                 codec,
                 max_bitrate,
+                video_encoder,
+                scalability_mode,
+                content_hint,
             } => f
                 .debug_struct("SetScreenShare")
                 .field("active", active)
@@ -276,6 +285,9 @@ impl fmt::Debug for WorkerCommand {
                 .field("fps", fps)
                 .field("codec", codec)
                 .field("max_bitrate", max_bitrate)
+                .field("video_encoder", video_encoder)
+                .field("scalability_mode", scalability_mode)
+                .field("content_hint", content_hint)
                 .finish(),
             Self::SetAudioSettings {
                 input_device,
@@ -707,6 +719,9 @@ impl VoiceRoom for ProcessVoiceRoom {
             fps: opts.fps,
             codec: opts.codec.clone(),
             max_bitrate: opts.max_bitrate,
+            video_encoder: opts.video_encoder.clone(),
+            scalability_mode: opts.scalability_mode.clone(),
+            content_hint: opts.content_hint.clone(),
         }).is_ok() {
             // The worker counts SetScreenShare commands in the same FIFO order.
             *request = request.wrapping_add(1);
@@ -1459,6 +1474,9 @@ mod tests {
                         fps: None,
                         codec: None,
                         max_bitrate: None,
+                        video_encoder: None,
+                        scalability_mode: None,
+                        content_hint: None,
                     },
                     WorkerCommand::SetAudioSettings {
                         input_device: Some("USB Mic".to_owned()),

@@ -1411,7 +1411,8 @@ fn core49_composer_rules_and_message_interactions(cx: &mut TestAppContext) {
     assert_eq!(lock_sent(&backend.sent).len(), count_before + 1);
     assert_eq!(view.read_with(cx, |v, _| v.pending_mass_mention.clone()), None);
 
-    // 5. Double-click on message row: other -> reply, own -> edit (scenarios 49 & 50).
+    // 5. Double-click on message row: other -> reply, own -> edit (scenarios 49 & 50). The Advanced switch is off by default.
+    view.update(cx, |v, _| v.prefs.set_advanced_flag("chat-settings-double-click-message-actions", true, false));
     let (other_id, own_id) = view.read_with(cx, |v, _| {
         let rows = v.rows.borrow();
         let other = rows.iter().find(|r| !r.actions.own && r.actions.sent).map(|r| r.id);
@@ -1427,6 +1428,13 @@ fn core49_composer_rules_and_message_interactions(cx: &mut TestAppContext) {
         view.update_in(cx, |v, window, cx| v.handle_message_double_click(GENERAL, id, true, window, cx));
         assert!(matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), crate::ui::composer::ComposerMode::Editing(_)));
         keys(cx, "escape");
+    }
+
+    // The switch off (its default) ignores the double-click.
+    view.update(cx, |v, _| v.prefs.set_advanced_flag("chat-settings-double-click-message-actions", false, false));
+    if let Some(id) = other_id {
+        view.update_in(cx, |v, window, cx| v.handle_message_double_click(GENERAL, id, false, window, cx));
+        assert!(!matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), crate::ui::composer::ComposerMode::Replying(_)));
     }
 
     // 6. Keyboard mode message focus navigation (scenario 19).

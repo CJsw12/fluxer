@@ -110,6 +110,21 @@ impl Autocomplete {
     }
 }
 
+/// Which `:` sources the Advanced > Expression autocomplete switches leave on
+/// (`showDefaultEmojisInExpressionAutocomplete` / `showCustomEmojisInExpressionAutocomplete`).
+/// The sticker and saved-media sources do not exist in this popup yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmojiSources {
+    pub default_emojis: bool,
+    pub custom_emojis: bool,
+}
+
+impl Default for EmojiSources {
+    fn default() -> Self {
+        Self { default_emojis: true, custom_emojis: true }
+    }
+}
+
 /// The popup for `text_before_cursor` in `channel_id`, or `None` when there
 /// is no trigger or nothing matches.
 pub fn compute(
@@ -118,12 +133,13 @@ pub fn compute(
     text_before_cursor: &str,
     frecency: &EmojiFrecency,
     now_ms: u64,
+    sources: EmojiSources,
 ) -> Option<Autocomplete> {
     let m = detect(text_before_cursor)?;
     let items = match m.trigger {
         Trigger::Mention => mention_suggestions(state, channel_id, m.query),
         Trigger::Channel => channel_suggestions(state, channel_id, m.query),
-        Trigger::Emoji => emoji_suggestions(state, channel_id, m.query, frecency, now_ms),
+        Trigger::Emoji => emoji_suggestions(state, channel_id, m.query, frecency, now_ms, sources),
         Trigger::Command => crate::ui::slash_commands::command_suggestions(m.query),
     };
     if items.is_empty() {
@@ -349,9 +365,14 @@ pub fn emoji_suggestions(
     query: &str,
     frecency: &EmojiFrecency,
     now_ms: u64,
+    sources: EmojiSources,
 ) -> Vec<Suggestion> {
     search_emojis(state, Some(channel_id), query, AUTOCOMPLETE_LIMIT, frecency, now_ms)
         .into_iter()
+        .filter(|hit| match hit {
+            EmojiHit::Unicode(_) => sources.default_emojis,
+            EmojiHit::Custom { .. } => sources.custom_emojis,
+        })
         .map(|hit| {
             let name = format!(":{}:", hit.name());
             let (icon, insert) = match &hit {

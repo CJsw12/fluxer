@@ -745,6 +745,12 @@ impl ClientView {
                         }
                     }
                 }
+                UiEvent::GuildExpressionsLoaded { seq, guild_id, sticker, result } => {
+                    self.guild_expressions_loaded(seq, guild_id, sticker, result, cx);
+                }
+                UiEvent::GuildExpressionChanged { seq, guild_id, sticker, error } => {
+                    self.guild_expression_changed(seq, guild_id, sticker, error, cx);
+                }
                 UiEvent::GuildInvitesLoaded { seq, guild_id, result } => {
                     if let Overlay::GuildInvites(modal) = &mut self.overlay
                         && modal.seq == seq
@@ -1206,6 +1212,14 @@ impl ClientView {
                     self.place != Place::Guild(m.guild_id)
                         || !state.guilds.contains_key(&m.guild_id)
                         || !ui::guild_members_modal::can_search_members(&state, m.guild_id)
+                }
+                Overlay::GuildExpressions(m) => {
+                    self.place != Place::Guild(m.guild_id)
+                        || !state.guilds.contains_key(&m.guild_id)
+                        || state.guild_permissions(m.guild_id)
+                            & (fluxer_client_core::state::bits::CREATE_EXPRESSIONS
+                                | fluxer_client_core::state::bits::MANAGE_EXPRESSIONS)
+                            == 0
                 }
                 Overlay::GuildInvites(m) => {
                     self.place != Place::Guild(m.guild_id)

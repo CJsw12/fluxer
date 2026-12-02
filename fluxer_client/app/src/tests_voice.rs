@@ -912,6 +912,9 @@ fn voice_ipc_screen_share_options_sources_and_active_speakers_round_trip() {
         fps: Some(60),
         codec: Some("h264".to_owned()),
         max_bitrate: Some(5_000_000),
+        video_encoder: Some("hardware".to_owned()),
+        scalability_mode: Some("L1T1".to_owned()),
+        content_hint: Some("motion".to_owned()),
     };
     let encoded = serde_json::to_string(&cmd).unwrap();
     assert!(encoded.contains("\"type\":\"set_screen_share\""));

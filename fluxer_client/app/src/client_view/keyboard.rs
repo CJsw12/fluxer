@@ -559,10 +559,14 @@ impl ClientView {
 impl ClientView {
     /// Recomputes the popup from the text up to the cursor (input changes).
     pub(crate) fn update_autocomplete(&mut self, cx: &mut Context<Self>) {
+        let sources = autocomplete::EmojiSources {
+            default_emojis: self.prefs.advanced_flag("advanced-modal-expression-default-emojis", true),
+            custom_emojis: self.prefs.advanced_flag("advanced-modal-expression-custom-emojis", true),
+        };
         let next = self.selected_channel.and_then(|channel_id| {
             let text = composer_text::text_before_cursor(self.composer.read(cx));
             let state = self.backend.state();
-            autocomplete::compute(&state, channel_id, &text, &self.frecency.data, now_ms())
+            autocomplete::compute(&state, channel_id, &text, &self.frecency.data, now_ms(), sources)
         });
         if next != self.autocomplete {
             self.autocomplete = next;

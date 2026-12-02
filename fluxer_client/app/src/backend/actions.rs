@@ -646,6 +646,87 @@ impl Backend {
         });
     }
 
+    /// Loads the guild's emoji (`sticker == false`) or sticker list for the Community settings tabs.
+    pub fn list_guild_expressions(&self, seq: u64, guild_id: Snowflake, sticker: bool) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let gid = guild_id.to_string();
+            let result = if sticker { rest.list_guild_stickers(&gid).await } else { rest.list_guild_emojis(&gid).await };
+            let _ = events.send(UiEvent::GuildExpressionsLoaded {
+                seq,
+                guild_id,
+                sticker,
+                result: result.map_err(|err| err.to_string()),
+            });
+        });
+    }
+
+    /// Uploads prepared emoji `(name, base64 data URL)` pairs through the bulk endpoint; failed entries come back
+    /// as one joined error string.
+    pub fn upload_guild_emojis(&self, seq: u64, guild_id: Snowflake, emojis: Vec<(String, String)>) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let error = match rest.bulk_create_guild_emojis(&guild_id.to_string(), &emojis).await {
+                Ok(body) => {
+                    let failed = body
+                        .get("failed")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|list| {
+                            list.iter()
+                                .map(|f| {
+                                    let name = f.get("name").and_then(serde_json::Value::as_str).unwrap_or("?");
+                                    let why = f.get("error").and_then(serde_json::Value::as_str).unwrap_or("failed");
+                                    format!("{name}: {why}")
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    (!failed.is_empty()).then(|| failed.join("; "))
+                }
+                Err(err) => Some(err.to_string()),
+            };
+            let _ = events.send(UiEvent::GuildExpressionChanged { seq, guild_id, sticker: false, error });
+        });
+    }
+
+    /// Renames a guild emoji, or a sticker (keeping its description and tags).
+    pub fn rename_guild_expression(&self, seq: u64, guild_id: Snowflake, id: Snowflake, sticker: bool, name: String, description: String, tags: Vec<String>) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let (gid, eid) = (guild_id.to_string(), id.to_string());
+            let result = if sticker {
+                rest.update_guild_sticker(&gid, &eid, &name, &description, &tags).await
+            } else {
+                rest.rename_guild_emoji(&gid, &eid, &name).await
+            };
+            let _ = events.send(UiEvent::GuildExpressionChanged {
+                seq,
+                guild_id,
+                sticker,
+                error: result.err().map(|err| err.to_string()),
+            });
+        });
+    }
+
+    /// Deletes a guild emoji or sticker (the caller has already shown the confirmation modal).
+    pub fn delete_guild_expression(&self, seq: u64, guild_id: Snowflake, id: Snowflake, sticker: bool) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let (gid, eid) = (guild_id.to_string(), id.to_string());
+            let result = if sticker { rest.delete_guild_sticker(&gid, &eid).await } else { rest.delete_guild_emoji(&gid, &eid).await };
+            let _ = events.send(UiEvent::GuildExpressionChanged {
+                seq,
+                guild_id,
+                sticker,
+                error: result.err().map(|err| err.to_string()),
+            });
+        });
+    }
+
     /// `POST /guilds/{guild_id}/emojis/clone`: copies `emoji_id` into `guild_id` (`GuildEmojiCommands.clone`).
     pub fn clone_guild_emoji(&self, guild_id: Snowflake, emoji_id: Snowflake, source: String, target: String) {
         let rest = self.rest.clone();

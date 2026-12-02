@@ -155,6 +155,29 @@ pub struct ActionTarget {
     pub is_crossposted: bool,
     /// Developer mode is on: the menu offers Debug message.
     pub developer_mode: bool,
+    /// Advanced > Message action bar switches (set by the message list for the hovered row).
+    pub bar: BarPrefs,
+}
+
+/// `Accessibility.showMessageActionBar*` switches that shape the hover bar of a sent message.
+/// Official defaults: bar shown, only-more off, quick reactions shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarPrefs {
+    pub show: bool,
+    pub only_more: bool,
+    pub quick_reactions: bool,
+}
+
+impl Default for BarPrefs {
+    fn default() -> Self {
+        Self { show: true, only_more: false, quick_reactions: true }
+    }
+}
+
+impl BarPrefs {
+    pub fn is_default(self) -> bool {
+        self == Self::default()
+    }
 }
 
 impl ActionTarget {
@@ -204,6 +227,7 @@ impl ActionTarget {
             can_crosspost,
             is_crossposted: message.is_crossposted(),
             developer_mode: state.user_settings.developer_mode(),
+            bar: BarPrefs::default(),
         }
     }
 }
@@ -340,6 +364,10 @@ pub fn action_bar(
     on_react: impl Fn(PartialEmoji, &mut Window, &mut App) + 'static,
     on_action: impl Fn(MessageAction, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    // "Show message action bar" off hides the bar of sent messages (failed sends keep Retry/Delete).
+    if target.sent && !target.bar.show {
+        return div().into_any_element();
+    }
     let on_action = Rc::new(on_action);
     let on_react = Rc::new(on_react);
     let key = target.message_id.0;
@@ -348,7 +376,8 @@ pub fn action_bar(
     let bar_border: Hsla = if dark { rgba(0xc9c5d326).into() } else { theme.border };
     let hover_bg = theme.hover_bg;
     let icon_color = theme.muted_foreground;
-    let quick_names: &[&str] = if target.sent { &BAR_QUICK_EMOJI } else { &[] };
+    let quick_names: &[&str] =
+        if target.sent && target.bar.quick_reactions && !target.bar.only_more { &BAR_QUICK_EMOJI } else { &[] };
     let quick = quick_names.iter().map(|name| {
         let on_react = on_react.clone();
         let emoji = PartialEmoji { id: None, name: (*name).to_owned(), animated: false };
@@ -384,7 +413,11 @@ pub fn action_bar(
             )
             .into_any_element()
     });
-    let buttons = bar_actions(target).into_iter().map(|action| {
+    let mut shown = bar_actions(target);
+    if target.sent && target.bar.only_more {
+        shown.retain(|action| *action == MessageAction::More);
+    }
+    let buttons = shown.into_iter().map(|action| {
         let on_action = on_action.clone();
         let id = SharedString::from(format!("msg-action-{key}-{action:?}"));
         let label = tooltip(action, target);
@@ -814,6 +847,7 @@ mod tests {
             can_crosspost: false,
             is_crossposted: false,
             developer_mode: false,
+            bar: BarPrefs::default(),
         }
     }
 

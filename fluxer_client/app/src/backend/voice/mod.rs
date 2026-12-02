@@ -129,6 +129,48 @@ pub struct ScreenShareOptions {
     pub fps: Option<u32>,
     pub codec: Option<String>,
     pub max_bitrate: Option<u64>,
+    /// Advanced > Encoder path as `hardware` | `software` (filled from [`ScreenShareEncoderPrefs`]).
+    pub video_encoder: Option<String>,
+    /// Advanced > SVC mode as an RTP scalability mode (`L1T1`, `L1T3`).
+    pub scalability_mode: Option<String>,
+    /// Advanced > Content hint (`motion` | `detail` | `text`).
+    pub content_hint: Option<String>,
+}
+
+/// Advanced-tab screen share encoder picks (`screenShareEncoderMode` / `screenShareScalabilityMode` /
+/// `screenShareContentHint`), applied to every share the backend starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScreenShareEncoderPrefs {
+    pub video_encoder: Option<String>,
+    pub scalability_mode: Option<String>,
+    pub content_hint: Option<String>,
+}
+
+impl ScreenShareEncoderPrefs {
+    /// Maps the stored combobox labels (`Prefer hardware`, `Single layer`, `Motion`, ...) to wire values.
+    pub fn from_choices(encoder_path: &str, svc_mode: &str, content_hint: &str) -> Self {
+        Self {
+            video_encoder: match encoder_path {
+                "Prefer hardware" => Some("hardware"),
+                "Prefer software" => Some("software"),
+                _ => None,
+            }
+            .map(str::to_owned),
+            scalability_mode: match svc_mode {
+                "Single layer" => Some("L1T1"),
+                "Temporal layers" => Some("L1T3"),
+                _ => None,
+            }
+            .map(str::to_owned),
+            content_hint: match content_hint {
+                "Motion" => Some("motion"),
+                "Detail" => Some("detail"),
+                "Text" => Some("text"),
+                _ => None,
+            }
+            .map(str::to_owned),
+        }
+    }
 }
 
 /// Active speaker audio-level entry forwarded from LiveKit `ActiveSpeakersChanged`.

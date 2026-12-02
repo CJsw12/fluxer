@@ -1168,6 +1168,7 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::ReactionsModal(_) => "ReactionsModal",
         O::ReportMessage(_) => "ReportMessage",
         O::GuildInvites(_) => "GuildInvites",
+        O::GuildExpressions(_) => "GuildExpressions",
         O::GuildOverview(_) => "GuildOverview",
         O::Access(_) => "Access",
         O::ForwardMessage(_) => "ForwardMessage",

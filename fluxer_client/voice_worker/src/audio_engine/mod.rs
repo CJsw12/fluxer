@@ -250,6 +250,8 @@ struct EngineState {
     output: Option<Stream>,
     input_retry: RetryState,
     output_retry: RetryState,
+    input_default: streams::DefaultTracker,
+    output_default: streams::DefaultTracker,
     delay: DelayEstimator,
     last_delay_ms: i32,
     drift: DriftTracker,
@@ -292,6 +294,7 @@ fn rebuild_input(st: &mut EngineState, tx: &SyncSender<Msg>, tone: bool, now: In
     st.resampler = None;
     st.framer = Framer::new(FRAME);
     st.input_retry.clear_due();
+    st.input_default.clear();
     if tone {
         st.input_retry.on_success();
         return;
@@ -302,6 +305,9 @@ fn rebuild_input(st: &mut EngineState, tx: &SyncSender<Msg>, tone: bool, now: In
         Ok((stream, fallback)) => {
             st.input = Some(stream);
             st.input_retry.on_success();
+            if st.settings.input_device.is_none() {
+                st.input_default.on_opened(streams::default_input_name());
+            }
             if let Some(note) = fallback {
                 st.stats.last_error = Some(note);
             }
@@ -322,6 +328,7 @@ fn rebuild_output(
     st.output = None;
     st.out_pending.store(0, Ordering::Relaxed);
     st.output_retry.clear_due();
+    st.output_default.clear();
     st.stats.rebuild_count += 1;
     reset_timing(st);
     match streams::open_output(
@@ -334,6 +341,9 @@ fn rebuild_output(
         Ok((stream, fallback)) => {
             st.output = Some(stream);
             st.output_retry.on_success();
+            if st.settings.output_device.is_none() {
+                st.output_default.on_opened(streams::default_output_name());
+            }
             if let Some(note) = fallback {
                 st.stats.last_error = Some(note);
             }
@@ -366,6 +376,8 @@ fn run_engine(
         output: None,
         input_retry: RetryState::default(),
         output_retry: RetryState::default(),
+        input_default: streams::DefaultTracker::default(),
+        output_default: streams::DefaultTracker::default(),
         delay: DelayEstimator::default(),
         last_delay_ms: 40,
         drift: DriftTracker::default(),
@@ -469,6 +481,7 @@ fn run_engine(
         let now = Instant::now();
         if now >= next_1s {
             next_1s = now + Duration::from_secs(1);
+            follow_default_devices(&mut st);
             let ppm = st.drift.tick_1s();
             st.drift_ppm.store(ppm, Ordering::Relaxed);
             if let Some((_, resampler)) = st.resampler.as_mut() {
@@ -490,6 +503,24 @@ fn run_engine(
     drop(st.loopback.take());
     drop(st.input.take());
     drop(st.output.take());
+}
+
+/// Reopens a stream opened on "System default" when the Windows default endpoint changed.
+fn follow_default_devices(st: &mut EngineState) {
+    if st.input.is_some() && st.settings.input_device.is_none() {
+        let current = streams::default_input_name();
+        if st.input_default.observe(current.as_deref()) {
+            st.input = None;
+            st.input_retry.schedule_now();
+        }
+    }
+    if st.output.is_some() && st.settings.output_device.is_none() {
+        let current = streams::default_output_name();
+        if st.output_default.observe(current.as_deref()) {
+            st.output = None;
+            st.output_retry.schedule_now();
+        }
+    }
 }
 
 fn configure_gate(st: &mut EngineState) {

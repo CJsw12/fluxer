@@ -16,6 +16,9 @@ use crate::ui::l10n;
 pub(crate) struct AudioDeviceLists {
     pub input_devices: Vec<String>,
     pub output_devices: Vec<String>,
+    /// Windows default endpoint names, shown as `System default (name)`.
+    pub(crate) default_input: Option<String>,
+    pub(crate) default_output: Option<String>,
     pub(crate) scanned: bool,
     pub(crate) suggestions: Vec<DeviceSuggestion>,
 }
@@ -57,9 +60,15 @@ fn try_enumerate_audio_devices() -> Option<AudioDeviceLists> {
     };
     let input_devices = names(&mut host.input_devices().ok()?)?;
     let output_devices = names(&mut host.output_devices().ok()?)?;
+    let default_name = |device: Option<cpal::Device>| {
+        let name = device?.description().ok()?.name().trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    };
     Some(AudioDeviceLists {
         input_devices,
         output_devices,
+        default_input: default_name(host.default_input_device()),
+        default_output: default_name(host.default_output_device()),
         scanned: true,
         suggestions: Vec::new(),
     })
@@ -133,6 +142,8 @@ impl ClientView {
         if !self.audio_devices.scanned
             || self.audio_devices.input_devices != devices.input_devices
             || self.audio_devices.output_devices != devices.output_devices
+            || self.audio_devices.default_input != devices.default_input
+            || self.audio_devices.default_output != devices.default_output
         {
             self.audio_devices.replace_snapshot(devices);
             cx.notify();
@@ -248,5 +259,13 @@ mod tests {
         });
         assert!(devices.suggestions.is_empty());
         assert!(selected_device_missing(Some("USB Headset"), &devices.output_devices));
+    }
+
+    #[test]
+    fn system_default_label_includes_endpoint_name_when_known() {
+        use crate::ui::settings::voice_video::system_default_label;
+        assert_eq!(system_default_label(None), "System default");
+        assert_eq!(system_default_label(Some("  ")), "System default");
+        assert_eq!(system_default_label(Some(" Realtek Speakers ")), "System default (Realtek Speakers)");
     }
 }

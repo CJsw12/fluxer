@@ -61,6 +61,62 @@ impl RetryState {
     }
 }
 
+/// Follows the Windows default endpoint while the user selection is "System default".
+///
+/// The name recorded at open time is compared with the current default once per tick; a
+/// reopen is requested only after two consecutive mismatches because Windows can briefly
+/// report an empty or stale name while the endpoint switches.
+#[derive(Debug, Default)]
+pub(super) struct DefaultTracker {
+    opened: Option<String>,
+    mismatches: u8,
+}
+
+impl DefaultTracker {
+    pub(super) fn on_opened(&mut self, default_name: Option<String>) {
+        self.opened = default_name.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty());
+        self.mismatches = 0;
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.on_opened(None);
+    }
+
+    /// Returns true when the stream should be reopened on the new default device.
+    pub(super) fn observe(&mut self, current: Option<&str>) -> bool {
+        let Some(opened) = self.opened.as_deref() else {
+            return false;
+        };
+        let current = current.map(str::trim).filter(|name| !name.is_empty());
+        match current {
+            Some(name) if name != opened => {
+                self.mismatches += 1;
+                if self.mismatches >= 2 {
+                    self.mismatches = 0;
+                    return true;
+                }
+                false
+            }
+            _ => {
+                self.mismatches = 0;
+                false
+            }
+        }
+    }
+}
+
+fn device_name(device: &Device) -> Option<String> {
+    device.description().ok().map(|desc| desc.name().to_owned())
+}
+
+pub(super) fn default_input_name() -> Option<String> {
+    cpal::default_host().default_input_device().as_ref().and_then(device_name)
+}
+
+pub(super) fn default_output_name() -> Option<String> {
+    cpal::default_host().default_output_device().as_ref().and_then(device_name)
+}
+
 pub(super) fn find_device(
     devices: impl Iterator<Item = Device>,
     requested: Option<&str>,
@@ -306,6 +362,24 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_tracker_reopens_only_after_two_consecutive_changes() {
+        let mut t = DefaultTracker::default();
+        assert!(!t.observe(Some("A")), "untracked");
+        t.on_opened(Some(" A ".to_owned()));
+        assert!(!t.observe(Some("A")));
+        assert!(!t.observe(Some("B")));
+        assert!(!t.observe(Some("A")), "flapping resets");
+        assert!(!t.observe(Some("")), "empty name ignored");
+        assert!(!t.observe(Some("B")));
+        assert!(t.observe(Some("B")));
+        assert!(!t.observe(Some("B")), "counter restarts after trigger");
+        t.on_opened(Some("B".to_owned()));
+        assert!(!t.observe(Some("B")));
+        t.clear();
+        assert!(!t.observe(Some("C")) && !t.observe(Some("C")));
+    }
 
     #[test]
     fn retry_backoff_doubles_and_caps_at_30s_and_resets() {

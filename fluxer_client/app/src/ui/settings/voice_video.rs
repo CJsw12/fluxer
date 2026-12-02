@@ -357,10 +357,20 @@ impl RenderOnce for VoiceDeviceSelect {
     }
 }
 
+/// `System default (<endpoint>)` when the OS default endpoint name is known.
+pub(crate) fn system_default_label(default_device: Option<&str>) -> String {
+    let base = l10n::tr("System default");
+    match default_device.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => format!("{base} ({name})"),
+        None => base,
+    }
+}
+
 pub(super) fn voice_device_row(
     label: &str,
     device: Option<&str>,
     available_devices: &[String],
+    default_device: Option<&str>,
     id_prefix: &'static str,
     flx: &VoiceDeviceFlx,
     theme: &Theme,
@@ -416,7 +426,7 @@ pub(super) fn voice_device_row(
                 .child(div().w_full().h(px(34.)).debug_selector(move || id_prefix.to_owned()).flx(flx.select).child(VoiceDeviceSelect {
                     id: id_prefix,
                     label: label_text,
-                    default_label: l10n::tr("System default"),
+                    default_label: system_default_label(default_device),
                     devices: available_devices.to_vec(),
                     selected: device.map(str::to_owned),
                     theme: theme.clone(),
@@ -771,6 +781,7 @@ pub(super) fn render_voice_tab(
                 "Input device",
                 view.prefs.data.voice_input_device.as_deref(),
                 &view.audio_devices.input_devices,
+                view.audio_devices.default_input.as_deref(),
                 "voice-input-device",
                 &INPUT_DEVICE_FLX,
                 theme,
@@ -781,6 +792,7 @@ pub(super) fn render_voice_tab(
                 "Output device",
                 view.prefs.data.voice_output_device.as_deref(),
                 &view.audio_devices.output_devices,
+                view.audio_devices.default_output.as_deref(),
                 "voice-output-device",
                 &OUTPUT_DEVICE_FLX,
                 theme,

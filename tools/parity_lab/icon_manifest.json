@@ -2987,7 +2987,7 @@
   {
    "rust_icon": "CaretDown",
    "file": "fluxer_client/app/src/ui/settings/notifications.rs",
-   "line": 569,
+   "line": 570,
    "rust_asset": "fluxer_client/app/assets/icons/caret-down.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-down-bold.svg",
@@ -3002,7 +3002,7 @@
   {
    "rust_icon": "CaretDown",
    "file": "fluxer_client/app/src/ui/settings/notifications.rs",
-   "line": 965,
+   "line": 966,
    "rust_asset": "fluxer_client/app/assets/icons/caret-down.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-down-bold.svg",
@@ -3017,7 +3017,7 @@
   {
    "rust_icon": "CaretDown",
    "file": "fluxer_client/app/src/ui/settings/notifications.rs",
-   "line": 1027,
+   "line": 1028,
    "rust_asset": "fluxer_client/app/assets/icons/caret-down.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-down-bold.svg",
@@ -3032,7 +3032,7 @@
   {
    "rust_icon": "CaretRight",
    "file": "fluxer_client/app/src/ui/settings/notifications.rs",
-   "line": 1029,
+   "line": 1030,
    "rust_asset": "fluxer_client/app/assets/icons/caret-right.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-right-bold.svg",
@@ -3047,7 +3047,7 @@
   {
    "rust_icon": "WarningCircle",
    "file": "fluxer_client/app/src/ui/settings/notifications.rs",
-   "line": 1167,
+   "line": 1168,
    "rust_asset": "fluxer_client/app/assets/icons/warning-circle.svg",
    "kind": "phosphor",
    "phosphor": "fill/warning-circle-fill.svg",
@@ -3452,7 +3452,7 @@
   {
    "rust_icon": "UploadFill",
    "file": "fluxer_client/app/src/ui/settings/notifications.rs",
-   "line": 407,
+   "line": 408,
    "rust_asset": "fluxer_client/app/assets/icons/upload-fill.svg",
    "kind": "phosphor",
    "phosphor": "fill/upload-fill.svg",
@@ -3467,7 +3467,7 @@
   {
    "rust_icon": "ArrowCounterClockwiseBold",
    "file": "fluxer_client/app/src/ui/settings/notifications.rs",
-   "line": 783,
+   "line": 784,
    "rust_asset": "fluxer_client/app/assets/icons/arrow-counter-clockwise-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrow-counter-clockwise-bold.svg",
@@ -4442,7 +4442,7 @@
   {
    "rust_icon": "Trash",
    "file": "fluxer_client/app/src/ui/settings/notifications.rs",
-   "line": 435,
+   "line": 436,
    "rust_asset": "fluxer_client/app/assets/icons/trash.svg",
    "kind": "phosphor",
    "phosphor": "fill/trash-fill.svg",
@@ -5147,7 +5147,7 @@
   {
    "rust_icon": "X",
    "file": "fluxer_client/app/src/ui/error_modal.rs",
-   "line": 216,
+   "line": 220,
    "rust_asset": "fluxer_client/app/assets/icons/x.svg",
    "kind": "phosphor",
    "phosphor": "bold/x-bold.svg",

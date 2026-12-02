@@ -18,7 +18,7 @@
 # or FLUXER_UPDATE_FEED_URL) and verify the publisher signature and ZIP hash.
 # Release ZIP feeds require FLUXER_UPDATE_SIGNING_KEY, an absolute path to an
 # Ed25519 PKCS#8 PEM outside the repository. -Fast stages a ZIP for manual tests.
-# The operational public key is embedded in update_manifest.rs. Setting
+# The operational public key is embedded in fluxer_client/update/src/update_manifest.rs. Setting
 # FLUXER_UPDATE_PUBLIC_KEY (base64 of the last 32 bytes of the SPKI DER) overrides it
 # for test builds (cargo reads it via option_env!; sign_fluxer_update.cjs checks it too).
 # scripts\publish_github_release.ps1 wraps this script for the GitHub release feed.

@@ -354,7 +354,17 @@ impl ClientView {
         // The draft is saved first (harmless if the helper fails); a voice call is left only once the
         // helper is running, so a refused update does not drop the call.
         self.flush_draft_now(cx);
-        match crate::update_apply::spawn_helper(std::path::Path::new(&path), manifest) {
+        // The update crate's own test guard does not see this crate's `cfg(test)`.
+        let spawned = if cfg!(test) {
+            Err(anyhow::anyhow!("The update helper is disabled in tests"))
+        } else {
+            crate::update_apply::spawn_helper(
+                std::path::Path::new(&path),
+                manifest,
+                !crate::platform::os_integration_enabled(),
+            )
+        };
+        match spawned {
             Ok(()) => {
                 self.prepare_update_exit(cx);
                 cx.quit();

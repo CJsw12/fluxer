@@ -18,12 +18,12 @@ fn configured_key(raw: Option<&str>) -> Option<&str> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-pub(crate) struct SignedManifest {
-    pub(crate) version: String,
-    pub(crate) product: String,
-    pub(crate) platform: String,
-    pub(crate) sha256: String,
-    pub(crate) signature: String,
+pub struct SignedManifest {
+    pub version: String,
+    pub product: String,
+    pub platform: String,
+    pub sha256: String,
+    pub signature: String,
 }
 
 impl SignedManifest {
@@ -34,7 +34,7 @@ impl SignedManifest {
         )
     }
 
-    pub(crate) fn verify(&self) -> Result<()> {
+    pub fn verify(&self) -> Result<()> {
         self.verify_with_embedded_key(
             configured_key(BUILD_UPDATE_PUBLIC_KEY).or(configured_key(UPDATE_PUBLIC_KEY)),
         )
@@ -48,7 +48,7 @@ impl SignedManifest {
         self.verify_with_key(&key)
     }
 
-    pub(crate) fn verify_with_key(&self, key: &[u8]) -> Result<()> {
+    pub fn verify_with_key(&self, key: &[u8]) -> Result<()> {
         ensure!(
             self.product == PRODUCT,
             "Update product does not match this app"
@@ -80,8 +80,8 @@ impl SignedManifest {
             .map_err(|_| anyhow!("Update signature verification failed"))
     }
 
-    #[cfg(test)]
-    pub(crate) fn signed(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn signed(
         version: &str,
         sha256: &str,
         key: &ring::signature::Ed25519KeyPair,
@@ -98,8 +98,8 @@ impl SignedManifest {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn test_key() -> ring::signature::Ed25519KeyPair {
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_key() -> ring::signature::Ed25519KeyPair {
     use ring::{rand::SystemRandom, signature::Ed25519KeyPair};
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
     Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap()

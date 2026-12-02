@@ -25,7 +25,7 @@ if (key.asymmetricKeyType !== 'ed25519') {
     throw new Error('The update signing key must be Ed25519');
 }
 const pubkey = createPublicKey(key).export({type: 'spki', format: 'der'}).subarray(-32).toString('base64');
-const source = readFileSync(join(repo, 'fluxer_client/app/src/update_manifest.rs'), 'utf8');
+const source = readFileSync(join(repo, 'fluxer_client/update/src/update_manifest.rs'), 'utf8');
 const embeddedKey = process.env.FLUXER_UPDATE_PUBLIC_KEY?.trim() || source.match(/const UPDATE_PUBLIC_KEY: Option<&str>\s*=\s*Some\(\s*"([^"]+)"/)?.[1];
 if (pubkey !== embeddedKey) {
     throw new Error('The signing key does not match the public key embedded in the app');

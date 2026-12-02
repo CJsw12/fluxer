@@ -263,7 +263,7 @@ def run_cycle(opts: argparse.Namespace, timing: dict | None = None) -> int:
         _lanes.prune_incremental(target_dir)  # >20 GB of incremental caches: delete before building (idle target only)
     if do_build and not opts.skip_tests:
         t_test = time.monotonic()
-        code = run(["cargo", "test", "-p", "fluxer_client_app", "-j", "4", "--", "--test-threads=2"], worktree / "fluxer_client", env, timeout=300)
+        code = run(["cargo", "test", "-p", "fluxer_client_app", "-p", "fluxer_client_theme", "-p", "fluxer_client_update", "-j", "4", "--", "--test-threads=2"], worktree / "fluxer_client", env, timeout=300)
         timing["test_s"] = time.monotonic() - t_test
         if code:
             return 1

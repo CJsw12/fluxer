@@ -2075,6 +2075,8 @@ dependencies = [
  "fluxer_client_core",
  "fluxer_client_i18n",
  "fluxer_client_markdown",
+ "fluxer_client_theme",
+ "fluxer_client_update",
  "futures",
  "gpui-kit",
  "gpui-pre",
@@ -2148,6 +2150,34 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "markdown",
+]
+
+[[package]]
+name = "fluxer_client_theme"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "fluxer_client_update"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "windows 0.62.2",
+ "zip",
 ]
 
 [[package]]

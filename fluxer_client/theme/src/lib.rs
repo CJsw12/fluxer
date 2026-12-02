@@ -10,6 +10,9 @@
 //! `system` (`packages/constants/src/UserConstants.ts`). Here `Darker` is the
 //! official `dark_legacy` palette and `Black` is the official `coal` palette.
 
+pub mod css_generated;
+pub mod theme_tokens_generated;
+
 use std::sync::{Arc, OnceLock};
 
 use gpui_kit::component::highlighter::{HighlightTheme, SyntaxColors};

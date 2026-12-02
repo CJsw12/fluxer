@@ -18,7 +18,7 @@
 1. **배치 묶기:** 독립적으로 수정할 수 있는 파일 묶음 2~3개를 한 배치로 묶어 병렬 구현하고 `verify_all.py --build`를 한 번 실행한다.
 2. **전처리 1회로 압축(컨텍스트 팩):** 다음 배치 DeepSeek T0가 대상 파일·줄 번호·항목 목록(30줄 이내)을 브리프에 넣고, 대상 함수 본문(합계 300줄 이내)·공식 수치·`spec_delta`의 `src` 위치를 `target/parity-tmp/runner/ctx_pack_<N>.md` 하나로 만든다. 같은 파일 재독·8KB 초과 출력을 줄이기 위해서다(최근 배치 재독 12~13회, 8KB 초과 8회).
 3. **병렬 워커는 `cargo` 생략:** 공유 체크아웃의 `swarm`과 Codex 서브에이전트는 소유 파일을 수정하고 `check_colors.py`와 `check_icons.py` 결과를 배치 워커에게 보고한다. 모든 편집이 끝나면 배치 워커가 단일 통합 빌드·테스트를 실행한다.
-4. **중복 테스트 제거:** `fluxer_client/app`만 바뀐 배치는 `cargo test --workspace`를 따로 돌리지 않고 `verify_all.py --build` 안의 `cargo test -p fluxer_client_app` 1회로 통합한다(`core`/`markdown`/`i18n` 변경 시에만 해당 크레이트 추가 실행).
+4. **중복 테스트 제거:** `fluxer_client/app`만 바뀐 배치는 `cargo test --workspace`를 따로 돌리지 않고 `verify_all.py --build` 안의 `cargo test -p fluxer_client_app` 1회로 통합한다(`core`/`markdown`/`i18n` 변경 시에만 해당 크레이트 추가 실행. `theme`·`update` 크레이트 테스트는 `cycle.py`가 함께 실행한다).
 
 ## 4. 워커 기동 및 감사 명령
 - **기동(새 탭 1개):**

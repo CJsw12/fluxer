@@ -25,8 +25,8 @@ use windows::core::HSTRING;
 use crate::update_manifest::SignedManifest;
 use crate::updater::{CURRENT_VERSION, is_newer_version};
 
-pub(crate) const APPLY_FLAG: &str = "--apply-update";
-pub(crate) const START_FLAG: &str = "--update-start";
+pub const APPLY_FLAG: &str = "--apply-update";
+pub const START_FLAG: &str = "--update-start";
 const EXE: &str = "fluxer_client.exe";
 const HELPER: &str = "fluxer_update_helper.exe";
 const STATE: &str = ".fluxer-update";
@@ -51,7 +51,7 @@ struct Update {
     manifest: SignedManifest,
 }
 
-pub(crate) struct InstallLock {
+pub struct InstallLock {
     root: PathBuf,
     _ancestors: Vec<File>,
     _lock: File,
@@ -184,7 +184,7 @@ impl InstallLock {
         }))
     }
 
-    pub(crate) fn state(&self) -> PathBuf {
+    pub fn state(&self) -> PathBuf {
         self.root.join(STATE)
     }
 
@@ -216,7 +216,7 @@ fn helper_root(exe: &Path) -> Result<&Path> {
     state.parent().context("Missing install directory")
 }
 
-pub(crate) fn lock_for_download() -> Result<InstallLock> {
+pub fn lock_for_download() -> Result<InstallLock> {
     let exe = std::env::current_exe()?;
     let lock = InstallLock::acquire(installed_root(&exe)?)?;
     ensure!(
@@ -508,7 +508,7 @@ fn prune_staging(lock: &InstallLock) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn run_helper() -> Result<()> {
+pub fn run_helper() -> Result<()> {
     process::ensure_unelevated()?;
     let helper = std::env::current_exe()?;
     let lock = InstallLock::acquire(helper_root(&helper)?)?;
@@ -550,7 +550,7 @@ pub(crate) fn run_helper() -> Result<()> {
     Ok(())
 }
 
-fn spawn_helper_at(exe: &Path, update: Option<Update>) -> Result<bool> {
+fn spawn_helper_at(exe: &Path, update: Option<Update>, isolated: bool) -> Result<bool> {
     let root = installed_root(exe)?;
     let lock = if update.is_some() {
         InstallLock::acquire(root)?
@@ -593,7 +593,7 @@ fn spawn_helper_at(exe: &Path, update: Option<Update>) -> Result<bool> {
     let accepted = (|| -> Result<()> {
         let request = Request {
             parent: process::duplicate_parent(&child)?,
-            isolated: !crate::platform::os_integration_enabled(),
+            isolated,
             update,
         };
         serde_json::to_writer(
@@ -610,7 +610,8 @@ fn spawn_helper_at(exe: &Path, update: Option<Update>) -> Result<bool> {
     Ok(true)
 }
 
-pub(crate) fn spawn_helper(zip: &Path, manifest: SignedManifest) -> Result<()> {
+/// `isolated` mirrors `--no-os-integration` (the restarted app skips OS integration).
+pub fn spawn_helper(zip: &Path, manifest: SignedManifest, isolated: bool) -> Result<()> {
     ensure!(!cfg!(test), "The update helper is disabled in tests");
     manifest.verify()?;
     spawn_helper_at(
@@ -619,31 +620,32 @@ pub(crate) fn spawn_helper(zip: &Path, manifest: SignedManifest) -> Result<()> {
             zip: zip.to_owned(),
             manifest,
         }),
+        isolated,
     )
     .map(|_| ())
 }
 
 /// A normal startup must recover a pending transaction before initializing the app.
-pub(crate) fn recover_on_startup() -> Result<bool> {
+pub fn recover_on_startup(isolated: bool) -> Result<bool> {
     let exe = std::env::current_exe()?;
-    recover_at_startup(&exe)
+    recover_at_startup(&exe, isolated)
 }
 
-fn recover_at_startup(exe: &Path) -> Result<bool> {
+fn recover_at_startup(exe: &Path, isolated: bool) -> Result<bool> {
     let Ok(root) = installed_root(exe) else {
         return Ok(false);
     };
     if metadata(&root.join(STATE).join(TRANSACTION))?.is_none() {
         return Ok(false);
     }
-    spawn_helper_at(exe, None)
+    spawn_helper_at(exe, None, isolated)
 }
 
-pub(crate) fn wait_for_start() -> Result<()> {
+pub fn wait_for_start() -> Result<()> {
     process::receive_start()
 }
 
-pub(crate) fn signal_ready() {
+pub fn signal_ready() {
     if let Err(err) = process::send_ready() {
         tracing::error!(error = %err, "Could not signal update readiness");
     }
@@ -764,14 +766,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let exe = root.path().join(EXE);
         let lock = InstallLock::acquire(root.path()).unwrap();
-        assert!(!recover_at_startup(&exe).unwrap());
+        assert!(!recover_at_startup(&exe, false).unwrap());
         fs::create_dir(lock.transaction()).unwrap();
-        assert!(!recover_at_startup(&exe).unwrap());
+        assert!(!recover_at_startup(&exe, false).unwrap());
         assert!(lock.transaction().is_dir());
         drop(lock);
         fs::remove_file(root.path().join(STATE).join("lock")).unwrap();
         fs::create_dir(root.path().join(STATE).join("lock")).unwrap();
-        assert!(recover_at_startup(&exe).is_err());
+        assert!(recover_at_startup(&exe, false).is_err());
     }
 
     #[test]
@@ -814,7 +816,7 @@ mod tests {
         assert!(keep.is_dir());
         drop(blocked);
         drop(lock);
-        assert!(!recover_at_startup(&root.path().join(EXE)).unwrap());
+        assert!(!recover_at_startup(&root.path().join(EXE), false).unwrap());
         assert!(!root.path().join(STATE).join(TRANSACTION).exists());
     }
 

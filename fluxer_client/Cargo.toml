@@ -2,7 +2,7 @@
 # Standalone workspace: gpui-kit pins gpui-pre/wgpu versions that must not
 # resolve together with the upstream root workspace or fluxer_desktop_rs (gpui 0.2.2).
 [workspace]
-members = ["core", "app", "devserver", "markdown", "i18n"]
+members = ["core", "app", "devserver", "markdown", "i18n", "theme", "update"]
 exclude = ["voice_worker"]
 resolver = "2"
 

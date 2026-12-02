@@ -15,6 +15,10 @@ fluxer_client_core = { path = "../core" }
 fluxer_client_i18n = { path = "../i18n" }
 # Fluxer message markdown (Fluxer parser + TextView rendering, mentions, spoilers).
 fluxer_client_markdown = { path = "../markdown" }
+# Theme tokens and generated CSS constants (rebuilt only when they change).
+fluxer_client_theme = { path = "../theme" }
+# Update check, signed manifest and apply helper.
+fluxer_client_update = { path = "../update" }
 gpui-kit = "=0.10.0"
 anyhow = "1"
 thiserror = "2"
@@ -89,6 +93,7 @@ windows-core = "0.62.2"
 embed-resource = "3.0"
 
 [dev-dependencies]
+fluxer_client_update = { path = "../update", features = ["test-support"] }
 # Headless UI tests (TestAppContext, #[gpui_kit::test]). Same pin as gpui-kit's
 # gpui-pre; gpui-kit's own test-support feature is not used because it pulls
 # gpui-fast-platform and a conflicting wgpu (see tools/gpui_kit_spike).

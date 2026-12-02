@@ -43,9 +43,9 @@ mod root;
 mod settings_model;
 mod shortcuts;
 mod single_instance;
-mod theme;
-mod css_generated;
-mod theme_tokens_generated;
+pub(crate) use fluxer_client_theme as theme;
+#[allow(unused_imports)]
+pub(crate) use fluxer_client_theme::{css_generated, theme_tokens_generated};
 #[cfg(target_os = "windows")]
 mod taskbar_badge;
 mod tray;
@@ -54,9 +54,10 @@ mod trusted_domains;
 mod tts;
 mod ui;
 #[cfg(windows)]
-mod update_apply;
-mod update_manifest;
-mod updater;
+pub(crate) use fluxer_client_update::update_apply;
+pub(crate) use fluxer_client_update::updater;
+#[cfg(test)]
+pub(crate) use fluxer_client_update::update_manifest;
 mod view_model;
 mod visual_gallery;
 mod webauthn;
@@ -228,7 +229,7 @@ fn run(update_start: bool) -> Result<()> {
     #[cfg(windows)]
     if update_start {
         update_apply::wait_for_start()?;
-    } else if update_apply::recover_on_startup()? {
+    } else if update_apply::recover_on_startup(!platform::os_integration_enabled())? {
         return Ok(());
     }
     platform::init();

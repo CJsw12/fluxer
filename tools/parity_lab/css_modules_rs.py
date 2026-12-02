@@ -9,7 +9,7 @@ import sys
 
 REPO = Path(__file__).resolve().parents[2]
 APP = REPO / "fluxer_app/src"
-OUTPUT = REPO / "fluxer_client/app/src/css_generated.rs"
+OUTPUT = REPO / "fluxer_client/theme/src/css_generated.rs"
 MODULES = {
     "tooltip": "features/ui/tooltip/Tooltip.module.css",
     "button": "features/ui/button/Button.module.css",

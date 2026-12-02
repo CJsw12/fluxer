@@ -11,9 +11,11 @@ use sha2::{Digest, Sha256};
 
 use crate::update_manifest::SignedManifest;
 
-pub(crate) const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version of the app crate (`fluxer_client/app/Cargo.toml`), injected by build.rs so the
+/// release scripts keep a single version source.
+pub const CURRENT_VERSION: &str = env!("FLUXER_APP_VERSION");
 /// Static signed feed published as GitHub release assets (`latest.json` + zip).
-pub(crate) const DEFAULT_FEED_URL: &str = "https://github.com/CJsw12/fluxer/releases/latest/download/latest.json";
+pub const DEFAULT_FEED_URL: &str = "https://github.com/CJsw12/fluxer/releases/latest/download/latest.json";
 
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const MAX_ASSET_BYTES: usize = 128 * 1024 * 1024;
@@ -27,7 +29,7 @@ const ALLOWED_ASSET_HOSTS: &[&str] = &[
 ];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) enum UpdateStatus {
+pub enum UpdateStatus {
     #[default]
     Idle,
     Checking,
@@ -136,7 +138,7 @@ fn parse_semver(raw: &str) -> Option<SemVer<'_>> {
     })
 }
 
-pub(crate) fn is_valid_version(version: &str) -> bool {
+pub fn is_valid_version(version: &str) -> bool {
     parse_semver(version).is_some()
 }
 
@@ -172,7 +174,7 @@ fn compare_pre_release(a: &str, b: &str) -> Ordering {
 
 /// Returns `true` if `latest` is strictly newer than `current` according to SemVer.
 /// Returns `false` if either version fails to parse.
-pub(crate) fn is_newer_version(current: &str, latest: &str) -> bool {
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
     let (Some(cur), Some(lat)) = (parse_semver(current), parse_semver(latest)) else {
         return false;
     };
@@ -202,7 +204,7 @@ fn is_loopback_host(url: &Url) -> bool {
 
 /// Validates an update API URL: allows `https://` or loopback `http://` (for local tests),
 /// and rejects userinfo or non-http(s) schemes.
-pub(crate) fn validate_api_url(url: &str) -> Result<Url, String> {
+pub fn validate_api_url(url: &str) -> Result<Url, String> {
     let parsed = Url::parse(url).map_err(|err| format!("Invalid update URL: {err}"))?;
     if has_userinfo(&parsed) {
         return Err("Update URL must not contain userinfo".to_owned());
@@ -226,7 +228,7 @@ pub(crate) fn validate_api_url(url: &str) -> Result<Url, String> {
 }
 
 /// Validates a GitHub release page URL: requires `https://github.com/` with no userinfo.
-pub(crate) fn validate_release_url(url: &str) -> Result<String, String> {
+pub fn validate_release_url(url: &str) -> Result<String, String> {
     let parsed = Url::parse(url).map_err(|err| format!("Invalid release URL: {err}"))?;
     if has_userinfo(&parsed) {
         return Err("Release URL must not contain userinfo".to_owned());
@@ -243,7 +245,7 @@ pub(crate) fn validate_release_url(url: &str) -> Result<String, String> {
 /// Validates a GitHub release asset URL: requires `https://` on an allowed GitHub host
 /// (`github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`)
 /// with no userinfo.
-pub(crate) fn validate_asset_url(url: &str) -> Result<Url, String> {
+pub fn validate_asset_url(url: &str) -> Result<Url, String> {
     validate_asset_url_with_options(url, false)
 }
 
@@ -280,7 +282,7 @@ fn validate_asset_url_with_policy(url: &str, allow_loopback: bool, extra_host: O
 
 /// Sanitizes a release asset filename so it cannot escape the destination directory
 /// or use Windows-invalid/reserved names.
-pub(crate) fn sanitize_asset_filename(name: &str) -> Result<String, String> {
+pub fn sanitize_asset_filename(name: &str) -> Result<String, String> {
     if name.is_empty() || name.trim() != name {
         return Err("Asset filename must not be empty or have leading/trailing whitespace".to_owned());
     }
@@ -372,7 +374,7 @@ fn select_windows_assets(assets: &[GitHubAsset]) -> (Option<String>, Option<Stri
 
 /// Parses a `SHA256SUMS.txt` file and returns the lowercase hex SHA-256 digest
 /// for `target_filename`, if present.
-pub(crate) fn parse_sha256sums(contents: &str, target_filename: &str) -> Option<String> {
+pub fn parse_sha256sums(contents: &str, target_filename: &str) -> Option<String> {
     for raw_line in contents.lines() {
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -405,7 +407,7 @@ fn encode_hex_lower(bytes: &[u8]) -> String {
 }
 
 /// Where archives are downloaded.
-pub(crate) fn updates_dir() -> std::path::PathBuf {
+pub fn updates_dir() -> std::path::PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
@@ -416,7 +418,7 @@ pub(crate) fn updates_dir() -> std::path::PathBuf {
 
 /// Feed URL: `FLUXER_UPDATE_FEED_URL`, then the `update_feed_url` preference,
 /// then the GitHub release feed.
-pub(crate) fn resolve_feed_url(pref: Option<&str>) -> String {
+pub fn resolve_feed_url(pref: Option<&str>) -> String {
     std::env::var("FLUXER_UPDATE_FEED_URL")
         .ok()
         .or_else(|| pref.map(str::to_owned))
@@ -426,7 +428,7 @@ pub(crate) fn resolve_feed_url(pref: Option<&str>) -> String {
 }
 
 /// Plain-HTTP downloads are only allowed when the configured feed itself is a loopback URL.
-pub(crate) fn feed_allows_loopback(feed_url: &str) -> bool {
+pub fn feed_allows_loopback(feed_url: &str) -> bool {
     loopback_http_enabled() && Url::parse(feed_url).is_ok_and(|u| u.scheme() == "http" && is_loopback_host(&u))
 }
 
@@ -498,7 +500,7 @@ fn normalize_version_label(version: &str) -> String {
     trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed).to_owned()
 }
 
-pub(crate) async fn check_for_updates(api_url: &str, current_version: &str) -> UpdateStatus {
+pub async fn check_for_updates(api_url: &str, current_version: &str) -> UpdateStatus {
     check_for_updates_with_key(api_url, current_version, SignedManifest::verify).await
 }
 
@@ -669,7 +671,7 @@ async fn fetch_expected_sha256(
         .ok_or_else(|| format!("Checksum entry for {target_filename} not found in SHA256SUMS.txt"))
 }
 
-pub(crate) async fn download_update(
+pub async fn download_update(
     latest: &str,
     asset_name: &str,
     asset_url: &str,
@@ -692,7 +694,7 @@ async fn download_update_with_options(
 }
 
 /// Downloads an archive authenticated by the publisher's signed manifest.
-pub(crate) async fn download_feed_update(
+pub async fn download_feed_update(
     latest: &str,
     asset_name: &str,
     asset_url: &str,

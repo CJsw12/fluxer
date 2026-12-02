@@ -39,6 +39,18 @@ TEXT_CHANNEL = "general"
 VOICE_CHANNEL = "Voice Room"
 THUMB_UP = "\U0001f44d"
 
+# Account names of the selected lane (lane 0: tester1 on Rust, tester2 on the official app; lane 2: tester4/tester6).
+RUST_USER = "tester1"
+OFFICIAL_USER = "tester2"
+
+
+def apply_lane() -> None:
+    global RUST_USER, OFFICIAL_USER
+    import lanes as _lanes  # noqa: PLC0415
+
+    lane = _lanes.get_lane()
+    RUST_USER, OFFICIAL_USER = lane.rust_account, lane.official_account
+
 
 class Skip(Exception):
     """Scenario cannot be judged here (reason is the detail)."""
@@ -67,7 +79,7 @@ class Ctx:
             r = self.rest.get(f"/guilds/{p.guild_id()}/members?limit=100")
             if r.ok and isinstance(r.json, list):
                 for m in r.json:
-                    if m.get("user", {}).get("username") == "tester1":
+                    if m.get("user", {}).get("username") == RUST_USER:
                         self._tester1 = m["user"]["id"]
             if self._tester1 is None:
                 raise Skip("tester1 user id not found via REST")
@@ -128,7 +140,7 @@ def sc_message(ctx: Ctx) -> str:
     p.set_text(text)
     must(p.state().get("composer_text") == text, "composer text IPC mismatch")
     p.submit()
-    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 10)
+    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, RUST_USER), 10)
     must(srv, "tester1 message not found on the server")
     must(srv["content"] == text, f"server content differs: {srv['content']!r}")
     own = p.wait(lambda: find_client(mk), 5)
@@ -234,7 +246,7 @@ def sc_attach(ctx: Ctx) -> str:
     p.set_text(f"{mk} 첨부 업로드")
     p.submit()
     names = {png.name, txt.name}
-    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 15)
+    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, RUST_USER), 15)
     must(srv, "uploaded message not found on the server")
     got = {a["filename"] for a in srv.get("attachments", [])}
     must(names <= got, f"server attachments {sorted(got)} lack {sorted(names - got)}")
@@ -268,7 +280,7 @@ def sc_paste(ctx: Ctx) -> str:
     ctx.shot("tray")
     p.set_text(f"{mk} 붙여넣기 업로드")
     p.submit()
-    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 15)
+    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, RUST_USER), 15)
     must(srv and srv.get("attachments"), "pasted upload not on the server")
     atts = srv["attachments"]
     # The Windows clipboard holds a bitmap; the official client uploads it as PNG.
@@ -295,7 +307,7 @@ def sc_reconnect(ctx: Ctx) -> str:
     must(p.wait(lambda: find_client("after reconnect tester2"), 10), "tester2 message not received after reconnect")
     p.set_text(f"{mk} after reconnect tester1")
     p.submit()
-    must(p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk + " after reconnect tester1", "tester1"), 10), "tester1 message not on server after reconnect")
+    must(p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk + " after reconnect tester1", RUST_USER), 10), "tester1 message not on server after reconnect")
     ctx.evidence["state"] = ["gateway_reconnects", "gateway_readies", "connection"]
     return f"강제 재연결 후 Online 복구(reconnects +{s['gateway_reconnects'] - before['gateway_reconnects']}, ready +{s['gateway_readies'] - before['gateway_readies']}), 양방향 송수신 정상"
 
@@ -446,7 +458,7 @@ def sc_dm_open(ctx: Ctx) -> str:
         (
             e
             for e in p.inspect()
-            if e["flx"].startswith("channel.direct-message.dm-list-item.dm-item-name-text") and e.get("text") == "tester2"
+            if e["flx"].startswith("channel.direct-message.dm-list-item.dm-item-name-text") and e.get("text") == OFFICIAL_USER
         ),
         None,
     )
@@ -456,7 +468,7 @@ def sc_dm_open(ctx: Ctx) -> str:
         p.wait(lambda: p.state()["channel_id"] == dm["channel_id"] and p.state()["channel_kind"] == "Dm", 8),
         f"DM not opened (state channel={p.state()['channel_id']})",
     )
-    must(p.wait_text("tester2", 6, "channel.channel-header"), "DM header does not show tester2")
+    must(p.wait_text(OFFICIAL_USER, 6, "channel.channel-header"), "DM header does not show tester2")
     srv_ids = {c["id"] for c in (ctx.rest.get("/users/@me/channels").json or [])}
     must(dm["channel_id"] in srv_ids, "tester2 does not list the same DM channel")
     mk = marker("dm")
@@ -468,7 +480,7 @@ def sc_dm_open(ctx: Ctx) -> str:
 
     def sent() -> bool:
         msgs = ctx.rest.get(f"/channels/{dm['channel_id']}/messages?limit=10").json or []
-        return any(f"{mk} DM 전송 tester1" in m.get("content", "") and m["author"]["username"] == "tester1" for m in msgs)
+        return any(f"{mk} DM 전송 tester1" in m.get("content", "") and m["author"]["username"] == RUST_USER for m in msgs)
 
     must(p.wait(sent, 10), "tester1 DM message not on the server")
     time.sleep(0.4)
@@ -809,7 +821,7 @@ def sc_tray(ctx: Ctx) -> str:
 def sc_voice_audio(ctx: Ctx) -> str:
     """18. Both accounts in the voice channel: tracks are published/subscribed and a quiet test tone from tester2 raises Rust's received audio level."""
     vid, gid = p.channel_id(VOICE_CHANNEL), p.guild_id()
-    t1, t2 = ctx.tester1_id, user_id(ctx, "tester2")
+    t1, t2 = ctx.tester1_id, user_id(ctx, OFFICIAL_USER)
     muted_before = p.state()["voice"]["self_mute"]
     mute_flx = "app.user-area.user-area-inner.control-button.mute"
     toggled = False
@@ -975,7 +987,7 @@ def sc_reconnect_outage(ctx: Ctx) -> str:
     ctx.shot("recovered")
     p.set_text(f"{mk} tester1 after outage")
     p.submit()
-    must(p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk + " tester1 after outage", "tester1"), 10), "tester1 message not on server after outage")
+    must(p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk + " tester1 after outage", RUST_USER), 10), "tester1 message not on server after outage")
     ctx.evidence["state"] = ["connection", "gateway_reconnects", "gateway_readies", "messages[]"]
     return (
         f"끊김 {offline_sec:.1f}s(Connecting, 재연결 시도 표시) 동안 tester2가 보낸 메시지가 재연결 뒤 표시(끊긴 중 수신={'예' if seen_early else '아니오'}, "
@@ -1178,7 +1190,7 @@ def sc_drag_upload(ctx: Ctx) -> str:
     p.set_text(f"{mk} 드롭 업로드")
     p.submit()
     names = {png.name, txt.name}
-    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 15)
+    srv = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, RUST_USER), 15)
     must(srv, "dropped upload message not found on the server")
     got = {a["filename"] for a in srv.get("attachments", [])}
     must(names <= got, f"server attachments {sorted(got)} lack {sorted(names - got)}")
@@ -1420,7 +1432,7 @@ def sc_notif_override(ctx: Ctx, timeout: float) -> str:
     notif_time_left(deadline, timeout)
     direct_channels = notif_rest(guild, "dm_channels")
     dm = next((c["id"] for c in direct_channels if c["type"] == 1
-               and any(u.get("username") == "tester2" for u in c.get("recipients", []))), None)
+               and any(u.get("username") == OFFICIAL_USER for u in c.get("recipients", []))), None)
     if dm:
         dm_start = read_notif_settings(guild, "dm")
         if dm not in (dm_start["channel_overrides"] or {}):
@@ -1525,11 +1537,11 @@ def sc_role_edit(ctx: Ctx) -> str:
     detail: list[str] = []
     role = role_by_name(gid, ROLE_NAME)
     if not role:
-        p.send("probe_click", x=232, y=159)  # Create role
+        must(p.click("probe.roles.create").get("ok"), "could not click Create role")
         time.sleep(0.6)
         must(p.app("modal_set", field="name", text=ROLE_NAME).get("ok"), "modal_set name failed")
         ctx.shot("create")
-        p.send("probe_click", x=1093, y=246)  # Save
+        must(p.click("probe.roles.save").get("ok"), "could not click Save for the new role")
         role = p.wait(lambda: role_by_name(gid, ROLE_NAME), 10)
         must(role, "created role not in the client model")
         srv = ctx.rest.get(f"/guilds/{gid}/roles")
@@ -1550,17 +1562,17 @@ def sc_role_edit(ctx: Ctx) -> str:
         time.sleep(0.6)
         rows = sorted((r for r in p.state()["guilds"][gid]["roles"] if r["id"] != gid), key=lambda r: -r["position"])
         idx = next(i for i, r in enumerate(rows) if r["id"] == role["id"])
-        p.send("probe_click", x=232, y=204 + 28 * idx)
+        must(p.click("probe.roles.role", idx).get("ok"), "could not select the test role")
         time.sleep(0.8)
 
     orig = server_perm()
     toggle_y = ROLE_PERM_Y["Manage nicknames"]
     try:
         open_role()
-        p.send("probe_click", x=1081, y=toggle_y)
+        must(p.click("probe.roles.change-nickname").get("ok"), "could not toggle Change nickname")
         time.sleep(0.4)
         ctx.shot("toggled")
-        p.send("probe_click", x=1093, y=767)  # Save
+        must(p.click("probe.roles.save").get("ok"), "could not click Save")
         changed = p.wait(lambda: (r := role_by_name(gid, ROLE_NAME)) and int(r["permissions"]) != orig and r, 8)
         must(changed, "client role permissions did not change after Save")
         new = server_perm()
@@ -1571,16 +1583,16 @@ def sc_role_edit(ctx: Ctx) -> str:
         cur = server_perm()
         if cur != orig:
             open_role()
-            p.send("probe_click", x=1081, y=toggle_y)
+            must(p.click("probe.roles.change-nickname").get("ok"), "could not toggle Change nickname")
             time.sleep(0.4)
-            p.send("probe_click", x=1093, y=767)
+            must(p.click("probe.roles.save").get("ok"), "could not click Save")
             p.wait(lambda: server_perm() == orig, 8)
         close_overlays()
     must(server_perm() == orig, f"could not restore role permissions (now {server_perm()}, original {orig})")
     detail.append("원래 값으로 복원")
     ctx.evidence["state"] = ["guilds{}.roles[].permissions", "overlay"]
     ctx.evidence["rest"] = ["GET /guilds/{g}/roles (tester2)"]
-    ctx.notes.append("'scn-role'은 멤버가 없는 시험 역할이며 삭제하지 않고 재사용(삭제 T3). 모달 버튼은 flx가 없어 좌표 클릭(1280x800 고정)")
+    ctx.notes.append("'scn-role'은 멤버가 없는 시험 역할이며 삭제하지 않고 재사용(삭제 T3). 모달 버튼은 probe.roles.* flx 태그로 클릭(좌표 의존 제거)")
     return "; ".join(detail)
 
 
@@ -1634,7 +1646,7 @@ def sc_default_role_edit(ctx: Ctx) -> str:
 
 def sc_danger_confirm(ctx: Ctx) -> str:
     gid, cid = p.guild_id(), p.channel_id("markdown")
-    tester1, tester2 = ctx.tester1_id, user_id(ctx, "tester2")
+    tester1, tester2 = ctx.tester1_id, user_id(ctx, OFFICIAL_USER)
     guild = ctx.rest.get(f"/guilds/{gid}")
     must(guild.ok and isinstance(guild.json, dict), f"GET guild failed: {guild.status}")
 
@@ -1807,7 +1819,7 @@ def seed_bulk(ctx: Ctx, name: str, mixed: bool) -> str:
             n += 1
             p.set_text(f"bulk {n:04d} {name} 메시지 번호 {n}")
             p.submit()
-            p.wait(lambda: any((bulk_seq(m["content"]) == n) and m["author"] == "tester1" for m in client_msgs(10)), 15)
+            p.wait(lambda: any((bulk_seq(m["content"]) == n) and m["author"] == RUST_USER for m in client_msgs(10)), 15)
         else:
             n += 1
             post(n)
@@ -1988,14 +2000,14 @@ def rust_sees(user: str, want: str, timeout: float = 12.0) -> float:
 def sc_presence(ctx: Ctx) -> str:
     """core6-2. tester1 status online→idle→dnd→invisible→online shows in tester2's member list; tester2's changes reach the Rust list."""
     must(p.open_channel(TEXT_CHANNEL), "could not open #general")
-    must(p.wait(lambda: "tester2" in p.state()["presence"]["others"] or p.state()["presence"]["others"], 5), "no presence data in the Rust client")
+    must(p.wait(lambda: OFFICIAL_USER in p.state()["presence"]["others"] or p.state()["presence"]["others"], 5), "no presence data in the Rust client")
     out = []
     try:
         set_own_status("online")
-        official_sees("tester1", "online")
+        official_sees(RUST_USER, "online")
         for want in ("idle", "dnd", "invisible", "online"):
             shown = set_own_status(want)
-            lat = official_sees("tester1", "offline" if want == "invisible" else want)
+            lat = official_sees(RUST_USER, "offline" if want == "invisible" else want)
             if want == "idle":
                 ctx.shot("tester1_idle")
             out.append(f"{want} {lat}s")
@@ -2004,7 +2016,7 @@ def sc_presence(ctx: Ctx) -> str:
         for want in ("idle", "dnd", "online"):
             r = ctx.rest.request("PATCH", "/users/@me/settings", {"status": want})
             must(r.ok, f"tester2 settings PATCH {want} failed: HTTP {r.status} {r.error}")
-            lat = rust_sees("tester2", want)
+            lat = rust_sees(OFFICIAL_USER, want)
             if want == "dnd":
                 ctx.shot("tester2_dnd")
             t2.append(f"{want} {lat}s")
@@ -2014,7 +2026,7 @@ def sc_presence(ctx: Ctx) -> str:
             set_own_status("online")
         except Exception as exc:  # noqa: BLE001
             ctx.notes.append(f"presence restore failed: {exc}")
-    must(official_sees("tester1", "online") is not None and rust_sees("tester2", "online") is not None, "status not restored")
+    must(official_sees(RUST_USER, "online") is not None and rust_sees(OFFICIAL_USER, "online") is not None, "status not restored")
     ctx.evidence["state"] = ["presence.own", "presence.others"]
     return f"tester1→tester2 화면(공식 멤버 목록 data-flx-status): {', '.join(out)} / tester2→Rust 멤버 상태: {', '.join(t2)} / 온라인 복원"
 
@@ -2070,7 +2082,7 @@ def sc_search(ctx: Ctx) -> str:
         waited = time.monotonic() - t0
         hit = next(h for h in st["hits"] if h["message_id"] == msg["id"])
         ctx.shot("results")
-        must(hit["author"] == "tester2", f"hit author is {hit['author']!r}, expected tester2")
+        must(hit["author"] == OFFICIAL_USER, f"hit author is {hit['author']!r}, expected tester2")
         must(token in hit["excerpt"], f"hit excerpt lacks the token: {hit['excerpt']!r}")
         must(hit["jumpable"], "hit is not jumpable")
     finally:
@@ -2239,14 +2251,14 @@ def sc_search_filters(ctx: Ctx) -> str:
     close_search_panel()
     detail: list[str] = []
     # tester2 wrote every bulk message: from:tester2 keeps them, from:tester1 (a different author) must not.
-    st = run_search("from:tester2 0005")
+    st = run_search(f"from:{OFFICIAL_USER} 0005")
     must(any("bulk 0005" in h["excerpt"] for h in st["hits"]), f"from:tester2 0005 lost the bulk message: {[h['excerpt'][:30] for h in st['hits']]}")
     a2 = next(h["author"] for h in st["hits"] if "bulk 0005" in h["excerpt"])
     must(all(h["author"] == a2 for h in st["hits"]), f"from:tester2 returned another author: {[h['author'] for h in st['hits']]}")
     detail.append(f"from:tester2 0005 → {st['total']}건, 모두 '{a2}'")
     close_search_panel()
     open_search_panel()
-    must(p.app("search_set", text="from:tester1 0005").get("ok"), "search_set failed")
+    must(p.app("search_set", text=f"from:{RUST_USER} 0005").get("ok"), "search_set failed")
     p.key("enter")
     done = p.wait(lambda: (x := search_state()) and x["has_searched"] and not x["loading"] and x, 12, 0.3)
     must(done, "from:tester1 search did not finish")
@@ -2284,7 +2296,7 @@ def sc_delete_modal(ctx: Ctx) -> str:
     mk = marker("del")
     p.set_text(f"{mk} delete-modal target")
     p.submit()
-    mine = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 10)
+    mine = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, RUST_USER), 10)
     must(mine, "own message not on the server")
     must(p.wait(lambda: find_client(mk), 5), "own message not in the client view model")
     p.app("jump_to_present")
@@ -2373,7 +2385,7 @@ def sc_emoji_picker(ctx: Ctx) -> str:
     mk = marker("emoji")
     p.set_text(f"{mk} reaction target")
     p.submit()
-    mine = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, "tester1"), 10)
+    mine = p.wait(lambda: find_server(ctx, TEXT_CHANNEL, mk, RUST_USER), 10)
     must(mine, "reaction target message not on the server")
     must(p.wait(lambda: find_client(mk), 5), "reaction target not in the client")
     p.app("jump_to_present")
@@ -2499,6 +2511,288 @@ def sc_profile_popout(ctx: Ctx) -> str:
     return "프로필 팝아웃 열림·닫힘, 이름·역할 수 서버 일치, 배너·이름·공동 서버 블록 표시: " + ", ".join(seen)
 
 
+# ----------------------------------------------------------------------- verify1: account, settings and voice UI
+
+SIGN_OUT_FLX = "app.settings-modal-layout.settings-modal-sidebar-item.button--2"
+LOGOUT_CANCEL_FLX = "app.desktop-settings-view.logout-confirm.cancel"
+TWO_FACTOR_FLX = "user.account-security-tab.security-tab.security-tab-content.button.push--2"
+ADD_PASSKEY_FLX = "user.account-security-tab.security-tab.security-tab-content.button.add-passkey"
+
+
+def settings_open(tab: str) -> None:
+    """Opens a settings tab by deep link at 1280x800 and waits for the Settings overlay."""
+    close_overlays()
+    p.resize(1280, 800)
+    p.link(f"fluxer://scene/settings/{tab}")
+    must(p.wait(lambda: overlay() == "Settings", 6), f"settings did not open (overlay={overlay()})")
+    time.sleep(0.6)
+
+
+def rust_account_rest() -> p.Rest:
+    return p.rest_as(RUST_USER)
+
+
+def sc_logout_confirm(ctx: Ctx) -> str:
+    """verify1-2. Settings sidebar Sign out opens the confirm panel; Stay signed in closes it and the session stays (no real logout)."""
+    me_before = rust_account_rest().get("/users/@me")
+    must(me_before.ok, f"GET /users/@me failed before: {me_before.status}")
+    settings_open("account")
+    try:
+        must(p.click(SIGN_OUT_FLX).get("ok"), "could not click the sidebar Sign out item")
+        must(p.wait(lambda: p.elements(LOGOUT_CANCEL_FLX), 4), "Sign out confirm panel did not open")
+        ctx.shot("confirm")
+        must(p.click(LOGOUT_CANCEL_FLX).get("ok"), "could not click Stay signed in")
+        must(p.wait(lambda: not p.elements(LOGOUT_CANCEL_FLX), 4), "confirm panel stayed open after Stay signed in")
+        # Second round: the panel opens again and is not left stuck.
+        must(p.click(SIGN_OUT_FLX).get("ok"), "could not reopen the Sign out confirm")
+        must(p.wait(lambda: p.elements(LOGOUT_CANCEL_FLX), 4), "Sign out confirm panel did not reopen")
+        p.click(LOGOUT_CANCEL_FLX)
+        must(p.wait(lambda: not p.elements(LOGOUT_CANCEL_FLX), 4), "confirm panel stayed open after the second cancel")
+        ctx.shot("after_cancel")
+    finally:
+        close_overlays()
+    s = p.state()
+    must(s["connection"] == "Online", f"Rust connection is {s['connection']!r} after cancelling the sign-out")
+    me_after = rust_account_rest().get("/users/@me")
+    must(me_after.ok and me_after.json["id"] == me_before.json["id"], "account session changed")
+    ctx.evidence["logout"] = {"panel": True, "cancel": True, "session": "kept", "connection": s["connection"]}
+    return "Sign out 클릭 → 확인 패널(Stay signed in 버튼) 열림, 두 번 취소 후 패널 닫힘·세션 유지(Online, /users/@me 200) — 실제 로그아웃 없음"
+
+
+def sc_totp_card(ctx: Ctx) -> str:
+    """verify1-1/3. Account tab shows the two-factor and passkey cards; no button is pressed and mfa/session state is unchanged (T3)."""
+    before = rust_account_rest().get("/users/@me")
+    must(before.ok and isinstance(before.json, dict), f"GET /users/@me failed: {before.status}")
+    settings_open("account")
+    try:
+        two = p.elements(TWO_FACTOR_FLX)
+        must(two, "two-factor card button not rendered")
+        passkey = p.elements(ADD_PASSKEY_FLX)
+        must(passkey, "Add passkey button not rendered")
+        ctx.shot("security")
+    finally:
+        close_overlays()
+    after = rust_account_rest().get("/users/@me")
+    must(after.ok and after.json.get("mfa_enabled") == before.json.get("mfa_enabled"), "mfa_enabled changed")
+    ctx.evidence["security"] = {
+        "two_factor_button_rect": [round(v) for v in two[0]["rect"]],
+        "passkey_button_rect": [round(v) for v in passkey[0]["rect"]],
+        "mfa_enabled": before.json.get("mfa_enabled"),
+        "mfa_unchanged": True,
+    }
+    ctx.notes.append("TOTP 설정 모달은 미구현(TODO)이고 패스키 등록은 Windows 보안 키 프롬프트가 필요해 카드·버튼 표시까지만 확인(T3)")
+    return f"2FA 카드(Set up 버튼)·패스키 카드(Add passkey 버튼) 표시, mfa_enabled={before.json.get('mfa_enabled')!r} 불변(클릭 없음)"
+
+
+def sc_ptt_gate(ctx: Ctx) -> str:
+    """verify1-22. Push-to-talk mode closes the microphone gate until the (simulated) key is held; global hook installs for a bound key; everything is restored."""
+    gid, vid = p.guild_id(), p.channel_id(VOICE_CHANNEL)
+    orig_mode = bool(p.state()["voice"]["ptt"]["mode"])
+    must(not orig_mode, "expected push-to-talk off at the start")
+    detail: list[str] = []
+    try:
+        time.sleep(4)
+        p.link(f"fluxer://scene/voice/{gid}/{vid}")
+        must(p.wait(lambda: p.state()["voice"]["state"] == "Connected", 35, 0.5), "Rust did not connect to voice")
+        must(not p.state()["voice"]["self_mute"], "microphone muted before the PTT check")
+        on = p.app("voice_ptt", mode=True)
+        must(on.get("ok") and on.get("mode") is True and on.get("held") is False, f"enable PTT failed: {on}")
+        gated = p.app("voice_ptm")
+        must(gated.get("mic_gated_off") is True, f"PTT on but microphone not gated off: {gated}")
+        detail.append("PTT 켬 → 키를 누르기 전 마이크 게이트 닫힘")
+        ctx.shot("gate_closed")
+        held = p.app("voice_ptt", held=True)
+        must(held.get("held") is True, f"PTT hold failed: {held}")
+        open_gate = p.app("voice_ptm")
+        must(open_gate.get("mic_gated_off") is False, f"PTT held but microphone still gated off: {open_gate}")
+        must(p.state()["voice"]["ptt"] == {"mode": True, "held": True}, f"state ptt mismatch: {p.state()['voice']['ptt']}")
+        detail.append("키 누름(시뮬레이션) → 게이트 열림·state 일치")
+        ctx.shot("gate_open")
+        released = p.app("voice_ptt", held=False)
+        must(released.get("held") is False, f"PTT release failed: {released}")
+        must(p.app("voice_ptm").get("mic_gated_off") is True, "gate did not close after release")
+        detail.append("키 뗌 → 게이트 다시 닫힘")
+        hooked = p.app("voice_ptt", combo="F13")  # unused key: the hook intercepts nothing the user types
+        must(hooked.get("global_hook") is True, f"global hook not installed for a bound key: {hooked}")
+        detail.append("바인딩 있음 → 전역 훅 설치(IPC 응답, 실제 키 입력 없음)")
+    finally:
+        p.app("voice_ptt", combo="")
+        off = p.app("voice_ptt", mode=orig_mode, held=False)
+        p.link("fluxer://scene/voice-leave")
+        p.wait(lambda: p.state()["voice"]["state"] == "Disconnected", 10)
+    final = p.state()["voice"]
+    must(final["ptt"] == {"mode": orig_mode, "held": False}, f"PTT state not restored: {final['ptt']}")
+    must(off.get("global_hook") is False, f"global hook stayed installed after restore: {off}")
+    detail.append("모드 원복·훅 제거·음성 퇴장")
+    ctx.evidence["ptt"] = {"mode_restored": orig_mode, "hook_removed": True}
+    ctx.notes.append("실제 전역 키 입력·마이크 오디오 송출은 확인하지 않음(키 주입 금지·하드웨어)")
+    return "; ".join(detail)
+
+
+MOTION_NOTE_FLX = "user.accessibility-tab.animation-tab.animation-tab-content.reduced-motion-note"
+SWITCH_ROOT_FLX = "ui.form.switch.switch-root"
+
+
+def motion_pref() -> str:
+    return str(p.state()["reduced_motion"])
+
+
+def click_motion_switch(which: int) -> None:
+    """Clicks one switch of the Motion section (the last section of the Accessibility tab): 0 sync with system, 1 Reduce motion."""
+    roots = p.elements(SWITCH_ROOT_FLX)
+    must(len(roots) >= 3, f"Motion switches not rendered ({len(roots)} switch roots)")
+    index = len(roots) - 3 + which
+    p.scroll_into_view(SWITCH_ROOT_FLX, index)
+    time.sleep(0.4)
+    must(p.click(SWITCH_ROOT_FLX, index).get("ok"), f"could not click Motion switch {which}")
+    time.sleep(0.5)
+
+
+def sc_accessibility_motion(ctx: Ctx) -> str:
+    """verify1-18. Motion settings: Sync with system / Reduce motion switches change the stored choice (probe state + reduced-motion note), survive closing and reopening settings, then restore."""
+    settings_open("accessibility")
+    detail: list[str] = []
+    orig = motion_pref()
+    ctx.evidence["motion"] = {"initial": orig}
+    try:
+        if orig != "system":
+            click_motion_switch(0)
+            must(motion_pref() == "system", f"Sync with system did not store 'system' (now {motion_pref()!r})")
+        click_motion_switch(0)
+        must(motion_pref() == "off", f"unsync did not store 'off' (now {motion_pref()!r})")
+        must(not p.elements(MOTION_NOTE_FLX), "reduced-motion note shown while Reduce motion is off")
+        detail.append("동기화 끔 → off 저장")
+        click_motion_switch(1)
+        must(motion_pref() == "on", f"Reduce motion did not store 'on' (now {motion_pref()!r})")
+        must(p.wait(lambda: p.elements(MOTION_NOTE_FLX), 3), "reduced-motion note did not appear")
+        detail.append("Reduce motion 켬 → on 저장·모션 감소 안내 표시")
+        ctx.shot("reduced")
+        close_overlays()
+        settings_open("accessibility")
+        must(motion_pref() == "on" and p.elements(MOTION_NOTE_FLX), f"choice not kept after reopening settings ({motion_pref()!r})")
+        detail.append("설정을 닫았다 열어도 유지")
+        click_motion_switch(1)
+        must(motion_pref() == "off", f"Reduce motion off did not store 'off' (now {motion_pref()!r})")
+        detail.append("Reduce motion 끔 → off")
+        ctx.evidence["motion"]["sequence"] = ["system", "off", "on", "on(reopened)", "off"]
+    finally:
+        try:
+            settings_open("accessibility")
+            if orig == "system" and motion_pref() != "system":
+                click_motion_switch(0)
+            elif orig == "on" and motion_pref() != "on":
+                if motion_pref() == "system":
+                    click_motion_switch(0)
+                click_motion_switch(1)
+            elif orig == "off" and motion_pref() != "off":
+                if motion_pref() == "system":
+                    click_motion_switch(0)
+                else:
+                    click_motion_switch(1)
+        finally:
+            close_overlays()
+    must(motion_pref() == orig, f"motion setting not restored: {motion_pref()!r} vs {orig!r}")
+    ctx.evidence["motion"]["restored"] = motion_pref()
+    detail.append(f"원래 값 '{orig}'로 복원")
+    ctx.notes.append("디스크 저장은 prefs 단위 테스트(reduced_motion_pref_parses_and_falls_back_to_system)가 덮고, 실행 중 재시작은 이 시나리오 범위 밖")
+    return "; ".join(detail)
+
+
+def sc_group_dm_create(ctx: Ctx) -> str:
+    """verify1-11. Create a group DM with two friends (tester3 + the official account) from the DM list; the server and the other member list it. Reuses an existing identical group DM."""
+    mine = rust_account_rest()
+    rel = mine.get("/users/@me/relationships")
+    must(rel.ok and isinstance(rel.json, list), f"GET relationships failed: {rel.status}")
+    friends = {x["user"]["username"]: x["user"]["id"] for x in rel.json if x["type"] == 1}
+    third = "tester3"
+    if third not in friends or OFFICIAL_USER not in friends:
+        raise Skip(f"{RUST_USER}와 {third}/{OFFICIAL_USER}의 친구 관계가 없어 그룹 DM을 만들 수 없음(지시 세션이 시험 계정 친구 관계 필요)")
+    want = {friends[third], friends[OFFICIAL_USER]}
+
+    def group_dm() -> dict | None:
+        r = mine.get("/users/@me/channels")
+        must(r.ok and isinstance(r.json, list), f"GET channels failed: {r.status}")
+        return next((c for c in r.json if c["type"] == 3 and {u["id"] for u in c.get("recipients", [])} == want), None)
+
+    existing = group_dm()
+    close_overlays()
+    p.link("fluxer://friends")
+    time.sleep(0.8)
+    btn = "channel.direct-message.dm-list.dm-create-button.open-create-dm-modal"
+    created = False
+    if existing is None:
+        must(p.elements(btn), "create-DM button not rendered")
+        p.click(btn)
+        must(p.wait(lambda: overlay() == "CreateGroupDm", 5), "create group DM dialog did not open")
+        must(p.app("gdm_pick", user_id=friends[third]).get("ok"), "could not pick the first recipient")
+        ctx.shot("picked")
+        # The second pick and Create share one IPC call (a pick toggles the row, `submit` presses Create).
+        must(p.app("gdm_pick", user_id=friends[OFFICIAL_USER], submit=True).get("ok"), "could not pick the second recipient and submit Create")
+        created = True
+        found = p.wait(group_dm, 15)
+        must(found, "group DM not on the server after Create")
+        existing = found
+    cid = existing["id"]
+    dm = p.wait(lambda: next((d for d in p.state()["dms"] if d["channel_id"] == cid), None), 10)
+    must(dm, "group DM not in the Rust client model")
+    must(dm["type"] != "Dm", f"group DM has the one-to-one type {dm['type']!r}")
+    theirs = ctx.rest.get("/users/@me/channels")
+    must(theirs.ok and any(c["id"] == cid for c in theirs.json), "official account does not list the group DM")
+    close_overlays()
+    p.link(f"fluxer://channels/@me/{cid}")
+    opened = p.wait(lambda: p.state().get("channel_id") == cid, 8)
+    ctx.shot("opened")
+    must(opened, "group DM did not open in the Rust client")
+    p.link("fluxer://friends")
+    ctx.evidence["group_dm"] = {"channel_id": cid, "created_now": created, "recipients": sorted(u["username"] for u in existing["recipients"]), "type": dm["type"]}
+    ctx.notes.append("수신자 제거·나가기는 T3라 실행하지 않아 시험 그룹 DM이 남음(다음 실행은 재사용)")
+    return f"그룹 DM {'생성' if created else '재사용'}: 수신자 {sorted(u['username'] for u in existing['recipients'])}, 서버·공식 계정·Rust 모델 모두 표시, 열림"
+
+
+SHARE_BTN = "voice.voice-control-bar.voice-control-bar-inner.button.undefined--4"
+PICKER_TAB = "ui.tabs.tab.button"
+PICKER_PREFIX = "voice.screen-share-picker-modal"
+
+
+def sc_voice_picker(ctx: Ctx) -> str:
+    """verify1-23. In voice, the screen share button opens the picker with its three tabs (Applications, Screens, Devices); each tab renders; Escape closes it without streaming."""
+    gid, vid = p.guild_id(), p.channel_id(VOICE_CHANNEL)
+    p.resize(1280, 800)
+    detail: list[str] = []
+    tabs_seen: dict[str, dict] = {}
+    try:
+        time.sleep(4)
+        p.link(f"fluxer://scene/voice/{gid}/{vid}")
+        must(p.wait(lambda: p.state()["voice"]["state"] == "Connected", 35, 0.5), "Rust did not connect to voice")
+        time.sleep(1.5)
+        must(p.click(SHARE_BTN).get("ok"), "could not click the screen share button")
+        must(p.wait(lambda: overlay() == "ScreenSharePicker", 6), f"screen share picker did not open (overlay={overlay()})")
+        time.sleep(1.0)
+        tabs = p.elements(PICKER_TAB)
+        must(len(tabs) == 3, f"expected 3 picker tabs, got {len(tabs)}")
+        for index, name in enumerate(("Applications", "Screens", "Devices")):
+            must(p.click(PICKER_TAB, index).get("ok"), f"could not click the {name} tab")
+            time.sleep(1.2)
+            must(overlay() == "ScreenSharePicker", f"picker closed after the {name} tab click")
+            under = [e for e in p.inspect() if e["flx"].startswith(PICKER_PREFIX)]
+            grid = [e for e in under if e["flx"] == f"{PICKER_PREFIX}.grid"]
+            must(grid, f"{name} tab renders no grid")
+            tabs_seen[name] = {"elements": len(under), "grid": [round(v) for v in grid[0]["rect"]]}
+            ctx.shot(f"tab_{name.lower()}")
+        detail.append("탭 3개(Applications·Screens·Devices) 전환·각 탭 그리드 렌더: " + ", ".join(f"{k} {v['elements']}개 요소" for k, v in tabs_seen.items()))
+        must(not p.state()["voice"]["stream"].get("self_stream"), f"a stream started while only browsing the picker: {p.state()['voice']['stream']}")
+        p.key("escape")
+        must(p.wait(lambda: overlay() != "ScreenSharePicker", 4), "Escape did not close the picker")
+        detail.append("Escape로 닫힘·송출 시작 없음")
+    finally:
+        close_overlays()
+        p.link("fluxer://scene/voice-leave")
+        p.wait(lambda: p.state()["voice"]["state"] == "Disconnected", 10)
+    ctx.evidence["picker"] = tabs_seen
+    ctx.notes.append("썸네일 내용·실제 송출은 캡처 장치(하드웨어)와 사람 눈이 필요해 확인하지 않음")
+    return "; ".join(detail)
+
+
 SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "profile-popout": (sc_profile_popout, "멤버 클릭 프로필 팝아웃 열림·이름·역할 수 서버 일치·닫힘"),
     "trusted-domain": (sc_trusted_domain, "외부 링크 신뢰 도메인 경고 모달 열림·취소(신뢰 저장 없음)"),
@@ -2544,6 +2838,12 @@ SCENARIOS: dict[str, tuple[Callable[[Ctx], str], str]] = {
     "jump-reply-pin": (sc_jump_reply_pin, "답장 원문 클릭·핀 목록 Jump로 오래된 메시지 이동(강조·뷰포트·팝아웃 닫힘)"),
     "search-filters": (sc_search_filters, "검색 from:·in: 필터가 작성자·채널로 해석돼 결과를 좁힘"),
     "jump-to-message": (sc_jump_to_message, "오래된 메시지로 검색 결과·딥링크 이동(강조·뷰포트·창 재로드)"),
+    "voice-picker": (sc_voice_picker, "음성 중 화면 공유 선택기 열림·탭 3개 전환·Escape 닫힘(송출 없음)"),
+    "group-dm-create": (sc_group_dm_create, "tester3·공식 계정과 그룹 DM 생성(재사용 가능)·서버·양쪽 계정 표시·열림"),
+    "accessibility-motion": (sc_accessibility_motion, "접근성 Motion 설정: 동기화·Reduce motion 변경 유지·원복"),
+    "logout-confirm": (sc_logout_confirm, "설정 Sign out 확인 패널 열림·취소·세션 유지(실제 로그아웃 없음)"),
+    "totp-card": (sc_totp_card, "계정 탭 2FA·패스키 카드 표시·mfa_enabled 불변(클릭 없음, T3)"),
+    "ptt-gate": (sc_ptt_gate, "푸시투토크 켬 → 마이크 게이트 닫힘·키 누름 시 열림·전역 훅 설치·원복"),
 }
 
 # Scenarios that run for minutes: skipped by `run all`, named explicitly (`run reconnect-idle --timeout 800`).
@@ -2685,6 +2985,7 @@ def main(argv: list[str]) -> int:
         import lanes as _lanes  # noqa: PLC0415
 
         os.environ["FLUXER_LANE"] = str(_lanes.resolve_lane(args.lane))
+    apply_lane()
     if args.list or not args.cmd:
         for n, (_, title) in SCENARIOS.items():
             print(f"{n:24} {title}")

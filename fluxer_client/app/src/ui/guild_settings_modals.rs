@@ -148,6 +148,18 @@ impl ClientView {
         cx.notify();
     }
 
+    pub(crate) fn set_guild_unread_badges(&mut self, guild_id: Snowflake, level: Option<u8>, cx: &mut Context<Self>) {
+        self.backend.update_guild_settings_fields(
+            guild_id,
+            GuildSettingsPatch {
+                unread_badges: Some(level),
+                ..Default::default()
+            },
+            "Could not update unread badge level",
+        );
+        cx.notify();
+    }
+
     pub(crate) fn toggle_guild_suppress_everyone(&mut self, guild_id: Snowflake, suppress: bool, cx: &mut Context<Self>) {
         self.backend.update_guild_settings_fields(
             guild_id,
@@ -526,6 +538,67 @@ fn profile_validation_error(patch: &GuildMemberPatch) -> String {
     "Invalid community profile update.".to_owned()
 }
 
+#[inline(never)]
+fn render_unread_badges_section(
+    guild_id: Snowflake,
+    unread_badges_level: Option<i8>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let options: [(Option<u8>, &str, &str); 4] = [
+        (None, "Default", "guild-notif-unread-badges-default"),
+        (Some(message_notifications::ALL_MESSAGES as u8), "All messages", "guild-notif-unread-badges-0"),
+        (Some(message_notifications::ONLY_MENTIONS as u8), "Only @mentions", "guild-notif-unread-badges-1"),
+        (Some(message_notifications::NO_MESSAGES as u8), "Nothing", "guild-notif-unread-badges-2"),
+    ];
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap_1()
+        .flx("guild.guild-notification-settings-modal.radio-group.update-unread-badges-level");
+    for (idx, (lvl, label, sel)) in options.into_iter().enumerate() {
+        let selected = unread_badges_level == lvl.map(|v| v as i8);
+        let sel = sel.to_owned();
+        row = row.child(
+            div().debug_selector(move || sel.clone()).child(
+                Button::new(("guild-notif-unread-badges", idx as u64))
+                    .ghost()
+                    .small()
+                    .selected(selected)
+                    .label(l10n::tr(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_guild_unread_badges(guild_id, lvl, cx);
+                    })),
+            ),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .flx("guild.guild-notification-settings-modal.notification-section--2")
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .flx("guild.guild-notification-settings-modal.section-title--2")
+                .child(l10n::tr("Unread badges")),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .flx("guild.guild-notification-settings-modal.section-description")
+                .child(l10n::tr(
+                    "Choose when this community shows an unread badge. \"Default\" preserves the normal unread indicator behavior and respects mute.",
+                )),
+        )
+        .child(row)
+        .into_any_element()
+}
+
 pub fn render_notifications(
     view: &ClientView,
     modal: &GuildNotificationsModal,
@@ -537,6 +610,8 @@ pub fn render_notifications(
         guild_name,
         muted,
         effective_level,
+        show_unread_badges,
+        unread_badges_level,
         suppress_everyone,
         suppress_roles,
         active_overrides,
@@ -560,6 +635,14 @@ pub fn render_notifications(
         } else {
             raw_level
         };
+        let show_unread_badges = state
+            .current_user_id()
+            .is_some_and(|id| view.prefs.data.unread_badge_customization_accounts.contains(&id));
+        let unread_badges_level = settings
+            .and_then(|s| s.raw.get("unread_badges"))
+            .and_then(serde_json::Value::as_i64)
+            .and_then(|v| i8::try_from(v).ok())
+            .filter(|&lvl| (message_notifications::ALL_MESSAGES..=message_notifications::NO_MESSAGES).contains(&lvl));
         let suppress_everyone = settings.is_some_and(|s| s.suppress_everyone);
         let suppress_roles = settings.is_some_and(|s| s.suppress_roles);
 
@@ -605,6 +688,8 @@ pub fn render_notifications(
             guild_name,
             muted,
             effective_level,
+            show_unread_badges,
+            unread_badges_level,
             suppress_everyone,
             suppress_roles,
             active_overrides,
@@ -887,6 +972,9 @@ pub fn render_notifications(
                 )
                 .child(level_buttons),
         )
+        .when(show_unread_badges, |d| {
+            d.child(render_unread_badges_section(guild_id, unread_badges_level, theme, cx))
+        })
         .child(
             div()
                 .flex()

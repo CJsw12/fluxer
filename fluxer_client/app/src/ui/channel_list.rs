@@ -1071,10 +1071,10 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
                 32.0
             };
             if !c.is_category {
-                let unread_suppressed = is_unread_badge_suppressed(view, c);
-                let severity = if c.unread.mention_count > 0 {
+                let disp = channel_unread_display_for(view, c, false);
+                let severity = if disp.has_mentions {
                     Some(crate::client_view::unread::UnreadSeverity::Mention)
-                } else if c.unread.unread && !c.muted && !unread_suppressed {
+                } else if disp.show_dot && !disp.dot_muted {
                     Some(crate::client_view::unread::UnreadSeverity::Unread)
                 } else {
                     None
@@ -1298,13 +1298,64 @@ fn clickable_item(
         .into_any_element()
 }
 
-fn is_unread_badge_suppressed(view: &ClientView, c: &ChannelItem) -> bool {
-    let Place::Guild(guild) = view.place else { return false };
+/// Resolved unread indicator display for a channel row (`ChannelUnreadState.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChannelUnreadDisplay {
+    has_mentions: bool,
+    is_highlight: bool,
+    show_dot: bool,
+    dot_muted: bool,
+}
+
+fn channel_unread_display(
+    has_unread: bool,
+    mention_count: u32,
+    is_muted: bool,
+    show_faded_muted_unread: bool,
+    unread_badges_level: Option<i8>,
+) -> ChannelUnreadDisplay {
+    let raw_has_mentions = mention_count > 0;
+    match unread_badges_level {
+        Some(NO_MESSAGES) => ChannelUnreadDisplay {
+            has_mentions: false,
+            is_highlight: false,
+            show_dot: false,
+            dot_muted: false,
+        },
+        Some(ONLY_MENTIONS) => ChannelUnreadDisplay {
+            has_mentions: raw_has_mentions,
+            is_highlight: raw_has_mentions,
+            show_dot: has_unread,
+            dot_muted: has_unread,
+        },
+        Some(ALL_MESSAGES) => ChannelUnreadDisplay {
+            has_mentions: raw_has_mentions,
+            is_highlight: raw_has_mentions || has_unread,
+            show_dot: has_unread,
+            dot_muted: false,
+        },
+        _ => {
+            let show_dot = has_unread && (!is_muted || show_faded_muted_unread);
+            ChannelUnreadDisplay {
+                has_mentions: raw_has_mentions,
+                is_highlight: raw_has_mentions || (has_unread && !is_muted),
+                show_dot,
+                dot_muted: show_dot && is_muted,
+            }
+        }
+    }
+}
+
+fn effective_unread_badges_level(view: &ClientView, c: &ChannelItem) -> Option<i8> {
+    let Place::Guild(guild) = view.place else { return None };
     let state = view.backend.state();
     if !state.current_user_id().is_some_and(|id| view.prefs.data.unread_badge_customization_accounts.contains(&id)) {
-        return false;
+        return None;
     }
-    let Some(settings) = state.guild_settings.get(&Some(guild)) else { return false };
+    let settings = state.guild_settings.get(&Some(guild))?;
+    if settings.muted {
+        return Some(NO_MESSAGES);
+    }
     let explicit = |level: i8| (ALL_MESSAGES..=NO_MESSAGES).contains(&level);
     let guild_level = settings.raw.get("message_notifications")
         .and_then(serde_json::Value::as_i64)
@@ -1312,16 +1363,20 @@ fn is_unread_badge_suppressed(view: &ClientView, c: &ChannelItem) -> bool {
         .filter(|&level| explicit(level))
         .or_else(|| state.guilds.get(&guild).map(|guild| guild.effective_message_notifications()));
     if let Some(level @ (ALL_MESSAGES | NO_MESSAGES)) = guild_level {
-        return level == NO_MESSAGES;
+        return Some(level);
     }
     let parent = state.channels.get(&c.id).and_then(|channel| channel.parent_id);
     let override_for = |id| settings.channel_overrides.get(&id)
         .and_then(|channel| channel.unread_badges).filter(|&level| explicit(level));
-    let level = override_for(c.id).or_else(|| parent.and_then(override_for)).or_else(|| {
+    override_for(c.id).or_else(|| parent.and_then(override_for)).or_else(|| {
         settings.raw.get("unread_badges").and_then(serde_json::Value::as_i64)
             .and_then(|level| i8::try_from(level).ok()).filter(|&level| explicit(level))
-    });
-    matches!(level, Some(NO_MESSAGES | ONLY_MENTIONS))
+    })
+}
+
+fn channel_unread_display_for(view: &ClientView, c: &ChannelItem, show_faded_muted_unread: bool) -> ChannelUnreadDisplay {
+    let level = effective_unread_badges_level(view, c);
+    channel_unread_display(c.unread.unread, c.unread.mention_count, c.muted, show_faded_muted_unread, level)
 }
 
 /// Sidebar thread row nested under its parent channel (`SidebarThreadList.tsx`,
@@ -1622,9 +1677,8 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         (typing_mode, show_faded, dm_preview, typers, is_dm && state.pinned_dms.contains(&c.id), nickname)
     };
     let display_name = nickname.unwrap_or_else(|| c.name.clone());
-    let unread_suppressed = is_unread_badge_suppressed(view, c);
-    let highlight_unread = c.unread.unread && !c.muted && !unread_suppressed;
-    let faded_muted_unread = c.unread.unread && c.muted && show_faded_muted_unread && !unread_suppressed;
+    let unread_disp = channel_unread_display_for(view, c, show_faded_muted_unread);
+    let highlight_unread = unread_disp.is_highlight;
     let show_dm_preview = c.icon == ChannelIcon::Dm
         && c.dm_preview.is_some()
         && match dm_preview_mode {
@@ -1742,7 +1796,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         .when(!selected, |d| d.hover(|s| s.bg(theme.hover_bg).text_color(fg)))
         .when(selected, |d| d.hover(|s| s.text_color(fg)))
         .when(is_voice || c.has_messages, |d| d.cursor_pointer())
-        .when((highlight_unread || faded_muted_unread) && !selected, |d| {
+        .when(unread_disp.show_dot && !selected, |d| {
             d.child(
                 div()
                     .absolute()
@@ -1751,7 +1805,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                     .w(px(4.))
                     .h(px(8.))
                     .rounded_r(px(4.))
-                    .bg(if faded_muted_unread { fg.opacity(0.45) } else { fg }),
+                    .bg(if unread_disp.dot_muted { fg.opacity(0.45) } else { fg }),
             )
         })
         .child(
@@ -1939,11 +1993,11 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
     if c.muted {
         row = row.child(Icon::new(AppIcon::BellSlash).xsmall());
     }
-    if c.unread.mention_count > 0 {
+    if unread_disp.has_mentions {
         row = row.child(badge(c.unread.mention_count, theme));
-    } else if highlight_unread {
+    } else if unread_disp.show_dot && !unread_disp.dot_muted {
         row = row.child(div().text_color(fg).child("•"));
-    } else if faded_muted_unread {
+    } else if unread_disp.show_dot && unread_disp.dot_muted {
         row = row.child(div().text_color(fg.opacity(0.45)).child("•"));
     }
     let voice_members = if is_voice {
@@ -2320,6 +2374,33 @@ fn render_drop_indicator(indicator: ChannelDropIndicator, valid: bool, theme: &T
     match indicator {
         ChannelDropIndicator::Top => bar.top_0().into_any_element(),
         ChannelDropIndicator::Bottom => bar.bottom_0().into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod unread_display_tests {
+    use super::*;
+
+    #[test]
+    fn unread_badge_levels_follow_channel_unread_state() {
+        // Nothing: no dot, no mention badge.
+        let d = channel_unread_display(true, 3, false, false, Some(NO_MESSAGES));
+        assert!(!d.show_dot && !d.has_mentions && !d.is_highlight);
+        // Only @mentions: dot is muted, mention badge and highlight stay.
+        let d = channel_unread_display(true, 2, false, false, Some(ONLY_MENTIONS));
+        assert!(d.show_dot && d.dot_muted && d.has_mentions && d.is_highlight);
+        let d = channel_unread_display(true, 0, false, false, Some(ONLY_MENTIONS));
+        assert!(d.show_dot && d.dot_muted && !d.is_highlight);
+        // All: dot is solid even for muted channels.
+        let d = channel_unread_display(true, 0, true, false, Some(ALL_MESSAGES));
+        assert!(d.show_dot && !d.dot_muted && d.is_highlight);
+        // Default: existing mute rules.
+        let d = channel_unread_display(true, 0, true, false, None);
+        assert!(!d.show_dot && !d.is_highlight);
+        let d = channel_unread_display(true, 0, true, true, None);
+        assert!(d.show_dot && d.dot_muted);
+        let d = channel_unread_display(true, 0, false, false, None);
+        assert!(d.show_dot && !d.dot_muted && d.is_highlight);
     }
 }
 

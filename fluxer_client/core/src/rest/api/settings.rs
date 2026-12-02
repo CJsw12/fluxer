@@ -481,6 +481,9 @@ pub struct GuildSettingsPatch {
     /// 0 all, 1 mentions only, 2 none, 3 inherit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message_notifications: Option<u8>,
+    /// 0 all, 1 mentions only, 2 none; `Some(None)` sends null (= Default/inherit).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread_badges: Option<Option<u8>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

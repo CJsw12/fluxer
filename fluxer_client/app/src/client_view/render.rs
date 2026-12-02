@@ -63,7 +63,7 @@ impl ClientView {
         let text = self.toast.clone()?;
         let error = self.toast_error;
         let reveal = self.toast_reveal.clone();
-        let show_codes = self.toast_codes && self.pending_backup_codes.is_some();
+        let show_codes = self.toast_codes && self.has_pending_backup_codes();
         Some(
             div()
                 .absolute()

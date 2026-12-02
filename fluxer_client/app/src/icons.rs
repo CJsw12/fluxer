@@ -129,6 +129,7 @@ pub enum AppIcon {
     MagnifyingGlassMinusBold,
     ArrowsInSimpleBold,
     File,
+    InfoBold,
 }
 
 impl AppIcon {
@@ -247,6 +248,7 @@ impl AppIcon {
         Self::MagnifyingGlassMinusBold,
         Self::ArrowsInSimpleBold,
         Self::File,
+        Self::InfoBold,
     ];
 
     pub const fn asset_path(self) -> &'static str {
@@ -365,6 +367,7 @@ impl AppIcon {
             Self::MagnifyingGlassMinusBold => "icons/phosphor/magnifying-glass-minus-bold.svg",
             Self::ArrowsInSimpleBold => "icons/phosphor/arrows-in-simple-bold.svg",
             Self::File => "icons/phosphor/file.svg",
+            Self::InfoBold => "icons/phosphor/info-bold.svg",
         }
     }
 
@@ -484,6 +487,7 @@ impl AppIcon {
             Self::MagnifyingGlassMinusBold => include_bytes!("../assets/icons/magnifying-glass-minus-bold.svg"),
             Self::ArrowsInSimpleBold => include_bytes!("../assets/icons/arrows-in-simple-bold.svg"),
             Self::File => include_bytes!("../assets/icons/file.svg"),
+            Self::InfoBold => include_bytes!("../assets/icons/info-bold.svg"),
         }
     }
 }

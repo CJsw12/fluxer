@@ -18,7 +18,7 @@ use gpui_kit::base::{
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, RenderOnce, SharedString, Subscription,
     WeakEntity, Window, div, prelude::*, px,
@@ -615,12 +615,184 @@ fn render_trimmer(
         .into_any_element()
 }
 
+/// Scope a sound is inherited from when `scope` has no sound of its own (`resolve` order).
+pub(crate) fn inherited_from(
+    library: &fluxer_client_core::rest::EntranceSoundLibrary,
+    scope: EntranceSoundScope,
+) -> Option<EntranceSoundScope> {
+    if library.direct(scope).is_some() {
+        return None;
+    }
+    match scope {
+        EntranceSoundScope::Community(_) => [EntranceSoundScope::Communities, EntranceSoundScope::Global]
+            .into_iter()
+            .find(|candidate| library.direct(*candidate).is_some()),
+        EntranceSoundScope::Communities | EntranceSoundScope::DirectMessages => {
+            library.direct(EntranceSoundScope::Global).map(|_| EntranceSoundScope::Global)
+        }
+        EntranceSoundScope::Global => None,
+    }
+}
+
+/// Official `previewButton`: 32px bordered square with a speaker icon.
+#[inline(never)]
+fn preview_button(
+    id: impl Into<gpui_kit::ElementId>,
+    flx: &'static str,
+    icon_px: f32,
+    sound: EntranceSound,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> impl IntoElement {
+    let hover = theme.hover_bg;
+    div()
+        .id(id)
+        .size(px(32.))
+        .flex_none()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(theme.background_modifier_accent)
+        .bg(theme.form_surface_background)
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .flx(flx)
+        .on_click(cx.listener(move |view, _, _, _| view.preview_library_sound(&sound)))
+        .child(Icon::new(AppIcon::SpeakerHigh).with_size(px(icon_px)).text_color(theme.text_secondary))
+}
+
+/// Name and duration column of a sound card (`soundInfo`).
+fn sound_info(name: SharedString, detail: String, theme: &Theme) -> gpui_kit::Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(1.))
+        .flx("user.entrance-sound-section.sound-info")
+        .child(
+            div()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.foreground)
+                .flx("user.entrance-sound-section.sound-file-name")
+                .child(name),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(theme.muted_foreground)
+                .flx("user.entrance-sound-section.sound-duration")
+                .child(detail),
+        )
+}
+
+/// The sound a scope plays: preview button, name, duration and the `Set here` / `Inherited` status.
+#[inline(never)]
+fn render_current_sound(
+    sound: &EntranceSound,
+    inherited: Option<EntranceSoundScope>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let direct = inherited.is_none();
+    let online = crate::ui::member_list::status_color(fluxer_client_core::state::Status::Online, theme);
+    let mut badge = div()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .px(px(8.))
+        .py(px(3.))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .flx("user.entrance-sound-section.scope-badge");
+    badge = if direct {
+        badge
+            .border_color(gpui_kit::hsla(0., 0., 0., 0.))
+            .bg(online.opacity(0.15))
+            .text_color(online)
+            .child(l10n::tr("Set here"))
+    } else {
+        badge
+            .border_color(theme.background_modifier_accent)
+            .text_color(theme.muted_foreground)
+            .child(l10n::tr("Inherited"))
+    };
+    let mut status = div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_end()
+        .self_center()
+        .gap(px(6.))
+        .max_w(gpui_kit::relative(0.45))
+        .flx("user.entrance-sound-section.sound-status")
+        .child(badge);
+    if let Some(scope) = inherited {
+        let label = crate::ui::settings::voice_video::entrance_scope_texts(scope, None).0;
+        status = status.child(
+            div()
+                .text_size(px(13.))
+                .line_height(px(19.2))
+                .text_color(theme.muted_foreground)
+                .flx("user.entrance-sound-section.inherited-text")
+                .child(l10n::tr_args("Inherited from {label}", &[("label", &label)])),
+        );
+    }
+    div()
+        .w_full()
+        .p(px(10.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.background_modifier_accent)
+        .bg(theme.entrance_sound_panel)
+        .flx("user.entrance-sound-section.sound-card")
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .justify_between()
+                .gap(px(10.))
+                .flx("user.entrance-sound-section.sound-card-content")
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .flx("user.entrance-sound-section.sound-card-main")
+                        .child(preview_button(
+                            "settings-entrance-current-preview",
+                            "user.entrance-sound-section.preview-button",
+                            20.,
+                            sound.clone(),
+                            theme,
+                            cx,
+                        ))
+                        .child(sound_info(sound.name.clone().into(), format_duration(sound.duration_ms), theme)),
+                )
+                .child(status),
+        )
+        .into_any_element()
+}
+
+/// One library row: preview, name with duration (and `Active`), rename and delete.
 #[inline(never)]
 fn render_library_row(
     view: &ClientView,
     sound: &EntranceSound,
     active: bool,
-    scope: EntranceSoundScope,
+    first: bool,
     ix: usize,
     theme: &Theme,
     cx: &mut Context<ClientView>,
@@ -628,107 +800,121 @@ fn render_library_row(
     let renaming = view.entrance_sound_ui.rename.as_ref().filter(|r| r.id == sound.id);
     let duration = format_duration(sound.duration_ms);
     let sub = if active { format!("{duration} · {}", l10n::tr("Active")) } else { duration };
-    let preview_sound = sound.clone();
     let rename_sound = sound.clone();
     let delete_sound = sound.clone();
-    let sound_id = sound.id.clone();
+    let hover = theme.hover_bg;
     let info = match renaming {
-        Some(rename) => div()
-            .flex_1()
-            .child(Input::new(&rename.input))
-            .into_any_element(),
-        None => div()
-            .flex_1()
+        Some(rename) => div().flex_1().child(Input::new(&rename.input)).into_any_element(),
+        None => sound_info(sound.name.clone().into(), sub, theme).into_any_element(),
+    };
+    let actions = if renaming.is_some() {
+        div()
             .flex()
-            .flex_col()
-            .child(div().text_sm().text_color(theme.foreground).child(sound.name.clone()))
-            .child(div().text_xs().text_color(theme.muted_foreground).child(sub))
-            .into_any_element(),
+            .flex_row()
+            .gap(px(4.))
+            .child(
+                Button::new(("settings-entrance-rename-save", ix))
+                    .flx("user.entrance-sound-section.rename-save")
+                    .small()
+                    .label(l10n::tr("Save"))
+                    .on_click(cx.listener(|view, _, _, cx| view.submit_entrance_rename(cx))),
+            )
+            .child(
+                Button::new(("settings-entrance-rename-cancel", ix))
+                    .flx("user.entrance-sound-section.rename-cancel")
+                    .ghost()
+                    .small()
+                    .label(l10n::tr("Cancel"))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.entrance_sound_ui.rename = None;
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
+    } else {
+        let icon_button = |id: &'static str, flx: &'static str, icon: AppIcon, color: gpui_kit::Hsla| {
+            div()
+                .id((id, ix))
+                .size(px(32.))
+                .flex_none()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(gpui_kit::hsla(0., 0., 0., 0.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .flx(flx)
+                .child(Icon::new(icon).with_size(px(16.)).text_color(color))
+        };
+        div()
+            .flex()
+            .flex_row()
+            .gap(px(4.))
+            .child(
+                icon_button(
+                    "settings-entrance-rename",
+                    "user.entrance-sound-section.library-rename",
+                    AppIcon::PencilSimple,
+                    theme.text_secondary,
+                )
+                .on_click(cx.listener(move |view, _, window, cx| view.begin_entrance_rename(&rename_sound, window, cx))),
+            )
+            .child(
+                icon_button(
+                    "settings-entrance-delete",
+                    "user.entrance-sound-section.library-delete",
+                    AppIcon::Trash,
+                    theme.danger,
+                )
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.request_delete_entrance_sound(&delete_sound, window, cx);
+                })),
+            )
+            .into_any_element()
     };
     div()
         .w_full()
         .px(px(10.))
-        .py(px(6.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(theme.background_modifier_accent)
-        .bg(theme.background)
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(8.))
+        .py(px(8.))
+        .when(!first, |d| d.border_t_1().border_color(theme.background_modifier_accent))
+        .flx("user.entrance-sound-section.library-row")
         .child(
-            Button::new(("settings-entrance-library-preview", ix))
-                        .flx("user.entrance-sound-section.library-preview")
-                .ghost()
-                .small()
-                .icon(AppIcon::SpeakerHigh)
-                .on_click(cx.listener(move |view, _, _, _| view.preview_library_sound(&preview_sound))),
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.))
+                .flx("user.entrance-sound-section.sound-card-content")
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .flx("user.entrance-sound-section.sound-card-main")
+                        .child(preview_button(
+                            ("settings-entrance-library-preview", ix),
+                            "user.entrance-sound-section.library-preview",
+                            18.,
+                            sound.clone(),
+                            theme,
+                            cx,
+                        ))
+                        .child(info),
+                )
+                .child(actions),
         )
-        .child(info)
-        .child(if renaming.is_some() {
-            div()
-                .flex()
-                .flex_row()
-                .gap(px(4.))
-                .child(
-                    Button::new(("settings-entrance-rename-save", ix))
-                        .flx("user.entrance-sound-section.rename-save")
-                        .small()
-                        .label(l10n::tr("Save"))
-                        .on_click(cx.listener(|view, _, _, cx| view.submit_entrance_rename(cx))),
-                )
-                .child(
-                    Button::new(("settings-entrance-rename-cancel", ix))
-                        .flx("user.entrance-sound-section.rename-cancel")
-                        .ghost()
-                        .small()
-                        .label(l10n::tr("Cancel"))
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.entrance_sound_ui.rename = None;
-                            cx.notify();
-                        })),
-                )
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_row()
-                .gap(px(4.))
-                .child(
-                    Button::new(("settings-entrance-sound-select", ix))
-                        .flx("user.entrance-sound-section.library-use")
-                        .small()
-                        .when(!active, |b| b.ghost())
-                        .label(if active { l10n::tr("Clear") } else { l10n::tr("Use") })
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            let next = if active { None } else { Some(sound_id.clone()) };
-                            view.select_entrance_sound(scope, next, cx);
-                        })),
-                )
-                .child(
-                    Button::new(("settings-entrance-rename", ix))
-                        .flx("user.entrance-sound-section.library-rename")
-                        .ghost()
-                        .small()
-                        .icon(AppIcon::PencilSimple)
-                        .on_click(cx.listener(move |view, _, window, cx| view.begin_entrance_rename(&rename_sound, window, cx))),
-                )
-                .child(
-                    Button::new(("settings-entrance-delete", ix))
-                        .flx("user.entrance-sound-section.library-delete")
-                        .ghost()
-                        .small()
-                        .icon(AppIcon::Trash)
-                        .on_click(cx.listener(move |view, _, window, cx| view.request_delete_entrance_sound(&delete_sound, window, cx))),
-                )
-                .into_any_element()
-        })
         .into_any_element()
 }
 
-/// The library part of the entrance sound section: the chosen sound for the scope, "Upload new"
-/// with the `n of 8` count, the inline trimmer and one row per library sound.
+/// The library part of the entrance sound section (`EntranceSoundSection.tsx`): the sound the scope
+/// plays (or the empty state), "Upload new" with the `n of 8` count, the inline trimmer and the
+/// bordered library list.
 #[inline(never)]
 pub(crate) fn render_library_card(
     view: &ClientView,
@@ -740,40 +926,74 @@ pub(crate) fn render_library_card(
     let direct = library.direct(scope);
     let resolved = library.resolve(scope);
     let count = library.sounds.len();
-    let current = match resolved {
-        Some(sound) => format!("{} · {}", sound.name, format_duration(sound.duration_ms)),
-        None => l10n::tr("No entrance sound set here"),
-    };
     let busy = view.entrance_sound_ui.busy;
-    let mut card = div().w_full().flex().flex_col().gap(px(8.)).child(
-        div().text_sm().text_color(theme.foreground).child(SharedString::from(current)),
-    );
+    let mut card = div().w_full().flex().flex_col().gap(px(10.));
+    card = match resolved {
+        Some(sound) => card.child(render_current_sound(sound, inherited_from(library, scope), theme, cx)),
+        None => card.child(
+            div().w_full().py(px(8.)).flx("user.entrance-sound-section.empty-state").child(
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .flx("user.entrance-sound-section.empty-state-title")
+                    .child(l10n::tr("No entrance sound set here")),
+            ),
+        ),
+    };
     card = card.child(
         div()
+            .w_full()
             .flex()
             .flex_row()
+            .flex_wrap()
             .items_center()
             .justify_between()
+            .gap(px(8.))
+            .flx("user.entrance-sound-section.actions")
             .child(
                 Button::new("settings-entrance-upload")
-                        .flx("user.entrance-sound-section.action-button.open-upload-dialog")
+                    .flx("user.entrance-sound-section.action-button.open-upload-dialog")
                     .primary()
+                    .h(px(36.))
                     .icon(AppIcon::UploadSimpleFill)
                     .disabled(busy)
                     .label(l10n::tr("Upload new"))
                     .on_click(cx.listener(|view, _, _, cx| view.pick_entrance_sound_file(cx))),
             )
-            .child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr_args(
-                "Library: {count} of {max}",
-                &[("count", &count.to_string()), ("max", &MAX_PER_USER.to_string())],
-            ))),
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(20.))
+                    .text_color(theme.muted_foreground)
+                    .flx("user.entrance-sound-section.library-count")
+                    .child(l10n::tr_args(
+                        "Library: {count} of {max}",
+                        &[("count", &count.to_string()), ("max", &MAX_PER_USER.to_string())],
+                    )),
+            ),
     );
     if let Some(draft) = &view.entrance_sound_ui.draft {
         card = card.child(render_trimmer(view, draft, scope, theme, cx));
     }
-    for (ix, sound) in library.sounds.iter().enumerate() {
-        let active = direct.is_some_and(|d| d.id == sound.id);
-        card = card.child(render_library_row(view, sound, active, scope, ix, theme, cx));
+    if !library.sounds.is_empty() {
+        card = card.child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme.background_modifier_accent)
+                .bg(theme.form_surface_background)
+                .flx("user.entrance-sound-section.library")
+                .children(library.sounds.iter().enumerate().map(|(ix, sound)| {
+                    let active = direct.is_some_and(|d| d.id == sound.id);
+                    render_library_row(view, sound, active, ix == 0, ix, theme, cx)
+                })),
+        );
     }
     card.into_any_element()
 }

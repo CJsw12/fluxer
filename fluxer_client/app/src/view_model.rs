@@ -299,8 +299,7 @@ pub struct MessageRow {
     /// True when the message author is currently blocked by the logged-in user.
     pub blocked: bool,
     pub spam: bool,
-    /// Markdown source: the content, then a `📎 [name](url)` line per
-    /// non-image attachment.
+    /// Markdown source: the message content (file attachments render as cards, not text).
     pub body: SharedString,
     /// `body` parsed by the Fluxer markdown parser; `None` when the body is
     /// empty or the row is a system message.
@@ -810,7 +809,7 @@ impl RowContext<'_> {
     where
         Tz::Offset: std::fmt::Display,
     {
-        let mut body = m.content.clone();
+        let body = m.content.clone();
         let mut images = Vec::new();
         let mut image_covers = Vec::new();
         let mut file_attachments = Vec::new();
@@ -863,16 +862,7 @@ impl RowContext<'_> {
                 spoiler: spoiler || nsfw,
                 expiry: attachment_expiry_label(&[a]).map(Into::into),
             });
-            if is_image && !inline_attachments {
-                continue;
-            }
-            if !body.is_empty() {
-                body.push_str("\n\n");
-            }
-            match &a.url {
-                Some(url) => body.push_str(&format!("📎 [{}]({url})", a.filename)),
-                None => body.push_str(&format!("📎 {}", a.filename)),
-            }
+            // The file card is the only place a file attachment shows (official `AttachmentFile`).
         }
         let time = at.map(|at| format_message_time(at, now)).unwrap_or_default();
         let short_time = at.map(format_short_time).unwrap_or_default();
@@ -1274,7 +1264,8 @@ mod tests {
                 height: 300.
             }]
         );
-        assert_eq!(rows[1].body.as_ref(), "img\n\n📎 [b.zip](https://cdn/b.zip)");
+        assert_eq!(rows[1].body.as_ref(), "img", "a file attachment adds no link line to the text");
+        assert_eq!(rows[1].file_attachments.len(), 1);
     }
 
     fn ready_one_channel(state: &mut ClientState) {

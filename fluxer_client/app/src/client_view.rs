@@ -178,7 +178,9 @@ pub struct ClientView {
     /// The toast offers "View backup codes" (`pending_backup_codes` was filled after Settings closed).
     pub(crate) toast_codes: bool,
     /// Backup codes a finished enable/regenerate returned while its dialog was gone; shown once.
-    pub(crate) pending_backup_codes: Option<Vec<fluxer_client_core::rest::BackupCode>>,
+    /// Dropped after `PENDING_BACKUP_CODES_TTL`, on log out and on account switch.
+    pub(crate) pending_backup_codes: Option<ui::settings::PendingBackupCodes>,
+    pub(crate) _pending_codes_timer: Option<Task<()>>,
     _toast_timer: Option<Task<()>>,
     /// Session-tracked favorite memes saved from media viewer / context menu (`POST .../memes`).
     pub(crate) favorite_memes: Vec<ui::media_viewer::SavedFavoriteMeme>,
@@ -693,6 +695,7 @@ impl ClientView {
             toast_reveal: None,
             toast_codes: false,
             pending_backup_codes: None,
+            _pending_codes_timer: None,
             _toast_timer: None,
             favorite_memes: Vec::new(),
             custom_sounds: std::collections::HashSet::new(),
@@ -1232,6 +1235,7 @@ impl ClientView {
     /// Closes this session's timers and gateway without revoking the token on the server.
     pub(crate) fn close_session(&mut self) {
         self.cancel_ack();
+        self.clear_pending_backup_codes();
         self._typing_timer = None;
         self.backend.close();
     }
@@ -1240,6 +1244,7 @@ impl ClientView {
     /// root, which forgets the stored account and shows the login screen.
     pub(crate) fn log_out(&mut self, cx: &mut Context<Self>) {
         self.cancel_ack();
+        self.clear_pending_backup_codes();
         self.backend.logout();
         cx.emit(ClientEvent::LoggedOut);
     }

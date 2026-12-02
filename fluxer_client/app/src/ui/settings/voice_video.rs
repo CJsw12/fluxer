@@ -1912,7 +1912,7 @@ fn entrance_sound_content(view: &ClientView, theme: &Theme, cx: &mut Context<Cli
 }
 
 /// Label, description and hint of one scope (`getScopeLabel`, `getScopeDescription`, `getScopeHint`).
-fn entrance_scope_texts(scope: EntranceSoundScope, guild_name: Option<&str>) -> (String, String, String) {
+pub(crate) fn entrance_scope_texts(scope: EntranceSoundScope, guild_name: Option<&str>) -> (String, String, String) {
     match scope {
         EntranceSoundScope::Global => (
             l10n::tr("All communities and DMs"),
@@ -1981,7 +1981,7 @@ fn entrance_scope_section(
             entrance_scope_tile(
                 ("settings-entrance-scope-tile", ix),
                 scope,
-                guild_ix.map(|g| view.guilds[g].initials.to_string()),
+                guild_ix.map(|g| GuildArt::of(&view.guilds[g])),
                 label,
                 Some(description),
                 scope == active,
@@ -2035,7 +2035,7 @@ fn entrance_scope_section(
                         entrance_community_tile(
                             ("settings-entrance-community-tile", ix),
                             scope,
-                            guild.initials.to_string(),
+                            GuildArt::of(guild),
                             guild.name.to_string(),
                             scope == active,
                             theme,
@@ -2095,17 +2095,29 @@ fn entrance_scope_section(
         .into_any_element()
 }
 
-/// The 28px (24px compact) icon or initials avatar of a scope tile.
+/// Initials and icon of a community shown in an entrance sound scope tile.
+struct GuildArt {
+    initials: String,
+    icon_url: Option<SharedString>,
+}
+
+impl GuildArt {
+    fn of(guild: &crate::view_model::GuildItem) -> Self {
+        Self { initials: guild.initials.to_string(), icon_url: guild.icon_url.clone() }
+    }
+}
+
+/// The 28px (24px compact) icon, community image or initials avatar of a scope tile.
 fn entrance_scope_artwork(
     scope: EntranceSoundScope,
-    initials: Option<String>,
+    guild: Option<GuildArt>,
     selected: bool,
     compact: bool,
     theme: &Theme,
 ) -> AnyElement {
-    if let Some(initials) = initials {
+    if let Some(GuildArt { initials, icon_url }) = guild {
         let size = if compact { 24. } else { 28. };
-        return div()
+        let base = div()
             .size(px(size))
             .flex_none()
             .rounded(px(999.))
@@ -2119,9 +2131,14 @@ fn entrance_scope_artwork(
             .text_size(px(if compact { 10. } else { 11. }))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.on_fill)
-            .flx("user.entrance-sound-section.scope-artwork.scope-avatar-placeholder")
-            .child(initials)
-            .into_any_element();
+            .flx("user.entrance-sound-section.scope-artwork.scope-avatar-placeholder");
+        // Official `scopeAvatar`: the community icon as a cover-fit circle; initials only without an icon.
+        return match icon_url {
+            Some(url) => base
+                .child(gpui_kit::img(url).size_full().object_fit(gpui_kit::ObjectFit::Cover))
+                .into_any_element(),
+            None => base.child(initials).into_any_element(),
+        };
     }
     let icon = match (scope, selected) {
         (EntranceSoundScope::Communities, false) => AppIcon::UsersThree,
@@ -2180,7 +2197,7 @@ fn entrance_scope_check(size: f32, theme: &Theme) -> AnyElement {
 fn entrance_scope_tile(
     id: (&'static str, usize),
     scope: EntranceSoundScope,
-    initials: Option<String>,
+    initials: Option<GuildArt>,
     label: String,
     description: Option<String>,
     selected: bool,
@@ -2247,7 +2264,7 @@ fn entrance_scope_tile(
 fn entrance_community_tile(
     id: (&'static str, usize),
     scope: EntranceSoundScope,
-    initials: String,
+    initials: GuildArt,
     label: String,
     selected: bool,
     theme: &Theme,

@@ -380,7 +380,7 @@ pub(super) fn render_account_tab(
             "settings-account-backup-codes", theme,
             |this, _, window, cx| {
                 // Codes a finished enable/regenerate returned after its dialog was gone come first.
-                if this.pending_backup_codes.is_some() {
+                if this.has_pending_backup_codes() {
                     this.settings_show_pending_backup_codes(window, cx);
                 } else {
                     this.settings_open_totp_step(totp::TotpStep::View, window, cx);

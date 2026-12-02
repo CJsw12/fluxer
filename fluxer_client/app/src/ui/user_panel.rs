@@ -553,6 +553,8 @@ pub(crate) enum UserAreaSubmenu {
 
 const CARD_HEIGHT: f32 = 432.;
 const CARD_BOTTOM: f32 = 64.;
+/// One extra developer-mode action row (42px) plus its 1px divider.
+const DEV_ROW_HEIGHT: f32 = 43.;
 const EXPIRY_ROW_HEIGHT: f32 = 32.;
 
 const EXPIRY_CHOICES: [&str; 9] = [
@@ -647,6 +649,14 @@ pub fn render_popout(view: &ClientView, theme: &Theme, viewport: Size<Pixels>, c
     let copy_name = card.username_tag.clone();
     let user_id_text = uid.0.to_string();
     let submenu = view.user_area_submenu;
+    // Official `UserSettings.developerMode`: adds "Copy build info" (and a divider) to the action group.
+    let build_info = view
+        .backend
+        .state()
+        .user_settings
+        .developer_mode()
+        .then(|| crate::diagnostics::build_info_line(&view.problem_report_context()));
+    let card_height = CARD_HEIGHT + if build_info.is_some() { DEV_ROW_HEIGHT } else { 0. };
 
     let banner = div()
         .relative()
@@ -922,6 +932,28 @@ pub fn render_popout(view: &ClientView, theme: &Theme, viewport: Size<Pixels>, c
                 ))
                 .child(action_label(l10n::tr("Copy user ID"))),
         );
+    let action_group = match build_info {
+        Some(info) => action_group
+            .child(divider("app.floating.user-area-popout.action-divider--3"))
+            .child(
+                action_row("user-area-copy-build-info", "app.floating.user-area-popout.action-button.copy-build-info")
+                    .on_hover(hover_submenu(None, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(info.clone()));
+                        this.user_area_popout_open = false;
+                        cx.notify();
+                    }))
+                    .child(icon_box(
+                        div()
+                            .size(px(16.))
+                            .flx("app.floating.user-area-popout.info-icon")
+                            .child(Icon::new(AppIcon::InfoBold).with_size(px(16.)).text_color(icon_color))
+                            .into_any_element(),
+                    ))
+                    .child(action_label(l10n::tr("Copy build info"))),
+            ),
+        None => action_group,
+    };
 
     let edit_button = div()
         .id("user-area-edit-profile")
@@ -966,7 +998,7 @@ pub fn render_popout(view: &ClientView, theme: &Theme, viewport: Size<Pixels>, c
         );
 
     let footer = div()
-        .h(px(192.))
+        .h(px(card_height - CARD_HEIGHT + 192.))
         .flex_none()
         .mt(px(4.))
         .px(px(12.))
@@ -989,7 +1021,7 @@ pub fn render_popout(view: &ClientView, theme: &Theme, viewport: Size<Pixels>, c
         .debug_selector(|| "user-area-popout".to_owned())
         .occlude()
         .w(px(305.))
-        .h(px(CARD_HEIGHT))
+        .h(px(card_height))
         .relative()
         .flex()
         .flex_col()
@@ -1100,8 +1132,8 @@ pub fn render_popout(view: &ClientView, theme: &Theme, viewport: Size<Pixels>, c
                     .left(px(602.).min((viewport.width - px(232.)).max(px(0.))))
                     .top(px(expiry_top(
                         242. + 8.5 + item_top,
-                        (CARD_HEIGHT + CARD_BOTTOM - f32::from(viewport.height)).min(0.),
-                        CARD_HEIGHT + CARD_BOTTOM - 8.,
+                        (card_height + CARD_BOTTOM - f32::from(viewport.height)).min(0.),
+                        card_height + CARD_BOTTOM - 8.,
                     )))
                     .flx("app.floating.user-area-popout.status-menu.expiry-popup")
                     .children(EXPIRY_CHOICES.into_iter().enumerate().map(|(i, text)| {
@@ -1276,7 +1308,7 @@ pub fn render_popout(view: &ClientView, theme: &Theme, viewport: Size<Pixels>, c
                 .left(px(12.))
                 .bottom(px(CARD_BOTTOM))
                 .w(px(305.))
-                .h(px(CARD_HEIGHT))
+                .h(px(card_height))
                 .child(card_el)
                 .children(status_menu)
                 .children(expiry_menu)

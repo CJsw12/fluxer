@@ -66,6 +66,93 @@ fn reveal_attachment(message_id: Snowflake, index: usize, cx: &mut App) {
     reveals.insert((message_id, index));
 }
 
+/// Official `formatFileSize` (narrow unit, at most one decimal): `512B`, `12.4KB`, `30MB`.
+fn narrow_file_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut unit = 0;
+    let mut value = bytes as f64;
+    while value >= 1024. && unit < UNITS.len() - 1 {
+        value /= 1024.;
+        unit += 1;
+    }
+    let rounded = (value * 10.).round() / 10.;
+    if rounded >= 1024. && unit < UNITS.len() - 1 {
+        return format!("1{}", UNITS[unit + 1]);
+    }
+    format!("{rounded}{}", UNITS[unit])
+}
+
+/// Official `AttachmentFile` card: 48px icon tile, name with a dimmed extension, size and a 40px brand
+/// download button (dimmed while the file has no URL).
+#[inline(never)]
+fn file_attachment_card(stem: &str, extension: &str, size: &str, downloadable: bool, theme: &Theme) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.))
+        .w(px(312.))
+        .p(px(12.))
+        .rounded(px(8.))
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.background_modifier_accent)
+        .bg(theme.background_secondary)
+        .flx("channel.embeds.attachments.attachment-file.div")
+        .child(
+            div()
+                .size(px(48.))
+                .flex_none()
+                .rounded(px(8.))
+                .bg(theme.background_tertiary)
+                .flex()
+                .items_center()
+                .justify_center()
+                .flx("channel.embeds.attachments.attachment-file.div--2")
+                .child(Icon::new(AppIcon::File).with_size(px(32.)).text_color(theme.text_tertiary)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .flx("channel.embeds.attachments.attachment-file.div--3")
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(div().min_w_0().truncate().child(stem.to_owned()))
+                        .child(div().flex_none().text_color(theme.text_tertiary).child(extension.to_owned())),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(theme.text_tertiary)
+                        .child(size.to_owned()),
+                ),
+        )
+        .child(
+            div()
+                .size(px(40.))
+                .flex_none()
+                .rounded(px(8.))
+                .bg(theme.brand)
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(!downloadable, |d| d.opacity(0.4))
+                .flx("channel.embeds.attachments.attachment-file.button.download")
+                .child(Icon::new(AppIcon::DownloadSimple).with_size(px(20.)).text_color(theme.on_fill)),
+        )
+}
+
 fn file_extension_badge(filename: &str) -> String {
     filename
         .rsplit_once('.')
@@ -1336,64 +1423,18 @@ pub fn render(
                 && (matches!(ext.as_str(), "TXT" | "CSV" | "JSON" | "MD" | "LOG")
                     || file.content_type.as_deref().is_some_and(|t| t.starts_with("text/")));
             let preview_body = preview.map(|p| p.content.clone().unwrap_or_else(|| l10n::tr("Loading…").into()));
-            let a11y = format!("{} ({})", file.filename, file.size_label);
             let card_id = SharedString::from(format!("file-attachment-{}-{ix}", row.id.0));
             let debug_id = card_id.clone();
             let url = file.url.clone();
             let view_file = view.clone();
-            let mut card = Button::new(card_id)
-                .ghost()
-                .accessibility_label(a11y)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .w(px(320.))
-                        .px_3()
-                        .py_2()
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background_secondary)
-                        .child(
-                            div()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded(px(4.))
-                                .bg(theme.background_tertiary)
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(muted_fg)
-                                .child(ext),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_sm()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(if url.is_empty() { fg } else { theme.text_link })
-                                        .child(file.filename.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .gap_2()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .child(file.size_label.clone())
-                                        .when(file.spoiler, |d| d.child(l10n::tr("Spoiler"))),
-                                ),
-                        ),
-                );
+            let (name_stem, name_ext) = match file.filename.rsplit_once('.') {
+                Some((stem, ext)) if !stem.is_empty() => (stem.to_owned(), format!(".{ext}")),
+                _ => (file.filename.clone(), String::new()),
+            };
+            let mut card = div()
+                .id(card_id)
+                .cursor_pointer()
+                .child(file_attachment_card(&name_stem, &name_ext, &narrow_file_size(file.size_bytes), !url.is_empty(), theme));
             if !url.is_empty() {
                 let target = MediaContextMenuTarget::new(kind, url.clone())
                     .with_name(Some(file.filename.clone().into()));
@@ -1405,7 +1446,6 @@ pub fn render(
             let file_name = file.filename.clone();
             let view_file_rclick = view.clone();
             let view_preview = view.clone();
-            let view_file_info = view.clone();
             let file_info = (!file.spoiler && !url.is_empty()).then(|| media_viewer::from_file(file));
             // Video and audio attachments play in place (core58, scenario 139); other files keep the card.
             let rich_player: Option<AnyElement> = if file_info.is_none() {
@@ -1455,15 +1495,7 @@ pub fn render(
                     })
                     .child(div().flex().items_center().gap_2().child(main_card)
                         .when(text_preview, |d| d.child(preview_button))
-                        .when_some(file_info, |d, item| d.child(
-                            Button::new(SharedString::from(format!("file-info-{}-{ix}", row.id.0)))
-                                .ghost().small().label(l10n::tr("File information"))
-                                .on_click(move |_, window, cx| {
-                                    let _ = view_file_info.update(cx, |v, cx| {
-                                        v.open_media_viewer(vec![item.clone()], 0, window, cx);
-                                    });
-                                })
-                        )))
+                        )
                     .when_some(preview_body.filter(|_| text_preview), |d, body| {
                         d.child(div()
                             .id(SharedString::from(format!("file-preview-body-{}-{ix}", row.id.0)))
@@ -1854,6 +1886,15 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn narrow_file_size_matches_the_official_unit_format() {
+        assert_eq!(narrow_file_size(0), "0B");
+        assert_eq!(narrow_file_size(512), "512B");
+        assert_eq!(narrow_file_size(12_698), "12.4KB");
+        assert_eq!(narrow_file_size(30 * 1024 * 1024), "30MB");
+        assert_eq!(narrow_file_size(1024 * 1024 - 1), "1MB");
+    }
     use crate::view_model::message_pane_at;
 
     #[test]

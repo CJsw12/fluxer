@@ -50,6 +50,7 @@ mod profile;
 mod sidebar;
 mod themes;
 mod totp;
+pub(crate) use self::totp::PendingBackupCodes;
 pub(crate) mod voice_video;
 mod windows_app;
 

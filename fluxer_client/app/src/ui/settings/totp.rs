@@ -3,6 +3,7 @@ use crate::backend::{AccountSecurityError, TotpAction, TotpKind};
 use fluxer_client_core::rest::{BackupCode, Secret, SecurityVerification, encode_uri_component};
 use gpui_kit::{ClipboardItem, Focusable as _};
 use qrcodegen::{QrCode, QrCodeEcc};
+use std::time::{Duration, Instant};
 
 const TOTP_CODE_HELP: &str = "Enter the 6-digit code from your authenticator app.";
 const MFA_CODE_HELP: &str = "Enter the 6-digit code from your authenticator app or one of your backup codes.";
@@ -265,7 +266,7 @@ impl ClientView {
                 }
             }
             TotpUi::Pending(codes) => {
-                self.pending_backup_codes = Some(codes);
+                self.hold_backup_codes(codes, cx);
                 self.show_backup_codes_toast(l10n::tr("Your backup codes are ready"), cx);
             }
             TotpUi::Notice(message) => {
@@ -299,15 +300,65 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Keeps the codes of a finished enable/regenerate whose dialog is gone, for `PENDING_BACKUP_CODES_TTL`.
+    fn hold_backup_codes(&mut self, codes: Vec<BackupCode>, cx: &mut Context<Self>) {
+        self.pending_backup_codes = Some(PendingBackupCodes::new(codes, Instant::now()));
+        self._pending_codes_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PENDING_BACKUP_CODES_TTL).await;
+            let _ = this.update(cx, |view, cx| {
+                view.clear_pending_backup_codes();
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Whether unexpired codes are waiting for "View backup codes".
+    pub(crate) fn has_pending_backup_codes(&self) -> bool {
+        self.pending_backup_codes.as_ref().is_some_and(|held| !held.is_expired(Instant::now()))
+    }
+
+    /// Drops held codes (expiry, log out, account switch) and withdraws the toast that offered them.
+    pub(crate) fn clear_pending_backup_codes(&mut self) {
+        self.pending_backup_codes = None;
+        self._pending_codes_timer = None;
+        if std::mem::take(&mut self.toast_codes) {
+            self.toast = None;
+        }
+    }
+
     /// Opens the backup codes held after an enable/regenerate finished without its dialog.
     pub(crate) fn settings_show_pending_backup_codes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(codes) = self.pending_backup_codes.take() else {
-            return;
-        };
+        // Expired codes are gone already; "View codes" then takes the normal re-authentication path.
+        let codes = PendingBackupCodes::take_fresh(&mut self.pending_backup_codes, Instant::now());
         if !matches!(self.overlay, Overlay::Settings(_)) {
             self.open_settings(window, cx);
         }
-        self.settings_open_totp_step(TotpStep::Codes(codes), window, cx);
+        let step = codes.map_or(TotpStep::View, TotpStep::Codes);
+        self.settings_open_totp_step(step, window, cx);
+    }
+}
+
+/// How long codes from a finished enable/regenerate stay in memory without their dialog.
+pub(crate) const PENDING_BACKUP_CODES_TTL: Duration = Duration::from_secs(5 * 60);
+
+/// Backup codes held after their dialog was gone, with the time they were received.
+pub(crate) struct PendingBackupCodes {
+    codes: Vec<BackupCode>,
+    held_since: Instant,
+}
+
+impl PendingBackupCodes {
+    pub(crate) fn new(codes: Vec<BackupCode>, now: Instant) -> Self {
+        Self { codes, held_since: now }
+    }
+
+    pub(crate) fn is_expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.held_since) >= PENDING_BACKUP_CODES_TTL
+    }
+
+    /// Takes the codes out of `slot`; an expired entry is dropped and yields `None`.
+    pub(crate) fn take_fresh(slot: &mut Option<Self>, now: Instant) -> Option<Vec<BackupCode>> {
+        slot.take().filter(|held| !held.is_expired(now)).map(|held| held.codes)
     }
 }
 
@@ -621,6 +672,26 @@ mod tests {
 
     fn code(value: &str) -> BackupCode {
         BackupCode { code: Secret::new(value), consumed: false }
+    }
+
+    #[test]
+    fn held_backup_codes_expire_after_five_minutes() {
+        let start = Instant::now();
+        let mut slot = Some(PendingBackupCodes::new(vec![code("abcd-1234")], start));
+        assert!(!slot.as_ref().unwrap().is_expired(start + Duration::from_secs(299)));
+        assert!(slot.as_ref().unwrap().is_expired(start + Duration::from_secs(300)));
+        let codes = PendingBackupCodes::take_fresh(&mut slot, start + Duration::from_secs(10)).expect("fresh codes");
+        assert_eq!(codes.len(), 1);
+        assert!(slot.is_none(), "taking the codes empties the slot");
+    }
+
+    #[test]
+    fn expired_backup_codes_are_dropped_not_returned() {
+        let start = Instant::now();
+        let mut slot = Some(PendingBackupCodes::new(vec![code("abcd-1234")], start));
+        assert!(PendingBackupCodes::take_fresh(&mut slot, start + PENDING_BACKUP_CODES_TTL).is_none());
+        assert!(slot.is_none(), "expired codes are cleared from memory");
+        assert!(PendingBackupCodes::take_fresh(&mut None, start).is_none());
     }
 
     fn failure(message: &str, outcome_unknown: bool) -> AccountSecurityError {

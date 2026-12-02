@@ -193,7 +193,8 @@ fn enter_sends_text_and_files_as_one_multipart_message(cx: &mut TestAppContext) 
         assert_eq!(last.id, nonce);
         assert_eq!(last.state, MessageState::Sending);
         assert_eq!(last.upload_percent, Some(0));
-        assert!(last.body.contains("📎 cat.png"), "{}", last.body);
+        assert!(last.file_attachments.iter().any(|f| f.filename == "cat.png"), "the pending row shows an upload card");
+        assert!(!last.body.contains("📎"), "{}", last.body);
     });
 
     // Progress events update the pending row.

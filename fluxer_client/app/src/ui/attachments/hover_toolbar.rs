@@ -171,8 +171,8 @@ pub(crate) fn attachment_hover_toolbar(args: AttachmentToolbarArgs<'_>) -> Optio
     };
     let favorite: ToolbarHandler = {
         let (view, target) = (view.clone(), target.clone());
-        Rc::new(move |_, _, cx| {
-            let _ = view.update(cx, |v, cx| v.toggle_media_favorite(&target, cx));
+        Rc::new(move |_, window, cx| {
+            let _ = view.update(cx, |v, cx| v.toggle_media_favorite(&target, window, cx));
         })
     };
     let delete: Option<ToolbarHandler> = args.can_delete.then(|| -> ToolbarHandler {

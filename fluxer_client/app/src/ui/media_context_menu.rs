@@ -237,21 +237,13 @@ pub fn execute_action(
     cx: &mut gpui_kit::Context<ClientView>,
 ) {
     match action {
-        MediaMenuAction::AddToFavorites => handle_add_to_favorites(view, target, cx),
+        MediaMenuAction::AddToFavorites => view.toggle_media_favorite(target, window, cx),
         MediaMenuAction::CopyMedia => handle_copy_media(target, cx),
         MediaMenuAction::DownloadMedia => handle_download_media(view, target, window, cx),
         MediaMenuAction::CopyLink => handle_copy_link(target, cx),
         MediaMenuAction::OpenLink => handle_open_link(view, target, window, cx),
         MediaMenuAction::DeleteAttachment => handle_delete_attachment(view, target, window, cx),
     }
-}
-
-fn handle_add_to_favorites(
-    view: &mut ClientView,
-    target: &MediaContextMenuTarget,
-    cx: &mut gpui_kit::Context<ClientView>,
-) {
-    view.toggle_media_favorite(target, cx);
 }
 
 fn handle_delete_attachment(

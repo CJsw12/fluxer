@@ -1044,7 +1044,7 @@ impl ClientView {
         }
         self.prepare_overlay_replace(cx);
         // A moderation modal or image crop modal opened over a parent modal returns to it.
-        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_) | Overlay::ImageCrop(_) | Overlay::MessageHistory(_) | Overlay::ErrorModal(_)) {
+        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_) | Overlay::ImageCrop(_) | Overlay::MessageHistory(_) | Overlay::ErrorModal(_) | Overlay::SaveMedia(_)) {
             self.overlay_parent.take()
         } else {
             None
@@ -1063,6 +1063,7 @@ impl ClientView {
                 | Overlay::CreateGroupDm(_)
                 | Overlay::LeaveGroupDm(_)
                 | Overlay::MediaViewer(_)
+                | Overlay::SaveMedia(_)
                 | Overlay::LinkWarning(_)
                 | Overlay::ErrorModal(_)
                 | Overlay::CreateChannel(_)
@@ -1096,6 +1097,9 @@ impl ClientView {
         if let Some(parent) = parent_modal {
             if let Overlay::GuildMembers(modal) = &parent {
                 modal.focus_search(window, cx);
+            }
+            if let Overlay::MediaViewer(modal) = &parent {
+                window.focus(&modal.focus, cx);
             }
             self.overlay = parent;
         } else if restore_composer {
@@ -1250,7 +1254,10 @@ impl Render for ClientView {
         self.sync_voice_focus_state(window, cx);
         self.arm_stream_ended_timer(cx);
         self.sync_vad_meter(cx);
-        if self.overlay_parent.is_some() && !self.is_stacked_over_modal() {
+        if self.overlay_parent.is_some()
+            && !self.is_stacked_over_modal()
+            && !matches!(self.overlay, Overlay::SaveMedia(_))
+        {
             self.overlay_parent = None;
         }
         self.sync_local_screen_preview(window, cx);

@@ -268,6 +268,7 @@ impl ClientView {
         let label = video_viewer::participant_display_name(self, &track);
         let channel_name: SharedString =
             self.voice.channel_id.map_or_else(|| l10n::tr("Voice").into(), |id| self.voice_channel_name(id));
+        let channel_tooltip = channel_name.clone();
         let pause_own_preview = !self.window_active
             && self.prefs.data.pause_own_screen_share_preview_on_unfocus
             && track.source == VoiceTrackSource::ScreenShare
@@ -317,6 +318,9 @@ impl ClientView {
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.return_to_call(cx)))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(channel_tooltip.clone()).build(window, cx)
+                    })
                     .flx("voice.pi-p-overlay.pi-p-overlay-inner.return-to-call-button")
                     .child(Icon::new(AppIcon::ArrowLeftBold).with_size(px(14.)).text_color(theme.on_fill))
                     .child(

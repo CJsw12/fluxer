@@ -1156,6 +1156,7 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::CreateGroupDm(_) => "CreateGroupDm",
         O::LeaveGroupDm(_) => "LeaveGroupDm",
         O::MediaViewer(_) => "MediaViewer",
+        O::SaveMedia(_) => "SaveMedia",
         O::LinkWarning(_) => "LinkWarning",
         O::ErrorModal(_) => "ErrorModal",
         O::CreateChannel(_) => "CreateChannel",

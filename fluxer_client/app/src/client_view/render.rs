@@ -208,6 +208,7 @@ impl ClientView {
             }
             Overlay::LeaveGroupDm(modal) => Some(ui::group_dm::render_leave_modal(modal, theme, cx)),
             Overlay::MediaViewer(modal) => Some(ui::media_viewer::render(self, modal, theme, window, cx)),
+            Overlay::SaveMedia(modal) => Some(ui::media_viewer::render_save_media(modal, theme, cx)),
             Overlay::LinkWarning(modal) => Some(ui::link_warning::render(modal, theme, cx)),
             Overlay::ErrorModal(modal) => Some(ui::error_modal::render(modal, theme, cx)),
             Overlay::CreateChannel(modal) => {

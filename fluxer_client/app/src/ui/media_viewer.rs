@@ -13,12 +13,13 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::input::Escape;
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::Icon;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, Corners, FocusHandle, FontWeight, ImageCache, ImageSource, KeyDownEvent,
+    AnyElement, ClipboardItem, Context, Corners, Entity, FocusHandle, Focusable, FontWeight, ImageCache, ImageSource,
+    KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, RenderImage, ScrollDelta,
-    ScrollEvent, SharedString, StyledImage as _, Window, canvas, div, img, prelude::*, px,
+    ScrollEvent, SharedString, StyledImage as _, Subscription, Window, canvas, div, img, prelude::*, px,
 };
 
 use super::embed::{self, MediaKind, MediaView};
@@ -32,6 +33,81 @@ use crate::ui::overlay::Overlay;
 use crate::view_model::{FileAttachmentRow, ImagePreview};
 
 pub const CONTEXT: &str = "MediaViewerModal";
+
+pub struct SaveMediaModal {
+    channel_id: Snowflake,
+    message_id: Snowflake,
+    attachment_id: String,
+    url: String,
+    name: Entity<InputState>,
+    alt_text: Entity<InputState>,
+    tags: Entity<InputState>,
+    _inputs: [Subscription; 3],
+}
+
+fn save_media_request(attachment_id: &str, name: &str, alt_text: &str, tags: &str) -> Option<SaveMessageMemeRequest> {
+    let name = name.trim();
+    let alt_text = alt_text.trim();
+    let tags: Vec<_> = tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).collect();
+    if name.is_empty() || name.encode_utf16().count() > 100 || alt_text.encode_utf16().count() > 500
+        || tags.len() > 10 || tags.iter().any(|tag| tag.encode_utf16().count() > 30)
+    {
+        return None;
+    }
+    Some(SaveMessageMemeRequest {
+        attachment_id: Some(attachment_id.to_owned()),
+        name: name.to_owned(),
+        alt_text: (!alt_text.is_empty()).then(|| alt_text.to_owned()),
+        tags: (!tags.is_empty()).then(|| tags.into_iter().map(str::to_owned).collect()),
+        ..Default::default()
+    })
+}
+
+#[inline(never)]
+pub(crate) fn render_save_media(modal: &SaveMediaModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let name = modal.name.read(cx).value();
+    let valid = save_media_request(
+        &modal.attachment_id,
+        name.as_ref(),
+        modal.alt_text.read(cx).value().as_ref(),
+        modal.tags.read(cx).value().as_ref(),
+    ).is_some();
+    let view = cx.entity().downgrade();
+    let content = div()
+        .id("save-media-modal")
+        .flx("expressions.add-favorite-meme-modal.add-favorite-meme-modal-content.modal-root")
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_4()
+        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+            cx.stop_propagation();
+            this.close_overlay(window, cx);
+        }))
+        .child(div().text_lg().font_weight(FontWeight::BOLD).child(l10n::tr("Add to saved media")))
+        .children([
+            ("save-media-name", l10n::tr("Name"), &modal.name),
+            ("save-media-alt", l10n::tr("Alt text"), &modal.alt_text),
+            ("save-media-tags", l10n::tr("Tags"), &modal.tags),
+        ].map(|(id, label, input)| {
+            div().id(id).flx(id).flex().flex_col().gap_1().text_sm().child(label).child(Input::new(input))
+        }))
+        .when(!valid && !name.trim().is_empty(), |content| {
+            content.child(div().text_sm().text_color(theme.danger).child(l10n::tr(
+                "Use up to 100 characters for the name, 500 for alt text, and 10 tags of up to 30 characters each.",
+            )))
+        })
+        .child(
+            div().flex().justify_end().gap_2()
+                .child(Button::new("save-media-cancel").label(l10n::tr("Cancel"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
+                .child(Button::new("save-media-submit").primary().label(l10n::tr("Save")).disabled(!valid)
+                    .on_click(cx.listener(|this, _, window, cx| this.save_media_favorite(window, cx)))),
+        );
+    crate::ui::overlay::modal_centered(content, crate::ui::overlay::ModalSize::Small, theme, move |window, cx| {
+        let _ = view.update(cx, |this, cx| this.close_overlay(window, cx));
+    })
+}
 const MAX_STAGE_WIDTH: f32 = 960.;
 const MAX_STAGE_HEIGHT: f32 = 640.;
 const MAX_STILL_DEVICE_WIDTH: f32 = 1920.;
@@ -616,7 +692,12 @@ impl ClientView {
 
     /// Official `MediaControls` favorite button / `Add to favorites`: saves an unsaved message
     /// attachment (`POST .../memes`) or removes an already saved one (`DELETE /users/@me/memes/{id}`).
-    pub(crate) fn toggle_media_favorite(&mut self, target: &MediaContextMenuTarget, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_media_favorite(
+        &mut self,
+        target: &MediaContextMenuTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let attachment_id = target.attachment_id.as_deref();
         if let Some(saved) = self
             .favorite_memes
@@ -626,7 +707,7 @@ impl ClientView {
             self.backend.delete_favorite_meme(saved.id.clone());
             return;
         }
-        // TODO(backlog): embed media (`embed_index`) and name/alt/tags form (`AddFavoriteMemeModal`).
+        // TODO(backlog): supply embed_index for media without a message attachment.
         let (Some(channel_id), Some(message_id), Some(attachment_id)) =
             (target.channel_id, target.message_id, attachment_id.filter(|id| !id.is_empty()))
         else {
@@ -638,9 +719,56 @@ impl ClientView {
             .map(|n| default_meme_name(n))
             .filter(|n| n != "media")
             .unwrap_or_else(|| default_meme_name(target.download_url()));
-        let req = SaveMessageMemeRequest { attachment_id: Some(attachment_id.to_owned()), name, ..Default::default() };
-        self.backend.save_favorite_meme(channel_id, message_id, req, target.url.to_string());
+        let name = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_value(name, window, cx);
+            input
+        });
+        let alt_text = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            if let Some(alt) = &target.default_name {
+                input.set_value(alt.clone(), window, cx);
+            }
+            input
+        });
+        let tags = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Separate tags with commas")));
+        let inputs = [&name, &alt_text, &tags].map(|input| {
+            cx.subscribe_in(input, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::PressEnter { shift: false, .. } => this.save_media_favorite(window, cx),
+                InputEvent::Change => cx.notify(),
+                _ => {}
+            })
+        });
+        self.prepare_overlay_replace(cx);
+        self.overlay_parent = if matches!(self.overlay, Overlay::MediaViewer(_)) {
+            Some(std::mem::take(&mut self.overlay))
+        } else {
+            None
+        };
+        window.focus(&name.read(cx).focus_handle(cx), cx);
+        self.overlay = Overlay::SaveMedia(SaveMediaModal {
+            channel_id,
+            message_id,
+            attachment_id: attachment_id.to_owned(),
+            url: target.url.to_string(),
+            name,
+            alt_text,
+            tags,
+            _inputs: inputs,
+        });
         cx.notify();
+    }
+
+    fn save_media_favorite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Overlay::SaveMedia(modal) = &self.overlay else { return };
+        let Some(req) = save_media_request(
+            &modal.attachment_id,
+            modal.name.read(cx).value().as_ref(),
+            modal.alt_text.read(cx).value().as_ref(),
+            modal.tags.read(cx).value().as_ref(),
+        ) else { return };
+        self.backend.save_favorite_meme(modal.channel_id, modal.message_id, req, modal.url.clone());
+        self.close_overlay(window, cx);
     }
 
     pub(crate) fn finish_favorite_meme_saved(
@@ -1135,7 +1263,7 @@ pub fn render(
             if is_favorited { l10n::tr("Remove from favorites") } else { l10n::tr("Add to favorites") },
             false,
             is_favorited.then_some(favorite_color),
-            cx.listener(move |this, _, _, cx| this.toggle_media_favorite(&target, cx)),
+            cx.listener(move |this, _, window, cx| this.toggle_media_favorite(&target, window, cx)),
         ));
     }
     {
@@ -1504,6 +1632,16 @@ mod tests {
         assert_eq!(default_meme_name("https://cdn/a/b/cat.photo.png?size=2"), "cat.photo");
         assert_eq!(default_meme_name("https://cdn/a/"), "media");
         assert_eq!(default_meme_name(&format!("https://cdn/{}.gif", "x".repeat(150))).chars().count(), 100);
+    }
+
+    #[test]
+    fn save_media_fields_are_trimmed_and_validated() {
+        let request = save_media_request("42", " Cat ", " A cat ", " pets, , gifs ").unwrap();
+        assert_eq!(request.name, "Cat");
+        assert_eq!(request.alt_text.as_deref(), Some("A cat"));
+        assert_eq!(request.tags.unwrap(), ["pets", "gifs"]);
+        assert!(save_media_request("42", " ", "", "").is_none());
+        assert!(save_media_request("42", "Cat", "", &"a,".repeat(11)).is_none());
     }
 
     #[test]

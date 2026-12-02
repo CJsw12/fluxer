@@ -56,6 +56,7 @@ pub enum Overlay {
     CreateGroupDm(CreateGroupDmModal),
     LeaveGroupDm(LeaveGroupDmModal),
     MediaViewer(MediaViewerModal),
+    SaveMedia(crate::ui::media_viewer::SaveMediaModal),
     LinkWarning(LinkWarningModal),
     ErrorModal(ErrorModal),
     CreateChannel(CreateChannelModal),

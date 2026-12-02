@@ -1045,6 +1045,7 @@ impl ClientView {
             0
         };
         crate::format::set_format_settings(time_format, settings.timestamp_format(), settings.regional_format().as_deref());
+        ui::rail_tooltip::set_hide_keyboard_hints(fluxer_client_core::rest::UserSettingsPatch::hide_keyboard_hints(&settings.raw));
     }
 
     /// Re-reads the state and updates every snapshot, the scroller rows and

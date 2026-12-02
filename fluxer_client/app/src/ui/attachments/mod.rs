@@ -55,7 +55,8 @@ impl crate::client_view::ClientView {
             let state = self.backend.state();
             let settings = &state.user_settings;
             Playback {
-                active: self.window_active,
+                // Official `stayInteractiveWhenUnfocused` keeps animations running in an inactive window (`App.module.css`).
+                active: self.window_active || fluxer_client_core::rest::UserSettingsPatch::stay_interactive_when_unfocused(&settings.raw),
                 emoji: settings.animate_emoji().unwrap_or(!reduced),
                 gif: settings.gif_auto_play().unwrap_or(!reduced),
                 stickers: settings.animate_stickers().unwrap_or(u8::from(reduced)),

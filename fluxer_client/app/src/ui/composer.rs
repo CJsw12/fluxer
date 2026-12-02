@@ -34,6 +34,7 @@ pub fn render_with(
     top_bar: Option<AnyElement>,
     typing_row: AnyElement,
     keys: ComposerKeys<ClientView>,
+    focus_ring: bool,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let blocked = view.selected_channel.and_then(|channel_id| view.backend.state().blocked_dm_recipient(channel_id));
@@ -334,8 +335,27 @@ pub fn render_with(
             ),
         )
         // The 6px frame is the outer box's margin: the official area itself has no padding.
-        .child(div().flx("channel.channel-chat-layout.textarea-area").child(div().mx(px(6.)).mb(px(6.)).child(key_hooks(input, keys, cx))))
+        .child(div().flx("channel.channel-chat-layout.textarea-area").child(
+            div().relative().mx(px(6.)).mb(px(6.)).child(key_hooks(input, keys, cx)).when(focus_ring, |d| d.child(focus_ring_overlay(theme))),
+        ))
         .into_any_element()
+}
+
+/// Official `FocusRing` (`offset={-2}` on the textarea box): a 4px `--focus-primary` band starting 2px outside the box.
+/// Drawn as a border-only overlay so it never changes the layout or catches input.
+#[inline(never)]
+fn focus_ring_overlay(theme: &Theme) -> impl IntoElement {
+    div()
+        .id("composer-focus-ring")
+        .debug_selector(|| "composer-focus-ring".to_owned())
+        .absolute()
+        .top(px(-6.))
+        .left(px(-6.))
+        .right(px(-6.))
+        .bottom(px(-6.))
+        .rounded(px(theme.sizes.composer_radius + 6.))
+        .border(px(4.))
+        .border_color(theme.focus_primary)
 }
 
 /// Placeholder for the current channel and send permission.

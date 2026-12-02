@@ -554,6 +554,11 @@ pub fn on_actions(root: Div, cx: &mut Context<ClientView>) -> Div {
             } else if v.has_incoming_call() && v.should_run_builtin_shortcut("voice_decline_call") {
                 v.decline_incoming_call(cx);
             } else if v.keyboard_message.is_some() && v.should_run_builtin_shortcut("message_focus_textarea") {
+                // Official `escapeExitsKeyboardMode`: outside the composer, Esc also leaves keyboard mode only when the flag is on.
+                // TODO(backlog): Tab-key entry into keyboard mode (`KeyboardModeListener`) and its full focus rings are not ported.
+                if fluxer_client_core::rest::UserSettingsPatch::escape_exits_keyboard_mode(&v.backend.state().user_settings.raw) {
+                    v.keyboard_nav_active = false;
+                }
                 v.focus_textarea_from_message_cursor(window, cx);
             } else if v.should_run_builtin_shortcut("chat_mark_channel_read") {
                 v.mark_channel_read(cx);

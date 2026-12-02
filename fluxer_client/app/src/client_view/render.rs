@@ -471,7 +471,7 @@ impl ClientView {
 
     /// The composer with its mode bar (reply / edit), the typing row and
     /// the Esc / Up hooks.
-    pub(super) fn render_composer(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_composer(&mut self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (jump, mention, cancel) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
         let top_bar = ui::composer::mode_bar(
             self.composer_mode.mode(),
@@ -498,6 +498,10 @@ impl ClientView {
             on_enter: Self::on_enter,
         };
         let popup = ui::autocomplete::render(self, theme, cx);
-        ui::composer::render_with(self, theme, popup, top_bar, typing_row, keys, cx).into_any_element()
+        // Official `focusRingEnabled={!inputSuppressed && showTextareaFocusRing}` (server-synced accessibility flag).
+        let focus_ring = self.can_send
+            && fluxer_client_core::rest::UserSettingsPatch::show_textarea_focus_ring(&self.backend.state().user_settings.raw)
+            && self.composer.read(cx).focus_handle(cx).is_focused(window);
+        ui::composer::render_with(self, theme, popup, top_bar, typing_row, keys, focus_ring, cx).into_any_element()
     }
 }

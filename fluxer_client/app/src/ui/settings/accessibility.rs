@@ -499,7 +499,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             false,
             theme,
             |view, checked, _, cx| {
-                // TODO(backlog): the composer focus ring does not follow the persisted value yet.
+                // The composer focus ring follows this value (`render_composer`).
                 patch_synced_flag(view, *checked, fluxer_client_core::rest::UserSettingsPatch::with_show_textarea_focus_ring, cx);
             },
             cx,
@@ -512,7 +512,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             false,
             theme,
             |view, checked, _, cx| {
-                // TODO(backlog): there is no keyboard mode to exit in this client yet; the value is only stored.
+                // Esc in the message list also leaves keyboard mode when set (`shortcuts.rs`). TODO(backlog): Tab entry into keyboard mode is not ported.
                 patch_synced_flag(view, *checked, fluxer_client_core::rest::UserSettingsPatch::with_escape_exits_keyboard_mode, cx);
             },
             cx,

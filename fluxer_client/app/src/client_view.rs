@@ -600,6 +600,9 @@ impl ClientView {
                     this.update_autocomplete(cx);
                 }
             }),
+            // The textarea focus ring is drawn by the parent, so it must redraw when the textarea gains or loses focus.
+            cx.on_focus(&composer.read(cx).focus_handle(cx), window, |_, _, cx| cx.notify()),
+            cx.on_blur(&composer.read(cx).focus_handle(cx), window, |_, _, cx| cx.notify()),
             cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
                 let rows = (f32::from(window.viewport_size().height) / 44.).floor().max(1.) as usize;
                 this.composer.update(cx, |s, cx| s.set_auto_grow(1, rows, cx));
@@ -1266,7 +1269,7 @@ impl Render for ClientView {
             None
         };
         let handle = cx.weak_entity();
-        let composer = self.render_composer(&theme, cx);
+        let composer = self.render_composer(&theme, window, cx);
         let show_voice_stage = self.voice_stage_open
             && self.voice.channel_id.is_some()
             && self.voice.state != crate::backend::voice::VoiceConnectionState::Disconnected;

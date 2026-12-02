@@ -14,6 +14,14 @@ use gpui_kit::{
 use crate::{css_generated::tooltip as css, icons::AppIcon, parity_probe::FlxExt as _, theme::Theme};
 
 const SURFACE: u32 = 0x2a2730;
+
+/// Server-synced accessibility flag `hideKeyboardHints`: `TooltipWithKeybind` drops its key caps when set
+/// (`KeybindHint.tsx`). Written on every `ClientView::refresh`, read when a tooltip is built.
+static HIDE_KEYBOARD_HINTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_hide_keyboard_hints(hide: bool) {
+    HIDE_KEYBOARD_HINTS.store(hide, std::sync::atomic::Ordering::Relaxed);
+}
 /// Bounding box of the official square pointer rotated 45 degrees.
 const POINTER_BOX: f32 = css::TOOLTIP_POINTER_TOOLTIP_POINTER_BG_WIDTH * std::f32::consts::SQRT_2;
 /// `--tooltip-border-color`: measured `rgba(201, 197, 211, 0.15)`.
@@ -152,6 +160,7 @@ fn label(text: impl Into<SharedString>, theme: &Theme, size: f32, line_h: f32, b
 }
 
 fn keybind_content(text: impl Into<SharedString>, keys: &[&'static str], large: bool, theme: &Theme) -> impl IntoElement {
+    let keys: &[&'static str] = if HIDE_KEYBOARD_HINTS.load(std::sync::atomic::Ordering::Relaxed) { &[] } else { keys };
     let (font_size, line_h, pad_x, pad_y) = if large {
         (css::TOOLTIP_CONTENT_LARGE_FONT_SIZE, css::TOOLTIP_CONTENT_LARGE_LINE_HEIGHT,
             css::TOOLTIP_CONTENT_LARGE_PADDING_LEFT, css::TOOLTIP_CONTENT_LARGE_PADDING_TOP)

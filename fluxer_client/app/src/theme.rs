@@ -255,6 +255,8 @@ pub struct Theme {
     pub form_surface_background: Hsla,
     /// `--background-textarea` (search bar & message composer input container).
     pub background_textarea: Hsla,
+    /// `--focus-primary` (`FocusRing.module.css` textarea focus ring).
+    pub focus_primary: Hsla,
     /// `--background-header-secondary`.
     pub background_header_secondary: Hsla,
     /// `--guild-list-foreground` (surface stop 0.38 dark/coal, 0.35 light).
@@ -719,6 +721,7 @@ impl Theme {
             background_tertiary: p.surface(p.stops.2).color(),
             form_surface_background: p.surface(p.stops.2).color(),
             background_textarea: p.surface(if light { 0.88 } else { 0.3 }).color(),
+            focus_primary: rgba_u32(generated_tokens::dark::FOCUS_PRIMARY_RGBA),
             background_header_secondary: p.surface(0.5).color(),
             guild_list_foreground: guild_list_fg,
             guilds_layout_item_bg: if light {
@@ -812,6 +815,7 @@ impl Theme {
                 theme.background_tertiary = rgba_u32(t::BACKGROUND_TERTIARY_RGBA);
                 theme.form_surface_background = rgba_u32(t::FORM_SURFACE_BACKGROUND_RGBA);
                 theme.background_textarea = rgba_u32(t::BACKGROUND_TEXTAREA_RGBA);
+                theme.focus_primary = rgba_u32(t::FOCUS_PRIMARY_RGBA);
                 theme.background_header_secondary = rgba_u32(t::BACKGROUND_HEADER_SECONDARY_RGBA);
                 theme.guild_list_foreground = rgba_u32(t::GUILD_LIST_FOREGROUND_RGBA);
                 theme.guilds_layout_item_bg = rgba_u32(t::GUILDS_LAYOUT_ITEM_BG_RGBA);

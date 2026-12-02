@@ -239,7 +239,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persisted (inverted `accessibility.hideKeyboardHints`); tooltips do not draw keybind hints yet.
+                // Persisted (inverted `accessibility.hideKeyboardHints`); tooltip key caps follow it (`rail_tooltip::set_hide_keyboard_hints`). TODO(backlog): context menus draw no keybinds yet.
                 AdvRow::switch(
                     "appearance-hide-keyboard-hints",
                     "Keyboard hints",
@@ -356,7 +356,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-accessibility",
             title: "Accessibility",
             rows: vec![
-                // TODO(backlog): Persisted (`accessibility.enableTextSelection`); the GPUI shell does not gate selection on it yet.
+                // TODO(backlog): Persisted (`accessibility.enableTextSelection`). The official app keeps message bodies selectable in both states (measured computed `user-select: text` on `.markup`), and the GPUI shell only has selectable message text, so there is nothing else to gate until other UI text becomes selectable.
                 AdvRow::switch(
                     "accessibility-text-selection",
                     "Enable text selection",
@@ -380,7 +380,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     true,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persisted (`accessibility.stayInteractiveWhenUnfocused`); unfocused throttling is not gated on it yet.
+                // Persisted (`accessibility.stayInteractiveWhenUnfocused`); keeps GIF/emoji/sticker animation running in an inactive window (`sync_media_playback`).
                 AdvRow::switch(
                     "accessibility-stay-interactive-unfocused",
                     "Stay fully interactive when unfocused",

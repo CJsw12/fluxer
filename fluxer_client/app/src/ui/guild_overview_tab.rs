@@ -12,12 +12,13 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Image, PathPromptOptions, SharedString,
-    Subscription, Task, Window, div, img, prelude::*, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Image, MouseButton, ObjectFit, PathPromptOptions,
+    SharedString, Subscription, Task, Window, div, img, prelude::*, px,
 };
 
 use crate::client_view::ClientView;
 use crate::icons::AppIcon;
+use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::image_crop::CropTarget;
 use crate::ui::l10n;
@@ -30,6 +31,12 @@ const AFK_TIMEOUT_PRESETS: &[(u32, &str)] = &[
     (1800, "30 minutes"),
     (3600, "1 hour"),
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvitePreviewKind {
+    Page,
+    Modal,
+}
 
 pub struct OwnerTransferConfirm {
     #[allow(dead_code)]
@@ -57,6 +64,8 @@ pub struct GuildOverviewModal {
     pub embed_splash_preview: Option<Arc<Image>>,
     /// Invite splash card alignment draft (`GuildSplashCardAlignment`: CENTER = 0, LEFT = 1, RIGHT = 2).
     pub splash_card_alignment: u8,
+    /// Active invite preview overlay (`InvitePagePreviewModal` / `InviteAcceptModalPreview`).
+    pub invite_preview: Option<InvitePreviewKind>,
     pub detached_banner: bool,
     pub system_channel_id: Option<Snowflake>,
     pub suppress_join_notifications: bool,
@@ -224,6 +233,7 @@ impl ClientView {
             pending_embed_splash: None,
             embed_splash_preview: None,
             splash_card_alignment: guild_snapshot.splash_card_alignment,
+            invite_preview: None,
             detached_banner: guild_snapshot.detached_banner,
             system_channel_id: guild_snapshot.system_channel_id,
             suppress_join_notifications: suppress,
@@ -504,8 +514,87 @@ struct WideAssetField {
     has_existing: bool,
 }
 
-/// `CardAlignmentControls` (Left / Center / Right) of the invite splash settings; values CENTER = 0, LEFT = 1, RIGHT = 2.
-/// TODO(backlog): the `Invite page` / `Invite modal` preview buttons need new preview overlays (parked, p1_admin 44r).
+/// Official `GuildInviteSplashSettingsField.tsx`: left Preview column (`Invite page` / `Invite modal`)
+/// paired with right `CardAlignmentControls` (Left / Center / Right; CENTER = 0, LEFT = 1, RIGHT = 2).
+#[inline(never)]
+fn invite_splash_settings_row(current: u8, saving: bool, theme: &Theme, cx: &mut Context<ClientView>) -> gpui_kit::Div {
+    let preview_col = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .flx("guild.overview.invite-splash.preview-column")
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme.muted_foreground)
+                .child(l10n::tr("Preview")),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .debug_selector(|| "guild-overview-preview-invite-page".to_owned())
+                        .flx("guild.overview.invite-splash.preview-page-btn")
+                        .child(
+                            Button::new("guild-overview-preview-invite-page")
+                                .secondary()
+                                .small()
+                                .disabled(saving)
+                                .icon(AppIcon::Eye)
+                                .label(l10n::tr("Invite page"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                        m.invite_preview = Some(InvitePreviewKind::Page);
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "guild-overview-preview-invite-modal".to_owned())
+                        .flx("guild.overview.invite-splash.preview-modal-btn")
+                        .child(
+                            Button::new("guild-overview-preview-invite-modal")
+                                .secondary()
+                                .small()
+                                .disabled(saving)
+                                .icon(AppIcon::Eye)
+                                .label(l10n::tr("Invite modal"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                        m.invite_preview = Some(InvitePreviewKind::Modal);
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(l10n::tr("See how your invite looks to visitors.")),
+        );
+    let alignment_col = card_alignment_field(current, saving, theme, cx).w(px(360.)).flex_none();
+    div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_start()
+        .gap(px(20.))
+        .flx("guild.overview.invite-splash.settings-row")
+        .child(preview_col)
+        .child(alignment_col)
+}
+
 #[inline(never)]
 fn card_alignment_field(current: u8, saving: bool, theme: &Theme, cx: &mut Context<ClientView>) -> gpui_kit::Div {
     let options: [(&'static str, &'static str, u8); 3] = [
@@ -766,6 +855,8 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
         .filter_map(|w| w.chars().next())
         .take(2)
         .collect();
+    let preview_icon_url = existing_icon_url.clone();
+    let preview_initials = initials.clone();
     let icon_box = div()
         .w(px(80.))
         .h(px(80.))
@@ -813,6 +904,7 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
             cx,
         )
     });
+    let preview_splash_url = if modal.pending_splash.is_none() { splash_url.clone() } else { None };
     let splash_fields = guild.has_invite_splash_feature.then(|| {
         let splash = wide_asset_field(
             WideAssetField {
@@ -850,7 +942,7 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
             theme,
             cx,
         );
-        let alignment = card_alignment_field(modal.splash_card_alignment, saving, theme, cx);
+        let alignment = invite_splash_settings_row(modal.splash_card_alignment, saving, theme, cx);
         (splash, embed, alignment)
     });
     let detached_banner_row = guild.has_banner_feature.then(|| {
@@ -1533,8 +1625,313 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
             )
         });
 
+    let preview_overlay = modal.invite_preview.map(|kind| {
+        let draft_name = modal.name_input.read(cx).value().trim().to_owned();
+        let display_name = if draft_name.is_empty() { guild.name.clone() } else { draft_name };
+        render_invite_preview_overlay(
+            kind,
+            display_name,
+            preview_initials,
+            modal.icon_preview.clone(),
+            preview_icon_url,
+            modal.splash_preview.clone(),
+            preview_splash_url,
+            modal.splash_card_alignment,
+            theme,
+            cx,
+        )
+    });
+
     let view = cx.weak_entity();
-    overlay::settings_modal(sidebar, l10n::tr("Overview").into(), body, theme, move |window, cx| {
+    let settings = overlay::settings_modal(sidebar, l10n::tr("Overview").into(), body, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
-    })
+    });
+    if let Some(preview) = preview_overlay {
+        div().relative().size_full().child(settings).child(preview).into_any_element()
+    } else {
+        settings
+    }
+}
+
+/// Renders the `InvitePagePreviewModal` or `InviteAcceptModalPreview` overlay above guild settings.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn render_invite_preview_overlay(
+    kind: InvitePreviewKind,
+    guild_name: String,
+    initials: String,
+    icon_preview: Option<Arc<Image>>,
+    icon_url: Option<String>,
+    splash_preview: Option<Arc<Image>>,
+    splash_url: Option<String>,
+    card_alignment: u8,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let close_preview = cx.listener(|this, _, _, cx| {
+        if let Overlay::GuildOverview(m) = &mut this.overlay {
+            m.invite_preview = None;
+            cx.notify();
+        }
+    });
+    let guild_avatar = div()
+        .size(px(64.))
+        .rounded(px(16.))
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_tertiary)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(if let Some(preview) = icon_preview {
+            img(preview).size(px(64.)).into_any_element()
+        } else if let Some(url) = icon_url {
+            img(url).size(px(64.)).into_any_element()
+        } else {
+            div()
+                .text_lg()
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme.muted_foreground)
+                .child(initials)
+                .into_any_element()
+        });
+    let splash_bg = |h_full_cover: bool| -> Option<AnyElement> {
+        let el = if let Some(preview) = splash_preview.clone() {
+            img(preview).w_full().when(h_full_cover, |i| i.h_full()).when(!h_full_cover, |i| i.h(px(140.))).object_fit(ObjectFit::Cover).into_any_element()
+        } else if let Some(url) = splash_url.clone() {
+            img(url).w_full().when(h_full_cover, |i| i.h_full()).when(!h_full_cover, |i| i.h(px(140.))).object_fit(ObjectFit::Cover).into_any_element()
+        } else {
+            return None;
+        };
+        Some(el)
+    };
+
+    match kind {
+        InvitePreviewKind::Page => {
+            let mut card = div()
+                .w(px(420.))
+                .p_6()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background_secondary)
+                .shadow_lg()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_3()
+                .flx("guild.overview.invite-page-preview.card")
+                .child(guild_avatar)
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("You've been invited to join")),
+                )
+                .child(
+                    div()
+                        .text_xl()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.foreground)
+                        .child(guild_name),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .mt_2()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w_full()
+                                .px_3()
+                                .py_2()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.background)
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Username")),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .px_3()
+                                .py_2()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.background)
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Password")),
+                        )
+                        .child(
+                            Button::new("invite-page-preview-create-account")
+                                .primary()
+                                .w_full()
+                                .disabled(true)
+                                .label(l10n::tr("Create account")),
+                        ),
+                );
+            card = card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            let mut body_row = div().flex_1().w_full().px(px(64.)).flex().items_center();
+            body_row = match card_alignment {
+                1 => body_row.justify_start(),
+                2 => body_row.justify_end(),
+                _ => body_row.justify_center(),
+            };
+            div()
+                .id("invite-page-preview-overlay")
+                .debug_selector(|| "invite-page-preview-overlay".to_owned())
+                .absolute()
+                .inset_0()
+                .bg(theme.background_tertiary)
+                .flex()
+                .flex_col()
+                .flx("guild.overview.invite-page-preview.root")
+                .when_some(splash_bg(true), |d, bg| {
+                    d.child(div().absolute().inset_0().child(bg))
+                })
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .pt(px(16.))
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .px_4()
+                                .py_2()
+                                .rounded(px(999.))
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.background_secondary)
+                                .shadow_md()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_3()
+                                .flx("guild.overview.invite-page-preview.banner")
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme.foreground)
+                                        .child(l10n::tr("You're in preview mode")),
+                                )
+                                .child(
+                                    div().debug_selector(|| "invite-preview-exit-btn".to_owned()).child(
+                                        Button::new("invite-preview-exit-btn")
+                                            .primary()
+                                            .small()
+                                            .label(l10n::tr("Exit preview"))
+                                            .on_click(close_preview),
+                                    ),
+                                ),
+                        ),
+                )
+                .child(body_row.relative().child(card))
+                .into_any_element()
+        }
+        InvitePreviewKind::Modal => div()
+            .id("invite-modal-preview-overlay")
+            .debug_selector(|| "invite-modal-preview-overlay".to_owned())
+            .absolute()
+            .inset_0()
+            .bg(theme.dialog_overlay)
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                        m.invite_preview = None;
+                        cx.notify();
+                    }
+                }),
+            )
+            .flx("guild.overview.invite-modal-preview.root")
+            .child(
+                div()
+                    .w(px(460.))
+                    .rounded(px(12.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background_secondary)
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flx("guild.overview.invite-modal-preview.card")
+                    .when_some(splash_bg(false), |d, bg| d.child(bg))
+                    .child(
+                        div()
+                            .p_6()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.muted_foreground)
+                                            .child(l10n::tr("Invite modal preview")),
+                                    )
+                                    .child(
+                                        div().debug_selector(|| "invite-preview-close-btn".to_owned()).child(
+                                            Button::new("invite-preview-close-btn")
+                                                .ghost()
+                                                .xsmall()
+                                                .icon(AppIcon::X)
+                                                .accessibility_label(l10n::tr("Close"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                                        m.invite_preview = None;
+                                                        cx.notify();
+                                                    }
+                                                })),
+                                        ),
+                                    ),
+                            )
+                            .child(guild_avatar)
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(l10n::tr("You've been invited to join")),
+                            )
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.foreground)
+                                    .child(guild_name),
+                            )
+                            .child(
+                                Button::new("invite-modal-preview-accept")
+                                    .primary()
+                                    .w_full()
+                                    .disabled(true)
+                                    .label(l10n::tr("Accept Invite")),
+                            ),
+                    ),
+            )
+            .into_any_element(),
+    }
 }

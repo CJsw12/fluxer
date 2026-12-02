@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 714,
+    "tests_passed": 732,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -233,6 +233,18 @@
     "core74": {
       "commit": "cbca17acf",
       "note": "A(693986724): 음성 채널 한 번 클릭이 바로 입장(공식 기본값 더블클릭 off)하고 confirm_before_joining_voice_channels가 켜지면 'Join voice channel' 확인 모달을 거치도록 사이드바 클릭 호출부에 추가(더블클릭·Join 버튼·딥링크·AFK 경로는 확인 생략). 입장 전 화면의 팬 전체 대체 배치는 채팅 유지와 달라 남은 차이. B(98302da5b): 삭제 첨부 모달 440x200(width·min_h)과 정보 바 공식 formatFileSize(12.4kB) 표시, 뷰어 배경 blur는 요소 단위 API가 없어 parked. C(cbca17acf): Windows ISpellChecker로 작성창 우클릭 메뉴에 오타 제안 최대 6개·Add to dictionary 추가, 설정 Enable 토글 연동. 인라인 밑줄과 서버 spellcheck 설정 동기화는 parked. app 714 테스트와 빠른 게이트 통과."
+    },
+    "core75": {
+      "commit": "e9ad059a9",
+      "note": "입장 효과 업로드·이름 변경·삭제·구간 트리밍(1 MiB·확장자 검증, 5.2초/0.1초 트리머, 개수 n of 8)과 커스텀 효과 재생·타인 ENTRANCE_SOUND_PLAY 수신(다운로드 캐시 16개, 같은 채널·뮤트·디프·사운드 off 차단)을 구현했다. 본인 효과가 한 번도 발동하지 않던 기존 결함(게이트웨이 Ready에서 라이브러리 로드, 연결 중 채널 ID 판정, 서버 음성 상태 인식 지연 HTTP 400을 0.9초 간격 5회 재시도)도 고쳤다. app 720 테스트와 빠른 게이트 통과."
+    },
+    "core76": {
+      "commit": "dd9fe738a",
+      "note": "A(6122a7766): 통화 중 Windows 기본 입력·출력 장치를 추종(1초 틱, 연속 2회 불일치 때만 스트림 재열기)하고 설정 콤보에 System default (이름)을 표시. B(9b8608338): 설정 스위치 행 라벨 클릭 토글, Push-to-Mute가 self_mute를 보내고 마이크 아이콘에 반영. C(dd9fe738a): 시간·날짜·지역 형식, 키보드·표시 플래그, 즐겨찾기 음소거를 prefs에 저장(즐겨찾기 음소거는 로컬 저장만, 서버 동기화 parked). 실제 기본 장치 전환 재열기는 미검증. app 723 테스트와 빠른 게이트 통과."
+    },
+    "core77": {
+      "commit": "79168227e",
+      "note": "A: 사용자 영역 팝아웃의 Set a custom status가 공식 편집기(이모지 피커 재사용, 128자 카운터, Clear after 9종, Update my status, 지우기)를 열고 PATCH /users/@me/settings로 저장하며, 본인 상태가 사용자 영역·팝아웃·프로필 팝아웃·1:1 DM 목록(미리보기 없을 때)에 표시된다. 필드 없는 PRESENCE_UPDATE가 타인 상태를 지우던 결함도 고쳤다. 실기로 tester1 이모지+만료 상태가 공식 tester2 멤버 목록에 보이고 지워짐을 확인했다. 상단 프로필 미리보기 카드는 parked. C: 반응 툴팁이 pill 위 8px 중앙(위가 좁으면 아래로 뒤집기)에 뜨고 공식 앱과 같은 좌표임을 확인했다. 반응 목록 필터 우클릭 메뉴(Copy Emoji ID·Remove reaction)를 추가했고 Favorite·Clone·Reverse image search는 대응 기능이 없어 parked. Guild·GuildPatch에 message_history_cutoff를 추가하고 Roles 탭 사이드바 하단 버튼이 여는 Message history threshold 모달(스위치+날짜 입력, 달력 팝오버는 parked)을 실기로 저장·재조회·원복했다. app 732·core 353 테스트와 빠른 게이트 통과."
     }
   },
   "areas": [

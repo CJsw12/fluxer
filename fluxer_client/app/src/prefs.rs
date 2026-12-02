@@ -280,6 +280,11 @@ pub struct Prefs {
     pub voice_participants: VoiceParticipantPrefs,
     pub entrance_sound_volumes: BTreeMap<String, u16>,
     pub entrance_sound_mutes: BTreeSet<String>,
+    /// Advanced-tab switches without a dedicated field, keyed by row id (only values that differ from the
+    /// official default are stored). The Advanced rows/modals read them through `advanced_flag`.
+    pub advanced_flags: BTreeMap<String, bool>,
+    /// Advanced-tab combobox picks (screen share encoder path / SVC mode / content hint), keyed by row id.
+    pub advanced_choices: BTreeMap<String, String>,
     pub voice_push_to_talk: bool,
     pub voice_noise_suppression: bool,
     pub voice_processing_mode: String,
@@ -392,6 +397,8 @@ impl Default for Prefs {
             voice_participants: VoiceParticipantPrefs::default(),
             entrance_sound_volumes: BTreeMap::new(),
             entrance_sound_mutes: BTreeSet::new(),
+            advanced_flags: BTreeMap::new(),
+            advanced_choices: BTreeMap::new(),
             voice_vad_auto_threshold: true,
             voice_vad_threshold: 50,
             voice_native_audio: true,
@@ -700,6 +707,30 @@ impl Prefs {
                         .collect()
                 })
                 .unwrap_or_default(),
+            advanced_flags: value
+                .get("advanced_flags")
+                .and_then(Value::as_object)
+                .map(|obj| {
+                    obj.iter()
+                        .filter_map(|(k, v)| {
+                            let id = k.trim();
+                            (!id.is_empty()).then_some((id.to_owned(), v.as_bool()?))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            advanced_choices: value
+                .get("advanced_choices")
+                .and_then(Value::as_object)
+                .map(|obj| {
+                    obj.iter()
+                        .filter_map(|(k, v)| {
+                            let id = k.trim();
+                            (!id.is_empty()).then_some((id.to_owned(), v.as_str()?.to_owned()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             entrance_sound_mutes: value
                 .get("entrance_sound_mutes")
                 .and_then(Value::as_array)
@@ -968,6 +999,8 @@ impl Prefs {
         map.insert("voice_participants".into(), json!(self.voice_participants));
         map.insert("entrance_sound_volumes".into(), json!(self.entrance_sound_volumes));
         map.insert("entrance_sound_mutes".into(), json!(self.entrance_sound_mutes));
+        map.insert("advanced_flags".into(), json!(self.advanced_flags));
+        map.insert("advanced_choices".into(), json!(self.advanced_choices));
         map.insert("voice_vad_threshold".into(), json!(self.voice_vad_threshold.clamp(0, 100)));
         map.insert("voice_native_audio".into(), json!(self.voice_native_audio));
         map.insert("voice_ptt_release_delay_ms".into(), json!(self.voice_ptt_release_delay_ms.clamp(20, 2000)));
@@ -1220,6 +1253,34 @@ impl PrefsStore {
 
     pub fn set_sequential_file_send(&mut self, value: bool) {
         self.data.sequential_file_send = value;
+        self.persist();
+    }
+
+    /// Advanced-tab switch `id`, `default` (the official default) while nothing is stored.
+    pub fn advanced_flag(&self, id: &str, default: bool) -> bool {
+        self.data.advanced_flags.get(id).copied().unwrap_or(default)
+    }
+
+    pub fn set_advanced_flag(&mut self, id: &str, value: bool, default: bool) {
+        if value == default {
+            self.data.advanced_flags.remove(id);
+        } else {
+            self.data.advanced_flags.insert(id.to_owned(), value);
+        }
+        self.persist();
+    }
+
+    /// Advanced-tab combobox pick for `id`, `default` while nothing is stored.
+    pub fn advanced_choice<'a>(&'a self, id: &str, default: &'a str) -> &'a str {
+        self.data.advanced_choices.get(id).map_or(default, String::as_str)
+    }
+
+    pub fn set_advanced_choice(&mut self, id: &str, value: &str, default: &str) {
+        if value == default {
+            self.data.advanced_choices.remove(id);
+        } else {
+            self.data.advanced_choices.insert(id.to_owned(), value.to_owned());
+        }
         self.persist();
     }
 
@@ -1862,6 +1923,8 @@ mod tests {
                 voice_participants: VoiceParticipantPrefs::default(),
             entrance_sound_volumes: BTreeMap::new(),
             entrance_sound_mutes: BTreeSet::new(),
+            advanced_flags: BTreeMap::new(),
+            advanced_choices: BTreeMap::new(),
                 voice_vad_auto_threshold: theme != ThemeKind::Black,
                 voice_vad_threshold: if theme == ThemeKind::Light { 35 } else { 50 },
                 voice_native_audio: theme == ThemeKind::Darker,
@@ -2153,6 +2216,8 @@ mod tests {
             "voice_participants",
             "entrance_sound_volumes",
             "entrance_sound_mutes",
+            "advanced_flags",
+            "advanced_choices",
             "voice_vad_threshold",
             "voice_native_audio",
             "voice_ptt_release_delay_ms",
@@ -2219,6 +2284,27 @@ mod tests {
         for forbidden in ["token", "password", "secret"] {
             assert!(!text.to_ascii_lowercase().contains(forbidden), "{forbidden}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn advanced_flags_and_choices_store_only_non_default_values() {
+        let dir = temp_dir("advanced-prefs");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let mut store = PrefsStore::open(dir.join(FILE_NAME));
+        assert!(store.advanced_flag("accessibility-smooth-scrolling", true));
+        store.set_advanced_flag("accessibility-smooth-scrolling", false, true);
+        store.set_advanced_flag("chat-settings-double-click-message-actions", false, false);
+        store.set_advanced_choice("advanced-svc-mode", "Single layer", "Automatic");
+        store.set_advanced_choice("advanced-encoder-path", "Automatic", "Automatic");
+        assert!(!store.advanced_flag("accessibility-smooth-scrolling", true));
+        assert_eq!(store.data.advanced_flags.len(), 1);
+        let restored = Prefs::from_value(&store.data.to_value());
+        assert_eq!(restored.advanced_flags.get("accessibility-smooth-scrolling"), Some(&false));
+        assert_eq!(restored.advanced_choices.get("advanced-svc-mode").map(String::as_str), Some("Single layer"));
+        assert_eq!(restored.advanced_choices.len(), 1);
+        store.set_advanced_flag("accessibility-smooth-scrolling", true, true);
+        assert!(store.data.advanced_flags.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

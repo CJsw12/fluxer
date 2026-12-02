@@ -372,13 +372,17 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Desktop shell smooth wheel scrolling toggle and restart prompt (F3-3).
+                // Saved in `advanced_flags` (default on). TODO(backlog): GPUI list wheel handling does not
+                // read it yet and there is no restart prompt (F3-3).
                 AdvRow::switch(
                     "accessibility-smooth-scrolling",
                     "Smooth scrolling",
                     "Control native smooth wheel and keyboard scrolling in the desktop app",
-                    true,
-                    |_, _, _, _| {},
+                    view.prefs.advanced_flag("accessibility-smooth-scrolling", true),
+                    |view, checked, _, cx| {
+                        view.prefs.set_advanced_flag("accessibility-smooth-scrolling", checked, true);
+                        cx.notify();
+                    },
                 ),
                 // Persisted (`accessibility.stayInteractiveWhenUnfocused`); keeps GIF/emoji/sticker animation running in an inactive window (`sync_media_playback`).
                 AdvRow::switch(
@@ -412,13 +416,17 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     true,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persist `accessibility.messageDoubleClickActions` (F3-2).
+                // Saved in `advanced_flags` (default off, `accessibility.messageDoubleClickActions`).
+                // TODO(backlog): the message row double-click handler (`client_view/messages.rs`) does not read it yet.
                 AdvRow::switch(
                     "chat-settings-double-click-message-actions",
                     "Double-click a message to edit or reply",
                     "Double-click your own message to edit it, or someone else's message to reply to it",
-                    false,
-                    |_, _, _, _| {},
+                    view.prefs.advanced_flag("chat-settings-double-click-message-actions", false),
+                    |view, checked, _, cx| {
+                        view.prefs.set_advanced_flag("chat-settings-double-click-message-actions", checked, false);
+                        cx.notify();
+                    },
                 ),
                 // The sticker half of the shortcut is not built (TODO(backlog)); the emoji clone item in the reactions
                 // modal filter menu follows this switch.

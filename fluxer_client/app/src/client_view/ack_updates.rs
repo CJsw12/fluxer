@@ -319,6 +319,7 @@ impl ClientView {
                 .title(l10n::tr("An update for Fluxer is ready to install."))
                 .description(desc)
                 .ok_text(l10n::tr("Update now"))
+                .cancel_text(l10n::tr("Later"))
                 .ok_variant(ButtonVariant::Primary)
                 .on_ok(move |_, _, cx| {
                     let _ = handle.update(cx, |view, cx| view.apply_downloaded_update(cx));

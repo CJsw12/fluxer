@@ -30,6 +30,8 @@ pub(crate) enum SidebarMenuKind {
     Guild(Snowflake),
     /// Mute-duration list of the guild menu (replaces it at the same anchor, like `CategoryMute`).
     GuildMute(Snowflake),
+    /// `Community settings` submenu of the guild menu: the settings tabs the user may reach.
+    GuildSettings(Snowflake),
     AddGuild,
     Settings,
     Header(Snowflake),
@@ -344,6 +346,91 @@ fn guild_menu_info(view: &ClientView, guild_id: Snowflake) -> Option<GuildMenuIn
     })
 }
 
+/// Community settings tabs the Rust client implements, in official order and filtered by
+/// permission (`GuildSettingsConstants.ts`).
+// TODO(backlog): moderation, activity log, emoji, stickers, discovery, vanity URL and webhooks tabs
+// have no Rust screen yet, so the submenu omits them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GuildSettingsEntry {
+    Overview,
+    Roles,
+    Members,
+    Invites,
+    Bans,
+}
+
+impl GuildSettingsEntry {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Overview => "guild-settings-menu-overview",
+            Self::Roles => "guild-settings-menu-roles",
+            Self::Members => "guild-settings-menu-members",
+            Self::Invites => "guild-settings-menu-invites",
+            Self::Bans => "guild-settings-menu-bans",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview",
+            Self::Roles => "Roles",
+            Self::Members => "Members",
+            Self::Invites => "Invites",
+            Self::Bans => "Bans",
+        }
+    }
+
+    /// Entry the plain "Community settings" click opens (`handleCommunitySettings`).
+    fn default_for(view: &ClientView, guild_id: Snowflake) -> Self {
+        if view.backend.state().can_manage_guild(guild_id) { Self::Overview } else { Self::Roles }
+    }
+}
+
+fn guild_settings_tabs(view: &ClientView, guild_id: Snowflake) -> Vec<GuildSettingsEntry> {
+    let state = view.backend.state();
+    let manage = state.can_manage_guild(guild_id);
+    let mut tabs = Vec::new();
+    if manage {
+        tabs.push(GuildSettingsEntry::Overview);
+    }
+    if state.can_manage_guild_roles(guild_id) {
+        tabs.push(GuildSettingsEntry::Roles);
+    }
+    if manage {
+        tabs.push(GuildSettingsEntry::Members);
+        tabs.push(GuildSettingsEntry::Invites);
+    }
+    if state.can_ban_members(guild_id) {
+        tabs.push(GuildSettingsEntry::Bans);
+    }
+    tabs
+}
+
+/// Opens a settings tab of `guild_id`; members, roles and bans work on the current place, so the
+/// guild is selected first.
+fn open_guild_settings_tab(
+    view: &mut ClientView,
+    guild_id: Snowflake,
+    tab: GuildSettingsEntry,
+    window: &mut Window,
+    cx: &mut Context<ClientView>,
+) {
+    match tab {
+        GuildSettingsEntry::Overview => view.open_guild_overview(guild_id, window, cx),
+        GuildSettingsEntry::Invites => view.open_guild_invites(guild_id, window, cx),
+        GuildSettingsEntry::Roles | GuildSettingsEntry::Members | GuildSettingsEntry::Bans => {
+            if view.place != crate::view_model::Place::Guild(guild_id) {
+                view.select_place(crate::view_model::Place::Guild(guild_id), cx);
+            }
+            match tab {
+                GuildSettingsEntry::Roles => view.open_access(crate::ui::access::Scope::Guild(guild_id), window, cx),
+                GuildSettingsEntry::Members => view.open_guild_members(window, cx),
+                _ => view.open_guild_bans(window, cx),
+            }
+        }
+    }
+}
+
 fn close_context_menu(view: &mut ClientView, cx: &mut Context<ClientView>) {
     view.sidebar_context_menu = None;
     cx.notify();
@@ -544,11 +631,15 @@ pub(crate) fn render_context_menu(
                         .justify_between()
                         .child(ic(AppIcon::Gear, fg))
                         .on_click(cx.listener(move |view, _, window, cx| {
-                            close_context_menu(view, cx);
-                            if view.backend.state().can_manage_guild(guild_id) {
-                                view.open_guild_overview(guild_id, window, cx);
+                            // Several reachable tabs: official submenu; a single tab opens directly.
+                            if guild_settings_tabs(view, guild_id).len() > 1 {
+                                view.sidebar_context_menu = Some(SidebarContextMenu {
+                                    kind: SidebarMenuKind::GuildSettings(guild_id), anchor,
+                                });
+                                cx.notify();
                             } else {
-                                view.open_access(crate::ui::access::Scope::Guild(guild_id), window, cx);
+                                close_context_menu(view, cx);
+                                open_guild_settings_tab(view, guild_id, GuildSettingsEntry::default_for(view, guild_id), window, cx);
                             }
                         })),
                 ))
@@ -635,10 +726,15 @@ pub(crate) fn render_context_menu(
                             })),
                     )
                     .child(
-                        // TODO(backlog): the community report flow (`openReportGuildModal`) has no Rust modal yet; the row only closes the menu.
                         row("guild-menu-report", "ui.action-menu.items.guild-menu-data.groups.report", l10n::tr("Report community"))
                             .text_color(danger)
-                            .on_click(cx.listener(move |view, _, _, cx| close_context_menu(view, cx))),
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                let name = view.backend.state().guilds.get(&guild_id).map(|g| g.name.clone());
+                                if let Some(name) = name {
+                                    view.open_report_guild_modal(guild_id, name, window, cx);
+                                }
+                            })),
                     )
                     .child(
                         row("guild-menu-leave", "ui.action-menu.items.guild-menu-data.groups.leave", l10n::tr("Leave community"))
@@ -679,6 +775,17 @@ pub(crate) fn render_context_menu(
                             }
                         })),
                 )
+        }
+        SidebarMenuKind::GuildSettings(guild_id) => {
+            let tabs = guild_settings_tabs(view, guild_id);
+            content.flx("ui.action-menu.items.guild-menu-data.groups.settings-submenu").children(tabs.into_iter().map(
+                move |tab| {
+                    row(tab.id(), tab.id(), l10n::tr(tab.label())).on_click(cx.listener(move |view, _, window, cx| {
+                        close_context_menu(view, cx);
+                        open_guild_settings_tab(view, guild_id, tab, window, cx);
+                    }))
+                },
+            ))
         }
         SidebarMenuKind::GuildMute(guild_id) => {
             content.children(super::channel_popouts::MUTE_DURATIONS.into_iter().map(|(_, label, duration, tag)| {

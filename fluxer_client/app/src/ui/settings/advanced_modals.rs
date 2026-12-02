@@ -232,8 +232,8 @@ pub(super) struct PopupOption {
 /// A combobox whose popup floats under the trigger (`FormCombobox.module.css` `.popup` + compact items).
 /// The trigger toggles `open_select == Some(id)`; a press outside or a pick closes it.
 ///
-/// TODO(backlog): picking only closes the popup until the matching preference exists (`on_pick` is for
-/// the day a store is added); the caret does not flip because the icon set has no caret-up glyph.
+/// Callers without a store (`combobox_with_popup`) only close the popup on pick; the caret does not flip
+/// because the icon set has no caret-up glyph.
 pub(super) fn combobox_with_popup(
     id: &'static str,
     trigger: gpui_kit::Stateful<gpui_kit::Div>,
@@ -243,6 +243,29 @@ pub(super) fn combobox_with_popup(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    combobox_with_choice(id, trigger, trigger_width, options, open, None, theme, cx)
+}
+
+/// Where a picked option is stored: `Prefs::advanced_choices[id]`, one stored value per option (the
+/// untranslated label) and the official default, which is not stored.
+pub(super) struct ChoiceStore {
+    pub values: Vec<&'static str>,
+    pub default: &'static str,
+}
+
+/// `combobox_with_popup` whose pick is written to `Prefs::advanced_choices[id]` when `store` is set.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn combobox_with_choice(
+    id: &'static str,
+    trigger: gpui_kit::Stateful<gpui_kit::Div>,
+    trigger_width: f32,
+    options: Vec<PopupOption>,
+    open: bool,
+    store: Option<ChoiceStore>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let store = store.map(std::rc::Rc::new);
     let trigger = trigger.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |this, _, _, cx| {
@@ -276,8 +299,13 @@ pub(super) fn combobox_with_popup(
                 .when(!selected && !disabled, |d| d.hover(move |s| s.bg(hover_bg)))
                 .when(disabled, |d| d.opacity(0.5))
                 .when(!disabled, |d| {
+                    let store = store.clone();
                     d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
-                        // TODO(backlog): persist the picked value once its store exists.
+                        if let Some(store) = &store
+                            && let Some(value) = store.values.get(ix)
+                        {
+                            this.prefs.set_advanced_choice(id, value, store.default);
+                        }
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.open_select = None;
                         }
@@ -334,6 +362,7 @@ pub(super) fn combobox_with_popup(
 pub(super) fn render(
     kind: AdvancedModalKind,
     open_select: Option<&'static str>,
+    prefs: &crate::prefs::PrefsStore,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -341,6 +370,7 @@ pub(super) fn render(
     let close_color = theme.muted_foreground;
     let content = match kind {
         AdvancedModalKind::ExpressionAutocomplete => switch_rows(
+            prefs,
             &[
                 ("advanced-modal-expression-default-emojis", "Show default emojis in expression autocomplete", true),
                 ("advanced-modal-expression-custom-emojis", "Show custom emojis in expression autocomplete", true),
@@ -351,6 +381,7 @@ pub(super) fn render(
             cx,
         ),
         AdvancedModalKind::MediaButtons => switch_rows(
+            prefs,
             &[
                 ("advanced-modal-media-gif-indicator", "Show GIF indicator", true),
                 ("advanced-modal-media-attachment-expiry", "Show attachment expiration indicator", true),
@@ -363,6 +394,7 @@ pub(super) fn render(
             cx,
         ),
         AdvancedModalKind::MessageActionBar => switch_rows(
+            prefs,
             &[
                 ("advanced-modal-action-bar", "Show message action bar", true),
                 ("advanced-modal-action-bar-more", "Show only the more button", false),
@@ -372,21 +404,11 @@ pub(super) fn render(
             theme,
             cx,
         ),
-        AdvancedModalKind::InputButtons => switch_rows(
-            &[
-                ("advanced-modal-input-gif", "Show GIFs button", true),
-                ("advanced-modal-input-media", "Show media button", true),
-                ("advanced-modal-input-stickers", "Show stickers button", true),
-                ("advanced-modal-input-emoji", "Show emoji button", true),
-                ("advanced-modal-input-send", "Show send button", false),
-            ],
-            theme,
-            cx,
-        ),
+        AdvancedModalKind::InputButtons => input_button_rows(prefs, theme, cx),
         AdvancedModalKind::ReverseSearch => provider_content(&REVERSE_IMAGE_SEARCH, theme),
         AdvancedModalKind::SearchEngines => provider_content(&SEARCH_ENGINES, theme),
         AdvancedModalKind::Translators => provider_content(&TRANSLATORS, theme),
-        AdvancedModalKind::EncoderControls => encoder_controls(open_select, theme, cx),
+        AdvancedModalKind::EncoderControls => encoder_controls(open_select, prefs, theme, cx),
     };
 
     let header = div()
@@ -554,16 +576,70 @@ pub(super) fn render(
         .into_any_element()
 }
 
-/// `SwitchGroup` of display-only switches with the official defaults.
-/// TODO(backlog): persist the `Accessibility` display flags (`showGifButton`, `showMessageActionBar`, ...);
-/// they are synced user preferences without a Rust store.
-fn switch_rows(rows: &[(&'static str, &'static str, bool)], theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+/// `SwitchGroup` of switches stored in `Prefs::advanced_flags` (official defaults while unset).
+/// Saved only: the controls these flags describe (media buttons, message action bar, expression
+/// autocomplete) are drawn by other modules that do not read them yet.
+// TODO(backlog): make the message list, attachment toolbar and autocomplete read these flags.
+fn switch_rows(
+    prefs: &crate::prefs::PrefsStore,
+    rows: &[(&'static str, &'static str, bool)],
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     let last = rows.len().saturating_sub(1);
     let items = rows
         .iter()
         .enumerate()
-        .map(|(ix, &(id, label, checked))| {
-            switch_group_item(id, l10n::tr(label), checked, ix == last, theme, |_, _, _, _| {}, cx)
+        .map(|(ix, &(id, label, default))| {
+            switch_group_item(
+                id,
+                l10n::tr(label),
+                prefs.advanced_flag(id, default),
+                ix == last,
+                theme,
+                move |view, checked, _, cx| {
+                    view.prefs.set_advanced_flag(id, *checked, default);
+                    cx.notify();
+                },
+                cx,
+            )
+        })
+        .collect();
+    switch_group(items)
+}
+
+/// Input buttons modal: the same `composer_show_*` preferences as the composer "Customize" popout, so the
+/// composer buttons follow the switches immediately.
+#[inline(never)]
+fn input_button_rows(prefs: &crate::prefs::PrefsStore, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    type Setter = fn(&mut crate::prefs::PrefsStore, bool);
+    let p = &prefs.data;
+    let rows: [(&'static str, &'static str, bool, Setter); 5] = [
+        ("advanced-modal-input-gif", "Show GIFs button", p.composer_show_gifs, |p, on| p.set_composer_show_gifs(on)),
+        ("advanced-modal-input-media", "Show media button", p.composer_show_media, |p, on| p.set_composer_show_media(on)),
+        ("advanced-modal-input-stickers", "Show stickers button", p.composer_show_stickers, |p, on| {
+            p.set_composer_show_stickers(on)
+        }),
+        ("advanced-modal-input-emoji", "Show emoji button", p.composer_show_emoji, |p, on| p.set_composer_show_emoji(on)),
+        ("advanced-modal-input-send", "Show send button", p.composer_show_send, |p, on| p.set_composer_show_send(on)),
+    ];
+    let last = rows.len() - 1;
+    let items = rows
+        .into_iter()
+        .enumerate()
+        .map(|(ix, (id, label, checked, set))| {
+            switch_group_item(
+                id,
+                l10n::tr(label),
+                checked,
+                ix == last,
+                theme,
+                move |view, on, _, cx| {
+                    set(&mut view.prefs, *on);
+                    cx.notify();
+                },
+                cx,
+            )
         })
         .collect();
     switch_group(items)
@@ -882,24 +958,31 @@ const ENCODER_ROWS: [EncoderRow; 3] = [
     },
 ];
 
-/// TODO(backlog): persist `VoiceSettings.screenShareEncoderMode` / `screenShareScalabilityMode` /
-/// `screenShareContentHint` (local voice settings); display-only with the official `auto` defaults.
-fn encoder_controls(open_select: Option<&'static str>, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+/// Picks are stored in `Prefs::advanced_choices` (`VoiceSettings.screenShareEncoderMode` /
+/// `screenShareScalabilityMode` / `screenShareContentHint` equivalents).
+// TODO(backlog): the voice worker does not read the encoder path / SVC mode / content hint yet.
+fn encoder_controls(
+    open_select: Option<&'static str>,
+    prefs: &crate::prefs::PrefsStore,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     const CH: f32 = 8.625;
     let rows: Vec<AnyElement> = ENCODER_ROWS
         .iter()
         .map(|row| {
-            let width = (row.value.chars().count() as f32 * CH + 64.).clamp(row.width.0, row.width.1);
+            let value = prefs.advanced_choice(row.id, row.value);
+            let width = (value.chars().count() as f32 * CH + 64.).clamp(row.width.0, row.width.1);
             let options = row
                 .options
                 .iter()
                 .map(|&label| PopupOption {
                     label: l10n::tr(label),
-                    selected: label == row.value,
+                    selected: label == value,
                     disabled: false,
                 })
                 .collect();
-            let trigger = combobox_trigger(row.id, l10n::tr(row.value), Some(width), true, false, theme);
+            let trigger = combobox_trigger(row.id, l10n::tr(value), Some(width), true, false, theme);
             div()
                 .w_full()
                 .min_h(px(44.))
@@ -948,12 +1031,13 @@ fn encoder_controls(open_select: Option<&'static str>, theme: &Theme, cx: &mut C
                 )
                 .child(
                     div().w(px(width)).flex_none().flx(row.flx.select_wrap).child(
-                        div().w_full().flx(row.flx.base).child(combobox_with_popup(
+                        div().w_full().flx(row.flx.base).child(combobox_with_choice(
                             row.id,
                             trigger,
                             width,
                             options,
                             open_select == Some(row.id),
+                            Some(ChoiceStore { values: row.options.to_vec(), default: row.value }),
                             theme,
                             cx,
                         )),

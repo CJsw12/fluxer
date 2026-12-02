@@ -1038,3 +1038,51 @@ fn member_menu_over_members_modal_returns_to_the_modal_after_the_moderation_moda
         assert!(in_members_modal(&view, cx), "{item}");
     }
 }
+
+#[gpui_kit::test]
+fn community_report_modal_waits_for_the_server_flow_and_stops_at_the_summary(cx: &mut TestAppContext) {
+    use fluxer_client_core::rest::{ReportFlowOption, ReportFlowResponse, ReportFlowScreen};
+    let (_rt, _backend, view, cx) = open_guild(cx, OWNER, vec![ROLE_LOW]);
+    view.update_in(cx, |v, window, cx| v.open_report_guild_modal(GUILD, "Test Guild".to_owned(), window, cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("report-guild-preview").is_some(), "the reported community is previewed");
+    assert!(cx.debug_bounds("report-opt-0").is_none(), "no options before the server flow arrives");
+
+    let (seq, guild_id) = view.read_with(cx, |v, _| match &v.overlay {
+        Overlay::ReportMessage(m) => (m.seq, m.guild.as_ref().map(|(id, _)| *id)),
+        _ => panic!("report modal open"),
+    });
+    assert_eq!(guild_id, Some(GUILD));
+    let flow = ReportFlowResponse {
+        revision_hash: "rev1".to_owned(),
+        start_screen_id: "root_guild".to_owned(),
+        screens: vec![ReportFlowScreen {
+            id: "root_guild".to_owned(),
+            kind: "select".to_owned(),
+            title: Some("Report community".to_owned()),
+            subtitle: None,
+            options: vec![ReportFlowOption {
+                id: "spam".to_owned(),
+                label: "Spam".to_owned(),
+                reason: Some("spam".to_owned()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        notices: Vec::new(),
+    };
+    view.update(cx, |v, _| v.apply_report_flow_loaded(seq, Ok(flow)));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("report-opt-0").is_some());
+    view.update(cx, |v, _| {
+        let Overlay::ReportMessage(m) = &mut v.overlay else { panic!("report modal open") };
+        m.choose_option("spam");
+        let req = m.build_submission();
+        assert_eq!(m.target_type(), "guild");
+        assert_eq!(req.guild_id.as_deref(), Some(GUILD.to_string().as_str()));
+        assert!(req.channel_id.is_none() && req.message_id.is_none());
+        assert!(matches!(m.step, crate::ui::report_modal::ReportStep::Summary { .. }));
+    });
+}

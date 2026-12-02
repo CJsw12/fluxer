@@ -834,7 +834,7 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
             },
         ))
         .when_some(modal.advanced_modal, |d, kind| {
-            d.child(advanced_modals::render(kind, modal.open_select, theme, cx))
+            d.child(advanced_modals::render(kind, modal.open_select, &view.prefs, theme, cx))
         })
         .when_some(modal.totp.as_ref(), |d, totp| d.child(totp::render_totp(totp, theme, cx)))
         .when_some(devices::render_devices_dialog(&modal.devices, theme, cx), |d, dialog| d.child(dialog))

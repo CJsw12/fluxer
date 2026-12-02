@@ -73,6 +73,9 @@ pub struct ReportFlowSubmissionRequest {
     pub channel_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
+    /// Target of a community report (`ReportFlowGuildSubmissionRequest.guild_id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guild_id: Option<String>,
 }
 
 /// Validates `ReportFlowSubmissionRequest` bounds before network I/O.
@@ -88,6 +91,9 @@ pub fn validate_report_submission(req: &ReportFlowSubmissionRequest) -> Result<(
     }
     if let Some(msg) = &req.message_id {
         check_snowflake(msg, "message_id")?;
+    }
+    if let Some(guild) = &req.guild_id {
+        check_snowflake(guild, "guild_id")?;
     }
     Ok(())
 }
@@ -136,8 +142,25 @@ mod tests {
             locale: Some("en-US".to_owned()),
             channel_id: Some("123456789".to_owned()),
             message_id: Some("987654321".to_owned()),
+            ..Default::default()
         };
         assert!(validate_report_submission(&req).is_ok());
+    }
+
+    #[test]
+    fn guild_report_submission_validates_guild_id_and_serializes_it() {
+        let mut req = ReportFlowSubmissionRequest {
+            revision_hash: "rev123".to_owned(),
+            steps: vec!["root_guild".to_owned(), "spam".to_owned()],
+            guild_id: Some("123456789".to_owned()),
+            ..Default::default()
+        };
+        assert!(validate_report_submission(&req).is_ok());
+        let body = serde_json::to_value(&req).unwrap();
+        assert_eq!(body["guild_id"], "123456789");
+        assert!(body.get("channel_id").is_none() && body.get("message_id").is_none());
+        req.guild_id = Some("not-a-snowflake".to_owned());
+        assert!(validate_report_submission(&req).is_err());
     }
 
     #[test]

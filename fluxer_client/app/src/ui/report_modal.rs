@@ -30,6 +30,8 @@ pub struct ReportMessageModal {
     pub seq: u64,
     pub channel_id: Snowflake,
     pub message_id: Snowflake,
+    /// Set for a community report (`ReportFlowContext` type `guild`): id and name of the reported guild.
+    pub guild: Option<(Snowflake, String)>,
     pub flow: ReportFlowResponse,
     pub step: ReportStep,
     pub history: Vec<ReportStep>,
@@ -226,9 +228,15 @@ impl ReportMessageModal {
             revision_hash: self.flow.revision_hash.clone(),
             steps,
             locale: Some("en-US".to_owned()),
-            channel_id: Some(self.channel_id.to_string()),
-            message_id: Some(self.message_id.to_string()),
+            channel_id: self.guild.is_none().then(|| self.channel_id.to_string()),
+            message_id: self.guild.is_none().then(|| self.message_id.to_string()),
+            guild_id: self.guild.as_ref().map(|(id, _)| id.to_string()),
         }
+    }
+
+    /// Report-flow target type of `/reports/flows/{target_type}`.
+    pub fn target_type(&self) -> &'static str {
+        if self.guild.is_some() { "guild" } else { "message" }
     }
 }
 
@@ -249,6 +257,7 @@ impl ClientView {
             seq,
             channel_id,
             message_id,
+            guild: None,
             flow,
             step: ReportStep::Screen(start),
             history: Vec::new(),
@@ -263,19 +272,63 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Right-click "Report community" of a guild (`openReportGuildModal`). The flow comes from
+    /// `GET /reports/flows/guild`; there is no local fallback, so the modal waits for the server.
+    #[inline(never)]
+    pub(crate) fn open_report_guild_modal(
+        &mut self,
+        guild_id: Snowflake,
+        guild_name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prepare_overlay_replace(cx);
+        self.autocomplete = None;
+        let seq = self.next_moderation_seq();
+        let focus = cx.focus_handle();
+        self.overlay = Overlay::ReportMessage(ReportMessageModal {
+            seq,
+            channel_id: guild_id,
+            message_id: guild_id,
+            guild: Some((guild_id, guild_name)),
+            flow: ReportFlowResponse {
+                revision_hash: String::new(),
+                start_screen_id: String::new(),
+                screens: Vec::new(),
+                notices: Vec::new(),
+            },
+            step: ReportStep::Screen(String::new()),
+            history: Vec::new(),
+            selected_steps: Vec::new(),
+            loading: true,
+            submitting: false,
+            error: None,
+            focus: focus.clone(),
+        });
+        window.focus(&focus, cx);
+        self.backend.load_report_flow(seq, "guild");
+        cx.notify();
+    }
+
     pub(crate) fn apply_report_flow_loaded(&mut self, seq: u64, result: Result<ReportFlowResponse, String>) {
         let Overlay::ReportMessage(modal) = &mut self.overlay else { return };
         if modal.seq != seq {
             return;
         }
         modal.loading = false;
-        if let Ok(flow) = result
-            && !flow.screens.is_empty()
-            && !flow.start_screen_id.is_empty()
-            && modal.history.is_empty()
-        {
-            modal.step = ReportStep::Screen(flow.start_screen_id.clone());
-            modal.flow = flow;
+        match result {
+            Ok(flow) if !flow.screens.is_empty() && !flow.start_screen_id.is_empty() && modal.history.is_empty() => {
+                modal.step = ReportStep::Screen(flow.start_screen_id.clone());
+                modal.flow = flow;
+            }
+            Ok(_) | Err(_) if modal.guild.is_some() && modal.flow.screens.is_empty() => {
+                modal.error = Some(
+                    result
+                        .err()
+                        .unwrap_or_else(|| l10n::tr("Something went wrong. Please try again.").to_owned()),
+                );
+            }
+            _ => {}
         }
     }
 
@@ -288,7 +341,8 @@ impl ClientView {
         modal.error = None;
         let seq = modal.seq;
         let req = modal.build_submission();
-        self.backend.submit_report(seq, "message", req);
+        let target_type = modal.target_type();
+        self.backend.submit_report(seq, target_type, req);
         cx.notify();
     }
 
@@ -324,7 +378,9 @@ pub fn render(
             let sc = modal.current_screen();
             (
                 sc.and_then(|s| s.title.clone())
-                    .unwrap_or_else(|| l10n::tr("Report message").to_owned())
+                    .unwrap_or_else(|| {
+                        l10n::tr(if modal.guild.is_some() { "Report community" } else { "Report message" }).to_owned()
+                    })
                     .into(),
                 sc.and_then(|s| s.subtitle.clone())
                     .unwrap_or_default()
@@ -423,8 +479,16 @@ fn render_body(modal: &ReportMessageModal, theme: &Theme, cx: &mut Context<Clien
         );
     }
 
+    if let Some((_, name)) = &modal.guild {
+        box_el = box_el.child(guild_preview(name, theme));
+    }
     match &modal.step {
         ReportStep::Screen(_) => {
+            if modal.loading && modal.current_screen().is_none() {
+                box_el = box_el.child(
+                    div().py(px(12.)).text_size(px(13.)).text_color(theme.muted_foreground).child(l10n::tr("Loading…")),
+                );
+            }
             if let Some(screen) = modal.current_screen() {
                 for (idx, opt) in screen.options.iter().enumerate() {
                     let opt_id = opt.id.clone();
@@ -503,6 +567,37 @@ fn render_body(modal: &ReportMessageModal, theme: &Theme, cx: &mut Context<Clien
     }
 
     box_el.into_any_element()
+}
+
+/// `ReportFlowGuildPreview`: the reported community above the flow options.
+#[inline(never)]
+fn guild_preview(name: &str, theme: &Theme) -> AnyElement {
+    div()
+        .id("report-guild-preview")
+        .debug_selector(|| "report-guild-preview".to_owned())
+        .p(px(12.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(l10n::tr("Selected community")),
+        )
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.foreground)
+                .child(name.to_owned()),
+        )
+        .into_any_element()
 }
 
 #[inline(never)]
@@ -596,6 +691,7 @@ mod tests {
             locale: Some("en-US".to_owned()),
             channel_id: Some("1001".to_owned()),
             message_id: Some("2002".to_owned()),
+            ..Default::default()
         };
         assert!(validate_report_submission(&req).is_ok());
         assert_eq!(history.len(), 1);

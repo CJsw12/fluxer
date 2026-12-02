@@ -283,9 +283,19 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .flx("app.guilds-layout.guild-list-divider.guild-divider"),
     );
 
-    for g in &view.guilds {
+    let selected_guild_ix = view
+        .guilds
+        .iter()
+        .position(|g| view.place == Place::Guild(g.id) && !view.favorites_selected);
+    for (guild_ix, g) in view.guilds.iter().enumerate() {
         let id = g.id;
         let selected = view.place == Place::Guild(id) && !view.favorites_selected;
+        // Official `resolveNavigationKeybind`: the previous / next guild shortcut on the other guilds.
+        let nav_keys: &[&'static str] = match selected_guild_ix {
+            Some(sel) if guild_ix < sel => &["CTRL", "ALT", "\u{2191}"],
+            Some(sel) if guild_ix > sel => &["CTRL", "ALT", "\u{2193}"],
+            _ => &[],
+        };
         let hovered = view.hovered_rail_item == Some(RailHoverTarget::Guild(id));
         let active = selected || hovered;
         let initials_fg = if active {
@@ -364,7 +374,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .flx("app.sidebar-nav.guild-list-item-presentation.guild-icon")
             .when(in_voice, |d| d.child(rail_tooltip::voice_badge(theme)))),
             hovered.then(|| {
-                rail_tooltip::guild(g.name.clone(), g.counts, theme, "app.sidebar-nav.guild-list-item-content.tooltip")
+                rail_tooltip::guild(g.name.clone(), g.counts, nav_keys, theme, "app.sidebar-nav.guild-list-item-content.tooltip")
             }),
         ));
     }

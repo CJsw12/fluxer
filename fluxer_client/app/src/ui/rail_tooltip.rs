@@ -159,15 +159,11 @@ fn label(text: impl Into<SharedString>, theme: &Theme, size: f32, line_h: f32, b
         .child(text.into())
 }
 
-fn keybind_content(text: impl Into<SharedString>, keys: &[&'static str], large: bool, theme: &Theme) -> impl IntoElement {
-    let keys: &[&'static str] = if HIDE_KEYBOARD_HINTS.load(std::sync::atomic::Ordering::Relaxed) { &[] } else { keys };
-    let (font_size, line_h, pad_x, pad_y) = if large {
-        (css::TOOLTIP_CONTENT_LARGE_FONT_SIZE, css::TOOLTIP_CONTENT_LARGE_LINE_HEIGHT,
-            css::TOOLTIP_CONTENT_LARGE_PADDING_LEFT, css::TOOLTIP_CONTENT_LARGE_PADDING_TOP)
-    } else {
-        (css::TOOLTIP_FONT_SIZE, css::TOOLTIP_LINE_HEIGHT,
-            css::TOOLTIP_CONTENT_PADDING_LEFT, css::TOOLTIP_CONTENT_PADDING_TOP)
-    };
+/// `KeybindHint` row of key chips; `None` while keyboard hints are hidden or `keys` is empty.
+fn key_chips_row(keys: &[&'static str], theme: &Theme) -> Option<gpui_kit::Div> {
+    if keys.is_empty() || HIDE_KEYBOARD_HINTS.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     let chip = |t: &'static str| {
         div()
             .h(px(20.))
@@ -185,6 +181,26 @@ fn keybind_content(text: impl Into<SharedString>, keys: &[&'static str], large: 
             .flx_text("ui.keybind-hint.keybind-hint.key-symbol", t)
             .child(t)
     };
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(2.))
+        .flx("ui.keybind-hint.keybind-hint.keybind-hint");
+    for &k in keys {
+        row = row.child(chip(k));
+    }
+    Some(row)
+}
+
+fn keybind_content(text: impl Into<SharedString>, keys: &[&'static str], large: bool, theme: &Theme) -> impl IntoElement {
+    let (font_size, line_h, pad_x, pad_y) = if large {
+        (css::TOOLTIP_CONTENT_LARGE_FONT_SIZE, css::TOOLTIP_CONTENT_LARGE_LINE_HEIGHT,
+            css::TOOLTIP_CONTENT_LARGE_PADDING_LEFT, css::TOOLTIP_CONTENT_LARGE_PADDING_TOP)
+    } else {
+        (css::TOOLTIP_FONT_SIZE, css::TOOLTIP_LINE_HEIGHT,
+            css::TOOLTIP_CONTENT_PADDING_LEFT, css::TOOLTIP_CONTENT_PADDING_TOP)
+    };
     div()
         .px(px(pad_x))
         .py(px(pad_y))
@@ -198,18 +214,7 @@ fn keybind_content(text: impl Into<SharedString>, keys: &[&'static str], large: 
                 .flx("ui.keybind-hint.keybind-hint.tooltip-with-keybind.label")
                 .child(label(text, theme, font_size, line_h, false)),
         )
-        .when(!keys.is_empty(), |d| {
-            let mut row = div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(2.))
-                .flx("ui.keybind-hint.keybind-hint.keybind-hint");
-            for &k in keys {
-                row = row.child(chip(k));
-            }
-            d.child(row)
-        })
+        .children(key_chips_row(keys, theme))
 }
 
 /// Position the tooltip beside a rail slot (`left` is relative to the slot, which must be `relative`).
@@ -245,8 +250,15 @@ pub(crate) fn text(text: impl Into<SharedString>, theme: &Theme, left: f32, flx:
     )
 }
 
-/// Guild tooltip: bold name row, plus the `online / members` row when counts are known.
-pub(crate) fn guild(name: impl Into<SharedString>, counts: Option<(u32, u32)>, theme: &Theme, flx: &'static str) -> AnyElement {
+/// Guild tooltip: bold name row, plus the `online / members` row when counts are known and the
+/// `nav_guild_prev` / `nav_guild_next` key chips (`navigationKeybind`) for guilds above / below the selected one.
+pub(crate) fn guild(
+    name: impl Into<SharedString>,
+    counts: Option<(u32, u32)>,
+    nav_keys: &[&'static str],
+    theme: &Theme,
+    flx: &'static str,
+) -> AnyElement {
     let stat = |dot: Hsla, text: String, count_flx: &'static str| {
         div()
             .flex()
@@ -303,7 +315,8 @@ pub(crate) fn guild(name: impl Into<SharedString>, counts: Option<(u32, u32)>, t
                     format!("{members} {}", if members == 1 { "member" } else { "members" }),
                     "app.sidebar-nav.guild-list-item-tooltip.render-member-count.guild-tooltip-stat-text",
                 ))
-        }));
+        }))
+        .children(key_chips_row(nav_keys, theme));
     place_side(shell_max(body, false, PointerSide::Left, 400.), TOOLTIP_LEFT, flx)
 }
 

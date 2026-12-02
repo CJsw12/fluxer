@@ -11,6 +11,7 @@ pub(super) fn render_tab_body(
     match tab {
         SettingsTab::Profile => render_profile_tab(view, modal, theme, cx),
         SettingsTab::Account => render_account_tab(view, modal, theme, cx),
+        SettingsTab::Devices => devices::render_devices(&modal.devices, theme, cx),
         SettingsTab::PrivacySafety => render_privacy_tab(view, modal, theme, cx),
         SettingsTab::Connections => render_connections_tab(modal, theme, cx),
         SettingsTab::Appearance => render_appearance_tab(view, theme, cx),
@@ -835,5 +836,7 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
         .when_some(modal.advanced_modal, |d, kind| {
             d.child(advanced_modals::render(kind, modal.open_select, theme, cx))
         })
+        .when_some(modal.totp.as_ref(), |d, totp| d.child(totp::render_totp(totp, theme, cx)))
+        .when_some(devices::render_devices_dialog(&modal.devices, theme, cx), |d, dialog| d.child(dialog))
         .into_any_element()
 }

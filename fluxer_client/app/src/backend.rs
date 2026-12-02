@@ -10,9 +10,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result};
 use fluxer_client_core::gateway::{self, Compression, GatewayConfig, GatewayEvent, GatewayHandle, IdentifyProperties};
 use fluxer_client_core::rest::{
-    AckRequest, ClientIdentity, ConnectionPatch, DeveloperApplication, DiscoveryCategory, DiscoveryGuildList,
+    AckRequest, AuthSession, BackupCode, ClientIdentity, ConnectionPatch, DeveloperApplication, DiscoveryCategory, DiscoveryGuildList,
     DiscoveryOptions, Endpoints, GuildBanEntry, MessageQuery, MessageSearchOutcome, PinsQuery, RestClient, RestConfig,
-    SecretToken, SendMessageRequest, TransportPolicy, UserConnection, UserProfileFull, WebAuthnCredential,
+    RestError, Secret, SecretToken, SecurityVerification, SendMessageRequest, TransportPolicy, UserConnection, UserProfileFull, WebAuthnCredential,
     attachment_file_size_limit, discover_with,
 };
 #[cfg(test)]
@@ -56,6 +56,27 @@ impl ErrorModalKind {
     /// Modals opened from Settings stack over it (`overlay_parent`) instead of being skipped.
     pub fn stacks_over_settings(&self) -> bool {
         matches!(self, Self::EntranceSoundLibraryFull { .. } | Self::EntranceSoundRejected { .. })
+    }
+}
+
+pub(crate) enum TotpAction {
+    Enable { key: Secret, code: Secret },
+    Disable(Secret),
+    BackupCodes { regenerate: bool },
+}
+
+fn account_security_error(error: RestError) -> String {
+    use crate::ui::l10n::tr;
+    match error.code() {
+        Some("SUDO_MODE_REQUIRED") => tr("Verification is required. Use your current password or authenticator code when prompted, or finish in the web client if your account uses a different verification method."),
+        Some("INVALID_PASSWORD") => tr("That password is incorrect."),
+        Some("INVALID_MFA_CODE") => tr("That authenticator code is invalid or expired."),
+        _ => match error {
+            RestError::RateLimited { .. } => tr("Too many requests. Try again in a moment."),
+            RestError::NotAuthenticated => tr("Sign in again to manage account security."),
+            RestError::InvalidArgument(_) => tr("The current device could not be identified. Refresh the device list and try again."),
+            _ => tr("The account security request failed. Try again."),
+        },
     }
 }
 
@@ -173,6 +194,9 @@ pub enum UiEvent {
     WebAuthnCredentialsLoaded { result: Result<Vec<WebAuthnCredential>, String> },
     /// Passkey registration or deletion finished (`error: None` means success).
     WebAuthnMutationFinished { status: Option<String>, error: Option<String> },
+    TotpActionFinished { request: u64, result: Result<Vec<BackupCode>, String> },
+    AuthSessionsLoaded { request: u64, result: Result<Vec<AuthSession>, String> },
+    OtherDevicesLoggedOut { request: u64, result: Result<(), String> },
     /// `GET /users/@me/connections` finished.
     ConnectionsLoaded { result: Result<Vec<UserConnection>, String> },
     /// `PATCH /users/@me/connections/{type}/{id}` finished.
@@ -640,6 +664,37 @@ impl Backend {
             .and_then(|guild_id| state.guilds.get(&guild_id))
             .map_or(&[][..], |guild| guild.features.as_slice());
         attachment_file_size_limit(&self.attachment_limit_rules, traits, features)
+    }
+
+    pub(crate) fn run_totp_action(&self, request: u64, action: TotpAction, verification: Option<SecurityVerification>) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = match action {
+                TotpAction::Enable { key, code } => rest.enable_totp(&key, &code, verification.as_ref()).await,
+                TotpAction::Disable(code) => rest.disable_totp(&code).await.map(|()| Vec::new()),
+                TotpAction::BackupCodes { regenerate } => rest.backup_codes(regenerate, verification.as_ref()).await,
+            }.map_err(account_security_error);
+            let _ = events.send(UiEvent::TotpActionFinished { request, result });
+        });
+    }
+
+    pub(crate) fn load_auth_sessions(&self, request: u64) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest.list_auth_sessions().await.map_err(account_security_error);
+            let _ = events.send(UiEvent::AuthSessionsLoaded { request, result });
+        });
+    }
+
+    pub(crate) fn logout_other_devices(&self, request: u64, targets: Vec<Secret>, verification: Option<SecurityVerification>) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest.logout_other_sessions(&targets, verification.as_ref()).await.map_err(account_security_error);
+            let _ = events.send(UiEvent::OtherDevicesLoggedOut { request, result });
+        });
     }
 
     pub fn media(&self) -> Option<&str> {

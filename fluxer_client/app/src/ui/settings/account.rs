@@ -259,6 +259,7 @@ fn mask_email(email: &str) -> String {
     }
 }
 
+#[inline(never)]
 pub(super) fn render_account_tab(
     view: &ClientView,
     modal: &SettingsModal,
@@ -349,23 +350,42 @@ pub(super) fn render_account_tab(
     .into_any_element();
 
     // 2. Security
+    let (has_totp, has_mfa) = {
+        let state = view.backend.state();
+        (state.has_totp_authenticator(), state.has_mfa_authenticator())
+    };
     let two_factor_btn = account_button(
         "settings-account-2fa-setup",
-        l10n::tr("Set up"),
-        AccountButtonVariant::Primary,
+        l10n::tr(if has_totp { "Turn off" } else { "Set up" }),
+        if has_totp { AccountButtonVariant::Danger } else { AccountButtonVariant::Primary },
         "user.account-security-tab.security-tab.security-tab-content.button.push--2",
         theme,
-        |this, _, _, cx| {
-            // TODO(backlog): Connect TOTP authenticator app setup modal.
-            this.settings_set_account_notice(
-                l10n::tr("Two-factor authenticator setup is managed in the web client for now."),
-                cx,
-            );
-        },
+        move |this, _, window, cx| this.settings_open_totp(has_totp, window, cx),
         cx,
     )
     .into_any_element();
 
+    let mut two_factor_rows = vec![account_card_row(
+        l10n::tr("Authenticator app"),
+        div().child(l10n::tr(if has_totp {
+            "Codes from your authenticator app are your second step when you sign in."
+        } else {
+            "Use an authenticator app to generate codes for two-factor authentication"
+        })).into_any_element(),
+        Some(two_factor_btn), true, theme,
+    )];
+    if has_mfa {
+        let backup_button = account_button(
+            "settings-account-backup-codes", l10n::tr("View codes"), AccountButtonVariant::Secondary,
+            "settings-account-backup-codes", theme,
+            |this, _, window, cx| this.settings_open_totp_step(totp::TotpStep::View, window, cx), cx,
+        );
+        two_factor_rows.push(account_card_row(
+            l10n::tr("Backup codes"),
+            div().child(l10n::tr("Use these codes to sign in if you lose your authenticator app or passkey.")).into_any_element(),
+            Some(backup_button.into_any_element()), true, theme,
+        ));
+    }
     let two_factor_card = account_card(
         Some(account_card_header(
             l10n::tr("Two-factor authentication"),
@@ -373,19 +393,11 @@ pub(super) fn render_account_tab(
             None,
             theme,
         )),
-        vec![account_card_row(
-            l10n::tr("Authenticator app"),
-            div()
-                .child(l10n::tr(
-                    "Use an authenticator app to generate codes for two-factor authentication",
-                ))
-                .into_any_element(),
-            Some(two_factor_btn),
-            true,
-            theme,
-        )],
+        two_factor_rows,
         theme,
     )
+    .flx("user.account-security-tab.security-tab.two-factor-card")
+    .debug_selector(|| "settings-account-two-factor".to_owned())
     .into_any_element();
 
     let add_passkey_btn = account_button(
@@ -542,13 +554,7 @@ pub(super) fn render_account_tab(
         AccountButtonVariant::Secondary,
         "user.account-security-tab.security-tab.security-tab-content.account-access.button.manage-linked-devices",
         theme,
-        |this, _, _, cx| {
-            // TODO(backlog): Connect linked devices session management modal.
-            this.settings_set_account_notice(
-                l10n::tr("Linked device management is available in the web client for now."),
-                cx,
-            );
-        },
+        |this, _, _, cx| this.select_settings_tab(SettingsTab::Devices, cx),
         cx,
     )
     .into_any_element();
@@ -570,7 +576,7 @@ pub(super) fn render_account_tab(
             ),
             account_card_row(
                 l10n::tr("Linked devices"),
-                div().child(l10n::tr("Review signed-in devices.")).into_any_element(),
+                div().child(l10n::tr("Review signed-in devices and sign out of sessions you don't recognize.")).into_any_element(),
                 Some(manage_devices_btn),
                 true,
                 theme,

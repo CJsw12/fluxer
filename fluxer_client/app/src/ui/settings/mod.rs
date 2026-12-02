@@ -41,6 +41,7 @@ mod applications;
 mod chat;
 mod common;
 mod connections;
+mod devices;
 mod keybinds;
 mod language;
 mod notifications;
@@ -48,6 +49,7 @@ mod privacy;
 mod profile;
 mod sidebar;
 mod themes;
+mod totp;
 pub(crate) mod voice_video;
 mod windows_app;
 
@@ -77,6 +79,7 @@ pub const CONTEXT: &str = "SettingsModal";
 pub enum SettingsTab {
     Profile,
     Account,
+    Devices,
     PrivacySafety,
     Connections,
     #[default]
@@ -96,6 +99,7 @@ pub enum SettingsTab {
 impl SettingsTab {
     const ACCOUNT_TABS: &[SettingsTab] = &[
         SettingsTab::Account,
+        SettingsTab::Devices,
         SettingsTab::PrivacySafety,
         SettingsTab::Connections,
     ];
@@ -115,6 +119,7 @@ impl SettingsTab {
     const ALL: &[SettingsTab] = &[
         SettingsTab::Profile,
         SettingsTab::Account,
+        SettingsTab::Devices,
         SettingsTab::PrivacySafety,
         SettingsTab::Connections,
         SettingsTab::Appearance,
@@ -134,6 +139,7 @@ impl SettingsTab {
         match self {
             Self::Profile => l10n::tr("Profile"),
             Self::Account => l10n::tr("Account"),
+            Self::Devices => l10n::tr("Devices"),
             Self::PrivacySafety => l10n::tr("Privacy"),
             Self::Connections => l10n::tr("Connections"),
             Self::Appearance => l10n::tr("Appearance"),
@@ -154,6 +160,7 @@ impl SettingsTab {
         match self {
             Self::Profile => "settings-tab-profile",
             Self::Account => "settings-tab-account",
+            Self::Devices => "settings-tab-devices",
             Self::PrivacySafety => "settings-tab-privacy",
             Self::Connections => "settings-tab-connections",
             Self::Appearance => "settings-tab-appearance",
@@ -174,6 +181,7 @@ impl SettingsTab {
         match self {
             Self::Profile => AppIcon::UserFill,
             Self::Account => AppIcon::Shield,
+            Self::Devices => AppIcon::DesktopFill,
             Self::PrivacySafety => AppIcon::EyeSlash,
             Self::Connections => AppIcon::UserListFill,
             Self::Appearance => AppIcon::PaintBrush,
@@ -195,6 +203,7 @@ impl SettingsTab {
         match self {
             Self::Profile => "fluxer://settings/user?tab=my_profile",
             Self::Account => "fluxer://settings/user?tab=account_security",
+            Self::Devices => "fluxer://settings/user?tab=devices",
             Self::PrivacySafety => "fluxer://settings/user?tab=privacy_safety",
             Self::Connections => "fluxer://settings/user?tab=linked_accounts",
             Self::Appearance => "fluxer://settings/user?tab=appearance",
@@ -234,6 +243,7 @@ impl SettingsTab {
                 ("data-deletion", "Data deletion"),
             ],
             Self::Connections => &[],
+            Self::Devices => &[],
             Self::Appearance => &[
                 ("theme", "Theme"),
                 ("hdr", "High Dynamic Range"),
@@ -318,6 +328,7 @@ impl SettingsTab {
                 "2fa",
                 "mfa",
             ],
+            Self::Devices => &["devices", "linked devices", "sessions", "sign out"],
             Self::PrivacySafety => &[
                 "privacy",
                 "safety",
@@ -446,6 +457,8 @@ pub struct SettingsModal {
     pub applications_notice: Option<SharedString>,
     pub privacy_notice: Option<SharedString>,
     pub account_notice: Option<SharedString>,
+    totp: Option<totp::TotpModal>,
+    devices: devices::DevicesState,
     pub avatar_saving: bool,
     pub avatar_error: Option<SharedString>,
     pub show_masked_email: bool,
@@ -577,6 +590,8 @@ impl ClientView {
             applications_notice: None,
             privacy_notice: None,
             account_notice: None,
+            totp: None,
+            devices: devices::DevicesState::default(),
             avatar_saving: false,
             avatar_error: None,
             show_masked_email: false,
@@ -612,6 +627,9 @@ impl ClientView {
     }
 
     fn trigger_tab_loads(&mut self, tab: SettingsTab) {
+        if tab == SettingsTab::Devices {
+            self.settings_load_devices();
+        }
         if let Overlay::Settings(modal) = &mut self.overlay {
             match tab {
                 SettingsTab::Account if modal.passkeys.is_empty() && !modal.passkey_loading => {

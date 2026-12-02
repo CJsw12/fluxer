@@ -112,6 +112,9 @@ impl ClientView {
     /// Escape inside the settings modal: closes an open combobox popup first, then the Configure modal.
     /// Returns false when neither is open, so the caller closes the settings modal.
     pub(crate) fn settings_dismiss_inner_layer(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.settings_dismiss_totp(cx) || self.settings_dismiss_devices(cx) {
+            return true;
+        }
         let Overlay::Settings(modal) = &mut self.overlay else {
             return false;
         };

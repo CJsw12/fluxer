@@ -79,13 +79,16 @@ impl ClientView {
         if !next.self_mute && !next.self_deaf && me.is_some_and(|id| next.is_speaking(id)) {
             self.last_input_at = now;
         }
-        // The focused stream ended on its own: it was watched and is no longer published.
-        let lost_primary = self.voice.watched_video_track.as_ref().is_some_and(|w| {
-            next.watched_video_track.is_none() && !next.published_tracks.iter().any(|t| t.track_sid == w.track_sid)
-        });
+        let lost_primary = self.voice.watched_video_track.as_ref().filter(|_| next.watched_video_track.is_none());
+        let lost_local = self.voice_focus_local_screen && !next.self_stream;
         let mut next = next;
         let same_channel = next.state == crate::backend::voice::VoiceConnectionState::Connected
             && self.voice.channel_id == next.channel_id;
+        let restore_focus = same_channel && (lost_primary.is_some() || lost_local);
+        let previous_sid = lost_primary.map(|track| track.track_sid.clone());
+        if lost_local {
+            self.voice_focus_local_screen = false;
+        }
         if same_channel {
             next.entrance_speaking_until = std::mem::take(&mut self.voice.entrance_speaking_until);
         } else if next.state != crate::backend::voice::VoiceConnectionState::Connecting {
@@ -114,7 +117,9 @@ impl ClientView {
         self.start_pending_dm_video();
         self.start_pending_watch_stream();
         self.auto_watch_remote_cameras();
-        self.auto_focus_default_screen_share(lost_primary);
+        if restore_focus {
+            self.restore_voice_focus(previous_sid.as_deref());
+        }
         if local_join {
             self.maybe_play_local_entrance_sound();
         }
@@ -270,19 +275,25 @@ impl ClientView {
     /// ends (it left the published tracks, as opposed to the user stopping it), the first remaining
     /// remote screen share in publish order takes the focus; with none left the stage is back on
     /// the grid (the manager already released the watch).
-    fn auto_focus_default_screen_share(&mut self, lost_primary: bool) {
-        if !lost_primary
+    fn restore_voice_focus(&mut self, previous_sid: Option<&str>) {
+        if self.voice_stream_grid
             || self.voice.state != crate::backend::voice::VoiceConnectionState::Connected
             || self.voice.watched_video_track.is_some()
             || self.voice_focus_local_screen
         {
             return;
         }
-        let Some(track) = pick_default_screen_share(
+        let track = pick_default_voice_focus(
             &self.voice.published_tracks,
             self.user.as_ref().map(|u| u.id),
             &self.voice_locally_disabled_videos,
-        ) else {
+            previous_sid,
+        );
+        if self.voice.self_stream && track.as_ref().is_none_or(|t| t.source != crate::backend::voice::VoiceTrackSource::ScreenShare) {
+            self.voice_focus_local_screen = true;
+            return;
+        }
+        let Some(track) = track else {
             return;
         };
         match self.backend.watch_video_track(track) {
@@ -291,7 +302,7 @@ impl ClientView {
                 self.voice = self.backend.voice_snapshot();
                 self.sync_watched_video_frame();
             }
-            Err(err) => tracing::debug!(%err, "default screen share focus failed"),
+            Err(err) => tracing::debug!(%err, "default voice focus failed"),
         }
     }
 
@@ -1018,13 +1029,13 @@ impl ClientView {
         key: crate::backend::voice::TrackSubscriptionKey,
         cx: &mut Context<Self>,
     ) {
-        self.voice_stream_grid = false;
         if self.voice.watched_video_track.as_ref() == Some(&key) {
             self.backend.stop_watching_video();
             self.watched_video_track_sid = None;
             self.voice_watch_error = None;
             self.error = None;
         } else {
+            self.voice_stream_grid = false;
             self.voice_focus_local_screen = false;
             let track_sid = key.track_sid.clone();
             match self.backend.watch_video_track(key) {
@@ -1698,19 +1709,24 @@ pub(crate) fn voice_channel_full(
     user_limit > 0 && members.iter().filter(|m| Some(m.user_id) != me).count() >= user_limit as usize
 }
 
-/// First published remote screen share (publish order) that is not locally disabled.
-fn pick_default_screen_share(
+/// Prefer remote screen shares over cameras when the selected focus target is gone.
+fn pick_default_voice_focus(
     published: &[crate::backend::voice::TrackSubscriptionKey],
     me: Option<Snowflake>,
     disabled: &std::collections::BTreeSet<Snowflake>,
+    previous_sid: Option<&str>,
 ) -> Option<crate::backend::voice::TrackSubscriptionKey> {
+    use crate::backend::voice::VoiceTrackSource;
     published
         .iter()
-        .filter(|t| t.source == crate::backend::voice::VoiceTrackSource::ScreenShare)
-        .find(|t| {
+        .filter(|t| matches!(t.source, VoiceTrackSource::ScreenShare | VoiceTrackSource::Camera))
+        .filter(|t| {
             let uid = crate::backend::voice::parse_participant_user_id(&t.participant_identity);
-            uid != me && uid.is_none_or(|u| !disabled.contains(&u))
+            previous_sid != Some(t.track_sid.as_str())
+                && uid != me
+                && uid.is_none_or(|u| !disabled.contains(&u))
         })
+        .min_by_key(|t| t.source != VoiceTrackSource::ScreenShare)
         .cloned()
 }
 
@@ -1822,12 +1838,13 @@ mod default_focus_tests {
         ];
         let none = std::collections::BTreeSet::<Snowflake>::new();
         let me = Some(Snowflake(1));
-        assert_eq!(pick_default_screen_share(&published, me, &none).map(|t| t.track_sid), Some("a".into()));
+        assert_eq!(pick_default_voice_focus(&published, me, &none, None).map(|t| t.track_sid), Some("a".into()));
+        assert_eq!(pick_default_voice_focus(&published, me, &none, Some("a")).map(|t| t.track_sid), Some("b".into()));
         let disabled: std::collections::BTreeSet<Snowflake> = [Snowflake(3)].into();
-        assert_eq!(pick_default_screen_share(&published, me, &disabled).map(|t| t.track_sid), Some("b".into()));
+        assert_eq!(pick_default_voice_focus(&published, me, &disabled, None).map(|t| t.track_sid), Some("b".into()));
         let both: std::collections::BTreeSet<Snowflake> = [Snowflake(3), Snowflake(4)].into();
-        assert_eq!(pick_default_screen_share(&published, me, &both), None);
-        assert_eq!(pick_default_screen_share(&published[..1], me, &none), None);
+        assert_eq!(pick_default_voice_focus(&published, me, &both, None).map(|t| t.track_sid), Some("cam".into()));
+        assert_eq!(pick_default_voice_focus(&published[..2], me, &none, Some("cam")), None);
     }
 }
 

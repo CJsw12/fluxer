@@ -409,21 +409,17 @@ impl VoiceManager {
     }
 
     pub(super) fn stop_watching_video(&mut self) -> bool {
+        if let Some(sid) = self.watched_video_track.as_ref().map(|track| track.track_sid.clone()) {
+            return self.remove_watched_video_track(&sid);
+        }
         self.video_frame_queue.close();
-        let cleared = self.watched_video_track.take();
-        let mut changed = cleared.is_some();
-        if let Some(prev) = cleared {
-            self.watched_video_tracks.retain(|t| t.track_sid != prev.track_sid);
-            self.extra_video_frames.remove(&prev.track_sid);
-        } else if !self.watched_video_tracks.is_empty() {
-            self.watched_video_tracks.clear();
-            self.extra_video_frames.clear();
-            changed = true;
+        if self.watched_video_tracks.is_empty() {
+            return false;
         }
-        if changed {
-            self.sync_watched_tracks_to_room();
-        }
-        changed
+        self.watched_video_tracks.clear();
+        self.extra_video_frames.clear();
+        self.sync_watched_tracks_to_room();
+        true
     }
 
     /// Removes the server-side preview JPEG of this connection's screen share

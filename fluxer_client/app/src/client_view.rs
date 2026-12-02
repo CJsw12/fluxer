@@ -308,6 +308,8 @@ pub struct ClientView {
     /// The composer's @ / # / : popup.
     pub(crate) autocomplete: Option<Autocomplete>,
     pub(crate) autocomplete_scroll: ScrollHandle,
+    /// Scroll handle for the guild/DM channel list sidebar (floating unread indicators).
+    pub(crate) channel_list_scroll: ScrollHandle,
     /// Emoji usage for autocomplete ranking.
     pub(crate) frecency: FrecencyStore,
     /// Toasts and sounds for incoming messages (tests swap the seams).
@@ -735,6 +737,7 @@ impl ClientView {
             pending_accept_code: None,
             autocomplete: None,
             autocomplete_scroll: ScrollHandle::new(),
+            channel_list_scroll: ScrollHandle::new(),
             frecency: FrecencyStore::default(),
             notifier,
             window_active,
@@ -1487,7 +1490,7 @@ mod notify_upload;
 mod probe_app;
 mod render;
 pub(crate) mod resize;
-mod unread;
+pub(crate) mod unread;
 pub(crate) mod voice_message;
 pub(crate) mod video_playback;
 pub(crate) mod voice;

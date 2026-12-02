@@ -880,6 +880,16 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
                 }),
             )
         })
+        .track_scroll(&view.channel_list_scroll)
+        .on_scroll(cx.listener(|_, _, _, cx| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(45))
+                    .await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }))
         .overflow_y_scroll();
     let mut list = div()
         .flex()
@@ -1025,6 +1035,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
                     ),
             );
     }
+    let mut floating_edges = crate::client_view::unread::FloatingUnreadEdges::default();
     if view.place == Place::Home {
         let mut dm_list = div()
             .flex()
@@ -1049,12 +1060,47 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
                 .is_none_or(|parent| !view.category_collapsed(&state, guild_id, parent))
         }).collect();
         drop(state);
-        for c in visible_channels {
+        let mut floating_rows = Vec::new();
+        let mut y = 11.0_f32;
+        for c in &visible_channels {
+            let row_h = if c.is_category {
+                32.0
+            } else if c.is_thread {
+                30.0
+            } else {
+                32.0
+            };
+            if !c.is_category {
+                let unread_suppressed = is_unread_badge_suppressed(view, c);
+                let severity = if c.unread.mention_count > 0 {
+                    Some(crate::client_view::unread::UnreadSeverity::Mention)
+                } else if c.unread.unread && !c.muted && !unread_suppressed {
+                    Some(crate::client_view::unread::UnreadSeverity::Unread)
+                } else {
+                    None
+                };
+                if let Some(severity) = severity {
+                    floating_rows.push(crate::client_view::unread::FloatingUnreadRow {
+                        top: y,
+                        bottom: y + row_h,
+                        severity,
+                    });
+                }
+            }
+            y += row_h + 1.0;
             list = list.child(render_channel(view, c, theme, window, cx));
         }
+        let scroll_top = (-f32::from(view.channel_list_scroll.offset().y)).max(0.0);
+        let viewport_h = f32::from(view.channel_list_scroll.bounds().size.height);
+        floating_edges = crate::client_view::unread::compute_floating_unread_edges(
+            &floating_rows,
+            scroll_top,
+            viewport_h,
+        );
         // Keep the last channel clear of the floating user card.
         list = list.child(div().flex_none().h(px(73.)));
     }
+    let floating_overlay = render_floating_unread_overlay(floating_edges, theme, cx);
     div()
         .flex()
         .flex_col()
@@ -1067,12 +1113,93 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
         })
         .child(header_bar)
         .child(
-            div().flex_1().min_h_0().flex().flex_col()
+            div().relative().flex_1().min_h_0().flex().flex_col()
                 .children(crate::parity_probe::scroll_viewport("app.channel-list-content.channel-list-scroller"))
                 .child(super::message_list::smooth_wheel("channel-list-wheel", false))
-                .child(scroller.child(list)),
+                .child(scroller.child(list))
+                .children(floating_overlay),
         )
         .into_any_element()
+}
+
+/// Official `ScrollIndicatorOverlay`: top/bottom floating "New messages" pills for off-screen unread channels.
+#[inline(never)]
+fn render_floating_unread_overlay(
+    edges: crate::client_view::unread::FloatingUnreadEdges,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> Vec<AnyElement> {
+    let mut out = Vec::new();
+    let pill = |id: &'static str,
+                flx: &'static str,
+                target: crate::client_view::unread::FloatingUnreadTarget,
+                is_top: bool,
+                cx: &mut Context<ClientView>| {
+        let bg = match target.severity {
+            crate::client_view::unread::UnreadSeverity::Mention => theme.danger,
+            crate::client_view::unread::UnreadSeverity::Unread => theme.nagbar_neutral,
+        };
+        let label = l10n::tr("New messages");
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .debug_selector(move || id.to_owned())
+            .px(px(12.))
+            .py(px(4.))
+            .rounded(px(999.))
+            .bg(bg)
+            .text_color(theme.on_fill)
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .shadow_md()
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.scroll_channel_list_to_unread(target, is_top, cx);
+            }))
+            .flx(flx)
+            .child(label)
+    };
+    if let Some(target) = edges.top {
+        out.push(
+            div()
+                .absolute()
+                .top(px(8.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(pill(
+                    "channel-list-unread-top",
+                    "app.channel-list-content.floating-unread-top",
+                    target,
+                    true,
+                    cx,
+                ))
+                .into_any_element(),
+        );
+    }
+    if let Some(target) = edges.bottom {
+        out.push(
+            div()
+                .absolute()
+                .bottom(px(80.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(pill(
+                    "channel-list-unread-bottom",
+                    "app.channel-list-content.floating-unread-bottom",
+                    target,
+                    false,
+                    cx,
+                ))
+                .into_any_element(),
+        );
+    }
+    out
 }
 
 /// Parity tags of one `ClickableItem` row of the DM list.

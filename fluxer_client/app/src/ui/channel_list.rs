@@ -899,7 +899,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
         .flex_col()
         .w_full()
         .pt(px(if view.place == Place::Home { 0. } else { 11. }))
-        .pb(px(if view.place == Place::Home { 0. } else { 8. }))
+        .pb(px(if view.place == Place::Home { 0. } else { 10. })) // official `bottom-drop-zone` (10px)
         .gap(px(1.))
         .children(crate::parity_probe::scroll_anchor("app.channel-list-content.channel-list-scroller", 0))
         .when(view.place == Place::Home, |d| {
@@ -1051,7 +1051,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
         }
         list = list
             .child(dm_list)
-            .child(div().flex_none().h(px(73.)).flx("channel.direct-message.dm-list.bottom-spacer"));
+            .child(div().flex_none().h(px(super::user_panel::user_area_bottom_reserve())).flx("channel.direct-message.dm-list.bottom-spacer"));
     } else {
         let state = view.backend.state();
         let visible_channels: Vec<_> = view.channels.iter().filter(|c| {
@@ -1100,8 +1100,9 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
             scroll_top,
             viewport_h,
         );
-        // Keep the last channel clear of the floating user card.
-        list = list.child(div().flex_none().h(px(73.)));
+        // Official `bottomSpacer`: keep the last channel clear of the floating user area
+        // (card + voice connection panel + inset), whose height varies.
+        list = list.child(div().flex_none().h(px(super::user_panel::user_area_bottom_reserve())));
     }
     let floating_overlay = render_floating_unread_overlay(floating_edges, theme, cx);
     div()

@@ -4,6 +4,7 @@
 
 pub(crate) mod dsp;
 pub(crate) mod probe;
+mod speaking;
 mod streams;
 
 use std::collections::HashMap;
@@ -24,6 +25,7 @@ use livekit::webrtc::prelude::RtcAudioTrack;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+pub(crate) use speaking::SpeakingMeter;
 use dsp::{DelayEstimator, DriftTracker, FRAME, Framer, Gate, Mixer, RATE, Resampler};
 use streams::{RetryState, StreamSide};
 
@@ -36,6 +38,9 @@ const FLAG_FILE: &str = "native_audio.flag";
 const PLATFORM_FLAG_FILE: &str = "platform_audio.flag";
 /// Optional deterministic uplink: a quiet sine replaces the microphone (APM bypassed) for measurements.
 const ENV_TEST_TONE: &str = "FLUXER_NATIVE_AUDIO_TEST_TONE";
+/// Optional path whose content (a float amplitude, re-read every 10 ms) overrides the test tone amplitude,
+/// so measurements can switch the synthetic microphone on and off at a known instant.
+const ENV_TONE_FILE: &str = "FLUXER_NATIVE_AUDIO_TONE_FILE";
 /// Optional path that receives a JSON diagnostics snapshot twice a second.
 const ENV_DIAG_FILE: &str = "FLUXER_NATIVE_AUDIO_DIAG_FILE";
 
@@ -143,6 +148,7 @@ pub(crate) struct Engine {
     source: NativeAudioSource,
     forwarder: JoinHandle<()>,
     remote_tasks: HashMap<String, JoinHandle<()>>,
+    speaking: Arc<SpeakingMeter>,
 }
 
 impl Engine {
@@ -165,16 +171,23 @@ impl Engine {
             }
         });
         let mixer = Arc::new(Mutex::new(Mixer::default()));
+        let speaking = Arc::new(SpeakingMeter::default());
         let (tx, rx) = sync_channel::<Msg>(512);
         let thread = {
             let tx = tx.clone();
             let mixer = Arc::clone(&mixer);
+            let speaking = Arc::clone(&speaking);
             std::thread::Builder::new()
                 .name("fluxer-audio-engine".into())
-                .spawn(move || run_engine(rx, tx, mixer, pcm_tx, settings))
+                .spawn(move || run_engine(rx, tx, mixer, pcm_tx, settings, speaking))
                 .ok()
         };
-        Self { tx, thread, mixer, source, forwarder, remote_tasks: HashMap::new() }
+        Self { tx, thread, mixer, source, forwarder, remote_tasks: HashMap::new(), speaking }
+    }
+
+    /// Local speaking flag and remote user ids whose audio level is currently above the speaking threshold.
+    pub(crate) fn speaking_snapshot(&self) -> (bool, Vec<String>) {
+        self.speaking.snapshot(Instant::now())
     }
 
     pub(crate) fn rtc_source(&self) -> RtcAudioSource {
@@ -200,7 +213,9 @@ impl Engine {
             mixer.add_track(sid, user_id);
         }
         let mixer = Arc::clone(&self.mixer);
+        let speaking = Arc::clone(&self.speaking);
         let key = sid.to_owned();
+        let user = user_id.to_owned();
         let task = tokio::spawn(async move {
             let mut stream = NativeAudioStream::with_options(
                 track,
@@ -209,6 +224,7 @@ impl Engine {
                 NativeAudioStreamOptions { queue_size_frames: Some(5) },
             );
             while let Some(frame) = stream.next().await {
+                speaking.note_remote(&user, dsp::rms_i16(&frame.data), Instant::now());
                 if let Ok(mut mixer) = mixer.lock() {
                     mixer.push(&key, &frame.data);
                 }
@@ -260,6 +276,7 @@ struct EngineState {
     loopback: Option<probe::LoopbackProbe>,
     tone_phase: f32,
     stats: Stats,
+    speaking: Arc<SpeakingMeter>,
 }
 
 #[derive(Default)]
@@ -361,7 +378,9 @@ fn run_engine(
     mixer: Arc<Mutex<Mixer>>,
     pcm_tx: mpsc::Sender<Vec<i16>>,
     settings: EngineSettings,
+    speaking: Arc<SpeakingMeter>,
 ) {
+    let tone_file = setting(ENV_TONE_FILE, "tone_file");
     let tone_amp = setting(ENV_TEST_TONE, "test_tone").and_then(|v| v.trim().parse::<f32>().ok());
     let diag_path = diag_path();
     let loopback = diag_path.as_ref().map(|_| probe::LoopbackProbe::start());
@@ -386,6 +405,7 @@ fn run_engine(
         loopback,
         tone_phase: 0.0,
         stats: Stats::default(),
+        speaking,
     };
     configure_gate(&mut st);
     if let Ok(mut mixer) = mixer.lock() {
@@ -464,8 +484,13 @@ fn run_engine(
             Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
         }
-        if let Some(amp) = tone_amp {
+        if let Some(base_amp) = tone_amp {
             let now = Instant::now();
+            let amp = tone_file
+                .as_ref()
+                .and_then(|path| std::fs::read_to_string(path).ok())
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .unwrap_or(base_amp);
             while next_tone <= now {
                 next_tone += Duration::from_millis(10);
                 let mut frame = [0_i16; FRAME];
@@ -573,6 +598,7 @@ fn send_frame(st: &mut EngineState, frame: &mut [i16; FRAME], pcm_tx: &mpsc::Sen
         frame.fill(0);
     }
     let sent = dsp::rms_i16(frame);
+    st.speaking.note_local(sent, st.gate.enabled.then(|| st.gate.is_open()), Instant::now());
     let stats = &mut st.stats;
     stats.frames += 1;
     stats.pre_apm += (pre - stats.pre_apm) * 0.1;

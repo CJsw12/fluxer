@@ -68,6 +68,33 @@ struct SpeakerInfo {
     audio_level: f32,
 }
 
+/// Official ring rule: a participant shows as speaking when LiveKit's active speakers list contains it
+/// OR the local audio-level meter does (`isVoiceEngineV2AppParticipantSpeaking`). Meter-only entries
+/// carry a nominal level; the app only uses the level to refresh the ring.
+fn merge_speakers(livekit: &[SpeakerInfo], local_identity: Option<&str>, local_speaking: bool, remote: &[String]) -> Vec<SpeakerInfo> {
+    let mut merged = livekit.to_vec();
+    let mut add = |user_id: &str, identity: &str| {
+        if !merged.iter().any(|s| participant_user_id(&s.participant_identity) == user_id) {
+            merged.push(SpeakerInfo { participant_identity: identity.to_owned(), audio_level: 0.5 });
+        }
+    };
+    if local_speaking && let Some(identity) = local_identity {
+        add(participant_user_id(identity), identity);
+    }
+    for user_id in remote {
+        add(user_id, user_id);
+    }
+    merged
+}
+
+/// Sorted user ids of a speaker list, used to emit only when the speaking set changes.
+fn speaker_user_ids(speakers: &[SpeakerInfo]) -> Vec<String> {
+    let mut ids: Vec<String> = speakers.iter().map(|s| participant_user_id(&s.participant_identity).to_owned()).collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 /// Commands received from `fluxer_client` over private stdin.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -1349,12 +1376,32 @@ async fn run_worker() -> i32 {
     };
 
     let mut output_volume_applied = false;
+    // Local audio-level speaking (`audio_engine::speaking`), merged with LiveKit's list every 50 ms like the
+    // official analyser tick.
+    let mut speaking_tick = tokio::time::interval(Duration::from_millis(50));
+    speaking_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut livekit_speakers: Vec<SpeakerInfo> = Vec::new();
+    let mut emitted_speakers: Vec<String> = Vec::new();
+    let mut mic_muted = _initial_mic_muted;
+    let local_identity = room.local_participant().identity().to_string();
     // Playback sessions appear lazily (first remote audio, device switches), so re-apply periodically.
     let mut output_volume_tick = tokio::time::interval(Duration::from_secs(2));
     output_volume_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
         tokio::select! {
+            _ = speaking_tick.tick(), if native_engine.is_some() => {
+                if let Some(engine) = native_engine.as_ref() {
+                    let (local, remote) = engine.speaking_snapshot();
+                    let local = local && !mic_muted && !playback_muted;
+                    let merged = merge_speakers(&livekit_speakers, Some(&local_identity), local, &remote);
+                    let ids = speaker_user_ids(&merged);
+                    if ids != emitted_speakers {
+                        emitted_speakers = ids;
+                        emit_event(&mut stdout, &WorkerEvent::ActiveSpeakers { speakers: merged }).await;
+                    }
+                }
+            }
             _ = output_volume_tick.tick(), if native_engine.is_none() && (audio_state.output_volume != 100 || output_volume_applied) => {
                 output_volume_applied = audio_state.output_volume != 100;
                 apply_output_volume(audio_state.output_volume);
@@ -1367,6 +1414,7 @@ async fn run_worker() -> i32 {
                         };
                         match cmd {
                             WorkerCommand::SetMicMuted { muted } => {
+                                mic_muted = muted;
                                 if let Some(track) = &mic_track {
                                     if muted {
                                         track.mute();
@@ -2032,13 +2080,22 @@ async fn run_worker() -> i32 {
                         .await;
                     }
                     Some(RoomEvent::ActiveSpeakersChanged { speakers }) => {
-                        let list = speakers
+                        livekit_speakers = speakers
                             .into_iter()
                             .map(|p| SpeakerInfo {
                                 participant_identity: p.identity().to_string(),
                                 audio_level: p.audio_level(),
                             })
                             .collect();
+                        let list = match native_engine.as_ref() {
+                            Some(engine) => {
+                                let (local, remote) = engine.speaking_snapshot();
+                                let local = local && !mic_muted && !playback_muted;
+                                merge_speakers(&livekit_speakers, Some(&local_identity), local, &remote)
+                            }
+                            None => livekit_speakers.clone(),
+                        };
+                        emitted_speakers = speaker_user_ids(&list);
                         emit_event(&mut stdout, &WorkerEvent::ActiveSpeakers { speakers: list })
                             .await;
                     }
@@ -2292,6 +2349,16 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merged_speakers_union_livekit_and_the_local_meter_without_duplicates() {
+        let lk = vec![SpeakerInfo { participant_identity: "user_1_conn".into(), audio_level: 0.9 }];
+        let merged = merge_speakers(&lk, Some("user_2_conn"), true, &["1".to_owned(), "3".to_owned()]);
+        assert_eq!(speaker_user_ids(&merged), vec!["1", "2", "3"]);
+        assert_eq!(merged[0].audio_level, 0.9);
+        let muted = merge_speakers(&[], Some("user_2_conn"), false, &[]);
+        assert!(muted.is_empty());
+    }
 
     #[test]
     fn participant_user_id_handles_identity_formats() {
@@ -2763,6 +2830,9 @@ mod tests {
                 fps: None,
                 codec: None,
                 max_bitrate: None,
+                video_encoder: None,
+                scalability_mode: None,
+                content_hint: None,
             }
         );
 
@@ -2776,6 +2846,9 @@ mod tests {
             fps: Some(60),
             codec: Some("h264".to_owned()),
             max_bitrate: Some(6_000_000),
+            video_encoder: None,
+            scalability_mode: None,
+            content_hint: None,
         };
         let full_json = serde_json::to_string(&full).unwrap();
         assert_eq!(serde_json::from_str::<WorkerCommand>(&full_json).unwrap(), full);

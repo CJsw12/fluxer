@@ -12,6 +12,7 @@ use gpui_kit::{
     AnyElement, BoxShadow, ClipboardItem, Context, FontWeight, Hsla, MouseButton, ObjectFit, Pixels, Role, SharedString, Size, deferred, div, img, point,
     prelude::*, px, rgb,
 };
+use std::cell::Cell;
 
 use super::avatar::{AvatarSpec, render_avatar, render_avatar_tagged};
 use super::member_list::{status_color, status_label};
@@ -215,6 +216,35 @@ fn popout_custom_status(
     parts
 }
 
+thread_local! {
+    /// Height of the floating user area (voice connection panel + user card), recorded at
+    /// prepaint (UI thread only). Official `--layout-user-area-overlay-height` equivalent.
+    static USER_AREA_HEIGHT: Cell<f32> = const { Cell::new(0.0) };
+}
+
+/// Official `bottomSpacer`/`--layout-user-area-overlay-height`: user area height + 7px bottom inset + 8px gap.
+/// Falls back to the 58px card until the first measurement.
+pub(crate) fn user_area_bottom_reserve() -> f32 {
+    let h = USER_AREA_HEIGHT.with(Cell::get);
+    (if h > 0.0 { h } else { 58.0 }) + 7.0 + 8.0
+}
+
+/// Invisible child recording the user area height each frame; a change re-renders once so the
+/// channel list spacer follows the voice connection panel appearing or growing.
+fn track_user_area_height() -> impl IntoElement {
+    gpui_kit::canvas(
+        |bounds, window, _| {
+            let h = f32::from(bounds.size.height);
+            if USER_AREA_HEIGHT.with(|c| c.replace(h)) != h {
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
 pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> impl IntoElement {
     let sizes = theme.sizes;
     let (dot, mut label) = user_panel_presence(view.connection, view.own_status, theme);
@@ -305,6 +335,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         .bg(theme.background_secondary_lighter)
         .flx("app.user-area.user-area-inner.section")
         .overflow_hidden()
+        .child(track_user_area_height())
         .children(voice_panel::render(view, theme, cx))
         .child(
             div()

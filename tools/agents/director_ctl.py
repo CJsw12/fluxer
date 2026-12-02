@@ -355,6 +355,28 @@ def tools_behind_lines() -> list[str]:
     return lines
 
 
+def autopilot_terminal_status(state: dict) -> str:
+    """If autopilot runs in its own Orca terminal, warn the new director not to steal the Run binding."""
+    handle = state.get("autopilot_terminal")
+    if not handle:
+        return ""
+    log = REPO / "target" / "parity-tmp" / "runner" / "autopilot_run.log"
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+    except OSError:
+        text = ""
+    if "STOP (" in text or "Traceback" in text:
+        return (f"AUTOPILOT STOPPED ({handle}): {text.strip().splitlines()[-2:] if text.strip() else ''} -> "
+                f"now run: orca orchestration run-use --environment local --id {state.get('orca_run_id')} --json")
+    rc, out = run_cmd([ORCA_BIN, "terminal", "show", "--terminal", handle, "--json"], timeout=20)
+    if rc != 0 or '"ok":true' not in out.replace(" ", ""):
+        return (f"AUTOPILOT TERMINAL GONE ({handle}) -> run: orca orchestration run-use --environment local "
+                f"--id {state.get('orca_run_id')} --json, then re-check queue.json")
+    return (f"AUTOPILOT RUNNING in Orca terminal {handle} (log {log.relative_to(REPO)}). "
+            "DO NOT run run-use / check / finish / start: the Run is bound to that terminal. "
+            "Wait for STOP in the log (Monitor) and only then run-use and intervene.")
+
+
 def cmd_boot(_args: argparse.Namespace) -> int:
     state = load_state()
     print("=== DIRECTOR BOOT DASHBOARD (compact <4KB) ===")
@@ -363,9 +385,13 @@ def cmd_boot(_args: argparse.Namespace) -> int:
     for line in tools_behind_lines():
         print(line)
     print(f"ORCA RUN: {state.get('orca_run_id')}")
-    print(
-        f"IF NEW SESSION, RUN FIRST: orca orchestration run-use --environment local --id {state.get('orca_run_id')} --json"
-    )
+    ap = autopilot_terminal_status(state)
+    if ap:
+        print(ap)
+    else:
+        print(
+            f"IF NEW SESSION, RUN FIRST: orca orchestration run-use --environment local --id {state.get('orca_run_id')} --json"
+        )
     print(check_active_worker(state))
 
     _, u = parse_usage()
@@ -1080,7 +1106,7 @@ def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
             if gates:
                 return stop(4, f"{batch_id} 게이트 FAIL ({', '.join(gates)})")
             # PROGRESS SYNC DUE only schedules a docs step; TIME >25m is recorded in the retro row, not a stop reason.
-            blocking = [alert for alert in report["alerts"] if not alert.startswith(("PROGRESS SYNC DUE", "TIME >25m"))]
+            blocking = [alert for alert in report["alerts"] if not alert.startswith(("PROGRESS SYNC DUE", "TIME >25m", "SESSION ROTATION DUE", "AUTO-ROTATE TRIGGERED"))]
             if blocking:
                 return stop(4, "finish ALERTS " + " / ".join(blocking))
             progress_due = any(alert.startswith("PROGRESS SYNC DUE") for alert in report["alerts"])
@@ -1815,7 +1841,7 @@ def selftest_autopilot() -> None:
             ({"t3": True}, 4, "T3", []),
             ({"headroom": False}, 3, "exhausted", []),
             ({"limit": 1}, 0, "--max-batches", ["alpha"]),
-            ({"active": True, "alerts": (*progress, "SESSION ROTATION DUE")}, 4, "finish ALERTS", ["alpha"]),
+            ({"active": True, "alerts": (*progress, "BUDGET LOW")}, 4, "finish ALERTS", ["alpha"]),
             ({"already_finished": True}, 2, "감사 기록이 이미 있습니다", []),
             ({"active": True, "t3": True}, 4, "T3 워커", []),
             ({"active_lanes": {"0": "zeta"}}, 4, "큐 밖 워커", []),

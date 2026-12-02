@@ -10,6 +10,7 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/icon/icon.ico");
 
     embed_git_commit();
+    embed_voice_worker();
 
     // GPUI element trees and debug frames can exceed the 1 MiB MSVC default main-thread stack.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
@@ -48,4 +49,28 @@ fn embed_git_commit() {
     if let Some(commit) = git(&["rev-parse", "--short=9", "HEAD"]) {
         println!("cargo:rustc-env=FLUXER_BUILD_COMMIT={commit}");
     }
+}
+
+/// Embeds the voice worker named by `FLUXER_EMBED_VOICE_WORKER` (set by `scripts/package_fluxer_client.ps1
+/// -IncludeVoiceWorker`) so a lone `fluxer_client.exe` can still start voice. Without the variable the
+/// build has no embedded worker (`embedded_voice_worker` cfg off) and development behaviour is unchanged.
+fn embed_voice_worker() {
+    use sha2::{Digest, Sha256};
+    use std::path::PathBuf;
+
+    println!("cargo:rustc-check-cfg=cfg(embedded_voice_worker)");
+    println!("cargo:rerun-if-env-changed=FLUXER_EMBED_VOICE_WORKER");
+    let Some(source) = std::env::var_os("FLUXER_EMBED_VOICE_WORKER").filter(|v| !v.is_empty()) else {
+        return;
+    };
+    let source = PathBuf::from(source);
+    println!("cargo:rerun-if-changed={}", source.display());
+    let bytes = std::fs::read(&source)
+        .unwrap_or_else(|err| panic!("could not read the voice worker to embed ({}): {err}", source.display()));
+    let digest: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    std::fs::write(out_dir.join("embedded_voice_worker.bin"), &bytes)
+        .unwrap_or_else(|err| panic!("could not stage the embedded voice worker: {err}"));
+    println!("cargo:rustc-cfg=embedded_voice_worker");
+    println!("cargo:rustc-env=FLUXER_EMBEDDED_VOICE_WORKER_SHA256={digest}");
 }

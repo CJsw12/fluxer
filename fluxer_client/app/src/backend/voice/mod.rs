@@ -529,15 +529,39 @@ pub(crate) trait VoiceTransport: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<Arc<dyn VoiceRoom>, String>> + Send>>;
 }
 
-/// Placeholder transport until the native LiveKit room/audio pipeline is wired.
+/// Test transport whose joins always fail (the app uses `MissingWorkerVoiceTransport` instead).
+#[cfg(test)]
 pub(crate) struct UnconfiguredVoiceTransport;
 
+#[cfg(test)]
 impl VoiceTransport for UnconfiguredVoiceTransport {
     fn connect(
         &self,
         _credentials: VoiceCredentials,
     ) -> Pin<Box<dyn Future<Output = Result<Arc<dyn VoiceRoom>, String>> + Send>> {
         Box::pin(async { Err("native LiveKit voice transport is not wired yet".to_owned()) })
+    }
+}
+
+/// Transport used when the voice worker executable could not be found at startup: every join fails with
+/// the places that were tried (see `voice_ipc::WorkerLookup::failure_message`).
+pub(crate) struct MissingWorkerVoiceTransport {
+    message: String,
+}
+
+impl MissingWorkerVoiceTransport {
+    pub(crate) fn new(message: String) -> Self {
+        Self { message }
+    }
+}
+
+impl VoiceTransport for MissingWorkerVoiceTransport {
+    fn connect(
+        &self,
+        _credentials: VoiceCredentials,
+    ) -> Pin<Box<dyn Future<Output = Result<Arc<dyn VoiceRoom>, String>> + Send>> {
+        let message = self.message.clone();
+        Box::pin(async move { Err(message) })
     }
 }
 mod backend_api;

@@ -89,6 +89,7 @@
 - `MSYS_NO_PATHCONV=1` 없이 Git Bash에서 `/channels/...`를 넘기면 `C:/Program Files/Git/channels/...`로 바뀐다. 스크립트는 저장소 루트에서 실행한다(상대 경로).
 - 공식 앱은 부팅 후 `window.localStorage`를 지우고, React 핸들러가 합성 `.click()`을 무시하는 경우가 있어 CDP 실제 입력을 쓴다. 웹 앱은 토큰 주입으로 로그인되지 않으므로 실제 로그인 폼을 한 번 거친다.
 - **voice_worker 재빌드**: `scripts/package_fluxer_client.ps1`은 `-IncludeVoiceWorker`를 줄 때만 워커를 다시 빌드해 `dist`에 복사한다. 워커(`fluxer_client/voice_worker`)를 고쳤다면 반드시 이 스위치로 패키징한다. 2026-11-24까지 `dist`의 워커는 11/22 빌드에 머물러 있었다.
+- **릴리스 검사(core92)**: `-IncludeVoiceWorker`는 워커를 먼저 빌드해 `fluxer_client.exe`에 내장하고(`build.rs`, 단독 exe도 음성 동작), `-Zip`·`-Installer`는 이 스위치 없이는 실패한다. 패키징 끝에 exe 내장 표식과 두 ZIP의 `fluxer_client.exe`·`fluxer_voice_worker.exe` 목록을 검사해 빠지면 실패한다.
 - 공식 데스크톱 앱에서 음성 채널 경로를 열면 "Join voice channel" 버튼이 있는 안내 화면이 나온다. 앱 재시작 뒤에는 "Reconnect / Not now" 알림 막대도 뜬다.
 - 시험 서버 로그인은 짧은 시간에 반복하면 429(`retry_after` 약 20초)가 난다. 토큰을 한 번 받아 재사용한다. Node에서 시험 서버에 직접 붙을 때는 `NODE_EXTRA_CA_CERTS`에 서버 루트 인증서를 준다.
 - 사용자 길드 알림 설정은 REST GET이 없다. 게이트웨이 `READY`의 `user_guild_settings`로 읽는다.

@@ -20,6 +20,7 @@ impl ClientView {
             arch: std::env::consts::ARCH.to_owned(),
             gateway,
             voice: format!("{:?}", self.voice.state),
+            voice_worker: crate::backend::voice_ipc::lookup_voice_worker().report_text(),
         }
     }
 

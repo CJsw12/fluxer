@@ -22,6 +22,10 @@
 # FLUXER_UPDATE_PUBLIC_KEY (base64 of the last 32 bytes of the SPKI DER) overrides it
 # for test builds (cargo reads it via option_env!; sign_fluxer_update.cjs checks it too).
 # scripts\publish_github_release.ps1 wraps this script for the GitHub release feed.
+# -IncludeVoiceWorker builds fluxer_voice_worker.exe first and embeds it into fluxer_client.exe
+# (build.rs, FLUXER_EMBED_VOICE_WORKER), so a lone exe still starts voice (it extracts the worker to
+# %LOCALAPPDATA%\Fluxer Client\voice_worker\<hash>). -Zip and -Installer require it and fail unless the
+# exe holds the embedded worker and every ZIP lists fluxer_client.exe and fluxer_voice_worker.exe.
 # Example:
 #   scripts\package_fluxer_client.ps1 -IncludeVoiceWorker -Zip `
 #       -FeedBaseUrl https://updates.example.org/fluxer -Notes "Fixes voice join"
@@ -38,12 +42,19 @@ param(
     [string]$FeedBaseUrl = '',
     [string]$Notes = '',
     # Staging root instead of <repo>\dist (a running dist exe stays untouched).
-    [string]$DistRoot = ''
+    [string]$DistRoot = '',
+    # Cargo target directories instead of the defaults (for lane worktrees that reuse a warm target).
+    [string]$ClientTargetDir = '',
+    [string]$WorkerTargetDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Zip -and -not $Fast -and [string]::IsNullOrWhiteSpace($env:FLUXER_UPDATE_SIGNING_KEY)) {
     throw 'Release ZIP feeds require FLUXER_UPDATE_SIGNING_KEY.'
+}
+
+if (($Zip -or $Installer) -and -not $IncludeVoiceWorker) {
+    throw '-Zip and -Installer require -IncludeVoiceWorker (a package without the voice worker cannot join voice).'
 }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -63,7 +74,65 @@ if ($Fast) {
     $buildProfile = 'parity'
     $buildTargetDir = Join-Path $repoRoot 'target\fc-root'
 }
+if (-not [string]::IsNullOrWhiteSpace($ClientTargetDir)) {
+    $buildTargetDir = $ClientTargetDir
+}
 $exePath = Join-Path $buildTargetDir "$buildProfile\fluxer_client.exe"
+
+# The voice worker is built before the client so build.rs can embed it into fluxer_client.exe.
+$workerTargetDir = Join-Path $repoRoot 'target\vw'
+if (-not [string]::IsNullOrWhiteSpace($WorkerTargetDir)) {
+    $workerTargetDir = $WorkerTargetDir
+}
+$workerExe = Join-Path $workerTargetDir 'release\fluxer_voice_worker.exe'
+if ($IncludeVoiceWorker) {
+    $workerDir = Join-Path $clientDir 'voice_worker'
+    $previousWorkerTargetDir = $env:CARGO_TARGET_DIR
+    $env:CARGO_TARGET_DIR = $workerTargetDir
+    Push-Location $workerDir
+    try {
+        & cargo build --release --jobs 4
+        if ($LASTEXITCODE -ne 0) {
+            throw "voice_worker cargo build failed with exit code $LASTEXITCODE"
+        }
+    }
+    finally {
+        Pop-Location
+        if ($null -eq $previousWorkerTargetDir) {
+            Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+        }
+        else {
+            $env:CARGO_TARGET_DIR = $previousWorkerTargetDir
+        }
+    }
+    if (-not (Test-Path -LiteralPath $workerExe -PathType Leaf)) {
+        throw "the release voice worker executable was not produced: $workerExe"
+    }
+}
+
+# Fails unless every name is a file in the ZIP (top level or below).
+function Assert-ZipHasFiles {
+    param([string]$ZipPath, [string[]]$Names)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $leaves = @($archive.Entries | ForEach-Object { ($_.FullName -replace '\\', '/').Split('/')[-1] })
+    }
+    finally {
+        $archive.Dispose()
+    }
+    foreach ($name in $Names) {
+        if ($leaves -notcontains $name) {
+            throw "release check failed: $ZipPath does not contain $name"
+        }
+    }
+    Write-Host ("Checked:  {0} lists {1}" -f (Split-Path -Leaf $ZipPath), ($Names -join ', '))
+}
+
+$previousEmbed = $env:FLUXER_EMBED_VOICE_WORKER
+if ($IncludeVoiceWorker) {
+    $env:FLUXER_EMBED_VOICE_WORKER = $workerExe
+}
 $env:CARGO_TARGET_DIR = $buildTargetDir
 Push-Location $clientDir
 try {
@@ -92,6 +161,12 @@ finally {
     }
     else {
         $env:CARGO_TARGET_DIR = $previousTargetDir
+    }
+    if ([string]::IsNullOrEmpty($previousEmbed)) {
+        Remove-Item Env:FLUXER_EMBED_VOICE_WORKER -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:FLUXER_EMBED_VOICE_WORKER = $previousEmbed
     }
 }
 
@@ -152,42 +227,22 @@ Write-Host "README:   $readmePath"
 Write-Host ("SHA256:   {0}" -f $hash.Hash.ToLowerInvariant())
 
 if ($IncludeVoiceWorker) {
-    $workerDir = Join-Path $clientDir 'voice_worker'
-    $workerTargetDir = Join-Path $repoRoot 'target\vw'
-    $workerExe = Join-Path $workerTargetDir 'release\fluxer_voice_worker.exe'
-    $previousWorkerTargetDir = $env:CARGO_TARGET_DIR
-    $env:CARGO_TARGET_DIR = $workerTargetDir
-    Push-Location $workerDir
-    try {
-        & cargo build --release --jobs 4
-        if ($LASTEXITCODE -ne 0) {
-            throw "voice_worker cargo build failed with exit code $LASTEXITCODE"
-        }
-    }
-    finally {
-        Pop-Location
-        if ($null -eq $previousWorkerTargetDir) {
-            Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
-        }
-        else {
-            $env:CARGO_TARGET_DIR = $previousWorkerTargetDir
-        }
-    }
-
-    if (-not (Test-Path -LiteralPath $workerExe -PathType Leaf)) {
-        throw "the release voice worker executable was not produced: $workerExe"
-    }
     $distWorkerExe = Join-Path $distDir 'fluxer_voice_worker.exe'
     Copy-Item -LiteralPath $workerExe -Destination $distWorkerExe -Force
-    $workerHash = Get-FileHash -LiteralPath $distWorkerExe -Algorithm SHA256
+    $workerHash = (Get-FileHash -LiteralPath $distWorkerExe -Algorithm SHA256).Hash.ToLowerInvariant()
     Write-Host "Worker:   $distWorkerExe"
-    Write-Host ("Worker SHA256: {0}" -f $workerHash.Hash.ToLowerInvariant())
+    Write-Host "Worker SHA256: $workerHash"
+    # build.rs leaves FLUXER_EMBEDDED_VOICE_WORKER_SHA256=<hash> in the exe; its absence means the worker was not embedded.
+    $embedMarker = "FLUXER_EMBEDDED_VOICE_WORKER_SHA256=$workerHash"
+    $exeText = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($distExe))
+    if (-not $exeText.Contains($embedMarker)) {
+        throw "release check failed: $distExe does not embed the voice worker (marker $embedMarker not found)"
+    }
+    $exeText = $null
+    Write-Host 'Checked:  fluxer_client.exe embeds the voice worker'
 }
 
 if ($Zip) {
-    if (-not (Test-Path -LiteralPath (Join-Path $distDir 'fluxer_voice_worker.exe') -PathType Leaf)) {
-        Write-Warning 'fluxer_voice_worker.exe is not in the package (use -IncludeVoiceWorker); voice will not work for users of this zip.'
-    }
     # The update version is the one compiled into the exe (Cargo package version).
     $cargoToml = Join-Path $clientDir 'app\Cargo.toml'
     $versionLine = Select-String -LiteralPath $cargoToml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
@@ -231,6 +286,7 @@ if ($Zip) {
     }
     try {
         Compress-Archive -LiteralPath $zipInputs -DestinationPath $pendingZip -CompressionLevel Optimal
+        Assert-ZipHasFiles -ZipPath $pendingZip -Names @('fluxer_client.exe', 'fluxer_voice_worker.exe')
         $zipHash = (Get-FileHash -LiteralPath $pendingZip -Algorithm SHA256).Hash.ToLowerInvariant()
         $zipSize = (Get-Item -LiteralPath $pendingZip).Length
         if (-not $Fast) {
@@ -311,6 +367,7 @@ if ($Installer) {
         Remove-Item -LiteralPath $installerZipPath -Force
     }
     Compress-Archive -Path (Join-Path $installerDir '*') -DestinationPath $installerZipPath -CompressionLevel Optimal
+    Assert-ZipHasFiles -ZipPath $installerZipPath -Names @('fluxer_client.exe', 'fluxer_voice_worker.exe')
     $instHash = (Get-FileHash -LiteralPath $installerZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
     Write-Host ""
     Write-Host "Installer folder: $installerDir"

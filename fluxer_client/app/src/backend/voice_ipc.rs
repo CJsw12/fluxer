@@ -26,7 +26,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::voice::{
     CameraDeviceInfo, CameraOptions, ScreenShareOptions, ScreenSourceInfo, SpeakerInfo,
-    TrackSubscriptionKey, UnconfiguredVoiceTransport, VoiceAudioSettings, VoiceCredentials,
+    MissingWorkerVoiceTransport, TrackSubscriptionKey, VoiceAudioSettings, VoiceCredentials,
     VoiceRoom, VoiceRoomEvent, VoiceTrackSource, VoiceTransport,
 };
 
@@ -44,34 +44,226 @@ const VOICE_WORKER_BIN: &str = "fluxer_voice_worker.exe";
 #[cfg(not(windows))]
 const VOICE_WORKER_BIN: &str = "fluxer_voice_worker";
 
-/// Pure helper to resolve the voice worker binary path from an optional env
-/// override and executable directory.
-pub(crate) fn resolve_worker_path_in(
+/// Voice worker bundled into the exe by the release packaging (`FLUXER_EMBED_VOICE_WORKER`, see `build.rs`).
+#[cfg(embedded_voice_worker)]
+static EMBEDDED_WORKER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embedded_voice_worker.bin"));
+/// `FLUXER_EMBEDDED_VOICE_WORKER_SHA256=<hex>` stays in the exe as plain ASCII so the packaging script can
+/// verify that the worker really went in.
+#[cfg(embedded_voice_worker)]
+const EMBEDDED_WORKER_MARKER: &str =
+    concat!("FLUXER_EMBEDDED_VOICE_WORKER_SHA256=", env!("FLUXER_EMBEDDED_VOICE_WORKER_SHA256"));
+/// How many extracted worker versions stay under `%LOCALAPPDATA%\Fluxer Client\voice_worker`.
+const EXTRACTED_WORKER_VERSIONS_KEPT: usize = 2;
+
+/// The worker built into this exe: its bytes and the full SHA-256 hex digest.
+#[derive(Clone, Copy)]
+pub(crate) struct EmbeddedWorker<'a> {
+    pub bytes: &'a [u8],
+    pub sha256: &'a str,
+}
+
+fn embedded_worker() -> Option<EmbeddedWorker<'static>> {
+    #[cfg(embedded_voice_worker)]
+    {
+        let sha256 = EMBEDDED_WORKER_MARKER.strip_prefix("FLUXER_EMBEDDED_VOICE_WORKER_SHA256=")?;
+        Some(EmbeddedWorker { bytes: EMBEDDED_WORKER, sha256 })
+    }
+    #[cfg(not(embedded_voice_worker))]
+    {
+        None
+    }
+}
+
+/// Where the voice worker was found, or every place that was tried when it was not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorkerLookup {
+    pub path: Option<PathBuf>,
+    /// One human-readable line per place tried, in lookup order.
+    pub tried: Vec<String>,
+    /// Directory of the running exe, for the "run it from a zip" hint.
+    pub exe_dir: Option<PathBuf>,
+}
+
+impl WorkerLookup {
+    /// True when the exe runs from a temporary folder (typically straight out of a zip viewer).
+    pub(crate) fn exe_in_temp_dir(&self) -> bool {
+        let Some(dir) = &self.exe_dir else { return false };
+        dir.starts_with(std::env::temp_dir())
+            || dir.components().any(|c| c.as_os_str().eq_ignore_ascii_case("temp"))
+    }
+
+    /// Multi-line text for the problem report.
+    pub(crate) fn report_text(&self) -> String {
+        let mut out = match &self.path {
+            Some(path) => format!("Found: {}\n", path.display()),
+            None => "Found: no\n".to_owned(),
+        };
+        for line in &self.tried {
+            out.push_str("Tried: ");
+            out.push_str(line);
+            out.push('\n');
+        }
+        if self.path.is_none() && self.exe_in_temp_dir() {
+            out.push_str("Note: the exe runs from a temporary folder (zip not extracted?)\n");
+        }
+        out
+    }
+
+    /// The user-facing failure text for a worker that could not be found.
+    pub(crate) fn failure_message(&self) -> String {
+        use crate::ui::l10n::{tr, tr_args};
+        let tried = self.tried.join("; ");
+        let mut message = tr_args(
+            "The voice component ({name}) could not be found. Tried: {tried}",
+            &[("name", VOICE_WORKER_BIN), ("tried", &tried)],
+        );
+        if self.exe_in_temp_dir() {
+            message.push(' ');
+            message.push_str(&tr("Extract the zip first, then run Fluxer from the extracted folder."));
+        }
+        message
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn file_sha256_hex(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Some(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Writes the embedded worker to `<root>/<first 12 hex of its SHA-256>/fluxer_voice_worker.exe` and returns
+/// the path. An existing file with the same hash is reused; a new one is written to a temporary file and
+/// renamed into place so a half-written worker is never started. Only the newest
+/// [`EXTRACTED_WORKER_VERSIONS_KEPT`] version folders remain.
+pub(crate) fn extract_embedded_worker(root: &Path, embedded: EmbeddedWorker<'_>) -> std::io::Result<PathBuf> {
+    let short = embedded.sha256.get(..12).unwrap_or(embedded.sha256);
+    let dir = root.join(short);
+    let target = dir.join(VOICE_WORKER_BIN);
+    let expected = sha256_hex(embedded.bytes);
+    if file_sha256_hex(&target).as_deref() != Some(expected.as_str()) {
+        std::fs::create_dir_all(&dir)?;
+        let temp = dir.join(format!("{VOICE_WORKER_BIN}.{}.tmp", std::process::id()));
+        let written = std::fs::write(&temp, embedded.bytes).and_then(|()| std::fs::rename(&temp, &target));
+        if let Err(err) = written {
+            let _ = std::fs::remove_file(&temp);
+            // Another instance may be running this very worker (locked file): fine when it matches.
+            if file_sha256_hex(&target).as_deref() != Some(expected.as_str()) {
+                return Err(err);
+            }
+        }
+    }
+    prune_extracted_workers(root, short, EXTRACTED_WORKER_VERSIONS_KEPT);
+    Ok(target)
+}
+
+/// Keeps `current` plus the newest others so that `keep` version folders remain.
+fn prune_extracted_workers(root: &Path, current: &str, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    let mut others: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name() != current && e.path().is_dir())
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    others.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in others.into_iter().skip(keep.saturating_sub(1)) {
+        let _ = std::fs::remove_dir_all(path);
+    }
+}
+
+/// Folder that receives the extracted worker: `%LOCALAPPDATA%\Fluxer Client\voice_worker`.
+fn extracted_worker_root() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join("Fluxer Client")
+        .join("voice_worker")
+}
+
+/// Resolves the worker in order: `FLUXER_VOICE_WORKER_PATH`, next to the exe, then the embedded copy
+/// extracted under `extract_root`.
+pub(crate) fn lookup_worker_in(
     env_override: Option<&OsStr>,
     exe_dir: Option<&Path>,
-) -> Option<PathBuf> {
+    embedded: Option<EmbeddedWorker<'_>>,
+    extract_root: Option<&Path>,
+) -> WorkerLookup {
+    let mut tried = Vec::new();
+    let exe_dir_owned = exe_dir.map(Path::to_path_buf);
     if let Some(raw) = env_override.filter(|v| !v.is_empty()) {
         let path = PathBuf::from(raw);
         if path.is_file() {
-            return Some(path);
+            tried.push(format!("{VOICE_WORKER_ENV_VAR}={} (found)", path.display()));
+            return WorkerLookup { path: Some(path), tried, exe_dir: exe_dir_owned };
         }
+        tried.push(format!("{VOICE_WORKER_ENV_VAR}={} (missing)", path.display()));
     }
     if let Some(dir) = exe_dir {
         let candidate = dir.join(VOICE_WORKER_BIN);
         if candidate.is_file() {
-            return Some(candidate);
+            tried.push(format!("{} (found)", candidate.display()));
+            return WorkerLookup { path: Some(candidate), tried, exe_dir: exe_dir_owned };
         }
+        tried.push(format!("{} (missing)", candidate.display()));
     }
-    None
+    match (embedded, extract_root) {
+        (Some(embedded), Some(root)) => match extract_embedded_worker(root, embedded) {
+            Ok(path) => {
+                tried.push(format!("embedded copy -> {} (found)", path.display()));
+                return WorkerLookup { path: Some(path), tried, exe_dir: exe_dir_owned };
+            }
+            Err(err) => tried.push(format!("embedded copy -> {} (extraction failed: {err})", root.display())),
+        },
+        (Some(_), None) => tried.push("embedded copy (no folder to extract to)".to_owned()),
+        (None, _) => tried.push("embedded copy (not included in this build)".to_owned()),
+    }
+    WorkerLookup { path: None, tried, exe_dir: exe_dir_owned }
 }
 
-/// Resolves the voice worker executable from `FLUXER_VOICE_WORKER_PATH` or next
-/// to the current executable.
-pub(crate) fn resolve_voice_worker_path() -> Option<PathBuf> {
+/// Pure helper: the env override and exe-dir steps only (kept for the path-order tests).
+#[cfg(test)]
+pub(crate) fn resolve_worker_path_in(
+    env_override: Option<&OsStr>,
+    exe_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    lookup_worker_in(env_override, exe_dir, None, None).path
+}
+
+/// Looks the voice worker up from `FLUXER_VOICE_WORKER_PATH`, next to the current executable and the
+/// embedded copy. A successful lookup is cached for the process (the embedded copy is hashed once).
+pub(crate) fn lookup_voice_worker() -> WorkerLookup {
+    static FOUND: std::sync::OnceLock<WorkerLookup> = std::sync::OnceLock::new();
+    if let Some(found) = FOUND.get() {
+        return found.clone();
+    }
     let env_override = std::env::var_os(VOICE_WORKER_ENV_VAR);
     let exe_path = std::env::current_exe().ok();
     let exe_dir = exe_path.as_deref().and_then(Path::parent);
-    resolve_worker_path_in(env_override.as_deref(), exe_dir)
+    let root = extracted_worker_root();
+    let lookup = lookup_worker_in(env_override.as_deref(), exe_dir, embedded_worker(), Some(&root));
+    if lookup.path.is_some() {
+        let _ = FOUND.set(lookup.clone());
+    }
+    lookup
+}
+
+/// Resolves the voice worker executable (see [`lookup_voice_worker`]).
+pub(crate) fn resolve_voice_worker_path() -> Option<PathBuf> {
+    lookup_voice_worker().path
 }
 
 const NATIVE_AUDIO_FLAG_FILE: &str = "native_audio.flag";
@@ -114,11 +306,12 @@ fn write_native_audio_flag_in(dir: &Path, enabled: bool) {
 }
 
 /// Returns the default `VoiceTransport`: `ProcessVoiceTransport` when a worker
-/// binary is present, otherwise `UnconfiguredVoiceTransport`.
+/// binary is present, otherwise a transport that fails with the places that were tried.
 pub(crate) fn default_voice_transport() -> Arc<dyn VoiceTransport> {
-    match resolve_voice_worker_path() {
+    let lookup = lookup_voice_worker();
+    match lookup.path.clone() {
         Some(path) => Arc::new(ProcessVoiceTransport::new(path)),
-        None => Arc::new(UnconfiguredVoiceTransport),
+        None => Arc::new(MissingWorkerVoiceTransport::new(lookup.failure_message())),
     }
 }
 
@@ -1684,6 +1877,101 @@ mod tests {
         assert_eq!(resolve_worker_path_in(None, None), None);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn core92_temp_root(tag: &str) -> PathBuf {
+        let unique = format!(
+            "fluxer_core92_{tag}_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        );
+        let root = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn lookup_worker_falls_back_to_embedded_copy_after_env_and_exe_dir() {
+        let root = core92_temp_root("embed");
+        let exe_dir = root.join("bin");
+        let extract = root.join("extract");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        let bytes = b"embedded-worker-bytes";
+        let sha = sha256_hex(bytes);
+        let embedded = EmbeddedWorker { bytes, sha256: &sha };
+        let missing_env = root.join("nope.exe");
+
+        // Env and exe dir both miss: the embedded copy is extracted under <hash12>.
+        let lookup = lookup_worker_in(Some(missing_env.as_os_str()), Some(&exe_dir), Some(embedded), Some(&extract));
+        let path = lookup.path.clone().expect("embedded copy extracted");
+        assert_eq!(path, extract.join(&sha[..12]).join(VOICE_WORKER_BIN));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(lookup.tried.len(), 3);
+        assert!(lookup.tried[0].contains("(missing)") && lookup.tried[2].contains("(found)"));
+
+        // A worker next to the exe wins over the embedded copy.
+        std::fs::write(exe_dir.join(VOICE_WORKER_BIN), b"x").unwrap();
+        let lookup = lookup_worker_in(None, Some(&exe_dir), Some(embedded), Some(&extract));
+        assert_eq!(lookup.path.as_deref(), Some(exe_dir.join(VOICE_WORKER_BIN).as_path()));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extract_embedded_worker_reuses_matching_file_and_repairs_a_corrupt_one() {
+        let root = core92_temp_root("reuse");
+        let bytes = b"worker-v1";
+        let sha = sha256_hex(bytes);
+        let embedded = EmbeddedWorker { bytes, sha256: &sha };
+        let path = extract_embedded_worker(&root, embedded).unwrap();
+        let first = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        // Same hash: untouched.
+        assert_eq!(extract_embedded_worker(&root, embedded).unwrap(), path);
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), first);
+        // Different content under the same folder: rewritten, and no temp file is left behind.
+        std::fs::write(&path, b"corrupt").unwrap();
+        extract_embedded_worker(&root, embedded).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let leftovers = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extract_embedded_worker_keeps_only_the_newest_two_versions() {
+        let root = core92_temp_root("prune");
+        let mut dirs = Vec::new();
+        for i in 0..4u8 {
+            let bytes = vec![i; 8];
+            let sha = sha256_hex(&bytes);
+            let embedded = EmbeddedWorker { bytes: &bytes, sha256: &sha };
+            let path = extract_embedded_worker(&root, embedded).unwrap();
+            dirs.push(path.parent().unwrap().to_path_buf());
+            // Folder mtimes must differ so that "newest" is well defined.
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        let left: Vec<bool> = dirs.iter().map(|d| d.exists()).collect();
+        assert_eq!(left, vec![false, false, true, true], "{left:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_worker_message_lists_tried_paths_and_warns_about_zip_temp_dirs() {
+        let exe_dir = std::env::temp_dir().join("Temp1_fluxer.zip");
+        let lookup = lookup_worker_in(Some(OsStr::new("Z:/no/such/worker.exe")), Some(&exe_dir), None, None);
+        assert_eq!(lookup.path, None);
+        let message = lookup.failure_message();
+        assert!(message.contains("fluxer_voice_worker.exe"), "{message}");
+        assert!(message.contains("Z:/no/such/worker.exe"), "{message}");
+        assert!(message.contains("Extract the zip first"), "{message}");
+        assert!(lookup.report_text().contains("Found: no"), "{}", lookup.report_text());
+        let elsewhere = lookup_worker_in(None, Some(Path::new("C:/Fluxer")), None, None);
+        assert!(!elsewhere.failure_message().contains("Extract the zip first"));
     }
 
     #[test]

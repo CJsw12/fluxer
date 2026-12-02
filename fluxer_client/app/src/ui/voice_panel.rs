@@ -1425,8 +1425,9 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             })
                             .when_some(failure_detail, |d, reason| {
                                 d.child(
+                                    // Wraps (no truncate): the missing-worker message lists the paths that were tried.
                                     div()
-                                        .truncate()
+                                        .min_w_0()
                                         .text_xs()
                                         .text_color(theme.danger)
                                         .child(reason),

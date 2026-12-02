@@ -15,7 +15,7 @@ description: 배포 zip·latest.json을 만들거나 voice_worker가 바뀐 클�
 | 스위치 | 효과 |
 |---|---|
 | (없음) | `fluxer_client/target/fc-release`에서 릴리스 빌드 후 `dist\fluxer_client\`에 exe·README 배치 |
-| `-IncludeVoiceWorker` | 음성 워커 `fluxer_voice_worker.exe` 포함(빠지면 음성이 안 된다는 경고가 뜬다) |
+| `-IncludeVoiceWorker` | 음성 워커를 먼저 빌드해 exe에 내장하고 `fluxer_voice_worker.exe`도 함께 배치. `-Zip`·`-Installer`에는 필수이며 내장·ZIP 목록 검사가 실패하면 중단 |
 | `-Zip` | 배포 ZIP과 Ed25519 서명 매니페스트가 포함된 `latest.json` 생성. `-Fast`에서는 시험 ZIP만 생성 |
 | `-FeedBaseUrl <https 폴더>` | `latest.json`의 `url` 기준. 없으면 url이 파일명뿐이라 게시 전 설정 필요 |
 | `-Notes "<문구>"` | `latest.json` notes |

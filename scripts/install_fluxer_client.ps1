@@ -39,6 +39,13 @@ if (-not (Test-Path -LiteralPath $srcExe -PathType Leaf)) {
     throw "fluxer_client.exe not found in SourceDir: $SourceDir"
 }
 
+# The voice worker is installed next to the exe even though the exe embeds a copy: a missing file means a
+# broken package (for example an exe copied out of the zip), so stop before touching the install folder.
+$srcWorker = Join-Path $SourceDir 'fluxer_voice_worker.exe'
+if (-not (Test-Path -LiteralPath $srcWorker -PathType Leaf)) {
+    throw "fluxer_voice_worker.exe not found in SourceDir: $SourceDir (voice would not work). Extract the whole zip and run the installer from the extracted folder."
+}
+
 $fullInstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 New-Item -ItemType Directory -Force -Path $fullInstallDir | Out-Null
 
@@ -53,11 +60,10 @@ if ($running) {
 
 Copy-Item -LiteralPath $srcExe -Destination $destExe -Force
 
-foreach ($opt in @('fluxer_voice_worker.exe', 'README.txt')) {
-    $srcOpt = Join-Path $SourceDir $opt
-    if (Test-Path -LiteralPath $srcOpt -PathType Leaf) {
-        Copy-Item -LiteralPath $srcOpt -Destination (Join-Path $fullInstallDir $opt) -Force
-    }
+Copy-Item -LiteralPath $srcWorker -Destination (Join-Path $fullInstallDir 'fluxer_voice_worker.exe') -Force
+$srcReadme = Join-Path $SourceDir 'README.txt'
+if (Test-Path -LiteralPath $srcReadme -PathType Leaf) {
+    Copy-Item -LiteralPath $srcReadme -Destination (Join-Path $fullInstallDir 'README.txt') -Force
 }
 
 # Copy uninstaller script alongside the installed binary.

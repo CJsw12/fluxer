@@ -71,6 +71,8 @@ pub(crate) struct ReportContext {
     pub gateway: String,
     /// Voice state (`Disconnected`, `Connected`, ...) without channel or user ids.
     pub voice: String,
+    /// Where the voice worker was (not) found: one `Found:`/`Tried:` line per place, newline-terminated.
+    pub voice_worker: String,
 }
 
 impl ReportContext {
@@ -84,6 +86,7 @@ impl ReportContext {
             arch: "x86_64".to_owned(),
             gateway: "Ready".to_owned(),
             voice: "Disconnected".to_owned(),
+            voice_worker: "Found: C:\\Fluxer\\fluxer_voice_worker.exe\nTried: C:\\Fluxer\\fluxer_voice_worker.exe (found)\n".to_owned(),
         }
     }
 }
@@ -111,6 +114,7 @@ pub(crate) fn build_problem_report(ctx: &ReportContext, log_dir: &Path) -> Strin
     let crashes = crash_log_files(log_dir);
     let _ = writeln!(head, "Crash logs: {}", crashes.len());
     let head = redact_text(&head);
+    let voice_worker = redact_text(&ctx.voice_worker);
 
     let crash = crashes.last().map(|path| crash_excerpt(path)).unwrap_or_default();
 
@@ -121,7 +125,7 @@ pub(crate) fn build_problem_report(ctx: &ReportContext, log_dir: &Path) -> Strin
     );
     let worker_text = redact_text(&format!("{worker_previous}{worker_current}"));
     let worker_tail = fit_tail(&worker_text, VOICE_WORKER_TAIL_BYTES);
-    let fixed = head.len() + crash.len() + worker_tail.len() + REPORT_LABEL_MARGIN;
+    let fixed = head.len() + voice_worker.len() + crash.len() + worker_tail.len() + REPORT_LABEL_MARGIN;
     let budget = REPORT_MAX_BYTES.saturating_sub(fixed);
     let current_text = redact_text(&read_log_tail(&log_dir.join(LOG_FILE_NAME), budget));
     let current = fit_tail(&current_text, budget);
@@ -134,6 +138,8 @@ pub(crate) fn build_problem_report(ctx: &ReportContext, log_dir: &Path) -> Strin
     };
 
     let mut report = head;
+    let _ = writeln!(report, "\n--- Voice worker lookup ---");
+    report.push_str(&voice_worker);
     let _ = writeln!(report, "\n--- {VOICE_WORKER_LOG} (tail) ---");
     if worker_tail.is_empty() {
         let _ = writeln!(report, "No voice worker events recorded.");

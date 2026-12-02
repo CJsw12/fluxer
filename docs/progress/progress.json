@@ -337,7 +337,8 @@
         {
           "name": "TOTP 2단계 인증",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "verify1(2026-12-02, lane2): 시나리오 totp-card PASS: 계정 탭에 2FA 카드(Set up)·패스키 카드가 표시되고 mfa_enabled가 그대로다(클릭 없음). 설정 TOTP 모달은 미구현이고 로그인 TOTP는 서버 MFA 계정이 필요해 T3로 미검증."
         },
         {
           "name": "로그인 유지·자동 로그인",
@@ -348,17 +349,19 @@
           "name": "로그아웃",
           "status": "implemented",
           "verified": true,
-          "note": "시나리오 logout-modal: 설정 사이드바의 Sign out이 확인 패널(Sign out / Stay signed in)을 열고 Stay signed in으로 닫혀 계정이 유지됨을 확인했다. 실제 로그아웃 실행은 하지 않았다."
+          "note": "시나리오 logout-modal: 설정 사이드바의 Sign out이 확인 패널(Sign out / Stay signed in)을 열고 Stay signed in으로 닫혀 계정이 유지됨을 확인했다. 실제 로그아웃 실행은 하지 않았다. verify1(2026-12-02, lane2): 시나리오 logout-confirm PASS(lane2): Sign out 확인 패널을 두 번 열고 Stay signed in으로 닫았으며 세션(Online, /users/@me 200)이 유지됐다. 실제 로그아웃은 금지라 실행하지 않았다."
         },
         {
           "name": "패스키·보안 키",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "verify1(2026-12-02, lane2): 시나리오 totp-card PASS: Add passkey 카드·버튼 표시까지만 확인했다. 등록·인증은 Windows 보안 키 하드웨어와 T3 승인이 필요해 미검증."
         },
         {
           "name": "다중 계정 전환",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "verify1(2026-12-02, lane2): 자동 검증 불가: 저장된 두 번째 계정의 토큰이 있어야 해 지시 세션 토큰 필요로 보류했다."
         }
       ]
     },
@@ -391,7 +394,7 @@
           "name": "스크롤 반응속도·부드러움",
           "status": "partial",
           "verified": true,
-          "note": "core41 실측(메시지 목록, 릴리스): 한 칸 이동량 Rust 100px·공식 100px, 정착 186ms·194ms, 5칸@60ms 500px·500px(정착 185ms·168ms), 첫 이동 1ms·19ms(공식보다 빠름), 33ms 초과 0. OS 애니메이션 끔 상태에서 Rust만 스무딩이 꺼져 즉시 이동하던 차이를 고쳤다. 남은 차이: 16ms 간격 연속 입력의 정착이 공식 102ms·Rust 187ms(실제 휠 간격 밖). 멤버 목록 휠은 인원 2명이라 parked. 시나리오 scroll-bulk가 대량 메시지 스크롤을 검증했다(별도 항목). 긴 멤버 목록의 휠 한 칸 이동량은 실기 확인이 남았다. core9: 릴리스 빌드 프레임 간격 p95 3.7ms·최대 11.3ms·33ms 초과 0(scn-bulk, probe_scroll), 유휴 renders 2.2/s. 멤버 목록 휠 이동량은 멤버 2명이라 미측정(parked)."
+          "note": "core41 실측(메시지 목록, 릴리스): 한 칸 이동량 Rust 100px·공식 100px, 정착 186ms·194ms, 5칸@60ms 500px·500px(정착 185ms·168ms), 첫 이동 1ms·19ms(공식보다 빠름), 33ms 초과 0. OS 애니메이션 끔 상태에서 Rust만 스무딩이 꺼져 즉시 이동하던 차이를 고쳤다. 남은 차이: 16ms 간격 연속 입력의 정착이 공식 102ms·Rust 187ms(실제 휠 간격 밖). 멤버 목록 휠은 인원 2명이라 parked. 시나리오 scroll-bulk가 대량 메시지 스크롤을 검증했다(별도 항목). 긴 멤버 목록의 휠 한 칸 이동량은 실기 확인이 남았다. core9: 릴리스 빌드 프레임 간격 p95 3.7ms·최대 11.3ms·33ms 초과 0(scn-bulk, probe_scroll), 유휴 renders 2.2/s. 멤버 목록 휠 이동량은 멤버 2명이라 미측정(parked). verify1(2026-12-02, lane2): scroll-bulk를 lane2에서 다시 돌렸으나 scn-bulk 시험 채널이 시드 중 시간 초과로 일부만 만들어져 non-contiguous window로 실패했다(결함 여부 미확정, 채널 재시드 필요). 멤버 목록은 인원 2명이라 여전히 미검증."
         },
         {
           "name": "대량 메시지 스크롤·과거 페이지 로드",
@@ -470,7 +473,7 @@
           "name": "삭제 확인",
           "status": "implemented",
           "verified": true,
-          "note": "core9 delete-modal: 빈 편집 제출 → 삭제 확인 모달 열림, Escape 취소 후 클라이언트·서버에 메시지 유지(실삭제 없음)."
+          "note": "core9 delete-modal: 빈 편집 제출 → 삭제 확인 모달 열림, Escape 취소 후 클라이언트·서버에 메시지 유지(실삭제 없음). verify1(2026-12-02, lane2): lane2 delete-modal PASS(빈 편집 제출 → 확인 모달 → Escape 취소, 서버 메시지 유지)."
         },
         {
           "name": "반응 추가·토글",
@@ -486,7 +489,7 @@
           "name": "이모지 피커",
           "status": "implemented",
           "verified": true,
-          "note": "core9 emoji-picker: composer 삽입(Enter 닫힘·Shift+Enter 유지)·검색 결과·반응 추가/제거 서버 일치."
+          "note": "core9 emoji-picker: composer 삽입(Enter 닫힘·Shift+Enter 유지)·검색 결과·반응 추가/제거 서버 일치. verify1(2026-12-02, lane2): lane2 emoji-picker PASS(삽입·검색·반응 추가/제거 서버 일치)."
         },
         {
           "name": "첨부 업로드",
@@ -610,7 +613,7 @@
           "name": "신뢰 도메인 경고",
           "status": "implemented",
           "verified": true,
-          "note": "core9 trusted-domain: 미신뢰 링크 클릭 → 경고 모달, Escape 취소·trusted_domains 불변(신뢰 저장·브라우저 실행은 하지 않음)."
+          "note": "core9 trusted-domain: 미신뢰 링크 클릭 → 경고 모달, Escape 취소·trusted_domains 불변(신뢰 저장·브라우저 실행은 하지 않음). verify1(2026-12-02, lane2): lane2 trusted-domain PASS(경고 모달·Escape 취소·trusted_domains 불변)."
         }
       ]
     },
@@ -674,7 +677,7 @@
           "name": "친구 목록",
           "status": "implemented",
           "verified": true,
-          "note": "core41 실기: Online·All 탭 행 1개·온라인 점·이름이 공식(tester2)과 같고 Pending은 둘 다 빈 목록이다. 구역 제목(Online — 1, All friends — 1)과 탭별 검색 문구를 공식에 맞췄다. 남은 차이: 공식은 행 우측이 메시지·더보기 원형 아이콘 버튼이고 Rust는 Message·Remove friend·Block 텍스트 버튼이며, 검색 문구 x 오프셋이 10px 크다. 그룹 DM은 tester3 등록 막힘(403 REGISTRATION_CLOSED)으로 parked."
+          "note": "core41 실기: Online·All 탭 행 1개·온라인 점·이름이 공식(tester2)과 같고 Pending은 둘 다 빈 목록이다. 구역 제목(Online — 1, All friends — 1)과 탭별 검색 문구를 공식에 맞췄다. 남은 차이: 공식은 행 우측이 메시지·더보기 원형 아이콘 버튼이고 Rust는 Message·Remove friend·Block 텍스트 버튼이며, 검색 문구 x 오프셋이 10px 크다. 그룹 DM은 tester3 등록 막힘(403 REGISTRATION_CLOSED)으로 parked. verify1(2026-12-02, lane2): lane2 friends-view·friends-tabs PASS(탭 4개·관계 목록과 행 수 일치)."
         },
         {
           "name": "프로필 팝업",
@@ -685,18 +688,19 @@
           "name": "차단·관계 관리",
           "status": "implemented",
           "verified": true,
-          "note": "시나리오 danger-confirm: 프로필의 차단 확인창을 Escape로 취소한 뒤 REST 관계 목록이 그대로임을 확인했다."
+          "note": "시나리오 danger-confirm: 프로필의 차단 확인창을 Escape로 취소한 뒤 REST 관계 목록이 그대로임을 확인했다. verify1(2026-12-02, lane2): lane2 danger-confirm의 user-block PASS(차단 확인창 취소·관계 목록 불변)."
         },
         {
           "name": "그룹 DM",
           "status": "implemented",
-          "verified": false
+          "verified": true,
+          "note": "verify1(2026-12-02, lane2): 시나리오 group-dm-create PASS(lane2): tester4가 친구 tester3·tester6과 UI에서 그룹 DM을 생성해 서버·공식 계정·Rust 모델에 표시되고 열린다(재실행은 기존 그룹 DM 재사용). 수신자 제거·나가기는 T3라 실행하지 않았다."
         },
         {
           "name": "프로필 배지·연결 계정",
           "status": "implemented",
           "verified": false,
-          "note": "core9 profile-popout: 팝아웃 열림·이름·역할 수 서버 일치. 시험 계정에 배지·연결 계정이 없어 해당 영역의 데이터 표시는 미검증."
+          "note": "core9 profile-popout: 팝아웃 열림·이름·역할 수 서버 일치. 시험 계정에 배지·연결 계정이 없어 해당 영역의 데이터 표시는 미검증. verify1(2026-12-02, lane2): 자동 검증 불가: 시험 계정에 배지·연결 계정 데이터가 없다(서버 데이터 필요). profile-popout은 lane2에서 PASS(배지·연결 0건)."
         }
       ]
     },
@@ -708,12 +712,13 @@
           "name": "초대 참가",
           "status": "implemented",
           "verified": true,
-          "note": "core5 invite-join: 이미 참가한 길드의 새 초대로 확인 시 오류·중복 없이 닫힘. 새 계정 신규 참가 경로는 미확인이다."
+          "note": "core5 invite-join: 이미 참가한 길드의 새 초대로 확인 시 오류·중복 없이 닫힘. 새 계정 신규 참가 경로는 미확인이다. verify1(2026-12-02, lane2): lane2 invite-join·invite-preview PASS(이미 참가한 길드 확인·미리보기). 신규 계정 참가는 미확인."
         },
         {
           "name": "길드 탈퇴",
           "status": "implemented",
-          "verified": false
+          "verified": false,
+          "note": "verify1(2026-12-02, lane2): 자동 검증 불가: 시험 길드 소유자(Rust 계정)는 탈퇴 메뉴가 없고 소유권 이전은 T3라 비소유자 Rust 계정이 필요하다. 확인 모달 경로는 미검증."
         },
         {
           "name": "채널 생성·편집",
@@ -725,19 +730,19 @@
           "name": "역할·권한 편집",
           "status": "implemented",
           "verified": true,
-          "note": "시나리오 default-role-edit: @everyone의 Change nickname 권한을 저장하고 REST PATCH로 원복했다. core5 role-edit는 시험 역할 scn-role의 생성·저장·원복을 검증했다. core17: 색 프리셋, 사용자 지정 HEX, 0으로 초기화가 서버에 반영되고 tester1의 멤버 이름에 같은 색이 두 앱에서 표시되는 것을 확인했다. core19: 멤버 메뉴·프로필 팝아웃에서 역할을 추가·제거하는 UI를 연결했다(실기 미확인)."
+          "note": "시나리오 default-role-edit: @everyone의 Change nickname 권한을 저장하고 REST PATCH로 원복했다. core5 role-edit는 시험 역할 scn-role의 생성·저장·원복을 검증했다. core17: 색 프리셋, 사용자 지정 HEX, 0으로 초기화가 서버에 반영되고 tester1의 멤버 이름에 같은 색이 두 앱에서 표시되는 것을 확인했다. core19: 멤버 메뉴·프로필 팝아웃에서 역할을 추가·제거하는 UI를 연결했다(실기 미확인). verify1(2026-12-02, lane2): lane2 role-edit PASS(역할 생성·권한 저장·서버 일치·원복, 좌표 클릭을 probe.roles.* 태그로 교체). default-role-edit는 lane2에서 Rust 쪽이 읽은 @everyone 권한이 공식 세션 GET과 달라(스레드 비트 35·36·38 차이) 시작 단계에서 실패했으며 원인은 미확정이다."
         },
         {
           "name": "멤버 관리(킥·밴)",
           "status": "implemented",
           "verified": true,
-          "note": "시나리오 danger-confirm: 킥과 밴 확인창을 각각 Escape로 취소한 뒤 REST 멤버 정보와 밴 목록이 그대로임을 확인했다. core20: 서버 설정 Members 탭에 POST members-search 검색(이름·역할 필터·페이지)을 추가했다. 시험 서버 색인이 비어 있어 실결과 렌더는 단위 테스트로만 확인했다. core26: 서버 설정 Members 행 우클릭으로 채널 멤버 목록과 같은 멤버 메뉴(프로필·메시지·노트·역할)를 모달 위에 열고 Escape·바깥 클릭에서 모달로 돌아온다(멘션은 숨김). 프로필 캐시를 500개 LRU로 제한했다. 메뉴에는 닉네임·추방·차단 항목이 아직 없다."
+          "note": "시나리오 danger-confirm: 킥과 밴 확인창을 각각 Escape로 취소한 뒤 REST 멤버 정보와 밴 목록이 그대로임을 확인했다. core20: 서버 설정 Members 탭에 POST members-search 검색(이름·역할 필터·페이지)을 추가했다. 시험 서버 색인이 비어 있어 실결과 렌더는 단위 테스트로만 확인했다. core26: 서버 설정 Members 행 우클릭으로 채널 멤버 목록과 같은 멤버 메뉴(프로필·메시지·노트·역할)를 모달 위에 열고 Escape·바깥 클릭에서 모달로 돌아온다(멘션은 숨김). 프로필 캐시를 500개 LRU로 제한했다. 메뉴에는 닉네임·추방·차단 항목이 아직 없다. verify1(2026-12-02, lane2): lane2 danger-confirm의 kick·ban PASS(확인창 취소·멤버/밴 목록 불변). 시험 계정 판별을 tester1 고정에서 레인 계정(tester1·3·4)으로 넓혔다."
         },
         {
           "name": "채널 음소거",
           "status": "implemented",
           "verified": true,
-          "note": "core5 channel-mute: 헤더 팝오버로 15분 음소거 적용·유지, 음소거 중 멘션은 알림·소리 없음, Unmute로 복원. 서버 400(채널 override 필수 필드 누락)을 수정했다."
+          "note": "core5 channel-mute: 헤더 팝오버로 15분 음소거 적용·유지, 음소거 중 멘션은 알림·소리 없음, Unmute로 복원. 서버 400(채널 override 필수 필드 누락)을 수정했다. verify1(2026-12-02, lane2): lane2 channel-mute PASS(15분 음소거 → 알림·소리 억제 → 해제)."
         }
       ]
     },
@@ -792,7 +797,7 @@
           "name": "접근성 설정",
           "status": "implemented",
           "verified": true,
-          "note": "시나리오 accessibility: 모션 섹션의 시스템 동기화를 끄고 애니메이션 줄이기를 켜면 화면에 즉시 반영되고 재시작 뒤에도 유지되며 시스템 동기화로 복원했다. 밑줄·스트라이크·TTS·애니메이션 이모지/GIF 토글 등 나머지 항목은 저장 없이 표시만 한다(TODO backlog)."
+          "note": "시나리오 accessibility: 모션 섹션의 시스템 동기화를 끄고 애니메이션 줄이기를 켜면 화면에 즉시 반영되고 재시작 뒤에도 유지되며 시스템 동기화로 복원했다. 밑줄·스트라이크·TTS·애니메이션 이모지/GIF 토글 등 나머지 항목은 저장 없이 표시만 한다(TODO backlog). verify1(2026-12-02, lane2): 시나리오 accessibility-motion PASS(lane2): 동기화 끔→off, Reduce motion 켬→on(안내 표시)→설정 재열기 유지→off→원래 값 복원. 프로브 상태에 reduced_motion을 추가했다."
         },
         {
           "name": "스크린리더 라벨",
@@ -841,7 +846,7 @@
           "name": "자동 업데이트",
           "status": "implemented",
           "verified": true,
-          "note": "서명 검증, 설치별 잠금, 업데이트 저널과 롤백, 커밋 후 정리를 통합했다(pkg1). core44: 운영 공개 키를 내장하고 기본 피드를 GitHub 릴리스 latest.json으로 지정했으며 publish_github_release.ps1로 게시한다. 시험 키 + 로컬 HTTP 피드 실기에서 0.1.0 → 0.1.1 적용·재시작을 확인했다. 남은 일: 지시 세션의 첫 서명·릴리스 게시와 게시본 기준 실제 GitHub 리다이렉트 확인."
+          "note": "서명 검증, 설치별 잠금, 업데이트 저널과 롤백, 커밋 후 정리를 통합했다(pkg1). core44: 운영 공개 키를 내장하고 기본 피드를 GitHub 릴리스 latest.json으로 지정했으며 publish_github_release.ps1로 게시한다. 시험 키 + 로컬 HTTP 피드 실기에서 0.1.0 → 0.1.1 적용·재시작을 확인했다. 남은 일: 지시 세션의 첫 서명·릴리스 게시와 게시본 기준 실제 GitHub 리다이렉트 확인. verify1(2026-12-02, lane2): 자동 검증 불가: 로컬 시험 피드와 재시작이 필요한 서버·배포 절차라 이번 배치 범위 밖이다."
         }
       ]
     },
@@ -870,25 +875,25 @@
           "name": "오디오 장치·볼륨",
           "status": "implemented",
           "verified": true,
-          "note": "core12: 출력 볼륨은 워커가 자기 Windows 재생 세션 볼륨(ISimpleAudioVolume)으로 적용한다(LiveKit SDK에 원격 오디오 볼륨 API가 없다). 실기 엔드포인트 피크 0.0513(100%)·0.0271(50%)·0.0013(0%)로 확인했고 100% 초과는 세션 볼륨 한계로 100%로 제한된다. 입력 볼륨 0%는 마이크를 음소거하며(공식 앱 수신 rms 0 → 복원 시 회복) 그 외 입력 게인·감도(VAD)·노이즈 억제·에코 제거 스위치는 워커 PCM 경로가 없어 보류했다."
+          "note": "core12: 출력 볼륨은 워커가 자기 Windows 재생 세션 볼륨(ISimpleAudioVolume)으로 적용한다(LiveKit SDK에 원격 오디오 볼륨 API가 없다). 실기 엔드포인트 피크 0.0513(100%)·0.0271(50%)·0.0013(0%)로 확인했고 100% 초과는 세션 볼륨 한계로 100%로 제한된다. 입력 볼륨 0%는 마이크를 음소거하며(공식 앱 수신 rms 0 → 복원 시 회복) 그 외 입력 게인·감도(VAD)·노이즈 억제·에코 제거 스위치는 워커 PCM 경로가 없어 보류했다. verify1(2026-12-02, lane2): lane2 audio-device PASS(장치 목록·입출력 선택 저장·연결 중 변경·System default 복원). 실제 피크는 하드웨어라 측정하지 않았다."
         },
         {
           "name": "사용자별 재생 음소거",
           "status": "implemented",
           "verified": true,
-          "note": "core12: 참가자 우클릭 Mute playback이 워커에서 해당 사용자 마이크 트랙 구독을 끊고 다시 구독한다(세션 메모리, 재접속 시 재적용). 실기에서 tester2 구독 트랙 1→0→1, 엔드포인트 피크 0.0503→0.0→0.0503, 자기 헤드셋 상태 불변을 확인했다. 사용자별 볼륨 슬라이더는 SDK에 트랙 볼륨 API가 없어 워커 PCM 믹서가 필요해 보류했다."
+          "note": "core12: 참가자 우클릭 Mute playback이 워커에서 해당 사용자 마이크 트랙 구독을 끊고 다시 구독한다(세션 메모리, 재접속 시 재적용). 실기에서 tester2 구독 트랙 1→0→1, 엔드포인트 피크 0.0503→0.0→0.0503, 자기 헤드셋 상태 불변을 확인했다. 사용자별 볼륨 슬라이더는 SDK에 트랙 볼륨 API가 없어 워커 PCM 믹서가 필요해 보류했다. verify1(2026-12-02, lane2): 자동 검증 보류: tester2 음성 입장·피크 측정이 필요한 서버+하드웨어 복합 항목이다(기존 core12 실기 확인 유지)."
         },
         {
           "name": "푸시투토크(앱 창 포커스)",
           "status": "implemented",
           "verified": true,
-          "note": "core12: 설정의 입력 모드 PTT와 키 바인드 Push to talk를 마이크 송신 게이트에 연결했다(키를 누르는 동안 열리고 해제 지연 후 닫힘). 실기에서 공식 앱 수신 rms가 대기 0, 누름 0.0009, 해제 0, 모드 끔 0.0004로 바뀌는 것을 확인했다. core14: 입력 모드가 PTT이고 PTT 키 바인드가 있을 때만 WH_KEYBOARD_LL 훅 스레드를 설치해 앱 창 밖에서도 같은 게이트를 연다(키는 가로채지 않고 주입 입력·앱 포커스 중 입력은 GPUI 경로에 맡김). 훅 상태 전이는 단위 테스트로, 설치·해제는 IPC로 확인했고 전역 키 주입 실기는 하지 않았다."
+          "note": "core12: 설정의 입력 모드 PTT와 키 바인드 Push to talk를 마이크 송신 게이트에 연결했다(키를 누르는 동안 열리고 해제 지연 후 닫힘). 실기에서 공식 앱 수신 rms가 대기 0, 누름 0.0009, 해제 0, 모드 끔 0.0004로 바뀌는 것을 확인했다. core14: 입력 모드가 PTT이고 PTT 키 바인드가 있을 때만 WH_KEYBOARD_LL 훅 스레드를 설치해 앱 창 밖에서도 같은 게이트를 연다(키는 가로채지 않고 주입 입력·앱 포커스 중 입력은 GPUI 경로에 맡김). 훅 상태 전이는 단위 테스트로, 설치·해제는 IPC로 확인했고 전역 키 주입 실기는 하지 않았다. verify1(2026-12-02, lane2): 시나리오 ptt-gate PASS(lane2): PTT 켬 → 마이크 게이트 닫힘, 키 누름(시뮬레이션) → 열림, 뗌 → 닫힘, 바인딩 시 전역 훅 설치·원복 시 제거. 실제 키 주입·오디오는 확인하지 않음."
         },
         {
           "name": "음성 UI",
           "status": "implemented",
-          "verified": false,
-          "note": "user_share(f5b318fb5)에서 화면·창 선택 창을 공식 전체 창 모달(탭 3종, 548x303 썸네일, 설정 메뉴)로 재작성하고 share_check 양방향 PASS를 확인했다. 공식 사이드바 미리보기 팝오버 실측이 남았다."
+          "verified": true,
+          "note": "user_share(f5b318fb5)에서 화면·창 선택 창을 공식 전체 창 모달(탭 3종, 548x303 썸네일, 설정 메뉴)로 재작성하고 share_check 양방향 PASS를 확인했다. 공식 사이드바 미리보기 팝오버 실측이 남았다. verify1(2026-12-02, lane2): 시나리오 voice-picker PASS(lane2): 음성 중 화면 공유 버튼이 선택기를 열고 Applications·Screens·Devices 탭 3개가 전환·렌더되며 Escape로 닫힌다(송출 시작 없음). 공식 사이드바 미리보기 팝오버 실측과 썸네일 내용은 남았다."
         },
         {
           "name": "화면 공유 시스템 오디오(Windows 기본 출력)",

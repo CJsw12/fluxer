@@ -332,11 +332,36 @@ def ensure_broker_alive() -> str:
     return f"BROKER: restart failed ({tail[:120]})"
 
 
+def tools_behind_lines() -> list[str]:
+    """Warns when HEAD trails origin/desktop-rs only by commits that touch tools/ (stale director tooling)."""
+    git = ["git", "-C", str(REPO)]
+    run_cmd(git + ["fetch", "--quiet", "origin", "desktop-rs"], timeout=25)  # best effort; stale ref still works
+    rc, out = run_cmd(git + ["rev-list", "--count", "HEAD..origin/desktop-rs"], timeout=10)
+    if rc or not out.strip().isdigit() or int(out.strip()) == 0:
+        return []
+    count = int(out.strip())
+    rc, names = run_cmd(git + ["log", "HEAD..origin/desktop-rs", "--name-only", "--format="], timeout=15)
+    files = {line.strip() for line in names.splitlines() if line.strip()}
+    if rc or not files or any(not name.startswith("tools/") for name in files):
+        return []
+    lines = [f"TOOLS BEHIND: {count} commits (tools/ only: {len(files)} files) on origin/desktop-rs not in this checkout"]
+    _, dirty = run_cmd(git + ["status", "--porcelain", "--untracked-files=no"], timeout=10)
+    _, branch = run_cmd(git + ["rev-parse", "--abbrev-ref", "HEAD"], timeout=10)
+    pull = "git pull --ff-only" if branch.strip() == "desktop-rs" else "git merge --ff-only origin/desktop-rs"
+    if dirty.strip():
+        lines.append(f"  working tree is dirty: commit/stash first, then `{pull}` (tracked changes: {len(dirty.splitlines())})")
+    else:
+        lines.append(f"  working tree is clean: run `{pull}`")
+    return lines
+
+
 def cmd_boot(_args: argparse.Namespace) -> int:
     state = load_state()
     print("=== DIRECTOR BOOT DASHBOARD (compact <4KB) ===")
     print(take_over_director(state))
     print(ensure_broker_alive())
+    for line in tools_behind_lines():
+        print(line)
     print(f"ORCA RUN: {state.get('orca_run_id')}")
     print(
         f"IF NEW SESSION, RUN FIRST: orca orchestration run-use --environment local --id {state.get('orca_run_id')} --json"
@@ -619,7 +644,9 @@ def cmd_finish(args: argparse.Namespace) -> int:
 
     print(f"=== FINISH AUDIT: {aw.get('batch_id')} ===")
     print(f"Elapsed: {elapsed_min:.1f} min (threshold 25.0m -> {'EXCEEDED!' if elapsed_min > 25 else 'OK'})")
-    print(f"Commit: {res_data.get('commit')} | Gates: {res_data.get('gates')} | Status: {res_data.get('status')}")
+    commits = result_commits(res_data)
+    shas = ", ".join(commit.partition(" ")[0] for commit in commits) or "-"
+    print(f"Commits ({len(commits)}): {shas} | Gates: {gate_summary(res_data)} | Status: {res_data.get('status') or '-'}")
     print(f"Audit KPI: {kpi_str}")
     if timing:
         steps = {
@@ -659,9 +686,13 @@ def cmd_finish(args: argparse.Namespace) -> int:
     if report is not None:
         report.update(result=res_data, elapsed_min=elapsed_min, kpi=kpi_str, alerts=alerts)
     if not args.dry_run:
+        if report is None:  # manual finish: autopilot appends its own row (with the worker_done outcome)
+            row = dict(result=res_data, elapsed_min=elapsed_min, kpi=kpi_str, alerts=alerts)
+            added = append_autopilot_retro(aw, row, "수동 finish")
+            print("retro row " + ("appended to worker_retro.md" if added else "already present (skipped)"))
         state.setdefault("completed_batches", []).append({
             "batch_id": aw.get("batch_id"),
-            "commit": res_data.get("commit"),
+            "commit": "; ".join(commit.partition(" ")[0] for commit in result_commits(res_data)) or None,
             "agent": f"{aw.get('agent')}/{aw.get('model')}-{aw.get('effort')}",
             "duration_min": round(elapsed_min, 1),
             "result": (res_data.get("summary") or "")[:160],
@@ -679,7 +710,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
         set_active_workers(state, workers)
         state["batches_since_progress_sync"] = state.get("batches_since_progress_sync", 0) + 1
         save_state(state)
-        print(f"State updated (lane {lane_key} worker cleared; remaining={len(workers)}). Append 1 row to Logs/handoff/worker_retro.md now.")
+        print(f"State updated (lane {lane_key} worker cleared; remaining={len(workers)}).")
     return 0
 
 
@@ -748,9 +779,45 @@ def failed_gates(result: dict) -> list[str]:
     if result.get("failed_gate"):
         return [str(result["failed_gate"])]
     tests = result.get("tests") or {}
-    nested = [tests.get(key) for key in ("gates", "gate")] if isinstance(tests, dict) else []
-    gates = [result.get("gates"), result.get("gate"), *nested]
-    return sorted(failures(gates, "gate"))
+    return sorted(failures(result_gate_values(result), "gate"))
+
+
+def result_gate_values(result: dict) -> list:
+    """Gate verdicts from the result JSON: top-level and tests.* `gates`/`gate`/`fast_gate` variants."""
+    keys = ("gates", "gate", "fast_gate")
+    tests = result.get("tests") or {}
+    nested = [tests.get(key) for key in keys] if isinstance(tests, dict) else []
+    return [value for value in (*(result.get(key) for key in keys), *nested) if value]
+
+
+def result_commits(result: dict) -> list[str]:
+    """Commit lines from `commits` (list or str) or legacy `commit`."""
+    raw = result.get("commits") or result.get("commit")
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        raw = [raw]
+    return [" ".join(str(commit).split()) for commit in raw if commit]
+
+
+def gate_summary(result: dict) -> str:
+    """One-line gate verdict (`PASS ...`, `FAIL (names)` or `-`) for the finish audit."""
+    failed = failed_gates(result)
+    if failed:
+        return f"FAIL ({', '.join(failed)})"
+
+    def flatten(value, name=""):
+        if isinstance(value, dict):
+            return [text for key, item in value.items() for text in flatten(item, key)]
+        if isinstance(value, list):
+            return [text for item in value for text in flatten(item, name)]
+        return [f"{name}={value}" if name else str(value)]
+
+    texts = [" ".join(text.split()) for value in result_gate_values(result) for text in flatten(value)]
+    if not texts:
+        return "-"
+    verdict = "PASS" if any(re.search(r"\bPASS(?:ED)?\b", text, re.I) for text in texts) else "?"
+    return f"{verdict} {texts[0][:100]}"
 
 
 def start_ctxpack(item: dict) -> None:
@@ -780,7 +847,8 @@ def start_ctxpack(item: dict) -> None:
         )
 
 
-def append_autopilot_retro(worker: dict, report: dict, outcome: str) -> None:
+def append_autopilot_retro(worker: dict, report: dict, outcome: str) -> bool:
+    """Appends one worker_retro.md row; skips (returns False) when today's row for this batch already exists."""
     result = report["result"]
     parked = result.get("parked")
     if parked is None:
@@ -794,7 +862,8 @@ def append_autopilot_retro(worker: dict, report: dict, outcome: str) -> None:
     def cell(value, limit=500):
         return " ".join(str(value or "-").replace("|", "/").split())[:limit]
 
-    commits = result.get("commits") or result.get("commit")
+    commits = result_commits(result)
+    slow = any(str(alert).startswith("TIME >25m") for alert in report.get("alerts", ()))
     values = [
         dt.date.today().isoformat(),
         worker.get("batch_id"),
@@ -802,12 +871,19 @@ def append_autopilot_retro(worker: dict, report: dict, outcome: str) -> None:
         f"{report['elapsed_min']:.1f}분",
         report["kpi"],
         (f"{outcome} · {cell(result.get('summary') or result.get('status'), 160)} · "
-         f"커밋 {cell(commits, 105)} · 테스트 {cell(result.get('tests'), 105)} · parked {cell(parked, 80)}"),
+         f"커밋 {cell(', '.join(commits), 105)} · 테스트 {cell(result.get('tests'), 105)} · parked {cell(parked, 80)}"
+         + (" · 25분 초과(병목 자동화 후보)" if slow else "")),
         result.get("friction"),
         "-",
     ]
     cells = [cell(value) for value in values]
     RETRO_PATH.parent.mkdir(parents=True, exist_ok=True)
+    row_prefix = f"| {cells[0]} | {cells[1]}"
+    if RETRO_PATH.is_file() and any(
+        line == row_prefix or line.startswith(row_prefix + " ")
+        for line in RETRO_PATH.read_text(encoding="utf-8").splitlines()
+    ):
+        return False
     with RETRO_PATH.open("a", encoding="utf-8") as retro:
         if retro.tell() == 0:
             retro.write(
@@ -816,6 +892,7 @@ def append_autopilot_retro(worker: dict, report: dict, outcome: str) -> None:
                 "|---|---|---|---|---|---|---|---|\n"
             )
         retro.write("| " + " | ".join(cells) + " |\n")
+    return True
 
 
 def autopilot_messages(run_id: str, *, history: bool = False) -> list[dict]:
@@ -834,6 +911,7 @@ def autopilot_messages(run_id: str, *, history: bool = False) -> list[dict]:
 
 
 def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
+    """Lane-parallel loop: every free lane starts its next queue item at once; each worker_done finishes only its lane."""
     processed = 0
     summaries = deque(maxlen=26)
     messages = []
@@ -857,120 +935,143 @@ def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
             pending = [item for item in queue if not item.get("done")]
             state = load_state()
             workers = get_active_workers(state)
-            if workers:
-                run_id = state.get("orca_run_id")
-                if not run_id:
-                    return stop(2, "활성 워커의 Orca Run ID가 없습니다.")
-                if history:
-                    messages = autopilot_messages(run_id, history=True)
-                    history = False
-                worker, message = None, None
-                while message is None:
-                    for candidate in messages:
-                        payload = candidate.get("payload") or {}
-                        dispatch = candidate.get("dispatchId") or payload.get("dispatchId")
-                        task = candidate.get("taskId") or payload.get("taskId")
-                        sender = candidate.get("from")
-                        matched = next((
-                            active for active in workers.values()
-                            if (dispatch and active.get("dispatch_id") == dispatch)
-                            or (task and active.get("task_id") == task)
-                            or (active.get("dispatch_id") and sender == f"dispatch:{active['dispatch_id']}")
-                        ), None)
-                        if candidate.get("type") == "escalation" and matched is not None:
-                            return stop(4, f"escalation ({matched['batch_id']}) {candidate.get('subject') or ''}")
-                        if candidate.get("type") == "worker_done" and matched is not None and message is None:
-                            worker, message = matched, candidate
-                    if message is not None:
-                        messages.remove(message)
-                        break
-                    messages = autopilot_messages(run_id)
-                    if not messages:
-                        return stop(4, "Orca 워커 대기 시간 초과")
 
-                batch_id = worker["batch_id"]
-                outcome = (message.get("payload") or {}).get("outcome")
-                report = {}
-                with redirect_stdout(StringIO()):
-                    rc = cmd_finish(argparse.Namespace(id=batch_id, result="", dry_run=False, report=report))
-                if rc:
-                    return stop(rc, f"{batch_id} finish 실패")
-
-                result = report["result"]
-                append_autopilot_retro(worker, report, outcome)
+            # 1) Start the head item of every free lane (one per pass; the state is reloaded after each start).
+            blocked_t3 = []
+            no_headroom = ""
+            started = False
+            if limit is None or processed + len(workers) < limit:
+                seen_lanes = set()
                 for item in pending:
-                    if item["id"] == batch_id:
-                        item["done"] = True
-                        save_queue(path, queue)
+                    lane = item.get("lane", 0)
+                    if lane in seen_lanes:
+                        continue
+                    seen_lanes.add(lane)
+                    if str(lane) in workers:
+                        continue
+                    if any(batch.get("batch_id") == item["id"] for batch in state.get("completed_batches", [])):
+                        return stop(2, f"{item['id']} 감사 기록이 이미 있습니다. 큐의 done 상태를 확인하십시오.")
+                    if item.get("t3"):
+                        blocked_t3.append(item["id"])
+                        continue
+                    _, usage = parse_usage()
+                    recommended, _, _, reason = pick_best_director(usage)
+                    if not recommended:
+                        no_headroom = reason
                         break
-
-                processed += 1
-                commits = result.get("commits") or result.get("commit") or "-"
-                if isinstance(commits, list):
-                    commits = ", ".join(str(commit).partition(" ")[0] for commit in commits)
-                commit_line = " ".join(str(commits).split())[:160]
-                summary = " ".join(str(result.get("summary") or result.get("status") or outcome).split())
-                summaries.append(f"{batch_id} {report['elapsed_min']:.1f}분 {commit_line} {summary[:160]}")
-                if outcome != "succeeded":
-                    return stop(4, f"{batch_id} worker_done outcome={outcome!r}")
-                if not result:
-                    return stop(4, f"{batch_id} 결과 JSON이 비어 있거나 없습니다.")
-                gates = failed_gates(result)
-                previous = state.get("completed_batches") or []
-                repeated = set(gates).intersection(previous[-1].get("failed_gates", [])) if previous else set()
-                if repeated:
-                    return stop(4, f"같은 게이트 2회 연속 실패 ({', '.join(sorted(repeated))})")
-                if gates:
-                    return stop(4, f"{batch_id} 게이트 FAIL ({', '.join(gates)})")
-                blocking = [alert for alert in report["alerts"] if not alert.startswith("PROGRESS SYNC DUE")]
-                if blocking:
-                    return stop(4, "finish ALERTS " + " / ".join(blocking))
-                progress_due = any(alert.startswith("PROGRESS SYNC DUE") for alert in report["alerts"])
+                    agent = item.get("agent", recommended)
+                    model, effort, _ = AGENT_MODELS[agent]
+                    start = argparse.Namespace(
+                        id=item["id"], title=item["title"], lane=lane,
+                        spec=item["spec"], result=item["result"], agent=agent,
+                        model=item.get("model", model), effort=item.get("effort", effort), usage=usage,
+                    )
+                    if progress_due or state.get("batches_since_progress_sync", 0) >= state.get("progress_sync_every_n_batches", 2):
+                        brief = REPO / item["spec"]
+                        copy = REPO / "target" / "parity-tmp" / "runner" / f"autopilot_sync_{item['id']}.md"
+                        copy.parent.mkdir(parents=True, exist_ok=True)
+                        copy.write_text(
+                            brief.read_text(encoding="utf-8").rstrip()
+                            + "\n\n- 완료 배치를 docs/progress/progress.json에 반영하고 scripts/progress_svg.py로 SVG를 갱신한다."
+                            + "\n- 진행도 변경은 별도 docs(progress) 커밋으로 push하고 결과 JSON에 기록한다.\n",
+                            encoding="utf-8",
+                        )
+                        start.spec = str(copy)
+                    log = StringIO()
+                    with redirect_stdout(log):
+                        rc = cmd_start(start)
+                    if rc:
+                        error = log.getvalue().splitlines()
+                        detail = next((line for line in reversed(error) if line.startswith("ERROR:")), "")
+                        return stop(rc, f"{item['id']} start 실패 {detail}")
+                    progress_due = False
+                    following = [other for other in pending if other.get("lane", 0) == lane and other is not item]
+                    if following:
+                        start_ctxpack(following[0])
+                    started = True
+                    break
+            if started:
                 continue
 
-            if not pending:
-                return stop(0, "큐 소진")
-            item = pending[0]
-            if any(batch.get("batch_id") == item["id"] for batch in state.get("completed_batches", [])):
-                return stop(2, f"{item['id']} 감사 기록이 이미 있습니다. 큐의 done 상태를 확인하십시오.")
-            if item.get("t3"):
-                return stop(4, f"{item['id']} T3는 지시 세션에서 직접 시작해야 합니다.")
-            _, usage = parse_usage()
-            recommended, _, _, reason = pick_best_director(usage)
-            if not recommended:
-                with redirect_stdout(StringIO()):
-                    rc = cmd_pause(argparse.Namespace(dry_run=False, reason="quota"))
-                return stop(rc or 3, reason)
-            agent = item.get("agent", recommended)
-            model, effort, _ = AGENT_MODELS[agent]
-            start = argparse.Namespace(
-                id=item["id"], title=item["title"], lane=item.get("lane", 0),
-                spec=item["spec"], result=item["result"], agent=agent,
-                model=item.get("model", model), effort=item.get("effort", effort), usage=usage,
-            )
-            if progress_due or state.get("batches_since_progress_sync", 0) >= state.get("progress_sync_every_n_batches", 2):
-                brief = REPO / item["spec"]
-                copy = REPO / "target" / "parity-tmp" / "runner" / f"autopilot_sync_{item['id']}.md"
-                copy.parent.mkdir(parents=True, exist_ok=True)
-                copy.write_text(
-                    brief.read_text(encoding="utf-8").rstrip()
-                    + "\n\n- 완료 배치를 docs/progress/progress.json에 반영하고 scripts/progress_svg.py로 SVG를 갱신한다."
-                    + "\n- 진행도 변경은 별도 docs(progress) 커밋으로 push하고 결과 JSON에 기록한다.\n",
-                    encoding="utf-8",
-                )
-                start.spec = str(copy)
-            log = StringIO()
-            with redirect_stdout(log):
-                rc = cmd_start(start)
+            if not workers:
+                if not pending:
+                    return stop(0, "큐 소진")
+                if blocked_t3:
+                    return stop(4, f"{blocked_t3[0]} T3는 지시 세션에서 직접 시작해야 합니다.")
+                if no_headroom:
+                    with redirect_stdout(StringIO()):
+                        rc = cmd_pause(argparse.Namespace(dry_run=False, reason="quota"))
+                    return stop(rc or 3, no_headroom)
+                return stop(2, "시작할 큐 항목이 없습니다.")
+
+            # 2) Wait for a worker_done of one active worker and finish only that lane.
+            run_id = state.get("orca_run_id")
+            if not run_id:
+                return stop(2, "활성 워커의 Orca Run ID가 없습니다.")
+            if history:
+                messages = autopilot_messages(run_id, history=True)
+                history = False
+            worker, message = None, None
+            while message is None:
+                for candidate in messages:
+                    payload = candidate.get("payload") or {}
+                    dispatch = candidate.get("dispatchId") or payload.get("dispatchId")
+                    task = candidate.get("taskId") or payload.get("taskId")
+                    sender = candidate.get("from")
+                    matched = next((
+                        active for active in workers.values()
+                        if (dispatch and active.get("dispatch_id") == dispatch)
+                        or (task and active.get("task_id") == task)
+                        or (active.get("dispatch_id") and sender == f"dispatch:{active['dispatch_id']}")
+                    ), None)
+                    if candidate.get("type") == "escalation" and matched is not None:
+                        return stop(4, f"escalation ({matched['batch_id']}) {candidate.get('subject') or ''}")
+                    if candidate.get("type") == "worker_done" and matched is not None and message is None:
+                        worker, message = matched, candidate
+                if message is not None:
+                    messages.remove(message)
+                    break
+                messages = autopilot_messages(run_id)
+                if not messages:
+                    return stop(4, "Orca 워커 대기 시간 초과")
+
+            batch_id = worker["batch_id"]
+            queued = next((item for item in queue if item["id"] == batch_id), None)
+            if queued is None or queued.get("t3"):
+                kind = "큐 밖 워커" if queued is None else "T3 워커"
+                return stop(4, f"{batch_id} worker_done ({kind}): 지시 세션이 finish·검토해야 합니다.")
+            outcome = (message.get("payload") or {}).get("outcome")
+            report = {}
+            with redirect_stdout(StringIO()):
+                rc = cmd_finish(argparse.Namespace(id=batch_id, result="", dry_run=False, report=report))
             if rc:
-                error = log.getvalue().splitlines()
-                detail = next((line for line in reversed(error) if line.startswith("ERROR:")), "")
-                return stop(rc, f"{item['id']} start 실패 {detail}")
-            messages = []
-            history = False
-            progress_due = False
-            if len(pending) > 1:
-                start_ctxpack(pending[1])
+                return stop(rc, f"{batch_id} finish 실패")
+
+            result = report["result"]
+            append_autopilot_retro(worker, report, outcome)
+            queued["done"] = True
+            save_queue(path, queue)
+
+            processed += 1
+            commit_line = ", ".join(commit.partition(" ")[0] for commit in result_commits(result))[:160] or "-"
+            summary = " ".join(str(result.get("summary") or result.get("status") or outcome).split())
+            summaries.append(f"{batch_id} {report['elapsed_min']:.1f}분 {commit_line} {summary[:160]}")
+            if outcome != "succeeded":
+                return stop(4, f"{batch_id} worker_done outcome={outcome!r}")
+            if not result:
+                return stop(4, f"{batch_id} 결과 JSON이 비어 있거나 없습니다.")
+            gates = failed_gates(result)
+            previous = state.get("completed_batches") or []
+            repeated = set(gates).intersection(previous[-1].get("failed_gates", [])) if previous else set()
+            if repeated:
+                return stop(4, f"같은 게이트 2회 연속 실패 ({', '.join(sorted(repeated))})")
+            if gates:
+                return stop(4, f"{batch_id} 게이트 FAIL ({', '.join(gates)})")
+            # PROGRESS SYNC DUE only schedules a docs step; TIME >25m is recorded in the retro row, not a stop reason.
+            blocking = [alert for alert in report["alerts"] if not alert.startswith(("PROGRESS SYNC DUE", "TIME >25m"))]
+            if blocking:
+                return stop(4, "finish ALERTS " + " / ".join(blocking))
+            progress_due = any(alert.startswith("PROGRESS SYNC DUE") for alert in report["alerts"])
     except (OSError, ValueError) as exc:
         return stop(2, str(exc))
 
@@ -990,7 +1091,7 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
                 print(f"NEXT {item['id']} T3 수동 시작")
             else:
                 print(f"NEXT {item['id']} lane={item.get('lane', 0)} agent={item.get('agent', 'WORKER RECOMMEND')}")
-                print("활성 워커가 있으면 먼저 완료를 기다립니다.")
+                print("레인별로 병렬 시작합니다. 같은 레인의 활성 워커가 있으면 그 레인만 완료를 기다립니다.")
             return 0
 
         if not STATE_PATH.is_file():
@@ -1490,9 +1591,83 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
     wmap.pop(k1)
     set_active_workers(multi, wmap)
     assert list(multi["active_workers"]) == ["0"] and multi["active_worker"]["batch_id"] == "b0"
+    selftest_finish_boot()
     selftest_autopilot()
-    print("SELFTEST PASS (batch timing + credit router + rotate guard + multi-lane + autopilot verified)")
+    print("SELFTEST PASS (batch timing + credit router + rotate guard + multi-lane + finish/boot + autopilot verified)")
     return 0
+
+
+def selftest_finish_boot() -> None:
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    module = sys.modules[__name__]
+    # core83 형식: commits 리스트 + tests.gate 문자열(top-level gates 없음).
+    core83 = {
+        "summary": "상대 입장 효과", "status": None,
+        "commits": ["6db5f3823 feat(client): a", "c704bfe4b feat(client): b", "d3af73b64 docs(progress): c"],
+        "tests": {"app": "760 passed / 0 failed", "gate": "verify_all.py --build --only build,colors PASS (colors 신규 리터럴 0)"},
+    }
+    assert [c.partition(" ")[0] for c in result_commits(core83)] == ["6db5f3823", "c704bfe4b", "d3af73b64"]
+    assert result_commits({"commit": "abc def"}) == ["abc def"] and result_commits({}) == []
+    assert gate_summary(core83).startswith("PASS verify_all.py") and failed_gates(core83) == []
+    assert gate_summary({"fast_gate": "build,colors FAIL"}).startswith("FAIL") and gate_summary({}) == "-"
+    assert gate_summary({"gates": {"build": "PASS", "colors": "PASS"}}) == "PASS build=PASS"
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        result = root / "core83.json"
+        result.write_text(json.dumps(core83, ensure_ascii=False), encoding="utf-8")
+        worker = {"batch_id": "core83", "started_utc": iso_utc(), "result_file": str(result)}
+        output = StringIO()
+        with (
+            patch.object(module, "load_state", return_value={"active_workers": {"0": dict(worker)}}),
+            patch.object(module, "run_cmd", return_value=(1, "")),
+            patch.object(module, "parse_usage", return_value=("", {})),
+            redirect_stdout(output),
+        ):
+            assert cmd_finish(argparse.Namespace(result="", dry_run=True)) == 0
+        line = next(row for row in output.getvalue().splitlines() if row.startswith("Commits"))
+        assert line.startswith("Commits (3): 6db5f3823, c704bfe4b, d3af73b64 | Gates: PASS "), line
+        # 수동 finish(리포트 없음)는 retro 1행을 자동 추가하고, 이미 있으면 건너뛴다.
+        retro = root / "retro.md"
+        for _ in range(2):
+            with (
+                patch.object(module, "RETRO_PATH", retro),
+                patch.object(module, "load_state", return_value={"active_workers": {"0": dict(worker)}}),
+                patch.object(module, "save_state"),
+                patch.object(module, "run_cmd", return_value=(1, "")),
+                patch.object(module, "parse_usage", return_value=("", {})),
+                patch.object(module, "lane_down_cmd", return_value=None),
+                redirect_stdout(StringIO()),
+            ):
+                assert cmd_finish(argparse.Namespace(result="", dry_run=False)) == 0
+        text = retro.read_text(encoding="utf-8")
+        assert text.count("| core83 |") == 1 and "6db5f3823" in text and "수동 finish" in text, text
+
+    # 부트 경고: tools/ 만 뒤처졌을 때만 TOOLS BEHIND, 작업 트리 상태로 안내가 갈린다.
+    def fake_git(files, dirty, branch="desktop-rs"):
+        def run(cmd, timeout=30):
+            sub = cmd[3] if cmd[:3] == ["git", "-C", str(REPO)] else ""
+            if sub == "rev-list":
+                return 0, "2"
+            if sub == "log":
+                return 0, "\n".join(files)
+            if sub == "status":
+                return 0, dirty
+            if sub == "rev-parse":
+                return 0, branch
+            return 0, ""
+        return run
+
+    with patch.object(module, "run_cmd", side_effect=fake_git(["tools/agents/a.py", "tools/parity_lab/b.py"], "")):
+        lines = tools_behind_lines()
+    assert lines[0].startswith("TOOLS BEHIND: 2 commits") and "git pull --ff-only" in lines[1], lines
+    with patch.object(module, "run_cmd", side_effect=fake_git(["tools/a.py"], " M fluxer_client/x.rs")):
+        assert "dirty" in tools_behind_lines()[1]
+    with patch.object(module, "run_cmd", side_effect=fake_git(["tools/a.py", "fluxer_client/x.rs"], "")):
+        assert tools_behind_lines() == []
+    with patch.object(module, "run_cmd", return_value=(0, "0")):
+        assert tools_behind_lines() == []
 
 
 def selftest_autopilot() -> None:
@@ -1515,13 +1690,19 @@ def selftest_autopilot() -> None:
 
         def scenario(*, active=False, t3=False, empty=False, limit=None, alerts=(), gate="PASS",
                      outcome="succeeded", escalate=False, headroom=True, repeated=False,
-                     already_finished=False):
+                     already_finished=False, extra=(), active_lanes=None, done_order=None):
             actions = []
             briefs = []
             active_worker = {"batch_id": "alpha", "dispatch_id": "d-alpha", "task_id": "t-alpha"}
             state = {"orca_run_id": "fake-run"}
             if active:
                 state["active_workers"] = {"0": active_worker}
+            if active_lanes:  # {"lane": "batch id"}: pre-existing workers (the id may be missing from the queue)
+                state["active_workers"] = {
+                    lane: {"batch_id": batch, "dispatch_id": f"d-{batch}", "task_id": f"t-{batch}"}
+                    for lane, batch in active_lanes.items()
+                }
+            order = list(done_order or [])
             if repeated:
                 state["completed_batches"] = [{"failed_gates": ["build"]}]
             if already_finished:
@@ -1534,7 +1715,12 @@ def selftest_autopilot() -> None:
                 if "--all" in cmd:
                     return 0, '{"ok":true,"result":{"messages":[]}}'
                 assert cmd[cmd.index("--timeout-ms") + 1] == "3600000" and timeout > 3600
-                worker = next(iter(get_active_workers(load_state()).values()))
+                current = get_active_workers(load_state())
+                if order:
+                    wanted = order.pop(0)
+                    worker = next(w for w in current.values() if w["batch_id"] == wanted)
+                else:
+                    worker = next(iter(current.values()))
                 messages = [{"type": "worker_done", "dispatchId": "stale"}]
                 messages.append({
                     "type": "escalation" if escalate else "worker_done",
@@ -1547,15 +1733,16 @@ def selftest_autopilot() -> None:
                 assert (args.agent, args.model, args.effort) == ("codex", *AGENT_MODELS["codex"][:2])
                 briefs.append(Path(args.spec).read_text(encoding="utf-8"))
                 state = load_state()
-                state["active_workers"] = {
-                    "0": {"batch_id": args.id, "dispatch_id": f"d-{args.id}", "task_id": f"t-{args.id}"}
-                }
+                workers = get_active_workers(state)
+                assert str(args.lane) not in workers, "lane already busy"
+                workers[str(args.lane)] = {"batch_id": args.id, "dispatch_id": f"d-{args.id}", "task_id": f"t-{args.id}"}
+                set_active_workers(state, workers)
                 save_state(state)
                 return 0
 
             def fake_finish(args):
                 actions.append(f"finish {args.id}")
-                assert args.id == next(iter(get_active_workers(load_state()).values()))["batch_id"]
+                assert args.id in [w["batch_id"] for w in get_active_workers(load_state()).values()]
                 result = {
                     "summary": "검증 결과", "gates": {"build": gate}, "commits": ["abcdef 작업"],
                     "tests": {"selftest": "PASS"}, "parked": ["미검증"], "friction": ["지연"],
@@ -1565,14 +1752,16 @@ def selftest_autopilot() -> None:
                     alerts=list(alerts) if args.id == "alpha" else [],
                 )
                 state = load_state()
-                set_active_workers(state, {})
+                set_active_workers(state, {
+                    lane: w for lane, w in get_active_workers(state).items() if w["batch_id"] != args.id
+                })
                 state.setdefault("completed_batches", []).append({
                     "batch_id": args.id, "failed_gates": failed_gates(result),
                 })
                 save_state(state)
                 return 0
 
-            queue = [] if empty else [dict(item) for item in entries]
+            queue = [] if empty else [dict(item) for item in entries] + [dict(item) for item in extra]
             if t3:
                 queue[0]["t3"] = True
             queue_path.write_text(json.dumps(queue), encoding="utf-8")
@@ -1616,10 +1805,31 @@ def selftest_autopilot() -> None:
             ({"limit": 1}, 0, "--max-batches", ["alpha"]),
             ({"active": True, "alerts": (*progress, "SESSION ROTATION DUE")}, 4, "finish ALERTS", ["alpha"]),
             ({"already_finished": True}, 2, "감사 기록이 이미 있습니다", []),
+            ({"active": True, "t3": True}, 4, "T3 워커", []),
+            ({"active_lanes": {"0": "zeta"}}, 4, "큐 밖 워커", []),
         ):
             actual, out, actions, _, saved = scenario(**options)
             assert actual == code and reason in out and done == saved, (options, out, actions, saved)
             assert "start beta" not in actions, (options, actions)
+
+        # 레인0 활성 + 레인1 빈 큐 항목 -> 레인1이 즉시 start되고 각 레인은 자기 worker_done에만 finish한다.
+        gamma = {"id": "gamma", "title": "gamma", "spec": str(spec), "result": "gamma.json", "lane": 1}
+        rc, out, actions, _, done = scenario(active=True, extra=[gamma], done_order=["gamma", "alpha"])
+        assert rc == 0 and "큐 소진" in out, out
+        assert actions[0] == "start gamma" and actions.index("finish gamma") < actions.index("finish alpha"), actions
+        assert "start beta" in actions and actions.index("finish alpha") < actions.index("start beta"), actions
+        assert sorted(done) == ["alpha", "beta", "gamma"], done
+        # TIME >25m은 멈춤 사유가 아니라 retro에만 남는다.
+        rc, out, actions, _, done = scenario(active=True, alerts=("TIME >25m: evaluate bottleneck",))
+        assert rc == 0 and "큐 소진" in out and done == ["alpha", "beta"], out
+        assert "25분 초과" in retro_path.read_text(encoding="utf-8")
+        # retro는 같은 날 같은 배치를 두 번 쓰지 않는다(수동 finish 중복 방지).
+        probe = {"result": {"summary": "x", "commits": ["abc12345 c"]}, "elapsed_min": 1.0, "kpi": "-", "alerts": []}
+        with patch.object(module, "RETRO_PATH", root / "dedupe_retro.md"):
+            assert append_autopilot_retro({"batch_id": "dup"}, probe, "수동 finish") is True
+            assert append_autopilot_retro({"batch_id": "dup"}, probe, "수동 finish") is False
+            assert append_autopilot_retro({"batch_id": "dup2"}, probe, "수동 finish") is True
+            assert (root / "dedupe_retro.md").read_text(encoding="utf-8").count("abc12345") == 2
 
         queue_path.write_text(json.dumps(entries), encoding="utf-8")
         original = queue_path.read_bytes()

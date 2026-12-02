@@ -616,8 +616,35 @@ def worker_exe(cfg: Config) -> Path:
     return cfg.rust_exe.parent / "fluxer_voice_worker.exe"
 
 
+_MSYS_GIT_ROOTS = ("C:/Program Files/Git", "C:/Program Files (x86)/Git")
+
+
+def restore_msys_path(value: str, *, warn: bool = True) -> str:
+    """Undoes Git Bash path conversion: `/users/@me` arrives as `C:/Program Files/Git/users/@me`.
+
+    REST/CDP path arguments always start with `/`, so a leading Git root is the conversion, never intent.
+    Set `MSYS_NO_PATHCONV=1` to avoid it in the first place; a restored value is announced on stderr.
+    """
+    text = str(value)
+    normalized = text.replace("\\", "/")
+    roots = list(_MSYS_GIT_ROOTS)
+    exe_path = os.environ.get("EXEPATH", "").replace("\\", "/").rstrip("/")
+    if exe_path and exe_path not in roots:
+        roots.append(exe_path)  # Git for Windows installed elsewhere; Git Bash exports its root as EXEPATH
+    lowered = normalized.lower()
+    for root in roots:
+        root_l = root.lower()
+        if lowered == root_l or lowered.startswith(root_l + "/"):
+            restored = normalized[len(root):] or "/"
+            if warn:
+                print(f"WARN: Git Bash rewrote the path argument to {text!r}; using {restored!r} "
+                      "(set MSYS_NO_PATHCONV=1 to avoid this)", file=sys.stderr)
+            return restored
+    return text
+
+
 def route_url(route: str) -> str:
-    route = route.strip()
+    route = restore_msys_path(route.strip())
     if route.startswith("fluxer://"):
         return route
     route = route.lstrip("/")
@@ -1843,6 +1870,12 @@ def selftest() -> None:
         assert route_url("/1572/1573") == "fluxer://channels/1572/1573"
         assert route_url("fluxer://channels/1/2") == "fluxer://channels/1/2"
         assert route_url("/channels/1572/1573") == "fluxer://channels/1572/1573"
+        assert route_url("C:/Program Files/Git/1572/1573") == "fluxer://channels/1572/1573"
+        assert restore_msys_path("C:/Program Files/Git/users/@me", warn=False) == "/users/@me"
+        assert restore_msys_path(r"C:\Program Files\Git\channels/1/messages?limit=1", warn=False) == "/channels/1/messages?limit=1"
+        assert restore_msys_path("c:/program files/git", warn=False) == "/"
+        assert restore_msys_path("/users/@me", warn=False) == "/users/@me"
+        assert restore_msys_path("C:/Program Files/GitHub/x", warn=False) == "C:/Program Files/GitHub/x"
         nav = navigate_command(9334)
         assert nav[:4] == ["node", "--input-type=module", "-e", nav[3]]
         assert "navigate(cdp, port, undefined, {overallMs: 110000})" in nav[3]

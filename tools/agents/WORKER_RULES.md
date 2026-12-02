@@ -25,7 +25,7 @@
 ## 배치 공통 규칙
 - 한 배치에서 빌드는 한 번에 하나만 돌리고 BelowNormal을 유지한다(`cycle.py`/게이트 기본값 `FLUXER_BUILD_PRIORITY=belownormal`, 렉 제보 시 `idle`). cargo 직접 실행 전에는 `$p=Get-Process -Id $PID; $p.PriorityClass='BelowNormal'`을 적용한다. 다른 레인 앱을 띄우지 않고 실제 커서를 움직이는 입력(`SetCursorPos`·`mouse_event` 등)은 IPC·probe·소스 계측으로 대체한다.
 - 새 UI는 `#[inline(never)]` 함수로 분리한다. 소스 변경을 실기에 반영할 때는 `python -I tools/parity_lab/cycle.py --skip-tests`를 쓴다. 실행 파일 기동은 `cycle.py`·`env.py`에 맡긴다.
-- git bash에서 `/`로 시작하는 REST 인자를 넘길 때 `MSYS_NO_PATHCONV=1`을 설정한다. REST 확인은 한 스크립트 프로세스로 묶어 로그인 429를 피한다. push 충돌 시 `pull --rebase` 후 재푸시한다.
+- git bash에서 `/`로 시작하는 REST 인자를 넘길 때 `MSYS_NO_PATHCONV=1`을 설정한다(`probe_api`·`env.restore_msys_path`가 `C:/Program Files/Git/...`를 복원하고 stderr에 경고하며, 음성 입장·퇴장 뒤 `auth not observed`는 `cdp_rest.mjs`가 현재 경로를 `Page.navigate`로 다시 열어 1회 자동 복구하니 수동 reload 하지 않는다). REST 확인은 한 스크립트 프로세스로 묶어 로그인 429를 피한다. push 충돌 시 `pull --rebase` 후 재푸시한다.
 - 임시 파일은 `target/parity-tmp/`에 둔다. Python 패치의 Windows 경로는 raw 문자열(`r"..."`)이나 `/` 구분자로 쓰고 패치 스크립트는 한 번만 실행한다. 빌드·테스트·게이트 원문은 파일에 남기고 `tail -40`·`rg -m 20` 등으로 필요한 줄만 읽는다.
 - `../Logs`·`Logs/`·`%APPDATA%`·`~/.cargo/registry`(GPUI는 `fluxer_client/vendor/`)·`%USERPROFILE%\.fluxer-release`·키·자격 증명은 열람하지 않는다.
 - 실기를 썼으면 다크·1280×800·`#markdown`·작성창 비움·패널/모달/메뉴 닫기·양쪽 마이크와 스피커 켜짐·음성 퇴장·온라인으로 복원한다. 바꾼 시험 설정도 원복한다.

@@ -226,6 +226,9 @@ class Rest:
         files: list[dict] | None = None,
         account: str | None = None,
     ) -> Reply:
+        import env
+
+        path = env.restore_msys_path(path)  # Git Bash turned "/users/@me" into "C:/Program Files/Git/users/@me"
         with self._lock:
             self._seq += 1
             req: dict[str, Any] = {"id": self._seq, "method": method, "path": path, "body": body, "files": files}
@@ -432,6 +435,29 @@ def spec_delta(*args: str) -> str:
     return _run("spec_delta.py", *args, timeout=300.0)
 
 
+def _selftest() -> int:
+    """Offline: a Git Bash converted path reaches the helper as the original `/` path."""
+    import io
+
+    sent: list[dict] = []
+
+    class _Stdin(io.StringIO):
+        def write(self, text: str) -> int:
+            sent.append(json.loads(text))
+            return len(text)
+
+    class _Proc:
+        stdin = _Stdin()
+        stdout = io.StringIO(json.dumps({"id": 1, "ok": True, "status": 200, "json": {}}) + chr(10))
+
+    client = Rest.__new__(Rest)
+    client._proc, client._lock, client._seq = _Proc(), threading.Lock(), 0
+    assert client.get("C:/Program Files/Git/users/@me").ok
+    assert sent[0]["path"] == "/users/@me", sent
+    print("probe_api selftest ok")
+    return 0
+
+
 def _cli(argv: list[str]) -> int:
     import argparse
 
@@ -449,7 +475,10 @@ def _cli(argv: list[str]) -> int:
     r.add_argument("path", help="API path such as /users/@me")
     r.add_argument("--body", help="JSON request body")
     r.add_argument("--max-chars", type=int, default=1500, help="truncate printed JSON (default 1500)")
+    sub.add_parser("selftest", help="offline checks of the REST path guard (no app needed)")
     args = ap.parse_args(argv)
+    if args.cmd == "selftest":
+        return _selftest()
     client = rest_as(args.account)
     reply = client.request(args.method, args.path, json.loads(args.body) if args.body else None)
     text = json.dumps(reply.json, ensure_ascii=False) if reply.json is not None else str(reply.error)

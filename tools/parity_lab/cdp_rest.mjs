@@ -10,7 +10,7 @@
 // The account token is never read from disk and never printed: it is observed on one of the page's own
 // authenticated requests (CDP `requestWillBeSent` headers; a harmless typing indicator is provoked when none happens)
 // and stays in this process; requests run through the page's own fetch so TLS/CORS match the app.
-import {Cdp, pageWsUrl, sleep} from './lib.mjs';
+import {Cdp, pageWsUrl, sleep, navigate} from './lib.mjs';
 import readline from 'node:readline';
 import {readAltchaChallenge, solveAltcha} from './altcha_solve.mjs';
 
@@ -79,14 +79,35 @@ async function waitComposer(ms) {
 	return false;
 }
 
+// Page without a composer (after a voice join/leave the official app shows none and sends no authenticated request):
+// re-open the current route with Page.navigate once so the app boots and its own requests reveal the token again.
+let recovered = false;
+async function recoverAuth() {
+	if (recovered) return false;
+	recovered = true;
+	try {
+		if (cdp.closed) await reattach();
+		const href = await cdp.eval('location.href');
+		if (typeof href !== 'string' || !href) return false;
+		if (process.env.CDP_REST_DEBUG) console.error('recover: navigate to current route');
+		await navigate(cdp, PORT, href, {selector: '[data-flx], [role="textbox"][contenteditable="true"]', overallMs: 45000});
+		return await waitToken(15000);
+	} catch {
+		if (cdp.closed) await reattach();
+		return Boolean(token && apiBase);
+	}
+}
+
 // Observe the page token; survives reload (socket swap) by reconnecting and retrying the provoke up to 3 times.
 async function ensureAuth() {
 	if (token && apiBase) return true;
 	if (cdp.closed) await reattach();
 	if (await waitToken(1500)) return true;
 	for (let attempt = 0; attempt < 3; attempt++) {
-		if (await waitComposer(15000)) {
+		if (await waitComposer(attempt === 0 ? 6000 : 15000)) {
 			try { await provoke(); } catch { if (cdp.closed) await reattach(); }
+		} else if (await recoverAuth()) {
+			return true;
 		}
 		if (await waitToken(attempt === 2 ? 13000 : 6000)) return true;
 		if (cdp.closed) await reattach();

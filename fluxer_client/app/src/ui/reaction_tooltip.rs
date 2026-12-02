@@ -46,6 +46,33 @@ pub fn reactors_text(names: &[String], total: u32) -> String {
     }
 }
 
+/// `getEmojiNameWithColons`: `:name:` for custom emoji, the shortcode of a Unicode emoji, or the
+/// glyph itself when the table has no name for it.
+pub fn emoji_name_with_colons(emoji: &PartialEmoji) -> String {
+    use fluxer_client_core::search::emoji::{unicode_by_name, unicode_emojis};
+    if emoji.id.is_some() {
+        return format!(":{}:", emoji.name);
+    }
+    let strip = |s: &str| s.replace('\u{FE0F}', "");
+    let glyph = strip(&emoji.name);
+    let found = unicode_by_name(emoji.name.trim_matches(':')).or_else(|| {
+        unicode_emojis().iter().find(|e| strip(&e.surrogates) == glyph || e.skins.iter().any(|skin| strip(skin) == glyph))
+    });
+    match found {
+        Some(e) => format!(":{}:", e.name),
+        None => emoji.name.clone(),
+    }
+}
+
+/// `ReactionUtils.ts` sentence: `{emoji} reacted by {reactors}`; `reactorCount = max(users, count)`.
+pub fn reaction_sentence(emoji_name: &str, names: &[String], total: u32) -> String {
+    if names.is_empty() {
+        return format!("{emoji_name} reacted");
+    }
+    let total = total.max(u32::try_from(names.len()).unwrap_or(u32::MAX));
+    format!("{emoji_name} reacted by {}", reactors_text(names, total))
+}
+
 /// `ReactionTooltip.tsx` arm delay.
 const OPEN_DELAY: Duration = Duration::from_millis(500);
 /// Grace period to move the pointer from the pill onto the tooltip.
@@ -55,7 +82,7 @@ const TOOLTIP_OFFSET: f32 = 8.;
 /// `shift({padding: 8})`.
 const VIEWPORT_PADDING: f32 = 8.;
 /// Tooltip size before its first layout (12px padding, 56px content, border).
-const FALLBACK_SIZE: (f32, f32) = (220., 82.);
+const FALLBACK_SIZE: (f32, f32) = (243., 82.);
 
 pub(crate) type PillKey = (u64, usize);
 
@@ -217,6 +244,8 @@ pub struct ReactionTooltip {
     glyph: SharedString,
     image_url: Option<SharedString>,
     total: u32,
+    /// `:thumbsup:` style name shown in front of the sentence.
+    emoji_name: String,
     names: Option<Vec<String>>,
     /// Click on the tooltip: open the reactions modal on this pill's emoji.
     on_open: Rc<dyn Fn(&mut Window, &mut App)>,
@@ -238,6 +267,7 @@ impl ReactionTooltip {
     ) -> AnyView {
         let theme = Theme::current(cx);
         let emoji = emoji.clone();
+        let emoji_name = emoji_name_with_colons(&emoji);
         let view = cx.new(|cx: &mut Context<Self>| {
             if let Some(backend) = backend {
                 let rx = backend.fetch_reaction_users(channel_id, message_id, emoji, SHOWN_REACTORS as u8);
@@ -250,7 +280,7 @@ impl ReactionTooltip {
                 })
                 .detach();
             }
-            Self { theme, glyph, image_url, total, names: None, on_open }
+            Self { theme, glyph, image_url, total, emoji_name, names: None, on_open }
         });
         view.into()
     }
@@ -276,8 +306,7 @@ impl Render for ReactionTooltip {
                 .into_any_element(),
         };
         let body = match &self.names {
-            Some(names) if !names.is_empty() => format!("reacted by {}", reactors_text(names, self.total)),
-            Some(_) => "reacted".to_owned(),
+            Some(names) => reaction_sentence(&self.emoji_name, names, self.total),
             None => "Loading…".to_owned(),
         };
         let text = div()
@@ -287,6 +316,7 @@ impl Render for ReactionTooltip {
             .justify_center()
             .min_h(px(56.))
             .min_w(px(160.))
+            .text_center()
             .text_size(px(13.))
             .line_height(px(16.25))
             .child(body)
@@ -338,6 +368,23 @@ mod tests {
         assert_eq!(f32::from(flipped.y), 40. + 30. + 8.);
         let shifted = tooltip_origin(rect(2., 400., 20., 30.), tip, viewport);
         assert_eq!(f32::from(shifted.x), 8.);
+    }
+
+    #[test]
+    fn unicode_reaction_gets_its_shortcode_prefix() {
+        let unicode = |name: &str| PartialEmoji { id: None, name: name.to_owned(), animated: false };
+        assert_eq!(emoji_name_with_colons(&unicode("\u{1F44D}")), ":thumbsup:");
+        assert_eq!(emoji_name_with_colons(&unicode("thumbsup")), ":thumbsup:");
+        assert_eq!(emoji_name_with_colons(&unicode("not-an-emoji")), "not-an-emoji");
+        let custom = PartialEmoji { id: Some(Snowflake(7)), name: "blob".to_owned(), animated: false };
+        assert_eq!(emoji_name_with_colons(&custom), ":blob:");
+    }
+
+    #[test]
+    fn sentence_prefixes_the_emoji_name() {
+        assert_eq!(reaction_sentence(":thumbsup:", &names(&["A", "B", "C"]), 5), ":thumbsup: reacted by A, B, C, and 2 others");
+        assert_eq!(reaction_sentence(":blob:", &names(&["A"]), 1), ":blob: reacted by A");
+        assert_eq!(reaction_sentence(":blob:", &[], 0), ":blob: reacted");
     }
 
     #[test]

@@ -51,8 +51,12 @@ pub fn texts(kind: &ErrorModalKind) -> (String, String) {
                 l10n::tr("Try sending your message again.")
             },
         ),
-        ErrorModalKind::EditTooQuick { retry_after_secs } => (
-            l10n::tr("You're editing messages too quickly"),
+        ErrorModalKind::EditTooQuick { retry_after_secs } | ErrorModalKind::SendTooQuick { retry_after_secs } => (
+            if matches!(kind, ErrorModalKind::SendTooQuick { .. }) {
+                l10n::tr("You're sending messages too quickly")
+            } else {
+                l10n::tr("You're editing messages too quickly")
+            },
             match retry_after_secs {
                 Some(secs) => l10n::tr_args(
                     "You're being rate limited. Wait {duration} before trying again.",
@@ -268,6 +272,9 @@ mod tests {
         assert_eq!(title, "Failed to unpin message");
         assert_eq!(body, "You cannot interact with this user right now.");
         let (_, body) = texts(&ErrorModalKind::EditTooQuick { retry_after_secs: Some(3) });
+        let (send_title, send_body) = texts(&ErrorModalKind::SendTooQuick { retry_after_secs: Some(3) });
+        assert_eq!(send_title, "You're sending messages too quickly");
+        assert_eq!(send_body, body);
         assert_eq!(body, "You're being rate limited. Wait 3 seconds before trying again.");
         let (_, body) = texts(&ErrorModalKind::SendFailed { attachments: false });
         assert_eq!(body, "Try sending your message again.");

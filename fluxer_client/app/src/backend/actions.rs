@@ -22,10 +22,10 @@ use serde_json::{Value, json};
 use super::lock_sent;
 use super::{Backend, ErrorModalKind, UiEvent, lock};
 
-/// `Some(retry_after_secs)` when an edit was refused by a rate limit (HTTP 429), mirroring
+/// `Some(retry_after_secs)` when a message action was refused by a rate limit (HTTP 429), mirroring
 /// `MessageCommands.tsx` (`Math.ceil(retryAfterMs / 1000)`); the inner value is `None` when the
 /// server gave no wait time.
-fn edit_rate_limit(err: &RestError) -> Option<Option<u64>> {
+pub(super) fn message_rate_limit(err: &RestError) -> Option<Option<u64>> {
     match err {
         RestError::RateLimited { retry_after, .. } => Some(Some(retry_after.as_secs_f64().ceil() as u64)),
         RestError::Api(api) if api.status == 429 => {
@@ -333,7 +333,7 @@ impl Backend {
                 Ok(_) => {}
                 Err(err) => {
                     lock(&state).apply(&content_patch(channel_id, message_id, &previous));
-                    let _ = events.send(match edit_rate_limit(&err) {
+                    let _ = events.send(match message_rate_limit(&err) {
                         Some(retry_after_secs) => UiEvent::ErrorModal(ErrorModalKind::EditTooQuick { retry_after_secs }),
                         None => UiEvent::ActionFailed { error: format!("Could not edit the message: {err}") },
                     });

@@ -401,11 +401,10 @@ impl ClientView {
             l10n::tr("Failed to send message.")
         };
         self.error = Some(format!("{title} {}", error.message).into());
-        // `MessageQueue`: a 413 is `FileSizeTooLargeModal`; any other failure (including a dropped connection)
-        // is `MessageSendFailedModal(hasAttachments)`.
-        let kind = match error.too_large_limit {
-            Some(limit) => ErrorModalKind::FileSizeTooLarge { limit, files: None },
-            None => ErrorModalKind::SendFailed { attachments: true },
+        let kind = match (error.rate_limit, error.too_large_limit) {
+            (Some(retry_after_secs), _) => ErrorModalKind::SendTooQuick { retry_after_secs },
+            (None, Some(limit)) => ErrorModalKind::FileSizeTooLarge { limit, files: None },
+            (None, None) => ErrorModalKind::SendFailed { attachments: true },
         };
         self.open_error_modal(kind, cx);
     }

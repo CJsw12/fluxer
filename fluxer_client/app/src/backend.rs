@@ -37,6 +37,7 @@ type ReplyTargetRequests = BTreeMap<(u64, Snowflake, Snowflake), Option<Instant>
 pub enum ErrorModalKind {
     /// `MessageSendFailedModal`; `attachments` selects the upload wording.
     SendFailed { attachments: bool },
+    SendTooQuick { retry_after_secs: Option<u64> },
     /// `MessageEditTooQuickModal`; `retry_after_secs` is the rounded-up wait, if known.
     EditTooQuick { retry_after_secs: Option<u64> },
     /// `PinFailedModal`; `dm_restricted` selects the interaction-blocked wording.
@@ -267,6 +268,7 @@ pub struct UploadFailure {
     pub cancelled: bool,
     /// The server rejected the file size (413); the per-file limit that applied.
     pub too_large_limit: Option<u64>,
+    pub rate_limit: Option<Option<u64>>,
 }
 
 /// Instance endpoints plus a REST client for them (token not set yet).
@@ -1107,11 +1109,14 @@ impl Backend {
                 }
                 Err(err) => {
                     lock(&state).messages.mark_failed(nonce);
-                    Some(err.to_string())
+                    Some(match actions::message_rate_limit(&err) {
+                        Some(retry_after_secs) => UiEvent::ErrorModal(ErrorModalKind::SendTooQuick { retry_after_secs }),
+                        None => failed(err.to_string()),
+                    })
                 }
             };
-            if let Some(error) = failure {
-                let _ = events.send(failed(error));
+            if let Some(event) = failure {
+                let _ = events.send(event);
             }
             let _ = events.send(UiEvent::StateChanged);
         });

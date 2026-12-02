@@ -81,13 +81,7 @@ impl ClientView {
                     }
                 }
                 UiEvent::SendFailed { error } => {
-                    let lower = error.to_lowercase();
-                    if lower.contains("429") || lower.contains("too quickly") || lower.contains("rate limit") {
-                        let msg: SharedString =
-                            l10n::tr("You're sending messages too quickly. Please wait a moment and try again.").into();
-                        self.error = Some(msg.clone());
-                        self.show_error_toast(msg, cx);
-                    } else if self.overlay.is_open() {
+                    if self.overlay.is_open() {
                         self.error = Some(format!("{}: {error}", l10n::tr("Failed to send message.")).into());
                     } else {
                         self.open_error_modal(ErrorModalKind::SendFailed { attachments: false }, cx);

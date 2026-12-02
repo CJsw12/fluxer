@@ -190,6 +190,7 @@ impl Backend {
                             uncertain,
                             cancelled: false,
                             too_large_limit: too_large.then_some(max_file_size),
+                            rate_limit: super::actions::message_rate_limit(&err),
                         })
                     }
                 }

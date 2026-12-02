@@ -32,7 +32,7 @@ cdp.on('Network.requestWillBeSent', (p) => {
 	apiBase = m[1];
 	if (process.env.CDP_REST_DEBUG) console.error('base set');
 	for (const [k, v] of Object.entries(p.request.headers ?? {})) {
-		if (k.toLowerCase() === 'authorization' && v) { token = v; if (process.env.CDP_REST_DEBUG) console.error('token set'); }
+		if (k.toLowerCase() === 'authorization' && v && ![...accountTokens.values()].includes(v)) { token = v; /* ignore this helper's own account fetches (core77: tester1 token overwrote the page token) */ if (process.env.CDP_REST_DEBUG) console.error('token set'); }
 	}
 });
 

@@ -259,7 +259,13 @@ class Rest:
         if creds.get("token"):
             r = self._op({"op": "set_token", "account": account, "token": creds["token"]})
         elif creds.get("email") and creds.get("password"):
-            r = self._op({"op": "login", "account": account, "email": creds["email"], "password": creds["password"]})
+            import time
+
+            for attempt in range(4):  # login 429 (RATE_LIMITED): back off instead of failing the whole script
+                r = self._op({"op": "login", "account": account, "email": creds["email"], "password": creds["password"]})
+                if r.ok or r.status != 429 or attempt == 3:
+                    break
+                time.sleep(15 * (attempt + 1))
         else:
             raise RuntimeError(f"test account {account!r} has neither token nor email+password")
         if not r.ok:
@@ -328,15 +334,39 @@ def rest() -> Rest:
     return _REST
 
 
+_ACCOUNT_VERIFIED: set[str] = set()
+
+
+def _verify_account(client: "Rest | AccountRest", account: str) -> None:
+    """Fails loudly when the authenticated session is not the requested account (core77: tester2 acted as tester1)."""
+    key = account.strip().lower()
+    if key in _ACCOUNT_VERIFIED:
+        return
+    r = client.get("/users/@me")
+    username = str((r.json or {}).get("username", "")) if r.ok and isinstance(r.json, dict) else ""
+    if not r.ok:
+        raise RuntimeError(f"rest_as({account!r}): /users/@me failed: HTTP {r.status}")
+    if username.lower() != key:
+        raise RuntimeError(f"rest_as({account!r}) is authenticated as {username!r}; refusing to act as the wrong account")
+    _ACCOUNT_VERIFIED.add(key)
+
+
 def rest_as(account: str) -> Rest | AccountRest:
-    """Returns a REST client for the named test account (`tester1`, `tester2`, `tester3`, ...)."""
+    """Returns a REST client for the named test account (`tester1`, `tester2`, `tester3`, ...).
+
+    Tokens stay in the helper process memory (one login per account per process, 429-friendly) and the first
+    use of each account checks `/users/@me` so a mis-bound session cannot act as another account.
+    """
     if account.strip().lower() == _lanes.get_lane().official_account.lower():
-        return rest()
-    base = rest()
-    if account not in _ACCOUNT_AUTHED:
-        base.auth_account(account)
-        _ACCOUNT_AUTHED.add(account)
-    return AccountRest(base, account)
+        client: Rest | AccountRest = rest()
+    else:
+        base = rest()
+        if account not in _ACCOUNT_AUTHED:
+            base.auth_account(account)
+            _ACCOUNT_AUTHED.add(account)
+        client = AccountRest(base, account)
+    _verify_account(client, account)
+    return client
 
 
 def file_part(path: str | Path, mime: str) -> dict:

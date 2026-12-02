@@ -28,6 +28,8 @@ pub(crate) enum SidebarMenuKind {
     FavoriteChannel(Snowflake),
     /// Right-click menu of a guild icon in the server rail (`GuildContextMenu.tsx`).
     Guild(Snowflake),
+    /// Mute-duration list of the guild menu (replaces it at the same anchor, like `CategoryMute`).
+    GuildMute(Snowflake),
     AddGuild,
     Settings,
     Header(Snowflake),
@@ -311,6 +313,37 @@ impl ClientView {
     }
 }
 
+/// Data behind the guild-rail context menu (`GuildMenuData.tsx` conditions); `None` when the guild is unknown.
+#[derive(Clone, Copy)]
+struct GuildMenuInfo {
+    unread: bool,
+    can_invite: bool,
+    /// Rust has no per-tab settings access helpers, so this approximates `canAccessGuildSettings`.
+    can_settings: bool,
+    can_manage_channels: bool,
+    /// Owner of the right-clicked guild (not the selected one).
+    is_owner: bool,
+    muted: bool,
+    hide_muted: bool,
+}
+
+#[inline(never)]
+fn guild_menu_info(view: &ClientView, guild_id: Snowflake) -> Option<GuildMenuInfo> {
+    let unread = view.guild_has_unread(guild_id);
+    let state = view.backend.state();
+    let guild = state.guilds.get(&guild_id)?;
+    let me = state.current_user_id();
+    Some(GuildMenuInfo {
+        unread,
+        can_invite: super::invite_modal::can_invite_in_guild(&state, guild_id, None),
+        can_settings: state.can_manage_guild(guild_id) || state.can_manage_guild_roles(guild_id),
+        can_manage_channels: state.can_manage_guild_channels(guild_id),
+        is_owner: me.is_some() && guild.owner_id == me,
+        muted: state.is_guild_muted(Some(guild_id), chrono::Utc::now().timestamp_millis()),
+        hide_muted: state.guild_hides_muted_channels(guild_id),
+    })
+}
+
 fn close_context_menu(view: &mut ClientView, cx: &mut Context<ClientView>) {
     view.sidebar_context_menu = None;
     cx.notify();
@@ -478,22 +511,183 @@ pub(crate) fn render_context_menu(
                 }))
         }
         SidebarMenuKind::Guild(guild_id) => {
-            if !view.guild_has_unread(guild_id) {
-                return None;
-            }
+            let info = guild_menu_info(view, guild_id)?;
+            let sep = || div().mx_1().my_1().h(px(1.)).bg(theme.border);
+            let ic = |icon: AppIcon, color: gpui_kit::Hsla| {
+                div().flex_none().size(px(20.)).child(Icon::new(icon).size(px(20.)).text_color(color))
+            };
+            let fg = theme.foreground;
+            let danger = theme.danger;
+            let has_first_group = info.unread || info.can_invite || info.can_settings || info.can_manage_channels;
             content
                 .flx("ui.action-menu.guild-context-menu.menu-group")
-                .child(
-                    row(
-                        "guild-menu-mark-read",
-                        "ui.action-menu.items.guild-menu-data.groups.mark-as-read",
-                        l10n::tr("Mark as read"),
+                .when(info.unread, |content| content.child(
+                    row("guild-menu-mark-read", "ui.action-menu.items.guild-menu-data.groups.mark-as-read", l10n::tr("Mark as read"))
+                        .justify_between()
+                        .child(ic(AppIcon::Eye, fg))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.mark_guild_read_by_id(guild_id, cx);
+                        })),
+                ))
+                .when(info.can_invite, |content| content.child(
+                    row("guild-menu-invite", "ui.action-menu.items.guild-menu-data.groups.invite", l10n::tr("Invite members"))
+                        .justify_between()
+                        .child(ic(AppIcon::UserPlusFill, fg))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_invite_members(guild_id, window, cx);
+                        })),
+                ))
+                .when(info.can_settings, |content| content.child(
+                    row("guild-menu-settings", "ui.action-menu.items.guild-menu-data.groups.settings", l10n::tr("Community settings"))
+                        .justify_between()
+                        .child(ic(AppIcon::Gear, fg))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            if view.backend.state().can_manage_guild(guild_id) {
+                                view.open_guild_overview(guild_id, window, cx);
+                            } else {
+                                view.open_access(crate::ui::access::Scope::Guild(guild_id), window, cx);
+                            }
+                        })),
+                ))
+                .when(info.can_manage_channels, |content| content
+                    .child(
+                        row("guild-menu-create-channel", "ui.action-menu.items.guild-menu-data.groups.create-channel", l10n::tr("Create channel"))
+                            .justify_between()
+                            .child(ic(AppIcon::PlusCircleFill, fg))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_create_channel(None, window, cx);
+                            })),
                     )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        close_context_menu(view, cx);
-                        view.mark_guild_read_by_id(guild_id, cx);
-                    })),
+                    .child(
+                        row("guild-menu-create-category", "ui.action-menu.items.guild-menu-data.groups.create-category", l10n::tr("Create category"))
+                            .justify_between()
+                            .child(ic(AppIcon::FolderPlusFill, fg))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_create_category(window, cx);
+                            })),
+                    ))
+                .when(has_first_group, |content| content.child(sep()))
+                .child(
+                    row("guild-menu-notifications", "ui.action-menu.items.guild-menu-data.groups.notification-settings", l10n::tr("Notification settings"))
+                        .justify_between()
+                        .child(ic(AppIcon::Bell, fg))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_guild_notifications(guild_id, window, cx);
+                        })),
                 )
+                .child(
+                    row("guild-menu-privacy", "ui.action-menu.items.guild-menu-data.groups.privacy-settings", l10n::tr("Privacy settings"))
+                        .justify_between()
+                        .child(ic(AppIcon::Shield, fg))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_guild_privacy(guild_id, window, cx);
+                        })),
+                )
+                .child(
+                    row("guild-menu-edit-profile", "ui.action-menu.items.guild-menu-data.groups.edit-profile", l10n::tr("Edit community profile"))
+                        .justify_between()
+                        .child(ic(AppIcon::UserCircle, fg))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_guild_profile(guild_id, window, cx);
+                        })),
+                )
+                .child(sep())
+                .child(
+                    row("guild-menu-hide-muted", "ui.action-menu.items.guild-menu-data.hide-muted-channels", l10n::tr("Hide muted channels"))
+                        .justify_between()
+                        .child(
+                            // Official checkbox: an outlined box that fills with a check when on.
+                            div()
+                                .flex_none()
+                                .size(px(16.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(if info.hide_muted { theme.brand } else { theme.muted_foreground })
+                                .when(info.hide_muted, |d| d.bg(theme.brand))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .children(info.hide_muted.then(|| Icon::new(AppIcon::Check).size(px(12.)).text_color(theme.foreground))),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.toggle_hide_muted_channels(guild_id, cx);
+                        })),
+                )
+                .when(!info.is_owner, |content| content
+                    .child(sep())
+                    .child(
+                        row("guild-menu-delete-messages", "ui.action-menu.items.guild-menu-data.groups.delete", l10n::tr("Delete my messages"))
+                            .text_color(danger)
+                            .justify_between()
+                            .child(ic(AppIcon::Trash, danger))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_delete_my_guild_messages(guild_id, window, cx);
+                            })),
+                    )
+                    .child(
+                        // TODO(backlog): the community report flow (`openReportGuildModal`) has no Rust modal yet; the row only closes the menu.
+                        row("guild-menu-report", "ui.action-menu.items.guild-menu-data.groups.report", l10n::tr("Report community"))
+                            .text_color(danger)
+                            .on_click(cx.listener(move |view, _, _, cx| close_context_menu(view, cx))),
+                    )
+                    .child(
+                        row("guild-menu-leave", "ui.action-menu.items.guild-menu-data.groups.leave", l10n::tr("Leave community"))
+                            .text_color(danger)
+                            .justify_between()
+                            .child(ic(AppIcon::SignOutFill, danger))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_leave_guild(guild_id, window, cx);
+                            })),
+                    ))
+                .child(sep())
+                .child(
+                    row("guild-menu-copy-id", "ui.action-menu.items.guild-menu-data.groups.copy-id", l10n::tr("Copy community ID"))
+                        .justify_between()
+                        .child(ic(AppIcon::Snowflake, fg))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(guild_id.to_string()));
+                            close_context_menu(view, cx);
+                        })),
+                )
+                .child(sep())
+                .child(
+                    row("guild-menu-mute", "ui.action-menu.guild-context-menu.mute-community-menu-item",
+                        if info.muted { l10n::tr("Unmute community") } else { l10n::tr("Mute community") })
+                        .justify_between()
+                        // Official: only the duration submenu has a caret; "Unmute" is a plain row.
+                        .children((!info.muted).then(|| ic(AppIcon::CaretRight, fg)))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if info.muted {
+                                close_context_menu(view, cx);
+                                view.toggle_guild_muted(guild_id, false, cx);
+                            } else {
+                                view.sidebar_context_menu = Some(SidebarContextMenu {
+                                    kind: SidebarMenuKind::GuildMute(guild_id), anchor,
+                                });
+                                cx.notify();
+                            }
+                        })),
+                )
+        }
+        SidebarMenuKind::GuildMute(guild_id) => {
+            content.children(super::channel_popouts::MUTE_DURATIONS.into_iter().map(|(_, label, duration, tag)| {
+                row(tag, tag, l10n::tr(label)).on_click(cx.listener(move |view, _, _, cx| {
+                    close_context_menu(view, cx);
+                    view.backend.mute_guild(guild_id, duration);
+                    view.refresh(cx);
+                }))
+            }))
         }
         SidebarMenuKind::HeaderFavorites => content
             .flx("channel.channel-header.handle-favorite-context-menu.menu-group")

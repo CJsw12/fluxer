@@ -381,6 +381,17 @@ impl Backend {
         self.update_channel_override(guild_id, channel_id, Some(true), None, config, None, "Could not update channel mute");
     }
 
+    /// Mutes `guild_id` for `duration_ms` milliseconds (`None` = until unmuted) with the official
+    /// `{ muted: true, mute_config }` guild settings shape (`useMuteSheet.ts`).
+    pub fn mute_guild(&self, guild_id: Snowflake, duration_ms: Option<i64>) {
+        let config = mute_config_for(chrono::Utc::now(), duration_ms);
+        self.update_guild_settings_fields(
+            guild_id,
+            GuildSettingsPatch { muted: Some(true), mute_config: Some(config), ..Default::default() },
+            "Could not mute community",
+        );
+    }
+
     pub fn mute_category(&self, guild_id: Snowflake, category_id: Snowflake, duration_ms: Option<i64>) {
         let config = mute_config_for(chrono::Utc::now(), duration_ms);
         self.update_channel_override(Some(guild_id), category_id, Some(true), None, config, Some(true), "Could not mute category");

@@ -189,3 +189,35 @@ fn guild_context_menu_hides_without_unread_and_marks_read_when_unread(cx: &mut T
     assert!(view.read_with(cx, |v, _| v.sidebar_context_menu.is_none()));
     assert!(!view.read_with(cx, |v, _| v.guild_has_unread(GUILD)));
 }
+
+#[gpui_kit::test]
+fn guild_context_menu_always_opens_with_official_rows_and_timed_mute(cx: &mut TestAppContext) {
+    let mut sub = cx.clone();
+    let (_rt, backend, view, cx) = open_guild(&mut sub);
+    view.update(cx, |v, cx| v.mark_guild_read_by_id(GUILD, cx));
+    draw(cx);
+    show_menu(&view, SidebarMenuKind::Guild(GUILD), cx);
+    for id in [
+        "guild-menu-notifications",
+        "guild-menu-privacy",
+        "guild-menu-edit-profile",
+        "guild-menu-hide-muted",
+        "guild-menu-copy-id",
+        "guild-menu-mute",
+    ] {
+        assert!(cx.debug_bounds(id).is_some(), "{id} is shown even without unread");
+    }
+    assert!(cx.debug_bounds("guild-menu-mark-read").is_none());
+
+    click("guild-menu-mute", cx);
+    assert!(cx.debug_bounds("mute-duration-1h").is_some(), "the mute row opens the duration list");
+    click("mute-duration-1h", cx);
+    assert!(view.read_with(cx, |v, _| v.sidebar_context_menu.is_none()));
+    let now = chrono::Utc::now().timestamp_millis();
+    assert!(backend.state().is_guild_muted(Some(GUILD), now), "the guild is muted for a duration");
+    assert!(!backend.state().is_guild_muted(Some(GUILD), now + 2 * 60 * 60 * 1000), "the mute expires after the chosen window");
+
+    show_menu(&view, SidebarMenuKind::Guild(GUILD), cx);
+    click("guild-menu-mute", cx);
+    assert!(view.read_with(cx, |v, _| v.sidebar_context_menu.is_none()), "an active mute is cleared in one click");
+}

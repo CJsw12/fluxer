@@ -59,10 +59,22 @@ def _select_summary_lines(stdout: str, stderr: str, tail: int = 6) -> list[str]:
     return always + tail_lines
 
 
+def _priority_flags() -> int:
+    """Windows creation flag so cargo/rustc/linker children (which inherit it) yield to the user's foreground apps.
+
+    FLUXER_BUILD_PRIORITY: belownormal (default) | idle | normal.
+    """
+    if os.name != "nt":
+        return 0
+    mode = os.environ.get("FLUXER_BUILD_PRIORITY", "belownormal").strip().lower()
+    return {"idle": 0x00000040, "belownormal": 0x00004000}.get(mode, 0)
+
+
 def run(cmd: list[str], cwd: Path = REPO, env: dict | None = None, tail: int = 6, timeout: int = 900) -> int:
     t = time.monotonic()
     try:
-        r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                           creationflags=_priority_flags())
     except subprocess.TimeoutExpired:
         print(f"cycle: {cmd[0]} timed out after {timeout}s")
         return 124
@@ -78,7 +90,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         description="Test, build and relaunch the Fluxer parity client (probe on).",
         epilog=(
             "Debug build: target/fc-root/debug/fluxer_client.exe. --release packages dist/ and is "
-            "skipped when dist/fluxer_client/BUILD_STAMP.json matches the current git state."
+            "skipped when dist/fluxer_client/BUILD_STAMP.json matches the current git state. "
+            "cargo/pwsh children run at BelowNormal priority on Windows (FLUXER_BUILD_PRIORITY=idle|belownormal|normal)."
         ),
     )
     p.add_argument("--release", action="store_true", help="package dist/ instead of an incremental debug build")

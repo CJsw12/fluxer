@@ -12,6 +12,7 @@
 // and stays in this process; requests run through the page's own fetch so TLS/CORS match the app.
 import {Cdp, pageWsUrl, sleep} from './lib.mjs';
 import readline from 'node:readline';
+import {readAltchaChallenge, solveAltcha} from './altcha_solve.mjs';
 
 const argv = process.argv.slice(2);
 const PORT = Number(argv[argv.indexOf('--attach') + 1] || 9334);
@@ -105,18 +106,30 @@ async function call(req, retried = false) {
 	if (req.op === 'login') {
 		if (!req.account || !req.email || !req.password) return {ok: false, error: 'account, email and password required'};
 		const loginUrl = apiBase + '/auth/login';
-		const expr = `(async () => {
-		  const r = await fetch(${JSON.stringify(loginUrl)}, {
-		    method: 'POST',
-		    headers: {'Content-Type': 'application/json'},
-		    body: JSON.stringify({email: ${JSON.stringify(req.email)}, password: ${JSON.stringify(req.password)}})
-		  });
-		  const text = await r.text();
-		  let json = null; try { json = JSON.parse(text); } catch {}
-		  return {ok: r.ok, status: r.status, token: json?.token ?? null, code: json?.code ?? null};
-		})()`;
+		// Test-server-only: on CAPTCHA_REQUIRED / INVALID_CAPTCHA solve the ALTCHA proof of work in this
+		// helper process and retry with X-Captcha-Token (at most 2 solves, like CaptchaInterceptor.ts).
+		const attempt = async (captchaToken) => {
+			const expr = `(async () => {
+			  const headers = {'Content-Type': 'application/json'};
+			  if (${JSON.stringify(captchaToken)}) headers['X-Captcha-Token'] = ${JSON.stringify(captchaToken)};
+			  const r = await fetch(${JSON.stringify(loginUrl)}, {
+			    method: 'POST', headers,
+			    body: JSON.stringify({email: ${JSON.stringify(req.email)}, password: ${JSON.stringify(req.password)}})
+			  });
+			  const text = await r.text();
+			  let json = null; try { json = JSON.parse(text); } catch {}
+			  const captcha = json && (json.code === 'CAPTCHA_REQUIRED' || json.code === 'INVALID_CAPTCHA') ? json : null;
+			  return {ok: r.ok, status: r.status, token: json?.token ?? null, code: json?.code ?? null, captcha};
+			})()`;
+			return cdp.eval(expr, 60000);
+		};
 		try {
-			const res = await cdp.eval(expr, 60000);
+			let res = await attempt(null);
+			for (let solves = 0; solves < 2 && !res?.ok && res?.captcha; solves++) {
+				const challenge = readAltchaChallenge(res.captcha);
+				if (!challenge) return {ok: false, status: res.status, error: `${res.code} (no ALTCHA challenge)`};
+				res = await attempt(solveAltcha(challenge));
+			}
 			if (res?.ok && res?.token) {
 				accountTokens.set(String(req.account), String(res.token));
 				return {ok: true, status: res.status};

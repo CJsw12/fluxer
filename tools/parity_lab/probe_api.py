@@ -20,6 +20,12 @@ IPC functions (`inspect`, `click`, `hover`, `key`, `link`, `shot`, `resize`, `ap
 `submit`, `attach`, `reconnect`, `focus`) use the same single-instance channel as `rust_probe.py` (probe
 mode only). `rest()` calls the test server as tester2 from inside the official app's page; the token is
 observed there, kept in the helper process and never printed or stored. Test server and test accounts only.
+
+`rest_as("tester1")` (any other test account, e.g. tester3..tester6) logs that account in through the same
+helper with the credentials from the out-of-repo env config. When the login answers CAPTCHA_REQUIRED, the
+helper solves the ALTCHA proof of work (`altcha_solve.mjs`, own test server only) and retries, so one line
+gives REST access: `p.rest_as("tester1").post("/guilds/<id>/channels", {"name": "x", "type": 0})`.
+CLI: `python -I tools/parity_lab/probe_api.py rest-as tester1 GET /users/@me` (see `--help`).
 """
 
 from __future__ import annotations
@@ -394,3 +400,32 @@ def spec_query(*args: str) -> str:
 def spec_delta(*args: str) -> str:
     """`spec_delta.py <S.json> --live [--scope <flx>]` output."""
     return _run("spec_delta.py", *args, timeout=300.0)
+
+
+def _cli(argv: list[str]) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(
+        prog="probe_api.py",
+        description="Code-mode API of the parity lab (import it: `import probe_api as p`). The CLI runs one "
+        "test-server REST call as a named test account; credentials come from the out-of-repo env config "
+        "and are never printed. ALTCHA captchas (CAPTCHA_REQUIRED) on login are solved automatically, "
+        "own test server only. In Git Bash set MSYS_NO_PATHCONV=1 so /users/@me is not rewritten into a Windows path.",
+    )
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("rest-as", help="REST call as a test account, e.g. rest-as tester1 GET /users/@me")
+    r.add_argument("account", help="tester1..tester6 (the lane's official account reuses the app session)")
+    r.add_argument("method", choices=["GET", "POST", "PUT", "PATCH", "DELETE"])
+    r.add_argument("path", help="API path such as /users/@me")
+    r.add_argument("--body", help="JSON request body")
+    r.add_argument("--max-chars", type=int, default=1500, help="truncate printed JSON (default 1500)")
+    args = ap.parse_args(argv)
+    client = rest_as(args.account)
+    reply = client.request(args.method, args.path, json.loads(args.body) if args.body else None)
+    text = json.dumps(reply.json, ensure_ascii=False) if reply.json is not None else str(reply.error)
+    print(f"{'OK' if reply.ok else 'FAIL'} {reply.status} {text[: args.max_chars]}")
+    return 0 if reply.ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli(sys.argv[1:]))

@@ -986,6 +986,7 @@ impl ClientView {
             "overlay_info": overlay_info(&self.overlay, cx),
         });
         out["tts"] = tts_info;
+        out["reduced_motion"] = json!(self.prefs.data.reduced_motion.as_str());
         out["incoming_call"] = json!(incoming_call_info);
         out["voice_message"] = json!({
             "modal": match self.voice_message_modal.as_ref().map(|m| &m.phase) {

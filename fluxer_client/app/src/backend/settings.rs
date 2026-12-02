@@ -204,7 +204,7 @@ impl Backend {
         use fluxer_client_core::rest::RestError;
         let state = self.state();
         let me = state.current_user_id()?;
-        if state.users.get(&me)?.username != "tester1" || state.guilds.get(&guild)?.owner_id != Some(me) {
+        if !super::moderation::is_lane_test_account(&state.users.get(&me)?.username) || state.guilds.get(&guild)?.owner_id != Some(me) {
             return None;
         }
         drop(state);

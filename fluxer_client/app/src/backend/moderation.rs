@@ -38,6 +38,11 @@ fn member_remove_dispatch(guild_id: Snowflake, user_id: Snowflake) -> Dispatch {
     }
 }
 
+/// Rust-side test accounts of the parity lanes (lane 0 tester1, lane 1 tester3, lane 2 tester4): the owner test probes act only for them.
+pub(super) fn is_lane_test_account(username: &str) -> bool {
+    matches!(username, "tester1" | "tester3" | "tester4")
+}
+
 impl Backend {
     pub(crate) fn start_danger_probe(
         &self,
@@ -50,7 +55,7 @@ impl Backend {
 
         let state = self.state();
         let me = state.current_user_id()?;
-        if state.users.get(&me)?.username != "tester1" || state.guilds.get(&guild)?.owner_id != Some(me) {
+        if !is_lane_test_account(&state.users.get(&me)?.username) || state.guilds.get(&guild)?.owner_id != Some(me) {
             return None;
         }
         drop(state);

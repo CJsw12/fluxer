@@ -1271,6 +1271,7 @@ fn render_message_menu(
                                 match action {
                                     MessageAction::Delete => MessageAction::DeleteNow,
                                     MessageAction::Pin => MessageAction::PinNow,
+                                    MessageAction::Publish => MessageAction::PublishNow,
                                     other => other,
                                 }
                             } else {

@@ -672,6 +672,16 @@ impl Message {
         self.flags & message_flags::SUPPRESS_EMBEDS != 0
     }
 
+    /// Message has been crossposted (published) from an announcement channel.
+    pub fn is_crossposted(&self) -> bool {
+        self.flags & message_flags::CROSSPOSTED != 0
+    }
+
+    /// Message is a crossposted copy received from a followed announcement channel.
+    pub fn is_crosspost_copy(&self) -> bool {
+        self.flags & message_flags::IS_CROSSPOST != 0
+    }
+
     pub(crate) fn nonce_id(&self) -> Option<Snowflake> {
         self.nonce.as_deref().and_then(Snowflake::parse)
     }

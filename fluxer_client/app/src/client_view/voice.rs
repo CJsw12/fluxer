@@ -70,6 +70,10 @@ impl ClientView {
         let local_join = sounds.contains(&crate::notify::Sound::UserJoin) && next.channel_id != self.voice.channel_id;
         if local_join {
             self.voice_joined_at = Some(now);
+            self.last_input_at = now;
+        }
+        if !next.self_mute && !next.self_deaf && me.is_some_and(|id| next.is_speaking(id)) {
+            self.last_input_at = now;
         }
         // The focused stream ended on its own: it was watched and is no longer published.
         let lost_primary = self.voice.watched_video_track.as_ref().is_some_and(|w| {
@@ -325,8 +329,66 @@ impl ClientView {
         self.sync_voice_audio_settings();
         self.backend.join_voice(target, channel_id);
         self.set_voice(self.backend.voice_snapshot());
+        self.sync_voice_afk_timer(cx);
         self.voice_stage_open = target.is_some() && self.voice.channel_id.is_some();
         cx.notify();
+    }
+
+    /// Official `AFK_CHECK_INTERVAL_MS` (`media_engine_facade/shared.ts:43`).
+    pub(crate) const AFK_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+
+    pub(crate) fn note_user_activity(&mut self) {
+        self.last_input_at = std::time::Instant::now();
+    }
+
+    /// Starts or stops the 10-second guild voice AFK check timer
+    /// (`MediaEngineFacade.ts:2368,2392,2418-2453`).
+    pub(crate) fn sync_voice_afk_timer(&mut self, cx: &mut Context<Self>) {
+        let in_guild_voice = self.voice.state == crate::backend::voice::VoiceConnectionState::Connected
+            && self.voice.guild_id.is_some()
+            && self.voice.channel_id.is_some();
+        if in_guild_voice {
+            if self._afk_timer.is_none() {
+                self._afk_timer = Some(cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(Self::AFK_CHECK_INTERVAL).await;
+                        let keep_running = this.update(cx, |view, cx| view.check_voice_afk(cx)).unwrap_or(false);
+                        if !keep_running {
+                            break;
+                        }
+                    }
+                }));
+            }
+        } else {
+            self._afk_timer = None;
+        }
+    }
+
+    /// Evaluates whether the local user should be moved to the guild AFK voice
+    /// channel (`VoiceAfkTracking.ts:10-32`). Returns `false` when the timer
+    /// should stop.
+    pub(crate) fn check_voice_afk(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.voice.state != crate::backend::voice::VoiceConnectionState::Connected
+            || self.voice.guild_id.is_none()
+            || self.voice.channel_id.is_none()
+        {
+            self._afk_timer = None;
+            return false;
+        }
+        let me = self.backend.state().current_user_id();
+        if !self.voice.self_mute && !self.voice.self_deaf && me.is_some_and(|id| self.voice.is_speaking(id)) {
+            self.last_input_at = std::time::Instant::now();
+            return true;
+        }
+        let target = {
+            let state = self.backend.state();
+            afk_move_target(&self.voice, &state, self.last_input_at.elapsed())
+        };
+        if let Some(afk_channel_id) = target {
+            self.last_input_at = std::time::Instant::now();
+            self.join_voice_channel(afk_channel_id, cx);
+        }
+        true
     }
 
     fn start_dm_call(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
@@ -1472,10 +1534,90 @@ fn pick_default_screen_share(
         .cloned()
 }
 
+/// Pure AFK move decision (`VoiceAfkTracking.ts:10-32`): returns the guild's
+/// AFK channel when connected to a different voice channel in that guild and
+/// `inactive >= guild.afk_timeout` seconds.
+pub(crate) fn afk_move_target(
+    voice: &crate::backend::voice::VoiceSnapshot,
+    state: &fluxer_client_core::state::ClientState,
+    inactive: std::time::Duration,
+) -> Option<Snowflake> {
+    if voice.state != crate::backend::voice::VoiceConnectionState::Connected {
+        return None;
+    }
+    let guild_id = voice.guild_id?;
+    let channel_id = voice.channel_id?;
+    let guild = state.guilds.get(&guild_id)?;
+    let afk_channel_id = guild.afk_channel_id?;
+    if afk_channel_id == channel_id || guild.afk_timeout == 0 {
+        return None;
+    }
+    if inactive < std::time::Duration::from_secs(u64::from(guild.afk_timeout)) {
+        return None;
+    }
+    Some(afk_channel_id)
+}
+
 #[cfg(test)]
 mod default_focus_tests {
     use super::*;
-    use crate::backend::voice::{TrackSubscriptionKey, VoiceTrackSource};
+    use crate::backend::voice::{TrackSubscriptionKey, VoiceConnectionState, VoiceSnapshot, VoiceTrackSource};
+
+    #[test]
+    fn afk_move_target_checks_connection_channel_and_timeout() {
+        let mut state = fluxer_client_core::state::ClientState::new();
+        let guild_id = Snowflake(10);
+        let voice_ch = Snowflake(20);
+        let afk_ch = Snowflake(30);
+        state.guilds.insert(
+            guild_id,
+            fluxer_client_core::state::Guild {
+                id: guild_id,
+                name: "Test".to_owned(),
+                icon: None,
+                owner_id: None,
+                mfa_level: None,
+                joined_at: None,
+                member_count: None,
+                visiting: false,
+                roles: Default::default(),
+                default_message_notifications: 0,
+                large_feature: false,
+                member_dms_disabled: false,
+                invites_disabled: false,
+                text_channel_flexible_names: false,
+                hide_owner_crown: false,
+                banner: None,
+                splash: None,
+                embed_splash: None,
+                splash_card_alignment: 0,
+                has_banner_feature: false,
+                has_invite_splash_feature: false,
+                detached_banner: false,
+                system_channel_id: None,
+                system_channel_flags: 0,
+                afk_channel_id: Some(afk_ch),
+                afk_timeout: 60,
+                max_voice_bitrate: fluxer_client_core::state::VOICE_BITRATE_MAX_STANDARD,
+            },
+        );
+        let mut voice = VoiceSnapshot::default();
+        voice.state = VoiceConnectionState::Connected;
+        voice.guild_id = Some(guild_id);
+        voice.channel_id = Some(voice_ch);
+
+        // Below timeout -> no move.
+        assert_eq!(afk_move_target(&voice, &state, std::time::Duration::from_secs(59)), None);
+        // At timeout -> move to AFK channel.
+        assert_eq!(afk_move_target(&voice, &state, std::time::Duration::from_secs(60)), Some(afk_ch));
+        // Already in AFK channel -> no move.
+        voice.channel_id = Some(afk_ch);
+        assert_eq!(afk_move_target(&voice, &state, std::time::Duration::from_secs(120)), None);
+        // Disconnected -> no move.
+        voice.channel_id = Some(voice_ch);
+        voice.state = VoiceConnectionState::Disconnected;
+        assert_eq!(afk_move_target(&voice, &state, std::time::Duration::from_secs(120)), None);
+    }
 
     fn key(user: u64, sid: &str, source: VoiceTrackSource) -> TrackSubscriptionKey {
         TrackSubscriptionKey {

@@ -50,6 +50,10 @@ pub enum MessageAction {
     /// Open the "More" menu ([`menu_groups`]) of the hovered message.
     More,
     Forward,
+    /// Crosspost (publish) a message in an announcement channel after confirm dialog.
+    Publish,
+    /// Shift+click on publish: crosspost without confirm dialog (TS behavior).
+    PublishNow,
     CreateThread,
     Translate,
     Pin,
@@ -145,6 +149,10 @@ pub struct ActionTarget {
     pub can_create_thread: bool,
     /// Manage Messages in a guild channel and the message has reactions (`Remove all reactions`).
     pub can_remove_all_reactions: bool,
+    /// Announcement channel message that the user is allowed to publish (`canCrosspostMessage`).
+    pub can_crosspost: bool,
+    /// Message already has the `CROSSPOSTED` flag set.
+    pub is_crossposted: bool,
     /// Developer mode is on: the menu offers Debug message.
     pub developer_mode: bool,
 }
@@ -154,9 +162,17 @@ impl ActionTarget {
         let own = state.current_user_id() == Some(message.author.id);
         let perms = state.channel_permissions(message.channel_id);
         let manage = perms & bits::MANAGE_MESSAGES != 0;
-        let guild_id = state.channels.get(&message.channel_id).and_then(|c| c.guild_id);
+        let channel = state.channels.get(&message.channel_id);
+        let guild_id = channel.and_then(|c| c.guild_id);
         let in_dm = guild_id.is_none();
         let can_pin = in_dm || (perms & bits::PIN_MESSAGES != 0);
+        let can_crosspost = !in_dm
+            && channel.is_some_and(|c| c.kind == fluxer_client_core::state::ChannelKind::GuildAnnouncement)
+            && message.kind == 0
+            && message.state == MessageState::Sent
+            && !message.is_crosspost_copy()
+            && (perms & bits::SEND_MESSAGES != 0)
+            && (own || manage);
         let embeds_suppressed = message.suppresses_embeds();
         let has_embeds = embeds_suppressed || !message.embeds.is_empty();
         let can_retry = message.state == MessageState::Failed
@@ -185,20 +201,25 @@ impl ActionTarget {
             bookmarked: state.is_message_saved(message.id),
             can_create_thread: !in_dm,
             can_remove_all_reactions: !in_dm && manage && message.reactions.iter().any(|r| r.count > 0),
+            can_crosspost,
+            is_crossposted: message.is_crossposted(),
             developer_mode: state.user_settings.developer_mode(),
         }
     }
 }
 
 /// The inline hover-bar buttons for `target`, in bar order (after the quick
-/// emoji): Add Reaction, Edit (own) or Reply, Forward, Create Thread, More.
-/// A failed local message gets Retry and Delete instead.
+/// emoji): Add Reaction, Edit (own) or Reply, Forward, Publish (announcement),
+/// Create Thread, More. A failed local message gets Retry and Delete instead.
 pub fn bar_actions(target: &ActionTarget) -> Vec<MessageAction> {
     let mut actions = Vec::new();
     if target.sent {
         actions.push(MessageAction::React);
         actions.push(if target.own { MessageAction::Edit } else { MessageAction::Reply });
         actions.push(MessageAction::Forward);
+        if target.can_crosspost {
+            actions.push(MessageAction::Publish);
+        }
         if target.can_create_thread {
             actions.push(MessageAction::CreateThread);
         }
@@ -235,6 +256,9 @@ pub fn menu_groups(target: &ActionTarget) -> Vec<Vec<MenuItem>> {
         interact.push(A::Edit);
     }
     interact.extend([A::Reply, A::Forward]);
+    if target.can_crosspost && !target.is_crossposted {
+        interact.push(A::Publish);
+    }
     if target.can_create_thread {
         interact.push(A::CreateThread);
     }
@@ -364,6 +388,8 @@ pub fn action_bar(
         let on_action = on_action.clone();
         let id = SharedString::from(format!("msg-action-{key}-{action:?}"));
         let label = tooltip(action, target);
+        let disabled = action == MessageAction::Publish && target.is_crossposted;
+        let btn_icon_color = if disabled { icon_color.opacity(0.45) } else { icon_color };
         div()
             .flx("channel.message-action-bar.message-action-bar-button.tooltip")
             .child(
@@ -376,18 +402,27 @@ pub fn action_bar(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover_bg))
+                    .when(!disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover_bg)))
+                    .when(disabled, |d| d.cursor_default())
                     .flx("channel.message-action-bar.message-action-bar-button.button.click")
+                    .when(action == MessageAction::Publish, |d| {
+                        d.flx("channel.message-action-bar.message-action-bar-core.message-action-bar-button.crosspost")
+                    })
                     .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
                     .when(action == MessageAction::More, |d| d.child(track_trigger(MORE_TRIGGER)))
-                    .on_click(move |event, window, cx| {
-                        let action = if action == MessageAction::Delete && event.modifiers().shift {
-                            MessageAction::DeleteNow
-                        } else {
-                            action
-                        };
-                        on_action(action, window, cx);
+                    .when(!disabled, |d| {
+                        d.on_click(move |event, window, cx| {
+                            let action = if event.modifiers().shift {
+                                match action {
+                                    MessageAction::Delete => MessageAction::DeleteNow,
+                                    MessageAction::Publish => MessageAction::PublishNow,
+                                    other => other,
+                                }
+                            } else {
+                                action
+                            };
+                            on_action(action, window, cx);
+                        })
                     })
                     .child(
                         div()
@@ -396,7 +431,7 @@ pub fn action_bar(
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(Icon::new(icon(action, target)).with_size(px(20.)).text_color(icon_color)),
+                            .child(Icon::new(icon(action, target)).with_size(px(20.)).text_color(btn_icon_color)),
                     ),
             )
             .into_any_element()
@@ -440,6 +475,8 @@ pub fn tooltip(action: MessageAction, target: &ActionTarget) -> String {
         MessageAction::DebugMessage => l10n::tr("Debug message"),
         MessageAction::More => l10n::tr("More"),
         MessageAction::Forward => l10n::tr("Forward"),
+        MessageAction::Publish | MessageAction::PublishNow if target.is_crossposted => l10n::tr("Published"),
+        MessageAction::Publish | MessageAction::PublishNow => l10n::tr("Publish"),
         MessageAction::CreateThread => l10n::tr("Create thread"),
         MessageAction::Translate => l10n::tr("Translate"),
         MessageAction::Pin | MessageAction::PinNow if target.pinned => l10n::tr("Unpin message"),
@@ -471,6 +508,7 @@ pub fn icon(action: MessageAction, target: &ActionTarget) -> AppIcon {
         MessageAction::RemoveAllReactions => AppIcon::X,
         MessageAction::More => AppIcon::DotsThreeBold,
         MessageAction::Forward => AppIcon::ArrowBendUpRight,
+        MessageAction::Publish | MessageAction::PublishNow => AppIcon::AnnouncementChannel,
         MessageAction::CreateThread => AppIcon::Chats,
         MessageAction::Translate => AppIcon::Translate,
         MessageAction::Pin | MessageAction::PinNow => AppIcon::PushPin,
@@ -490,6 +528,7 @@ fn bar_icon_flx(action: MessageAction) -> Option<&'static str> {
         MessageAction::Edit => Some("ui.action-menu.context-menu-icons.edit-message-icon.pencil-simple-icon"),
         MessageAction::Reply => Some("ui.action-menu.context-menu-icons.reply-icon.arrow-bend-up-left-icon"),
         MessageAction::Forward => Some("ui.action-menu.context-menu-icons.forward-icon.arrow-bend-up-right-icon"),
+        MessageAction::Publish | MessageAction::PublishNow => Some("channel.message-action-bar.message-action-bar-core.crosspost-icon"),
         MessageAction::CreateThread => Some("ui.action-menu.context-menu-icons.create-thread-icon.chats-icon"),
         MessageAction::More => Some("ui.action-menu.context-menu-icons.more-icon.dots-three-icon"),
         MessageAction::Delete => Some("ui.action-menu.context-menu-icons.delete-icon.trash-icon"),
@@ -504,6 +543,7 @@ pub fn menu_icon_flx(action: MessageAction) -> &'static str {
         MessageAction::Edit => "ui.action-menu.context-menu-icons.edit-message-icon.pencil-simple-icon",
         MessageAction::Reply => "ui.action-menu.context-menu-icons.reply-icon.arrow-bend-up-left-icon",
         MessageAction::Forward => "ui.action-menu.context-menu-icons.forward-icon.arrow-bend-up-right-icon",
+        MessageAction::Publish | MessageAction::PublishNow => "ui.action-menu.context-menu-icons.crosspost-icon.announcement-channel-icon",
         MessageAction::CreateThread => "ui.action-menu.context-menu-icons.create-thread-icon.chats-icon",
         MessageAction::CopyText => "ui.action-menu.context-menu-icons.copy-message-text-icon.phosphor-copy-icon",
         MessageAction::Pin | MessageAction::PinNow => "ui.action-menu.context-menu-icons.pin-icon.push-pin-icon",
@@ -718,6 +758,33 @@ pub fn confirm_pin(
     });
 }
 
+/// Opens the "Publish this message?" confirm dialog (`MessageCrosspostConfirmModal.tsx`).
+#[inline(never)]
+pub fn confirm_publish(
+    window: &mut Window,
+    cx: &mut App,
+    on_confirm: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let on_confirm = Rc::new(on_confirm);
+    let body = l10n::tr(
+        "Every community that follows this channel gets a copy. If you edit or delete it later, the copies change too.",
+    );
+    window.open_alert_dialog(cx, move |alert, window, _| {
+        let on_confirm = on_confirm.clone();
+        alert
+            .confirm()
+            .margin_top(alert_margin_top(window, &body, 0.0))
+            .title(l10n::tr("Publish this message?"))
+            .description(body.clone())
+            .ok_text(l10n::tr("Publish"))
+            .ok_variant(ButtonVariant::Primary)
+            .on_ok(move |_, window, cx| {
+                on_confirm(window, cx);
+                true
+            })
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -744,12 +811,31 @@ mod tests {
             bookmarked: false,
             can_create_thread: true,
             can_remove_all_reactions: false,
+            can_crosspost: false,
+            is_crossposted: false,
             developer_mode: false,
         }
     }
 
     fn menu_actions(t: &ActionTarget) -> Vec<Vec<MenuItem>> {
         menu_groups(t)
+    }
+
+    #[test]
+    fn announcement_publish_menu_and_bar_rules() {
+        let base = target(true, true, true, "announcement");
+        assert!(!bar_actions(&base).contains(&MessageAction::Publish));
+        assert!(!available_actions(&base).contains(&MessageAction::Publish));
+
+        let unpub = ActionTarget { can_crosspost: true, is_crossposted: false, ..base.clone() };
+        assert!(bar_actions(&unpub).contains(&MessageAction::Publish));
+        assert!(menu_actions(&unpub).into_iter().flatten().any(|i| i == MenuItem::Action(MessageAction::Publish)));
+        assert_eq!(tooltip(MessageAction::Publish, &unpub), "Publish");
+
+        let pubd = ActionTarget { can_crosspost: true, is_crossposted: true, ..base };
+        assert!(bar_actions(&pubd).contains(&MessageAction::Publish));
+        assert!(!menu_actions(&pubd).into_iter().flatten().any(|i| i == MenuItem::Action(MessageAction::Publish)));
+        assert_eq!(tooltip(MessageAction::Publish, &pubd), "Published");
     }
 
     #[test]

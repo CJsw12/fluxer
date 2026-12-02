@@ -181,6 +181,12 @@ pub enum UiEvent {
         muted: bool,
         error: Option<String>,
     },
+    /// `POST /channels/{c}/messages/{m}/crosspost` finished.
+    MessagePublished {
+        channel_id: Snowflake,
+        message_id: Snowflake,
+        error: Option<String>,
+    },
     /// `GET /reports/flows/{target_type}` finished.
     ReportFlowLoaded {
         seq: u64,

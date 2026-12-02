@@ -24,6 +24,7 @@ impl ClientView {
                         }
                     }
                     self.set_voice(next);
+                    self.sync_voice_afk_timer(cx);
                     self.sync_call_popout(cx);
                     self.flush_dm_video_notice(cx);
                     self.sync_watched_video_frame();
@@ -700,6 +701,13 @@ impl ClientView {
                             crate::ui::l10n::tr("Thread unmuted")
                         };
                         self.show_toast(msg, cx);
+                    }
+                }
+                UiEvent::MessagePublished { channel_id: _, message_id: _, error } => {
+                    if let Some(err) = error {
+                        self.show_error_toast(err, cx);
+                    } else {
+                        self.show_toast(crate::ui::l10n::tr("Message published"), cx);
                     }
                 }
                 UiEvent::ReportFlowLoaded { seq, result } => {

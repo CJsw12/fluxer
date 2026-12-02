@@ -160,6 +160,13 @@ impl RestClient {
         Ok(())
     }
 
+    /// `POST /channels/{c}/messages/{m}/crosspost` — publishes a message in an
+    /// announcement channel to every following channel (`MessageCommands.tsx`).
+    pub async fn crosspost_message(&self, channel_id: &str, message_id: &str) -> Result<Value, RestError> {
+        let path = crosspost_path(channel_id, message_id)?;
+        self.request(Method::POST, &path, &[], None, Auth::Required).await
+    }
+
     /// `DELETE /channels/{c}/messages/{m}/attachments/{a}` (204).
     pub async fn delete_message_attachment(
         &self,
@@ -255,9 +262,24 @@ fn pin_path(channel_id: &str, message_id: &str) -> Result<String, RestError> {
     Ok(format!("/channels/{channel_id}/pins/{message_id}"))
 }
 
+fn crosspost_path(channel_id: &str, message_id: &str) -> Result<String, RestError> {
+    let base = message_path(channel_id, message_id)?;
+    Ok(format!("{base}/crosspost"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crosspost_path_validates_snowflakes() {
+        assert_eq!(
+            crosspost_path("10", "20").expect("valid crosspost path"),
+            "/channels/10/messages/20/crosspost"
+        );
+        assert!(matches!(crosspost_path("bad", "20"), Err(RestError::InvalidArgument("channel_id"))));
+        assert!(matches!(crosspost_path("10", "bad"), Err(RestError::InvalidArgument("message_id"))));
+    }
 
     #[test]
     fn message_attachment_path_validates_all_snowflakes() {

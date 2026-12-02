@@ -383,6 +383,53 @@ impl Backend {
         true
     }
 
+    /// Publishes (crossposts) an announcement-channel message to following
+    /// channels (`POST /channels/{c}/messages/{m}/crosspost`).
+    pub fn crosspost_message(&self, channel_id: Snowflake, message_id: Snowflake) -> bool {
+        {
+            let state = self.state();
+            let Some(message) = state.messages.message(channel_id, message_id) else { return false };
+            if message.state != MessageState::Sent || message.is_crossposted() {
+                return false;
+            }
+        }
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            match rest.crosspost_message(&channel_id.to_string(), &message_id.to_string()).await {
+                Ok(body) => {
+                    if body.get("id").is_some() && body.get("channel_id").is_some() {
+                        lock(&state).apply(&local_dispatch("MESSAGE_UPDATE", body));
+                    } else {
+                        // Ensure CROSSPOSTED bit is set locally even if the server returns 204/empty
+                        // before the gateway MESSAGE_UPDATE arrives.
+                        let mut guard = lock(&state);
+                        if let Some(msg) = guard.messages.message(channel_id, message_id) {
+                            let new_flags = msg.flags | fluxer_client_core::state::message_flags::CROSSPOSTED;
+                            let patch = serde_json::json!({
+                                "id": message_id.to_string(),
+                                "channel_id": channel_id.to_string(),
+                                "flags": new_flags,
+                            });
+                            guard.apply(&local_dispatch("MESSAGE_UPDATE", patch));
+                        }
+                    }
+                    let _ = events.send(UiEvent::MessagePublished { channel_id, message_id, error: None });
+                    let _ = events.send(UiEvent::StateChanged);
+                }
+                Err(err) => {
+                    let _ = events.send(UiEvent::MessagePublished {
+                        channel_id,
+                        message_id,
+                        error: Some(format!("Could not publish the message: {err}")),
+                    });
+                }
+            }
+        });
+        true
+    }
+
     pub fn delete_message(&self, channel_id: Snowflake, message_id: Snowflake) {
         {
             let mut state = self.state();

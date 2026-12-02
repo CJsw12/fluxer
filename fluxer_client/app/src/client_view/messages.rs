@@ -579,6 +579,23 @@ impl ClientView {
             }
             MessageAction::More => self.open_message_menu(target.clone(), window, cx),
             MessageAction::Forward => self.open_forward_modal(target.clone(), window, cx),
+            MessageAction::Publish => {
+                if !target.is_crossposted {
+                    let view = cx.weak_entity();
+                    message_actions::confirm_publish(window, cx, move |_, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            v.backend.crosspost_message(channel_id, message_id);
+                            v.refresh(cx);
+                        });
+                    });
+                }
+            }
+            MessageAction::PublishNow => {
+                if !target.is_crossposted {
+                    self.backend.crosspost_message(channel_id, message_id);
+                    self.refresh(cx);
+                }
+            }
             MessageAction::CreateThread => self.open_create_thread_modal(target.clone(), window, cx),
             MessageAction::Translate => self.translate_message("google_translate", &target.content, window, cx),
             MessageAction::Pin => {

@@ -162,6 +162,10 @@ pub struct ClientView {
     pub(crate) window_title: String,
     acks: AckScheduler,
     _ack_timer: Option<Task<()>>,
+    /// Timestamp of last user keyboard/mouse/local-voice activity for AFK voice auto-move.
+    pub(crate) last_input_at: std::time::Instant,
+    /// Periodic 10-second timer checking guild AFK channel auto-move while connected to guild voice.
+    _afk_timer: Option<Task<()>>,
     /// Success toast (official `ToastCommands.createToast`), cleared by `_toast_timer`.
     pub(crate) toast: Option<SharedString>,
     /// Failure toast (warning icon) and an optional "Show in folder" action for a saved download.
@@ -656,6 +660,8 @@ impl ClientView {
             window_title: String::new(),
             acks: AckScheduler::default(),
             _ack_timer: None,
+            last_input_at: std::time::Instant::now(),
+            _afk_timer: None,
             toast: None,
             toast_error: false,
             toast_reveal: None,
@@ -1264,7 +1270,10 @@ impl Render for ClientView {
         shortcuts::on_actions(div(), cx)
             .image_cache(images)
             .track_focus(&self.focus)
-            .on_key_up(cx.listener(|v, ev: &gpui_kit::KeyUpEvent, _, cx| v.handle_ptt_key_up(&ev.keystroke, cx)))
+            .on_key_up(cx.listener(|v, ev: &gpui_kit::KeyUpEvent, _, cx| {
+                v.note_user_activity();
+                v.handle_ptt_key_up(&ev.keystroke, cx);
+            }))
             .relative()
             .size_full()
             .flex()
@@ -1283,10 +1292,14 @@ impl Render for ClientView {
                 }
             }))
             .capture_any_mouse_down(cx.listener(|v, _, _, _| {
+                v.note_user_activity();
                 v.dismissed_expression_tab = None;
                 v.dismissed_channel_popout = None;
             }))
-            .on_mouse_move(cx.listener(Self::handle_resize_move))
+            .on_mouse_move(cx.listener(|v, ev, window, cx| {
+                v.note_user_activity();
+                v.handle_resize_move(ev, window, cx);
+            }))
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _, _, cx| v.finish_resize(cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|v, _, _, cx| v.finish_resize(cx)))
             // The inner right gutter px and the frame's right/bottom border read as the outline frame

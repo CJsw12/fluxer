@@ -79,6 +79,10 @@ impl ClientState {
         self.load_ready_read_states(d);
         self.load_ready_relationships(d);
         self.pinned_dms = parse_list::<Snowflake>(d.get("pinned_dms"), "READY.pinned_dms");
+        self.favorite_memes = parse_list::<crate::state::FavoriteMeme>(
+            d.get("favorite_memes"),
+            "READY.favorite_memes",
+        );
         self.load_ready_notes(d);
         self.load_ready_presences(d);
         self.load_ready_user_settings(d);

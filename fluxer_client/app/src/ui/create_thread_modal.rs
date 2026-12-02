@@ -1,7 +1,7 @@
 //! Create thread from a message modal (`CreateThreadModal.tsx`).
 
 use fluxer_client_core::rest::{
-    CreateThreadFromMessageRequest, THREAD_AUTO_ARCHIVE_DURATIONS, validate_thread_name,
+    CreateThreadFromMessageRequest, CreateThreadRequest, THREAD_AUTO_ARCHIVE_DURATIONS, validate_thread_name,
 };
 use fluxer_client_core::state::Snowflake;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -24,9 +24,9 @@ pub const CONTEXT: &str = "CreateThreadModal";
 pub struct CreateThreadModal {
     pub seq: u64,
     pub channel_id: Snowflake,
-    pub message_id: Snowflake,
-    pub author: SharedString,
-    pub preview: SharedString,
+    pub message_id: Option<Snowflake>,
+    pub author: Option<SharedString>,
+    pub preview: Option<SharedString>,
     pub name_input: Entity<InputState>,
     pub auto_archive_duration: u32,
     pub submitting: bool,
@@ -54,6 +54,34 @@ impl ClientView {
         if !target.sent || !target.can_create_thread {
             return;
         }
+        self.open_create_thread_modal_inner(
+            target.channel_id,
+            Some(target.message_id),
+            Some(target.author),
+            Some(target.content),
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn open_create_thread_modal_for_channel(
+        &mut self,
+        channel_id: Snowflake,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_create_thread_modal_inner(channel_id, None, None, None, window, cx);
+    }
+
+    fn open_create_thread_modal_inner(
+        &mut self,
+        channel_id: Snowflake,
+        message_id: Option<Snowflake>,
+        author: Option<SharedString>,
+        preview: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
         let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("New thread")));
@@ -71,10 +99,10 @@ impl ClientView {
         let focus = name_input.read(cx).focus_handle(cx);
         self.overlay = Overlay::CreateThread(CreateThreadModal {
             seq,
-            channel_id: target.channel_id,
-            message_id: target.message_id,
-            author: target.author,
-            preview: target.content,
+            channel_id,
+            message_id,
+            author,
+            preview,
             name_input,
             auto_archive_duration: 1440,
             submitting: false,
@@ -95,7 +123,7 @@ impl ClientView {
     }
 
     pub(crate) fn submit_create_thread(&mut self, cx: &mut Context<Self>) {
-        let (seq, channel_id, message_id, request) = {
+        let (seq, channel_id, message_id, name, duration) = {
             let Overlay::CreateThread(modal) = &mut self.overlay else { return };
             if modal.submitting {
                 return;
@@ -111,28 +139,74 @@ impl ClientView {
             };
             modal.submitting = true;
             modal.error = None;
-            (
-                modal.seq,
-                modal.channel_id,
-                modal.message_id,
+            (modal.seq, modal.channel_id, modal.message_id, name, modal.auto_archive_duration)
+        };
+        if let Some(message_id) = message_id {
+            self.backend.create_thread_from_message(
+                seq,
+                channel_id,
+                message_id,
                 CreateThreadFromMessageRequest {
                     name,
-                    auto_archive_duration: Some(modal.auto_archive_duration),
+                    auto_archive_duration: Some(duration),
                 },
-            )
-        };
-        self.backend
-            .create_thread_from_message(seq, channel_id, message_id, request);
+            );
+        } else {
+            // Parent channel type 5 (announcement) creates an announcement thread (10), else public thread (11).
+            let parent_kind = self
+                .backend
+                .state()
+                .channels
+                .get(&channel_id)
+                .map(|c| c.kind)
+                .unwrap_or_default();
+            let thread_kind = if matches!(
+                parent_kind,
+                fluxer_client_core::state::ChannelKind::GuildAnnouncement
+            ) {
+                10
+            } else {
+                11
+            };
+            self.backend.create_thread(
+                seq,
+                channel_id,
+                CreateThreadRequest {
+                    name,
+                    kind: thread_kind,
+                    auto_archive_duration: Some(duration),
+                    invitable: None,
+                },
+            );
+        }
         cx.notify();
     }
 }
 
 pub fn render(modal: &CreateThreadModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let preview_text: SharedString = if modal.preview.trim().is_empty() {
-        l10n::tr("(attachment)").into()
-    } else {
-        modal.preview.clone()
-    };
+    let preview_card = modal.author.as_ref().map(|author| {
+        let preview_text: SharedString = match modal.preview.as_ref() {
+            Some(p) if !p.trim().is_empty() => p.clone(),
+            _ => l10n::tr("(attachment)").into(),
+        };
+        div()
+            .p_2p5()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child(author.clone()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .line_clamp(2)
+                    .child(preview_text),
+            )
+    });
 
     let duration_row = div()
         .flex()
@@ -195,25 +269,7 @@ pub fn render(modal: &CreateThreadModal, theme: &Theme, cx: &mut Context<ClientV
                         .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
                 ),
         )
-        .child(
-            div()
-                .p_2p5()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child(modal.author.clone()))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .line_clamp(2)
-                        .child(preview_text),
-                ),
-        )
+        .children(preview_card)
         .child(
             div()
                 .flex()

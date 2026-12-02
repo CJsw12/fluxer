@@ -92,6 +92,41 @@ pub struct ChannelTreeNode {
 
 /// Client state for one account. Network-free: feed it `Dispatch` frames
 /// and REST results.
+/// Saved media / favorite meme entry (`FavoriteMeme.ts`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FavoriteMeme {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub alt_text: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub attachment_id: Option<String>,
+    #[serde(default)]
+    pub filename: String,
+    #[serde(default)]
+    pub content_type: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub is_gifv: bool,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub gif_slug: Option<String>,
+    #[serde(default)]
+    pub gif_provider: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct ClientState {
     pub session_id: Option<String>,
@@ -106,6 +141,8 @@ pub struct ClientState {
     pub channels: BTreeMap<Snowflake, Channel>,
     /// Account-specific pin order from READY and USER_PINNED_DMS_UPDATE.
     pub pinned_dms: Vec<Snowflake>,
+    /// Saved media / favorite memes from READY (`favorite_memes`) and `FAVORITE_MEME_*`.
+    pub favorite_memes: Vec<FavoriteMeme>,
     pub(super) denied_channel_access: BTreeSet<Snowflake>,
     /// guild id -> user id -> member. READY carries only some members;
     /// the current user's member is the one that matters here.
@@ -264,6 +301,22 @@ impl ClientState {
             // handlers/user_settings.rs
             "USER_SETTINGS_UPDATE" => self.apply_user_settings_update(d, out_ref),
             "USER_GUILD_SETTINGS_UPDATE" => self.apply_user_guild_settings_update(d, out_ref),
+            "FAVORITE_MEME_CREATE" | "FAVORITE_MEME_UPDATE" => {
+                if let Ok(meme) = serde_json::from_value::<FavoriteMeme>(d.clone())
+                    && !meme.id.is_empty()
+                {
+                    if let Some(existing) = self.favorite_memes.iter_mut().find(|m| m.id == meme.id) {
+                        *existing = meme;
+                    } else {
+                        self.favorite_memes.push(meme);
+                    }
+                }
+            }
+            "FAVORITE_MEME_DELETE" => {
+                if let Some(id) = d.get("id").and_then(serde_json::Value::as_str) {
+                    self.favorite_memes.retain(|m| m.id != id);
+                }
+            }
             other => tracing::debug!(event = other, "ignored dispatch"),
         }
         out

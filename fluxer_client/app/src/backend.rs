@@ -111,6 +111,11 @@ pub enum UiEvent {
     /// `DELETE /channels/{channel_id}` finished for a guild channel or category.
     ChannelDeleted { seq: u64, channel_id: Snowflake, error: Option<String> },
     AccessChanged { seq: u64, error: Option<String> },
+    /// `GET /users/@me/memes` finished (fallback when READY `favorite_memes` was empty).
+    FavoriteMemesLoaded {
+        seq: u64,
+        result: Result<Vec<fluxer_client_core::state::FavoriteMeme>, String>,
+    },
     /// `POST /channels/{c}/messages/{m}/memes` finished.
     FavoriteMemeSaved {
         meme_id: String,

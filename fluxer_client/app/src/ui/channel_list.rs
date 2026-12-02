@@ -1824,14 +1824,11 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
     } else {
         Vec::new()
     };
-    if is_voice && (!voice_members.is_empty() || c.user_limit > 0) {
-        // Official `VoiceChannelUserCount`: `current/limit` as two-digit numbers once a limit is set.
-        let count_label = if c.user_limit > 0 {
-            format!("{:02}/{:02}", voice_members.len(), c.user_limit)
-        } else {
-            format!("{}", voice_members.len())
-        };
-        let hover_affordances_active = can_edit_row || invite_guild.is_some() || row_permissions.is_some();
+    let hover_affordances_active = can_edit_row || invite_guild.is_some() || row_permissions.is_some();
+    if is_voice && c.user_limit > 0 && !(selected && hover_affordances_active) {
+        // Official `ChannelItem.tsx` + `VoiceChannelUserCount`: shown only when `user_limit > 0`,
+        // and hidden whenever hover affordances (invite/settings) are visible (selected or hovered).
+        let count_label = format!("{:02}/{:02}", voice_members.len(), c.user_limit);
         row = row.child(
             div()
                 .mr(px(8.))
@@ -1847,7 +1844,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(muted_fg)
                 .flx("app.channel-item.voice-user-count")
-                .when(!hover_affordances_active, |d| {
+                .when(hover_affordances_active, |d| {
                     d.group_hover(row_group.clone(), |s| s.opacity(0.))
                 })
                 .child(count_label),

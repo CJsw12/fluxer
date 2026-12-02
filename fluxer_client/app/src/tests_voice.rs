@@ -1388,3 +1388,48 @@ fn tile_popout_opens_dedupes_and_disconnect_preserves_user_tile(cx: &mut TestApp
     });
     assert!(view.read_with(vcx, |v, _| v.tile_popouts.is_empty()));
 }
+
+#[gpui_kit::test]
+fn voice_focus_members_row_height_drag_and_double_click_reset(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    let (view, vcx) = open_client(cx, backend, rx);
+    assert!(view.read_with(vcx, |v, _| v.voice_focus_members_height.is_none()));
+    assert!(view.read_with(vcx, |v, _| v.prefs.data.voice_focus_members_row_height.is_none()));
+
+    // Begin drag at y=500, move up by 40px (y=460) -> height grows by 40px from default (112 -> 152).
+    view.update_in(vcx, |v, window, cx| {
+        let down = gpui_kit::MouseDownEvent {
+            button: gpui_kit::MouseButton::Left,
+            position: gpui_kit::point(gpui_kit::px(300.), gpui_kit::px(500.)),
+            click_count: 1,
+            ..Default::default()
+        };
+        v.begin_voice_focus_members_resize(&down, window, cx);
+        let mv = gpui_kit::MouseMoveEvent {
+            position: gpui_kit::point(gpui_kit::px(300.), gpui_kit::px(460.)),
+            ..Default::default()
+        };
+        v.handle_resize_move(&mv, window, cx);
+        v.finish_resize(cx);
+    });
+    let resized = view.read_with(vcx, |v, _| v.voice_focus_members_height);
+    assert!(resized.is_some_and(|h| h > 112.0), "dragging up should grow members row: {resized:?}");
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.prefs.data.voice_focus_members_row_height),
+        resized.map(|h| h.round() as u16)
+    );
+
+    // Double-click resets to default (None).
+    view.update_in(vcx, |v, window, cx| {
+        let dbl = gpui_kit::MouseDownEvent {
+            button: gpui_kit::MouseButton::Left,
+            position: gpui_kit::point(gpui_kit::px(300.), gpui_kit::px(460.)),
+            click_count: 2,
+            ..Default::default()
+        };
+        v.begin_voice_focus_members_resize(&dbl, window, cx);
+    });
+    assert!(view.read_with(vcx, |v, _| v.voice_focus_members_height.is_none()));
+    assert!(view.read_with(vcx, |v, _| v.prefs.data.voice_focus_members_row_height.is_none()));
+}

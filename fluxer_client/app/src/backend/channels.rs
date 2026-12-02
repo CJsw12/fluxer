@@ -191,6 +191,36 @@ impl Backend {
         });
     }
 
+    /// `POST /channels/{channel_id}/threads`, echoing `seq` (without a starter message).
+    pub fn create_thread(
+        &self,
+        seq: u64,
+        channel_id: Snowflake,
+        request: fluxer_client_core::rest::CreateThreadRequest,
+    ) {
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let event = match rest.create_thread(&channel_id.to_string(), &request).await {
+                Ok(body) => match body.get("id").and_then(Value::as_str).and_then(Snowflake::parse) {
+                    Some(thread_id) => {
+                        let dispatch = Dispatch { t: "CHANNEL_CREATE".to_owned(), s: 0, d: body };
+                        lock(&state).apply(&dispatch);
+                        let _ = events.send(UiEvent::StateChanged);
+                        UiEvent::ThreadCreated { seq, result: Ok(thread_id) }
+                    }
+                    None => UiEvent::ThreadCreated {
+                        seq,
+                        result: Err("Could not create thread: bad response".to_owned()),
+                    },
+                },
+                Err(err) => UiEvent::ThreadCreated { seq, result: Err(err.to_string()) },
+            };
+            let _ = events.send(event);
+        });
+    }
+
     pub fn load_thread_members(&self, seq: u64, thread_id: Snowflake) {
         let rest = self.rest.clone();
         let events = self.events.clone();

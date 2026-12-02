@@ -11,7 +11,11 @@ impl ClientView {
         let mut guild_available = false;
         for event in batch {
             match event {
-                UiEvent::StateChanged => {}
+                UiEvent::StateChanged => {
+                    if matches!(self.overlay, Overlay::EmojiPicker(_)) {
+                        self.refresh_picker_memes(cx);
+                    }
+                }
                 UiEvent::VoiceChanged => {
                     let next = self.backend.voice_snapshot();
                     for (key, image) in &self.voice.screen_source_thumbnails {
@@ -356,6 +360,9 @@ impl ClientView {
                     }
                 }
                 UiEvent::AccessChanged { seq, error } => self.finish_access_change(seq, error, cx),
+                UiEvent::FavoriteMemesLoaded { seq, result } => {
+                    self.favorite_memes_loaded(seq, result, cx);
+                }
                 UiEvent::FavoriteMemeSaved { meme_id, attachment_id, url, error } => {
                     self.finish_favorite_meme_saved(meme_id, attachment_id, url, error, cx);
                 }

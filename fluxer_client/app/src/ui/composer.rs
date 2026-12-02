@@ -26,6 +26,7 @@ use crate::ui::reply::ReplyingTo;
 /// and the mode bar above the input (from [`mode_bar`]), the input with
 /// the key hooks around it, the typing row under it
 /// (`ui::typing::typing_indicator`) and the connection status line.
+#[inline(never)]
 pub fn render_with(
     view: &ClientView,
     theme: &Theme,
@@ -109,8 +110,9 @@ pub fn render_with(
                     ),
             )
     });
-    let gifs_btn = (view.can_send && view.backend.gif_enabled()).then(|| render_gifs_button(theme, cx));
-    let gif_btn = view.can_send.then(|| {
+    let gifs_btn = (view.can_send && view.backend.gif_enabled() && view.prefs.data.composer_show_gifs)
+        .then(|| render_gifs_button(theme, cx));
+    let gif_btn = (view.can_send && view.prefs.data.composer_show_media).then(|| {
         div()
             .id("composer-gif-wrap")
             .relative()
@@ -139,7 +141,7 @@ pub fn render_with(
                 d.child(rail_tooltip::top(l10n::tr("Media"), &["CTRL", "SHIFT", "G"], theme))
             })
     });
-    let sticker_btn = view.can_send.then(|| {
+    let sticker_btn = (view.can_send && view.prefs.data.composer_show_stickers).then(|| {
         div()
             .id("composer-sticker-wrap")
             .relative()
@@ -168,7 +170,7 @@ pub fn render_with(
                 d.child(rail_tooltip::top(l10n::tr("Stickers"), &["CTRL", "S"], theme))
             })
     });
-    let emoji = view.can_send.then(|| {
+    let emoji = (view.can_send && view.prefs.data.composer_show_emoji).then(|| {
         div()
             .id("composer-emoji-wrap")
             .relative()
@@ -197,6 +199,7 @@ pub fn render_with(
                 d.child(rail_tooltip::top(l10n::tr("Emojis"), &["CTRL", "E"], theme))
             })
     });
+    let send_btn = (view.can_send && view.prefs.data.composer_show_send).then(|| render_send_button(theme, cx));
     let composer_raw = view.composer.read(cx).value().to_string();
     let slash_bar = matches!(view.composer_mode.mode(), ComposerMode::Normal)
         .then(|| crate::ui::slash_commands::active_command(&composer_raw))
@@ -290,7 +293,8 @@ pub fn render_with(
                                     .children(gifs_btn)
                                     .children(gif_btn)
                                     .children(sticker_btn)
-                                    .children(emoji),
+                                    .children(emoji)
+                                    .children(send_btn),
                             )
                         }),
                 ),
@@ -1169,6 +1173,29 @@ fn set_composer_tip(idx: u8, hovered: bool) -> bool {
 /// TODO(backlog): Phosphor `GifIcon` (no AppIcon yet), a text glyph stands in.
 /// Kept out of line so the already large composer render frame does not grow (debug stack depth).
 #[inline(never)]
+#[inline(never)]
+fn render_send_button(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    div()
+        .id("composer-send-wrap")
+        .relative()
+        .debug_selector(|| "composer-send".to_owned())
+        .flx("channel.textarea.textarea-buttons.textarea-button.send-button")
+        .child(
+            Button::new("composer-send-btn")
+                .ghost()
+                .with_size(px(32.))
+                .size(px(32.))
+                .p_0()
+                .rounded(px(6.))
+                .child(composer_glyph(AppIcon::PaperPlaneRight, theme))
+                .accessibility_label(l10n::tr("Send message"))
+                .on_click(cx.listener(|v, _, window, cx| {
+                    v.submit(window, cx);
+                })),
+        )
+        .into_any_element()
+}
+
 fn render_gifs_button(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     div()
             .id("composer-gifs-wrap")

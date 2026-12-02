@@ -23,6 +23,18 @@ pub struct CreateThreadFromMessageRequest {
     pub auto_archive_duration: Option<u32>,
 }
 
+/// `POST /channels/{channel_id}/threads` body (`CreateThreadRequest`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CreateThreadRequest {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_archive_duration: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invitable: Option<bool>,
+}
+
 /// `PATCH /channels/{thread_id}/thread-members/@me/settings` body (`ThreadCommands.ts`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ThreadMemberSettingsPatch {
@@ -77,6 +89,31 @@ impl RestClient {
         })
         .map_err(|e| RestError::Decode(e.to_string()))?;
         let path = format!("/channels/{channel_id}/messages/{message_id}/threads");
+        self.request(Method::POST, &path, &[], Some(&body), Auth::Required)
+            .await
+    }
+
+    /// `POST /channels/{channel_id}/threads` -> thread channel object (without starter message).
+    pub async fn create_thread(
+        &self,
+        channel_id: &str,
+        req: &CreateThreadRequest,
+    ) -> Result<Value, RestError> {
+        check_snowflake(channel_id, "channel_id")?;
+        let name = validate_thread_name(&req.name)?;
+        if let Some(duration) = req.auto_archive_duration
+            && !THREAD_AUTO_ARCHIVE_DURATIONS.contains(&duration)
+        {
+            return Err(RestError::InvalidArgument("invalid thread auto_archive_duration"));
+        }
+        let body = serde_json::to_value(CreateThreadRequest {
+            name,
+            kind: req.kind,
+            auto_archive_duration: req.auto_archive_duration,
+            invitable: req.invitable,
+        })
+        .map_err(|e| RestError::Decode(e.to_string()))?;
+        let path = format!("/channels/{channel_id}/threads");
         self.request(Method::POST, &path, &[], Some(&body), Auth::Required)
             .await
     }

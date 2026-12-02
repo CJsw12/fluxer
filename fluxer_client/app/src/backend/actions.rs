@@ -412,6 +412,24 @@ impl Backend {
         });
     }
 
+    /// Fetches the user's saved favorite memes (`GET /users/@me/memes`) and updates `state.favorite_memes`.
+    pub fn load_favorite_memes(&self, seq: u64) {
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = match rest.get_favorite_memes().await {
+                Ok(list) => {
+                    lock(&state).favorite_memes = list.clone();
+                    let _ = events.send(UiEvent::StateChanged);
+                    Ok(list)
+                }
+                Err(err) => Err(err.to_string()),
+            };
+            let _ = events.send(UiEvent::FavoriteMemesLoaded { seq, result });
+        });
+    }
+
     /// Saves a message attachment or embed as a favorite meme (`POST /channels/{c}/messages/{m}/memes`).
     pub fn save_favorite_meme(
         &self,
@@ -421,12 +439,24 @@ impl Backend {
         url: String,
     ) {
         let rest = self.rest.clone();
+        let state = self.state.clone();
         let events = self.events.clone();
         let attachment_id = req.attachment_id.clone();
         self.runtime.spawn(async move {
             match rest.save_message_meme(&channel_id.to_string(), &message_id.to_string(), &req).await {
                 Ok(body) => {
                     let meme_id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                    if let Ok(meme) = serde_json::from_value::<fluxer_client_core::state::FavoriteMeme>(body.clone())
+                        && !meme.id.is_empty()
+                    {
+                        let mut st = lock(&state);
+                        if let Some(existing) = st.favorite_memes.iter_mut().find(|m| m.id == meme.id) {
+                            *existing = meme;
+                        } else {
+                            st.favorite_memes.push(meme);
+                        }
+                        let _ = events.send(UiEvent::StateChanged);
+                    }
                     // The source message attachment id (not the meme's own copy), used for favorite state.
                     let saved_attachment_id = attachment_id;
                     if meme_id.is_empty() {
@@ -460,10 +490,13 @@ impl Backend {
     /// Removes a saved favorite meme (`DELETE /users/@me/memes/{meme_id}`).
     pub fn delete_favorite_meme(&self, meme_id: String) {
         let rest = self.rest.clone();
+        let state = self.state.clone();
         let events = self.events.clone();
         self.runtime.spawn(async move {
             match rest.delete_favorite_meme(&meme_id).await {
                 Ok(()) => {
+                    lock(&state).favorite_memes.retain(|m| m.id != meme_id);
+                    let _ = events.send(UiEvent::StateChanged);
                     let _ = events.send(UiEvent::FavoriteMemeDeleted { meme_id, error: None });
                 }
                 Err(err) => {

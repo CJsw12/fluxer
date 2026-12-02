@@ -67,6 +67,7 @@ pub struct EmojiPicker {
     pub sticker_searching: bool,
     pub hovered_sticker: Option<String>,
     pub gifs: expressions::GifPanel,
+    pub memes: Box<expressions::MemePanel>,
     pub provider_name: String,
     pub _subscription: Subscription,
 }
@@ -244,6 +245,7 @@ impl ClientView {
             sticker_searching: false,
             hovered_sticker: None,
             gifs: expressions::GifPanel::default(),
+            memes: Box::new(expressions::MemePanel::default()),
             provider_name,
             _subscription: subscription,
         };
@@ -252,6 +254,8 @@ impl ClientView {
         self.refresh_picker_stickers(cx);
         if active_tab == ExpressionTab::Gifs {
             self.begin_gif_load(false, cx);
+        } else if active_tab == ExpressionTab::Media {
+            self.begin_memes_load(cx);
         }
         let focus = input.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
@@ -282,17 +286,24 @@ impl ClientView {
             && matches!(&self.overlay, Overlay::EmojiPicker(p) if p.gifs.load == expressions::GifLoad::Idle)
         {
             self.begin_gif_load(false, cx);
+        } else if tab == ExpressionTab::Media {
+            self.begin_memes_load(cx);
         }
         window.focus(&focus, cx);
         cx.notify();
     }
 
     pub(crate) fn expression_picker_set_media_filter(&mut self, filter: &'static str, cx: &mut Context<Self>) {
-        if let Overlay::EmojiPicker(picker) = &mut self.overlay
+        let changed = if let Overlay::EmojiPicker(picker) = &mut self.overlay
             && picker.media_filter != filter
         {
             picker.media_filter = filter;
-            cx.notify();
+            true
+        } else {
+            false
+        };
+        if changed {
+            self.refresh_picker_memes(cx);
         }
     }
 
@@ -317,7 +328,7 @@ impl ClientView {
                 return;
             }
             ExpressionTab::Media => {
-                cx.notify();
+                self.refresh_picker_memes(cx);
                 return;
             }
         }

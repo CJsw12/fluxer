@@ -125,7 +125,9 @@ pub enum ChannelPopoutKind {
     Inbox {
         tab: InboxTab,
     },
-    ComposerPlusMenu,
+    ComposerPlusMenu {
+        customize_submenu: bool,
+    },
     /// The message "More" / right-click menu.
     MessageMenu {
         target: ActionTarget,
@@ -161,7 +163,7 @@ impl ChannelPopoutKind {
             Self::Threads { .. } => "threads",
             Self::PinnedMessages { .. } => "pinned-messages",
             Self::Inbox { .. } => "inbox",
-            Self::ComposerPlusMenu => "composer-plus-menu",
+            Self::ComposerPlusMenu { .. } => "composer-plus-menu",
             Self::MessageMenu { .. } => "message-menu",
             Self::SearchScope => "search-scope",
             Self::PersonalNotesMenu { .. } => "personal-notes-menu",
@@ -400,7 +402,7 @@ impl ClientView {
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
         self.overlay = Overlay::ChannelPopout(ChannelPopout {
-            kind: ChannelPopoutKind::ComposerPlusMenu,
+            kind: ChannelPopoutKind::ComposerPlusMenu { customize_submenu: false },
             anchor,
         });
         cx.notify();
@@ -451,6 +453,16 @@ impl ClientView {
             anchor,
         });
         cx.notify();
+    }
+
+    pub(crate) fn set_composer_customize_submenu(&mut self, open: bool, cx: &mut Context<Self>) {
+        if let Overlay::ChannelPopout(pop) = &mut self.overlay
+            && let ChannelPopoutKind::ComposerPlusMenu { customize_submenu } = &mut pop.kind
+            && *customize_submenu != open
+        {
+            *customize_submenu = open;
+            cx.notify();
+        }
     }
 
     pub(crate) fn set_notification_mute_submenu(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -648,11 +660,17 @@ pub fn render(
             "messaging.inbox-popout.container",
             render_inbox(view, *tab, view.inbox_popout_height, theme, active_bg, hover_bg, cx),
         ),
-        ChannelPopoutKind::ComposerPlusMenu => (
+        ChannelPopoutKind::ComposerPlusMenu { .. } => (
             208.,
             161.,
             "ui.action-menu.context-menu.popup",
-            render_composer_plus(!composer_text::wire_text(view.composer.read(cx)).trim().is_empty(), theme, hover_bg, cx),
+            render_composer_plus(
+                view,
+                !composer_text::wire_text(view.composer.read(cx)).trim().is_empty(),
+                theme,
+                hover_bg,
+                cx,
+            ),
         ),
         ChannelPopoutKind::MessageMenu { target, .. } => (
             208.,
@@ -775,7 +793,7 @@ pub fn render(
         ChannelPopoutKind::MessageMenu { at_cursor: false, .. } => {
             (Anchor::TopRight, (ax - 8.).max(width + 16.), ay.min(vh - height - 12.).max(12.))
         }
-        ChannelPopoutKind::ComposerPlusMenu => (Anchor::BottomLeft, ax.clamp(16., (vw - width - 16.).max(16.)), ay - 4.),
+        ChannelPopoutKind::ComposerPlusMenu { .. } => (Anchor::BottomLeft, ax.clamp(16., (vw - width - 16.).max(16.)), ay - 4.),
         _ => (Anchor::TopRight, ax.clamp(width + 16., vw - 16.), (ay + 8.).clamp(44., (vh - height - 16.).max(44.))),
     };
 
@@ -826,6 +844,9 @@ pub fn render(
                     (sub, 224., 0.)
                 })
             })
+        }
+        ChannelPopoutKind::ComposerPlusMenu { customize_submenu: true } => {
+            Some((render_composer_customize_submenu(view, theme, bg, border, hover_bg, cx), 228., 0.))
         }
         _ => None,
     };
@@ -927,20 +948,28 @@ pub fn render(
 
     let (final_anchor, final_left, anchored_child): (Anchor, f32, AnyElement) = match side_submenu {
         Some((sub, sub_width, sub_top)) => {
-            let panel_left = if matches!(anchor_corner, Anchor::TopRight) { left - width } else { left };
+            let is_bottom = matches!(anchor_corner, Anchor::BottomLeft | Anchor::BottomRight);
+            let panel_left = if matches!(anchor_corner, Anchor::TopRight | Anchor::BottomRight) {
+                left - width
+            } else {
+                left
+            };
             let sub_on_right = panel_left + width + sub_width <= vw - 12.;
-            let sub_col = div().pt(px(sub_top)).child(sub);
+            let sub_col = if is_bottom { div().child(sub) } else { div().pt(px(sub_top)).child(sub) };
             let wrap = div()
                 .id("channel-popout-submenu-wrap")
                 .flex()
                 .flex_row()
-                .items_start()
+                .when(is_bottom, |d| d.items_end())
+                .when(!is_bottom, |d| d.items_start())
                 .gap_1()
                 .on_mouse_down_out(dismiss_out);
             if sub_on_right {
-                (Anchor::TopLeft, panel_left, wrap.child(panel).child(sub_col).into_any_element())
+                let anchor = if is_bottom { Anchor::BottomLeft } else { Anchor::TopLeft };
+                (anchor, panel_left, wrap.child(panel).child(sub_col).into_any_element())
             } else {
-                (Anchor::TopRight, panel_left + width, wrap.child(sub_col).child(panel).into_any_element())
+                let anchor = if is_bottom { Anchor::BottomRight } else { Anchor::TopRight };
+                (anchor, panel_left + width, wrap.child(sub_col).child(panel).into_any_element())
             }
         }
         None => {
@@ -2586,7 +2615,108 @@ fn render_inbox(
         .into_any_element()
 }
 
-fn render_composer_plus(has_text: bool, theme: &Theme, hover_bg: gpui_kit::Hsla, cx: &mut Context<ClientView>) -> AnyElement {
+#[inline(never)]
+fn render_composer_customize_submenu(
+    view: &ClientView,
+    theme: &Theme,
+    bg: gpui_kit::Hsla,
+    border: gpui_kit::Hsla,
+    hover_bg: gpui_kit::Hsla,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let p = &view.prefs.data;
+    let items: [(&'static str, &'static str, bool, fn(&mut ClientView, bool)); 5] = [
+        ("composer-custom-gifs", "Show GIFs button", p.composer_show_gifs, |v, on| {
+            v.prefs.set_composer_show_gifs(on);
+        }),
+        ("composer-custom-media", "Show media button", p.composer_show_media, |v, on| {
+            v.prefs.set_composer_show_media(on);
+        }),
+        ("composer-custom-stickers", "Show stickers button", p.composer_show_stickers, |v, on| {
+            v.prefs.set_composer_show_stickers(on);
+        }),
+        ("composer-custom-emoji", "Show emoji button", p.composer_show_emoji, |v, on| {
+            v.prefs.set_composer_show_emoji(on);
+        }),
+        ("composer-custom-send", "Show send button", p.composer_show_send, |v, on| {
+            v.prefs.set_composer_show_send(on);
+        }),
+    ];
+
+    div()
+        .id("composer-customize-submenu")
+        .debug_selector(|| "composer-customize-submenu".to_owned())
+        .w(px(224.))
+        .p(px(6.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(border)
+        .bg(bg)
+        .shadow_lg()
+        .occlude()
+        .flex()
+        .flex_col()
+        .flx("ui.action-menu.context-menu.sub-menu.popup")
+        .children(items.into_iter().map(|(id, label, checked, setter)| {
+            let lbl = l10n::tr(label);
+            context_menu_item(id.to_owned(), hover_bg)
+                .flx_text("ui.action-menu.context-menu.checkbox-item.item", lbl.clone())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    setter(this, !checked);
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(18.))
+                        .text_size(px(13.))
+                        .text_color(theme.foreground)
+                        .child(lbl),
+                )
+                .child(
+                    div()
+                        .size(px(18.))
+                        .flex_none()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(if checked { theme.brand } else { theme.border })
+                        .when(checked, |d| d.bg(theme.brand))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(checked, |d| {
+                            d.child(Icon::new(AppIcon::Check).with_size(px(12.)).text_color(theme.on_fill))
+                        }),
+                )
+        }))
+        .into_any_element()
+}
+
+#[inline(never)]
+fn render_composer_plus(
+    view: &ClientView,
+    has_text: bool,
+    theme: &Theme,
+    hover_bg: gpui_kit::Hsla,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let thread_channel = view.selected_channel.filter(|ch_id| {
+        view.can_send
+            && view
+                .backend
+                .state()
+                .channels
+                .get(ch_id)
+                .is_some_and(|ch| {
+                    ch.guild_id.is_some()
+                        && matches!(
+                            ch.kind,
+                            fluxer_client_core::state::ChannelKind::GuildText
+                                | fluxer_client_core::state::ChannelKind::GuildAnnouncement
+                        )
+                })
+    });
     let item_row = |id: &'static str, icon: AppIcon, label: String, hint: Option<AnyElement>| {
         let has_hint = hint.is_some();
         context_menu_item(id.to_owned(), hover_bg)
@@ -2649,14 +2779,18 @@ fn render_composer_plus(has_text: bool, theme: &Theme, hover_bg: gpui_kit::Hsla,
                     this.upload_composer_text_as_file(window, cx);
                 }))
         }))
-        .child(
+        .children(thread_channel.map(|ch_id| {
             item_row("composer-menu-create-thread", AppIcon::Chats, thread_lbl.clone(), None)
-                .flx_text("ui.action-menu.context-menu.menu-item.item", thread_lbl)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let anchor = header_anchor("header-threads-btn", gpui_kit::point(px(660.), px(70.)));
-                    this.open_threads_popout(anchor, window, cx);
-                })),
-        )
+                .flx_text("ui.action-menu.context-menu.menu-item.item", thread_lbl.clone())
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        this.set_composer_customize_submenu(false, cx);
+                    }
+                }))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_create_thread_modal_for_channel(ch_id, window, cx);
+                }))
+        }))
         .child(
             item_row(
                 "composer-menu-voice",
@@ -2676,13 +2810,23 @@ fn render_composer_plus(has_text: bool, theme: &Theme, hover_bg: gpui_kit::Hsla,
                 ),
             )
             .flx_text("ui.action-menu.context-menu.menu-item.item", voice_lbl)
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if *hovered {
+                    this.set_composer_customize_submenu(false, cx);
+                }
+            }))
             .on_click(cx.listener(|this, _, _, cx| this.open_voice_message_modal(cx))),
         )
         .child(
             item_row("composer-menu-customize", AppIcon::CaretRight, custom_lbl.clone(), None)
                 .flx_text("ui.action-menu.context-menu.sub-menu.trigger", custom_lbl)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_settings(window, cx);
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        this.set_composer_customize_submenu(true, cx);
+                    }
+                }))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_composer_customize_submenu(true, cx);
                 })),
         )
         .into_any_element()

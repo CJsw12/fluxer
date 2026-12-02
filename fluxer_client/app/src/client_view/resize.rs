@@ -2,6 +2,9 @@
 
 use super::*;
 
+pub(crate) const VOICE_FOCUS_MEMBERS_HEIGHT_MIN: f32 = 64.0;
+pub(crate) const VOICE_FOCUS_MEMBERS_HEIGHT_DEFAULT: f32 = 112.0;
+
 impl ClientView {
     pub(crate) fn open_voice_stage(&mut self, cx: &mut Context<Self>) {
         if self.voice.channel_id.is_some()
@@ -100,6 +103,45 @@ impl ClientView {
         self.active_resize = Some(ActiveResize::Sidebar {
             start_x: f32::from(ev.position.x),
             start_width: self.effective_sidebar_width(),
+        });
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    pub(crate) fn max_voice_focus_members_height(&self, window: &Window) -> f32 {
+        let viewport_h = f32::from(window.viewport_size().height);
+        let stage_h = self.effective_voice_call_height(window).max(viewport_h * 0.5);
+        (stage_h * 0.40).max(VOICE_FOCUS_MEMBERS_HEIGHT_MIN)
+    }
+
+    pub(crate) fn effective_voice_focus_members_height(&self, max_h: f32) -> f32 {
+        self.voice_focus_members_height
+            .unwrap_or(VOICE_FOCUS_MEMBERS_HEIGHT_DEFAULT)
+            .clamp(VOICE_FOCUS_MEMBERS_HEIGHT_MIN, max_h)
+    }
+
+    pub(crate) fn begin_voice_focus_members_resize(
+        &mut self,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ev.button != MouseButton::Left {
+            return;
+        }
+        if ev.click_count >= 2 {
+            self.active_resize = None;
+            self.voice_focus_members_height = None;
+            self.prefs.set_voice_focus_members_row_height(None);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        let max_h = self.max_voice_focus_members_height(window);
+        let start_height = self.effective_voice_focus_members_height(max_h);
+        self.active_resize = Some(ActiveResize::VoiceFocusMembersHeight {
+            start_y: f32::from(ev.position.y),
+            start_height,
         });
         cx.stop_propagation();
         cx.notify();
@@ -236,6 +278,17 @@ impl ClientView {
                     cx.notify();
                 }
             }
+            ActiveResize::VoiceFocusMembersHeight { start_y, start_height } => {
+                let max_h = self.max_voice_focus_members_height(window);
+                // Dragging upward (smaller client y) expands the bottom members row (`FocusMembersRowDivider.tsx`).
+                let next = (start_height + (start_y - f32::from(ev.position.y)))
+                    .round()
+                    .clamp(VOICE_FOCUS_MEMBERS_HEIGHT_MIN, max_h);
+                if self.voice_focus_members_height.is_none_or(|cur| (next - cur).abs() > 0.5) {
+                    self.voice_focus_members_height = Some(next);
+                    cx.notify();
+                }
+            }
             ActiveResize::EmojiPicker {
                 edge,
                 start_x,
@@ -343,6 +396,11 @@ impl ClientView {
             }
             ActiveResize::VoiceCallHeight { .. } => {
                 self.prefs.set_voice_call_height(self.voice_call_height.round() as u16);
+            }
+            ActiveResize::VoiceFocusMembersHeight { .. } => {
+                self.prefs.set_voice_focus_members_row_height(
+                    self.voice_focus_members_height.map(|h| h.round() as u16),
+                );
             }
             ActiveResize::EmojiPicker { .. } => {
                 self.prefs.set_emoji_picker_size(

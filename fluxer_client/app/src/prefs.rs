@@ -237,6 +237,14 @@ pub struct Prefs {
     pub disable_screen_share_pip_popout: bool,
     /// Focus layout hides the members row (`VoiceCallLayout.focusMembersVisible`, persisted).
     pub voice_focus_members_hidden: bool,
+    /// Focus layout user-resized members row height in px (`VoiceCallLayout.focusMembersRowHeight`, `None` = default).
+    pub voice_focus_members_row_height: Option<u16>,
+    /// Composer right-side action buttons (`Accessibility.showGifButton` / `showMemesButton` / `showStickersButton` / `showEmojiButton` / `showMessageSendButton`).
+    pub composer_show_gifs: bool,
+    pub composer_show_media: bool,
+    pub composer_show_stickers: bool,
+    pub composer_show_emoji: bool,
+    pub composer_show_send: bool,
     /// Floating stream PiP corner: 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right (`PiP.corner`).
     pub voice_pip_corner: u8,
     /// Floating stream PiP width in px (`PiP.width`, default 320).
@@ -342,6 +350,12 @@ impl Default for Prefs {
             pause_own_screen_share_preview_on_unfocus: true,
             disable_screen_share_pip_popout: false,
             voice_focus_members_hidden: false,
+            voice_focus_members_row_height: None,
+            composer_show_gifs: true,
+            composer_show_media: true,
+            composer_show_stickers: true,
+            composer_show_emoji: true,
+            composer_show_send: false,
             voice_pip_corner: 3,
             voice_pip_width: 320,
             disable_stream_previews: false,
@@ -515,6 +529,30 @@ impl Prefs {
                 .get("voice_focus_members_hidden")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.voice_focus_members_hidden),
+            voice_focus_members_row_height: value
+                .get("voice_focus_members_row_height")
+                .and_then(Value::as_u64)
+                .map(|v| (v as u16).clamp(64, 800)),
+            composer_show_gifs: value
+                .get("composer_show_gifs")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.composer_show_gifs),
+            composer_show_media: value
+                .get("composer_show_media")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.composer_show_media),
+            composer_show_stickers: value
+                .get("composer_show_stickers")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.composer_show_stickers),
+            composer_show_emoji: value
+                .get("composer_show_emoji")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.composer_show_emoji),
+            composer_show_send: value
+                .get("composer_show_send")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.composer_show_send),
             voice_pip_corner: value
                 .get("voice_pip_corner")
                 .and_then(Value::as_u64)
@@ -871,6 +909,16 @@ impl Prefs {
             json!(self.disable_screen_share_pip_popout),
         );
         map.insert("voice_focus_members_hidden".into(), json!(self.voice_focus_members_hidden));
+        if let Some(h) = self.voice_focus_members_row_height {
+            map.insert("voice_focus_members_row_height".into(), json!(h));
+        } else {
+            map.remove("voice_focus_members_row_height");
+        }
+        map.insert("composer_show_gifs".into(), json!(self.composer_show_gifs));
+        map.insert("composer_show_media".into(), json!(self.composer_show_media));
+        map.insert("composer_show_stickers".into(), json!(self.composer_show_stickers));
+        map.insert("composer_show_emoji".into(), json!(self.composer_show_emoji));
+        map.insert("composer_show_send".into(), json!(self.composer_show_send));
         map.insert("voice_pip_corner".into(), json!(self.voice_pip_corner));
         map.insert("voice_pip_width".into(), json!(self.voice_pip_width));
         map.insert("disable_stream_previews".into(), json!(self.disable_stream_previews));
@@ -1100,6 +1148,36 @@ impl PrefsStore {
 
     pub fn set_voice_focus_members_hidden(&mut self, hidden: bool) {
         self.data.voice_focus_members_hidden = hidden;
+        self.persist();
+    }
+
+    pub fn set_voice_focus_members_row_height(&mut self, height: Option<u16>) {
+        self.data.voice_focus_members_row_height = height.map(|v| v.clamp(64, 800));
+        self.persist();
+    }
+
+    pub fn set_composer_show_gifs(&mut self, show: bool) {
+        self.data.composer_show_gifs = show;
+        self.persist();
+    }
+
+    pub fn set_composer_show_media(&mut self, show: bool) {
+        self.data.composer_show_media = show;
+        self.persist();
+    }
+
+    pub fn set_composer_show_stickers(&mut self, show: bool) {
+        self.data.composer_show_stickers = show;
+        self.persist();
+    }
+
+    pub fn set_composer_show_emoji(&mut self, show: bool) {
+        self.data.composer_show_emoji = show;
+        self.persist();
+    }
+
+    pub fn set_composer_show_send(&mut self, show: bool) {
+        self.data.composer_show_send = show;
         self.persist();
     }
 
@@ -1701,6 +1779,12 @@ mod tests {
                 pause_own_screen_share_preview_on_unfocus: theme != ThemeKind::Light,
                 disable_screen_share_pip_popout: theme == ThemeKind::Dark,
                 voice_focus_members_hidden: theme == ThemeKind::Black,
+                voice_focus_members_row_height: (theme == ThemeKind::Dark).then_some(140),
+                composer_show_gifs: theme != ThemeKind::Light,
+                composer_show_media: theme != ThemeKind::Black,
+                composer_show_stickers: theme != ThemeKind::Darker,
+                composer_show_emoji: true,
+                composer_show_send: theme == ThemeKind::Dark,
                 voice_pip_corner: if theme == ThemeKind::Darker { 1 } else { 3 },
                 voice_pip_width: 320,
                 disable_stream_previews: theme == ThemeKind::Darker,
@@ -2085,6 +2169,11 @@ mod tests {
             "voice_focus_members_hidden",
             "voice_pip_corner",
             "voice_pip_width",
+            "composer_show_gifs",
+            "composer_show_media",
+            "composer_show_stickers",
+            "composer_show_emoji",
+            "composer_show_send",
             "disable_stream_previews",
             "preupload_attachments",
             "sequential_file_send",

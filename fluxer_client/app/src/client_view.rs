@@ -119,6 +119,7 @@ pub(crate) enum ResizeEdge {
 pub(crate) enum ActiveResize {
     Sidebar { start_x: f32, start_width: f32 },
     VoiceCallHeight { start_y: f32, start_height: f32 },
+    VoiceFocusMembersHeight { start_y: f32, start_height: f32 },
     EmojiPicker { edge: ResizeEdge, start_x: f32, start_y: f32, start_w: f32, start_h: f32 },
     PinsPopout { edge: ResizeEdge, start_x: f32, start_y: f32, start_w: f32, start_h: f32 },
     InboxPopout { edge: ResizeEdge, start_x: f32, start_y: f32, start_w: f32, start_h: f32 },
@@ -393,6 +394,7 @@ pub struct ClientView {
     pub(crate) voice_show_call_avatars: bool,
     pub(crate) voice_focus_participants_expanded: bool,
     pub(crate) voice_focus_members_visible: bool,
+    pub(crate) voice_focus_members_height: Option<f32>,
     /// Focus target is the user's own screen share (`VoiceCallLayout` pin on the local tile).
     pub(crate) voice_focus_local_screen: bool,
     /// A stream is watched but the call shows the participant grid instead of the focused stream.
@@ -779,6 +781,7 @@ impl ClientView {
             voice_show_call_avatars: true,
             voice_focus_participants_expanded: false,
             voice_focus_members_visible: true,
+            voice_focus_members_height: None,
             voice_focus_local_screen: false,
             voice_stream_grid: false,
             voice_call_fullscreen: false,
@@ -918,6 +921,7 @@ impl ClientView {
         self.voice_show_connection_id = prefs.data.show_voice_connection_id;
         self.voice_screen_share_pip_enabled = !prefs.data.disable_screen_share_pip_popout;
         self.voice_focus_members_visible = !prefs.data.voice_focus_members_hidden;
+        self.voice_focus_members_height = prefs.data.voice_focus_members_row_height.map(f32::from);
         if let Some(dir) = prefs.dir() {
             crate::notify::custom_sounds::set_base_dir(dir.to_path_buf());
             self.custom_sounds = crate::notify::custom_sounds::list_custom_sounds(dir);
@@ -1482,7 +1486,7 @@ mod navigation;
 mod notify_upload;
 mod probe_app;
 mod render;
-mod resize;
+pub(crate) mod resize;
 mod unread;
 pub(crate) mod voice_message;
 pub(crate) mod video_playback;

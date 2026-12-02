@@ -80,7 +80,8 @@ pub use reports::{
 };
 pub use saved_messages::SavedMessagesQuery;
 pub use threads::{
-    CreateThreadFromMessageRequest, MAX_THREAD_NAME_UTF16, THREAD_AUTO_ARCHIVE_DURATIONS, ThreadListResponse,
+    CreateThreadFromMessageRequest, CreateThreadRequest, MAX_THREAD_NAME_UTF16, THREAD_AUTO_ARCHIVE_DURATIONS,
+    ThreadListResponse,
     ThreadMemberSettingsPatch, validate_thread_name,
 };
 pub use typing::{

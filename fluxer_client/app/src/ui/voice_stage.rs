@@ -163,9 +163,205 @@ fn build_participants(view: &ClientView, channel_id: Snowflake) -> Vec<StagePart
 }
 
 /// Official `VoiceParticipantWrappedAvatarList.tsx` circular avatar entry for audio-only calls.
+#[inline(never)]
+fn render_extra_streams_bar(
+    view: &ClientView,
+    extra_streams: Vec<TrackSubscriptionKey>,
+    watched_sid: Option<&str>,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let mut bar = div()
+        .px_4()
+        .pt_2()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_center()
+        .gap_2();
+    for track in extra_streams {
+        let is_watching = watched_sid == Some(track.track_sid.as_str());
+        let display = video_viewer::participant_display_name(view, &track);
+        let label = if is_watching {
+            format!("{} ({display})", l10n::tr("Stop Watching"))
+        } else {
+            format!("{} ({display})", l10n::tr("Watch Stream"))
+        };
+        let sel = format!("voice-stage-watch-{}", track.track_sid);
+        bar = bar.child(
+            div()
+                .debug_selector(move || sel.clone())
+                .flx("voice.voice-stage.watch-stream")
+                .child(
+                    Button::new(SharedString::from(format!("stage-extra-watch-{}", track.track_sid)))
+                        .primary()
+                        .small()
+                        .icon(AppIcon::MonitorPlay)
+                        .label(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_watch_video_track(track.clone(), cx);
+                        })),
+                ),
+        );
+    }
+    bar.into_any_element()
+}
+
+#[inline(never)]
+fn render_focus_toggles(
+    view: &ClientView,
+    focus_participants_expanded: bool,
+    hud_visible: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let focus_toggle = |id: &'static str, label: &'static str, visible, tooltip_tag, button_tag| {
+        let label = l10n::tr(label);
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+            .px_2()
+            .h(px(30.))
+            .rounded(px(6.))
+            .bg(theme.vc_surface_bg)
+            .border_1()
+            .border_color(theme.vc_separator_bg)
+            .hover(|style| style.border_color(theme.vc_corner_hover_border))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap_1()
+            .flx(tooltip_tag)
+            .flx(button_tag)
+            .child(Icon::new(AppIcon::Users).with_size(px(16.)).text_color(theme.vc_control_fg))
+            .child({
+                let caret = Icon::new(AppIcon::CaretDown).with_size(px(12.)).text_color(theme.vc_control_fg);
+                if visible { caret } else { caret.rotate(gpui_kit::radians(std::f32::consts::PI)) }
+            })
+    };
+    div()
+        .absolute()
+        .opacity(if hud_visible { 1.0 } else { 0.0 })
+        .right_3()
+        .bottom(px(52.))
+        .flex()
+        .gap_1()
+        .child(
+            focus_toggle(
+                "voice-focus-participants-toggle",
+                if focus_participants_expanded { "Hide participants" } else { "Show participants" },
+                focus_participants_expanded,
+                "voice.voice-call-layout-content.focus-layout-node.tooltip",
+                "voice.voice-call-layout-content.focus-layout-node.carousel-toggle.toggle-participants-grid.button",
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.voice_focus_participants_expanded = !view.voice_focus_participants_expanded;
+                cx.notify();
+            })),
+        )
+        .when(!focus_participants_expanded, |d| {
+            let visible = view.voice_focus_members_visible;
+            d.child(
+                focus_toggle(
+                    "voice-focus-members-toggle",
+                    if visible { "Hide members" } else { "Show members" },
+                    visible,
+                    "voice.voice-call-layout-content.focus-layout-node.members-toggle-tooltip",
+                    "voice.voice-call-layout-content.focus-layout-node.members-toggle-button",
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.voice_focus_members_visible = !view.voice_focus_members_visible;
+                    view.prefs.set_voice_focus_members_hidden(!view.voice_focus_members_visible);
+                    cx.notify();
+                })),
+            )
+        })
+        .into_any_element()
+}
+
+#[inline(never)]
+fn wrap_focus_members_row(
+    view: &ClientView,
+    tiles_grid: AnyElement,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let row_h = view
+        .voice_focus_members_height
+        .unwrap_or(crate::client_view::resize::VOICE_FOCUS_MEMBERS_HEIGHT_DEFAULT);
+    div()
+        .relative()
+        .w_full()
+        .h(px(row_h))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .justify_center()
+        .flx("voice.voice-call-layout-content.members-row")
+        .child(render_focus_members_row_divider(view, theme, cx))
+        .child(tiles_grid)
+        .into_any_element()
+}
+
+#[inline(never)]
+fn render_focus_members_row_divider(
+    view: &ClientView,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let dragging = matches!(
+        view.active_resize,
+        Some(crate::client_view::ActiveResize::VoiceFocusMembersHeight { .. })
+    );
+    let line_color = if dragging {
+        theme.vc_control_fg.opacity(0.8)
+    } else {
+        theme.vc_control_fg.opacity(0.0)
+    };
+    let hover_color = if dragging {
+        theme.vc_control_fg.opacity(0.8)
+    } else {
+        theme.vc_control_fg.opacity(0.5)
+    };
+    div()
+        .id("voice-focus-members-divider")
+        .debug_selector(|| "voice-focus-members-divider".to_owned())
+        .aria_label(l10n::tr("Resize members row"))
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(-4.))
+        .h(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_row_resize()
+        .group("focus-members-divider")
+        .flx("voice.focus-members-row-divider.divider")
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                this.begin_voice_focus_members_resize(ev, window, cx);
+            }),
+        )
+        .child(
+            div()
+                .w_full()
+                .h(px(2.))
+                .rounded_full()
+                .bg(line_color)
+                .group_hover("focus-members-divider", move |s| s.bg(hover_color)),
+        )
+        .into_any_element()
+}
+
+#[inline(never)]
 fn render_audio_avatar_slot(
     participant: &StageParticipant,
     connected: bool,
+    popout_key: Option<crate::ui::call_popout::TilePopoutKey>,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -185,6 +381,7 @@ fn render_audio_avatar_slot(
 
     div()
         .id(("voice-stage-tile", uid.0))
+        .relative()
         .aria_label(name_label)
         .debug_selector(move || format!("voice-stage-tile-{}", uid.0))
         .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ParticipantAvatar(uid), cx))
@@ -261,11 +458,15 @@ fn render_audio_avatar_slot(
                     )
                 }),
         )
+        .when_some(popout_key, |d, key| {
+            d.child(render_tile_popped_out_overlay(key, true, theme, cx))
+        })
         .into_any_element()
 }
 
 /// The user's own screen-share tile: same size as the other tiles, click / Enter / Space focuses it
 /// (`VoiceParticipantTile.tsx` own screen-share track, `useVoiceCallTracksAndLayout.ts`).
+#[inline(never)]
 fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let (tile_w, tile_h) = if compact { (168., 112.) } else { (224., 164.) };
     let show_preview = view.voice_show_my_screen_share;
@@ -334,6 +535,7 @@ fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx:
 }
 
 /// 16:9 media tile (`VoiceParticipantTile.tsx`) used when video or screen share is active in the room.
+#[inline(never)]
 #[inline(never)]
 fn render_participant_tile(
     view: &ClientView,
@@ -793,6 +995,7 @@ fn single_control_button(
 }
 
 #[inline(never)]
+#[inline(never)]
 fn render_camera_popout(
     view: &ClientView,
     theme: &Theme,
@@ -895,6 +1098,7 @@ fn render_camera_popout(
 }
 
 /// Corner controls (`VoiceCallCornerControls.tsx`): the fullscreen toggle fades with the HUD.
+#[inline(never)]
 #[inline(never)]
 fn render_corner_controls(
     is_split_view: bool,
@@ -1007,6 +1211,7 @@ fn render_pin_button(pinned: bool, visible: bool, theme: &Theme, cx: &mut Contex
 
 /// `PoppedOutOverlay.tsx` for the call: covers the original call view while its pop-out window is open.
 #[inline(never)]
+#[inline(never)]
 fn render_popped_out_overlay(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let back_label = l10n::tr("Pop back in");
     div()
@@ -1084,6 +1289,7 @@ fn render_popped_out_overlay(theme: &Theme, cx: &mut Context<ClientView>) -> Any
 }
 
 /// `PoppedOutOverlay.tsx` for a single participant/stream tile.
+#[inline(never)]
 #[inline(never)]
 fn render_tile_popped_out_overlay(
     key: crate::ui::call_popout::TilePopoutKey,
@@ -1211,6 +1417,7 @@ pub fn render_popout(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVi
     render_stage(view, theme, 0., true, cx)
 }
 
+#[inline(never)]
 #[inline(never)]
 fn render_stage(
     view: &ClientView,
@@ -1413,7 +1620,8 @@ fn render_stage(
             .gap_y(px(12.))
             .flx("voice.voice-participant-avatar-list.voice-participant-wrapped-avatar-list.wrap-container");
         for p in &participants {
-            avatar_list = avatar_list.child(render_audio_avatar_slot(p, is_connected, theme, cx));
+            let popout_key = view.tile_popout_for_user(p.user_id).map(|h| h.key);
+            avatar_list = avatar_list.child(render_audio_avatar_slot(p, is_connected, popout_key, theme, cx));
         }
         tiles_grid = tiles_grid.child(avatar_list);
     }
@@ -1487,106 +1695,19 @@ fn render_stage(
     }
 
     if !extra_streams.is_empty() {
-        let mut bar = div()
-            .px_4()
-            .pt_2()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_center()
-            .gap_2();
-        for track in extra_streams {
-            let is_watching = watched_sid == Some(track.track_sid.as_str());
-            let display = video_viewer::participant_display_name(view, &track);
-            let label = if is_watching {
-                format!("{} ({display})", l10n::tr("Stop Watching"))
-            } else {
-                format!("{} ({display})", l10n::tr("Watch Stream"))
-            };
-            let sel = format!("voice-stage-watch-{}", track.track_sid);
-            bar = bar.child(
-                div()
-                    .debug_selector(move || sel.clone())
-                    .flx("voice.voice-stage.watch-stream")
-                    .child(
-                        Button::new(SharedString::from(format!("stage-extra-watch-{}", track.track_sid)))
-                            .primary()
-                            .small()
-                            .icon(AppIcon::MonitorPlay)
-                            .label(label)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_watch_video_track(track.clone(), cx);
-                            })),
-                    ),
-            );
-        }
-        stage_body = stage_body.child(bar);
+        stage_body = stage_body.child(render_extra_streams_bar(view, extra_streams, watched_sid, cx));
     }
 
     if !focus_has_participants || focus_participants_expanded || view.voice_focus_members_visible {
-        stage_body = stage_body.child(tiles_grid);
+        if compact_tiles && focus_has_participants && view.voice_focus_members_visible {
+            stage_body = stage_body.child(wrap_focus_members_row(view, tiles_grid.into_any_element(), theme, cx));
+        } else {
+            stage_body = stage_body.child(tiles_grid);
+        }
     }
 
-    let focus_toggle = |id: &'static str, label: &'static str, visible, tooltip_tag, button_tag| {
-        let label = l10n::tr(label);
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(label.clone())
-            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-            .px_2()
-            .h(px(30.))
-            .rounded(px(6.))
-            .bg(theme.vc_surface_bg)
-            .border_1()
-            .border_color(theme.vc_separator_bg)
-            .hover(|style| style.border_color(theme.vc_corner_hover_border))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .gap_1()
-            .flx(tooltip_tag)
-            .flx(button_tag)
-            .child(Icon::new(AppIcon::Users).with_size(px(16.)).text_color(theme.vc_control_fg))
-            .child({
-                let caret = Icon::new(AppIcon::CaretDown).with_size(px(12.)).text_color(theme.vc_control_fg);
-                if visible { caret } else { caret.rotate(gpui_kit::radians(std::f32::consts::PI)) }
-            })
-    };
-    let focus_toggles = focus_has_participants.then(|| {
-        div()
-            .absolute()
-            .opacity(if hud_visible { 1.0 } else { 0.0 })
-            .right_3()
-            .bottom(px(52.))
-            .flex()
-            .gap_1()
-            .child(focus_toggle(
-                "voice-focus-participants-toggle",
-                if focus_participants_expanded { "Hide participants" } else { "Show participants" },
-                focus_participants_expanded,
-                "voice.voice-call-layout-content.focus-layout-node.tooltip",
-                "voice.voice-call-layout-content.focus-layout-node.carousel-toggle.toggle-participants-grid.button",
-            ).on_click(cx.listener(|view, _, _, cx| {
-                view.voice_focus_participants_expanded = !view.voice_focus_participants_expanded;
-                cx.notify();
-            })))
-            .when(!focus_participants_expanded, |d| {
-                let visible = view.voice_focus_members_visible;
-                d.child(focus_toggle(
-                    "voice-focus-members-toggle",
-                    if visible { "Hide members" } else { "Show members" },
-                    visible,
-                    "voice.voice-call-layout-content.focus-layout-node.members-toggle-tooltip",
-                    "voice.voice-call-layout-content.focus-layout-node.members-toggle-button",
-                ).on_click(cx.listener(|view, _, _, cx| {
-                    view.voice_focus_members_visible = !view.voice_focus_members_visible;
-                    view.prefs.set_voice_focus_members_hidden(!view.voice_focus_members_visible);
-                    cx.notify();
-                })))
-            })
-    });
+    let focus_toggles = focus_has_participants
+        .then(|| render_focus_toggles(view, focus_participants_expanded, hud_visible, theme, cx));
 
     let effective_muted = view.voice.effective_muted();
     let effective_deafened = view.voice.effective_deafened();

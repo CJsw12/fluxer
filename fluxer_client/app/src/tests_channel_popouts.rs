@@ -169,7 +169,7 @@ fn header_and_composer_popouts_switch_cleanly_and_toggle_close(cx: &mut TestAppC
     draw(cx);
     assert!(view.read_with(cx, |v, _| matches!(
         &v.overlay,
-        Overlay::ChannelPopout(p) if matches!(p.kind, ChannelPopoutKind::ComposerPlusMenu)
+        Overlay::ChannelPopout(p) if matches!(p.kind, ChannelPopoutKind::ComposerPlusMenu { .. })
     )));
 
     // Repeat-clicking Plus closes the menu cleanly.

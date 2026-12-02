@@ -4,10 +4,11 @@
 use std::time::Duration;
 
 use fluxer_client_core::rest::Gif;
-use fluxer_client_core::state::{GuildSticker, Snowflake, Sticker};
+use fluxer_client_core::state::{FavoriteMeme, GuildSticker, Snowflake, Sticker};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, ObjectFit, SharedString, Window, div, img, prelude::*, px,
+    AnyElement, Context, FontWeight, Hsla, MouseButton, ObjectFit, Role, SharedString, Window, div, img, prelude::*, px,
 };
 
 use super::{EmojiPicker, ExpressionTab};
@@ -52,6 +53,53 @@ pub struct GifPanel {
     /// Query the current list belongs to (empty = trending).
     pub query: String,
     pub load: GifLoad,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MemePanel {
+    /// Id of the newest fallback `GET /users/@me/memes` request.
+    pub seq: u64,
+    pub loading: bool,
+    pub fetched_fallback: bool,
+    /// Total saved media count before filtering (to distinguish empty vs no-results).
+    pub total_count: usize,
+    /// Filtered saved media matching active pill + search query.
+    pub items: Vec<FavoriteMeme>,
+    /// Pending delete confirmation `(meme_id, meme_name)`.
+    pub confirm_delete: Option<(String, String)>,
+}
+
+/// Official `MemesPicker` GIF classification (`is_gifv`, `gif_slug`, or `image/gif`).
+pub fn is_gif_meme(meme: &FavoriteMeme) -> bool {
+    meme.is_gifv
+        || meme.gif_slug.as_deref().is_some_and(|s| !s.is_empty())
+        || meme.content_type.eq_ignore_ascii_case("image/gif")
+}
+
+/// Filters `memes` by category pill (`All`/`Images`/`Videos`/`Audio`/`GIFs`) and case-insensitive
+/// substring search across `name`, `alt_text`, `filename`, and `tags` (`useFilteredMemes.ts`).
+pub fn filter_memes(memes: &[FavoriteMeme], filter: &str, query: &str) -> Vec<FavoriteMeme> {
+    let q = query.trim().to_lowercase();
+    memes
+        .iter()
+        .filter(|m| match filter {
+            "Images" => m.content_type.starts_with("image/") && !is_gif_meme(m),
+            "Videos" => m.content_type.starts_with("video/") && !is_gif_meme(m),
+            "Audio" => m.content_type.starts_with("audio/"),
+            "GIFs" => is_gif_meme(m),
+            _ => true,
+        })
+        .filter(|m| {
+            if q.is_empty() {
+                return true;
+            }
+            m.name.to_lowercase().contains(&q)
+                || m.filename.to_lowercase().contains(&q)
+                || m.alt_text.as_deref().is_some_and(|a| a.to_lowercase().contains(&q))
+                || m.tags.iter().any(|t| t.to_lowercase().contains(&q))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Stickers of every loaded guild matching `query`, current guild first (`Sticker.searchWithChannel`).
@@ -210,6 +258,117 @@ impl ClientView {
             picker.hovered_sticker = Some(name);
             picker.sync_placeholder(window, cx);
         }
+    }
+
+    /// Populates the saved media tab from `ClientState.favorite_memes` (loaded from READY),
+    /// falling back to `GET /users/@me/memes` once if READY had no entries.
+    pub(crate) fn begin_memes_load(&mut self, cx: &mut Context<Self>) {
+        self.refresh_picker_memes(cx);
+        let fallback_seq = {
+            let Overlay::EmojiPicker(picker) = &mut self.overlay else { return };
+            if picker.memes.total_count == 0 && !picker.memes.fetched_fallback && !picker.memes.loading {
+                picker.memes.seq += 1;
+                picker.memes.loading = true;
+                picker.memes.fetched_fallback = true;
+                Some(picker.memes.seq)
+            } else {
+                None
+            }
+        };
+        if let Some(seq) = fallback_seq {
+            self.backend.load_favorite_memes(seq);
+            cx.notify();
+        }
+    }
+
+    /// Recomputes the filtered saved media list for the active category pill and search query.
+    pub(crate) fn refresh_picker_memes(&mut self, cx: &mut Context<Self>) {
+        let (filter, query) = {
+            let Overlay::EmojiPicker(picker) = &self.overlay else { return };
+            (picker.media_filter, picker.input.read(cx).value().to_string())
+        };
+        let state = self.backend.state();
+        let total = state.favorite_memes.len();
+        let items = filter_memes(&state.favorite_memes, filter, &query);
+        drop(state);
+        if let Overlay::EmojiPicker(picker) = &mut self.overlay {
+            picker.memes.total_count = total;
+            picker.memes.items = items;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn favorite_memes_loaded(
+        &mut self,
+        seq: u64,
+        result: Result<Vec<FavoriteMeme>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(err) = result {
+            tracing::warn!(%err, "favorite memes fallback request failed");
+        }
+        if let Overlay::EmojiPicker(picker) = &mut self.overlay
+            && picker.memes.seq == seq
+        {
+            picker.memes.loading = false;
+        }
+        self.refresh_picker_memes(cx);
+    }
+
+    /// Picks a saved media item: Shift inserts its URL into the composer and keeps the picker open;
+    /// normal click sends the URL directly (`FAVORITE_MEME_SELECT`).
+    pub(crate) fn emoji_picker_pick_meme(
+        &mut self,
+        meme: FavoriteMeme,
+        keep_open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if meme.url.is_empty() {
+            return;
+        }
+        if keep_open {
+            crate::ui::composer_text::insert_at_cursor(
+                &self.composer,
+                &crate::ui::composer_text::Insert::Text(meme.url),
+                window,
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        // TODO(backlog): re-upload non-GIF saved media via attachment descriptor when supported.
+        if let Some(channel_id) = self.selected_channel
+            && self.can_send
+        {
+            self.backend.send_message(channel_id, meme.url);
+        }
+        self.close_overlay(window, cx);
+    }
+
+    pub(crate) fn request_delete_favorite_meme(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        if let Overlay::EmojiPicker(picker) = &mut self.overlay {
+            picker.memes.confirm_delete = Some((id, name));
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn cancel_delete_favorite_meme(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::EmojiPicker(picker) = &mut self.overlay {
+            picker.memes.confirm_delete = None;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn confirm_delete_favorite_meme(&mut self, cx: &mut Context<Self>) {
+        let id = {
+            let Overlay::EmojiPicker(picker) = &mut self.overlay else { return };
+            let Some((id, _)) = picker.memes.confirm_delete.take() else { return };
+            picker.memes.items.retain(|m| m.id != id);
+            id
+        };
+        self.backend.delete_favorite_meme(id);
+        cx.notify();
     }
 }
 
@@ -450,11 +609,258 @@ pub fn render_gifs(
     panel.child(header).child(body).into_any_element()
 }
 
+/// Media (saved memes) tab body: filter pills, optional delete confirmation, grid or empty states.
+#[inline(never)]
+pub fn render_memes(
+    picker: &EmojiPicker,
+    panel_w: f32,
+    tab_active_bg: Hsla,
+    tab_hover_bg: Hsla,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let pills = ["All", "Images", "Videos", "Audio", "GIFs"];
+    let pill_bar = div()
+        .flex_none()
+        .px_2()
+        .pb_2()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .border_b_1()
+        .border_color(theme.border)
+        .children(pills.into_iter().map(|pill| {
+            let active = picker.media_filter == pill;
+            div()
+                .id(SharedString::from(format!("media-filter-{pill}")))
+                .debug_selector(move || format!("media-filter-{pill}"))
+                .role(Role::Button)
+                .aria_selected(active)
+                .px_2()
+                .py_1()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .text_xs()
+                .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                .text_color(if active { theme.foreground } else { theme.muted_foreground })
+                .when(active, |d| d.bg(tab_active_bg))
+                .when(!active, |d| d.bg(theme.background).hover(move |s| s.bg(tab_hover_bg)))
+                .child(l10n::tr(pill))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.expression_picker_set_media_filter(pill, cx);
+                }))
+        }));
+
+    let confirm_bar = picker.memes.confirm_delete.as_ref().map(|(_, name)| {
+        let prompt = format!("Delete \"{name}\"? Can't be undone.");
+        div()
+            .id("media-delete-confirm")
+            .debug_selector(|| "media-delete-confirm".to_owned())
+            .flex_none()
+            .mx_2()
+            .mt_2()
+            .p_2p5()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(theme.danger)
+            .bg(theme.background_secondary)
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(l10n::tr("Delete saved media")),
+            )
+            .child(div().text_xs().text_color(theme.muted_foreground).child(prompt))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("media-delete-cancel")
+                            .ghost()
+                            .xsmall()
+                            .label(l10n::tr("Cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel_delete_favorite_meme(cx))),
+                    )
+                    .child(
+                        Button::new("media-delete-confirm-btn")
+                            .danger()
+                            .xsmall()
+                            .label(l10n::tr("Delete"))
+                            .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_favorite_meme(cx))),
+                    ),
+            )
+    });
+
+    let body: AnyElement = if picker.memes.loading && picker.memes.items.is_empty() {
+        div()
+            .id("media-loading")
+            .debug_selector(|| "media-loading".to_owned())
+            .flex_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .child(l10n::tr("Loading…"))
+            .into_any_element()
+    } else if picker.memes.total_count == 0 {
+        empty_state(
+            AppIcon::SmileySadFill,
+            l10n::tr("No saved media"),
+            l10n::tr("Save some media from messages to get started!"),
+            Some("expressions.media-picker.empty"),
+            theme,
+        )
+    } else if picker.memes.items.is_empty() {
+        empty_state(
+            AppIcon::SmileySadFill,
+            l10n::tr("No results"),
+            l10n::tr("Try a different search term or filter"),
+            Some("expressions.media-picker.no-results"),
+            theme,
+        )
+    } else {
+        let columns = ((panel_w - GRID_PADDING * 2.) / 140.).floor().clamp(2.0, 4.0) as usize;
+        let tile_w = ((panel_w - GRID_PADDING * 2. - GIF_GAP * (columns as f32 - 1.)) / columns as f32).floor();
+        let tile_h = (tile_w * 0.78).round().max(84.);
+        let weak = cx.weak_entity();
+        let mut rows_els = Vec::new();
+        for (ri, chunk) in picker.memes.items.chunks(columns).enumerate() {
+            let mut row = div().id(("meme-row", ri)).flex().flex_row().gap(px(GIF_GAP));
+            for (ci, meme) in chunk.iter().enumerate() {
+                let ix = ri * columns + ci;
+                let pick = meme.clone();
+                let view_pick = weak.clone();
+                let del_id = meme.id.clone();
+                let del_name = if meme.name.is_empty() {
+                    meme.filename.clone()
+                } else {
+                    meme.name.clone()
+                };
+                let label = del_name.clone();
+                let is_audio = meme.content_type.starts_with("audio/");
+                let is_video = meme.content_type.starts_with("video/") && !is_gif_meme(meme);
+                let preview: AnyElement = if !meme.url.is_empty() && !is_audio && !is_video {
+                    img(meme.url.clone())
+                        .id(("meme-img", ix))
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element()
+                } else {
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Icon::new(if is_audio { AppIcon::SpeakerHigh } else { AppIcon::VideoCameraFill })
+                                .with_size(px(28.))
+                                .text_color(theme.muted_foreground),
+                        )
+                        .into_any_element()
+                };
+                row = row.child(
+                    div()
+                        .id(("meme-tile", ix))
+                        .debug_selector(move || format!("meme-tile-{ix}"))
+                        .relative()
+                        .w(px(tile_w))
+                        .h(px(tile_h))
+                        .flex_none()
+                        .rounded(px(6.))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.background_secondary)
+                        .cursor_pointer()
+                        .on_click(move |ev, window, cx| {
+                            let keep_open = ev.modifiers().shift;
+                            let _ = view_pick.update(cx, |v, cx| {
+                                v.emoji_picker_pick_meme(pick.clone(), keep_open, window, cx)
+                            });
+                        })
+                        .child(preview)
+                        .child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom_0()
+                                .px_1p5()
+                                .py_0p5()
+                                .bg(theme.background.opacity(0.8))
+                                .text_size(px(11.))
+                                .text_color(theme.foreground)
+                                .truncate()
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .id(("meme-delete", ix))
+                                .debug_selector(move || format!("meme-delete-{ix}"))
+                                .role(Role::Button)
+                                .aria_label(l10n::tr("Delete saved media"))
+                                .absolute()
+                                .top_1()
+                                .right_1()
+                                .size(px(22.))
+                                .rounded(px(4.))
+                                .bg(theme.background.opacity(0.8))
+                                .hover(|s| s.bg(theme.danger))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.request_delete_favorite_meme(del_id.clone(), del_name.clone(), cx);
+                                }))
+                                .child(Icon::new(AppIcon::Trash).with_size(px(12.)).text_color(theme.foreground)),
+                        ),
+                );
+            }
+            rows_els.push(row);
+        }
+        div()
+            .id("media-grid")
+            .debug_selector(|| "media-grid".to_owned())
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(GRID_PADDING))
+            .flex()
+            .flex_col()
+            .gap(px(GIF_GAP))
+            .children(rows_els)
+            .into_any_element()
+    };
+
+    div()
+        .id("media-picker-panel")
+        .debug_selector(|| "media-picker-panel".to_owned())
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(pill_bar)
+        .children(confirm_bar)
+        .child(body)
+        .into_any_element()
+}
+
 /// Placeholder of the search input for `tab` (`StickerPickerSearchBar`, `GifPickerHeader`).
 pub fn search_placeholder(tab: ExpressionTab, provider: &str, hovered_sticker: Option<&str>) -> String {
     match tab {
         ExpressionTab::Gifs => format!("{} {provider}", l10n::tr("Search")),
-        ExpressionTab::Media => l10n::tr("Search media"),
+        ExpressionTab::Media => l10n::tr("Search saved media"),
         ExpressionTab::Stickers => {
             hovered_sticker.map(str::to_owned).unwrap_or_else(|| l10n::tr("Find the perfect sticker"))
         }
@@ -479,5 +885,42 @@ mod tests {
         let cols = masonry_columns(&[(100, 300), (100, 100), (100, 100), (100, 100)], 2, 100.);
         assert_eq!(cols[0], vec![0]);
         assert_eq!(cols[1], vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn filter_memes_by_category_and_query() {
+        let img = FavoriteMeme {
+            id: "1".into(),
+            name: "Cat Smile".into(),
+            filename: "cat.png".into(),
+            content_type: "image/png".into(),
+            tags: vec!["cute".into()],
+            ..Default::default()
+        };
+        let gif = FavoriteMeme {
+            id: "2".into(),
+            name: "Dance".into(),
+            filename: "dance.gif".into(),
+            content_type: "image/gif".into(),
+            is_gifv: true,
+            ..Default::default()
+        };
+        let audio = FavoriteMeme {
+            id: "3".into(),
+            name: "Horn".into(),
+            filename: "airhorn.mp3".into(),
+            content_type: "audio/mpeg".into(),
+            alt_text: Some("loud sound".into()),
+            ..Default::default()
+        };
+        let all = vec![img, gif, audio];
+        assert_eq!(filter_memes(&all, "All", "").len(), 3);
+        assert_eq!(filter_memes(&all, "Images", "").len(), 1);
+        assert_eq!(filter_memes(&all, "GIFs", "").len(), 1);
+        assert_eq!(filter_memes(&all, "Audio", "").len(), 1);
+        assert_eq!(filter_memes(&all, "Videos", "").len(), 0);
+        assert_eq!(filter_memes(&all, "All", "CUTE").len(), 1);
+        assert_eq!(filter_memes(&all, "All", "loud").len(), 1);
+        assert_eq!(filter_memes(&all, "All", "zzz").len(), 0);
     }
 }

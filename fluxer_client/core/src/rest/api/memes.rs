@@ -45,6 +45,12 @@ pub fn save_message_meme_body(req: &SaveMessageMemeRequest) -> Result<Value, Res
 }
 
 impl RestClient {
+    /// `GET /users/@me/memes` -> list of saved favorite memes.
+    pub async fn get_favorite_memes(&self) -> Result<Vec<crate::state::FavoriteMeme>, RestError> {
+        let val = self.request(Method::GET, "/users/@me/memes", &[], None, Auth::Required).await?;
+        serde_json::from_value(val).map_err(|e| RestError::Decode(e.to_string()))
+    }
+
     /// `POST /channels/{channel_id}/messages/{message_id}/memes` -> saved meme JSON.
     pub async fn save_message_meme(
         &self,
@@ -96,6 +102,48 @@ mod tests {
             delete_favorite_meme_path("not-a-snowflake"),
             Err(RestError::InvalidArgument("meme_id"))
         ));
+    }
+
+    #[test]
+    fn favorite_meme_ready_and_gateway_events_update_state() {
+        let mut state = crate::state::ClientState::default();
+        let ready = crate::Dispatch {
+            t: "READY".into(),
+            s: 1,
+            d: json!({
+                "user": { "id": "1", "username": "u" },
+                "guilds": [],
+                "private_channels": [],
+                "favorite_memes": [
+                    { "id": "10", "name": "First", "content_type": "image/png", "url": "https://x/1.png" }
+                ]
+            }),
+        };
+        state.apply(&ready);
+        assert_eq!(state.favorite_memes.len(), 1);
+        assert_eq!(state.favorite_memes[0].name, "First");
+
+        state.apply(&crate::Dispatch {
+            t: "FAVORITE_MEME_CREATE".into(),
+            s: 2,
+            d: json!({ "id": "11", "name": "Second", "content_type": "image/gif", "is_gifv": true, "url": "https://x/2.gif" }),
+        });
+        assert_eq!(state.favorite_memes.len(), 2);
+
+        state.apply(&crate::Dispatch {
+            t: "FAVORITE_MEME_UPDATE".into(),
+            s: 3,
+            d: json!({ "id": "10", "name": "Renamed", "content_type": "image/png", "url": "https://x/1.png" }),
+        });
+        assert_eq!(state.favorite_memes[0].name, "Renamed");
+
+        state.apply(&crate::Dispatch {
+            t: "FAVORITE_MEME_DELETE".into(),
+            s: 4,
+            d: json!({ "id": "10" }),
+        });
+        assert_eq!(state.favorite_memes.len(), 1);
+        assert_eq!(state.favorite_memes[0].id, "11");
     }
 
     #[test]

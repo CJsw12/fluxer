@@ -34,6 +34,14 @@ pub struct EntranceSound {
     pub id: String,
     pub name: String,
     pub url: String,
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub content_type: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -84,6 +92,28 @@ impl RestClient {
         Ok(())
     }
 
+    /// Uploads a clip to the entrance sound library (`audio` is the base64 file body).
+    pub async fn upload_entrance_sound(&self, name: &str, audio_base64: &str) -> Result<EntranceSound, RestError> {
+        let body = json!({ "name": name, "audio": audio_base64 });
+        let value = self.request(Method::POST, LIBRARY, &[], Some(&body), Auth::Required).await?;
+        serde_json::from_value(value).map_err(|err| RestError::Decode(format!("entrance sound: {err}")))
+    }
+
+    pub async fn rename_entrance_sound(&self, sound_id: &str, name: &str) -> Result<EntranceSound, RestError> {
+        check_snowflake(sound_id, "entrance sound id")?;
+        let path = format!("{LIBRARY}/{sound_id}");
+        let body = json!({ "name": name });
+        let value = self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await?;
+        serde_json::from_value(value).map_err(|err| RestError::Decode(format!("entrance sound: {err}")))
+    }
+
+    pub async fn delete_entrance_sound(&self, sound_id: &str) -> Result<(), RestError> {
+        check_snowflake(sound_id, "entrance sound id")?;
+        let path = format!("{LIBRARY}/{sound_id}");
+        self.request(Method::DELETE, &path, &[], None, Auth::Required).await?;
+        Ok(())
+    }
+
     pub async fn play_entrance_sound(&self, channel_id: Snowflake, sound_id: &str) -> Result<(), RestError> {
         check_snowflake(sound_id, "entrance sound id")?;
         let path = format!("/voice/channels/{channel_id}/entrance-sound");
@@ -115,5 +145,15 @@ mod tests {
         assert_eq!(library.resolve(EntranceSoundScope::Community(Snowflake(8))).unwrap().id, "2");
         assert_eq!(library.resolve(EntranceSoundScope::DirectMessages).unwrap().id, "1");
         assert!(library.direct(EntranceSoundScope::DirectMessages).is_none());
+    }
+
+    #[test]
+    fn sound_parses_metadata_fields() {
+        let sound: EntranceSound = serde_json::from_value(json!({
+            "id": "1", "name": "A", "url": "u", "hash": "abc", "extension": "wav",
+            "content_type": "audio/wav", "duration_ms": 1200, "size_bytes": 4096, "created_at": "x"
+        })).unwrap();
+        assert_eq!((sound.duration_ms, sound.size_bytes), (1200, 4096));
+        assert_eq!(sound.hash, "abc");
     }
 }

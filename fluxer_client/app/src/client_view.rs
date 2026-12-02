@@ -479,6 +479,8 @@ pub struct ClientView {
     pub(crate) entrance_sound_library: fluxer_client_core::rest::EntranceSoundLibrary,
     /// Selected scope tab in Settings -> Voice & Video -> Entrance sound.
     pub(crate) entrance_sound_scope_tab: fluxer_client_core::rest::EntranceSoundScope,
+    /// Upload trimmer, rename and busy state of the entrance sound library card.
+    pub(crate) entrance_sound_ui: crate::ui::entrance_sound::EntranceSoundUi,
     /// Background task monitoring audio device hotplug and Windows notification availability.
     pub(crate) _desktop_monitor: Task<()>,
     /// Track SID currently synced into `watched_video_frame`.
@@ -837,6 +839,7 @@ impl ClientView {
             audio_devices: crate::audio_devices::AudioDeviceLists::default(),
             entrance_sound_library: fluxer_client_core::rest::EntranceSoundLibrary::default(),
             entrance_sound_scope_tab: fluxer_client_core::rest::EntranceSoundScope::Global,
+            entrance_sound_ui: crate::ui::entrance_sound::EntranceSoundUi::default(),
             _desktop_monitor: Self::monitor_desktop_status(cx),
             watched_video_track_sid: None,
             watched_video_frame_seq: 0,

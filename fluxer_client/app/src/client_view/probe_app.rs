@@ -607,6 +607,19 @@ impl ClientView {
                 self.window_activation_changed(active, cx);
                 json!({"ok": true, "window_active": self.window_active})
             }
+            "entrance_trim_open" => {
+                let Some(path) = args.get("path").and_then(Value::as_str) else {
+                    return json!({"ok": false, "error": "path required"});
+                };
+                self.open_entrance_trimmer(std::path::Path::new(path), cx);
+                self.probe_entrance_state()
+            }
+            "entrance_trim_set" => {
+                let get = |key: &str| args.get(key).and_then(Value::as_u64).map(|v| v as u32);
+                self.probe_entrance_trim_set(get("start_ms"), get("end_ms"), cx);
+                self.probe_entrance_state()
+            }
+            "entrance_state" => self.probe_entrance_state(),
             "set_custom_sound" => {
                 let (Some(sound_id), Some(path)) = (
                     args.get("sound_id").and_then(Value::as_str),

@@ -410,6 +410,25 @@ fn play_once(sound: Sound, volume_percent: u16) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Entrance sound clips are at most 5.2 s; this only bounds a clip whose length the decoder cannot report.
+const MAX_CUSTOM_CLIP: Duration = Duration::from_millis(5_400);
+
+/// Plays an uploaded entrance sound once at the master volume times `volume_percent`
+/// (blocking; run it from a short-lived thread). Fails when rodio cannot decode the codec (m4a).
+pub fn play_custom_bytes(bytes: Vec<u8>, volume_percent: u16) -> anyhow::Result<()> {
+    let source = DecodedSound::from_bytes(bytes)?;
+    let length = source.duration().unwrap_or(MAX_CUSTOM_CLIP).min(MAX_CUSTOM_CLIP);
+    let mut sink = DeviceSinkBuilder::open_default_sink()?;
+    sink.log_on_drop(false);
+    let gain = (MASTER_VOLUME_PERCENT.load(Ordering::Relaxed) as f32 / 100.0) * (volume_percent as f32 / 100.0);
+    match source {
+        DecodedSound::Pcm(buf) => sink.mixer().add(buf.amplify(gain)),
+        DecodedSound::Rodio(dec) => sink.mixer().add(dec.amplify(gain)),
+    }
+    std::thread::sleep(length + Duration::from_millis(150));
+    Ok(())
+}
+
 fn play_looping(
     sound: Sound,
     my_generation: u32,

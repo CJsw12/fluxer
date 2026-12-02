@@ -64,6 +64,8 @@ pub enum UiEvent {
     ErrorModal(ErrorModalKind),
     /// `open_dm` created (or found) the DM channel; it is in the state.
     DmOpened { channel_id: Snowflake },
+    /// `ENTRANCE_SOUND_PLAY`: another member's entrance sound should play in our voice channel.
+    EntranceSoundPlay { user_id: Snowflake, channel_id: Snowflake, hash: String, url: String, duration_ms: u64 },
     /// An incoming message should play a sound and maybe show a toast.
     Notify(Notification),
     /// An incoming friend request or accepted friend should play a sound and show a toast.

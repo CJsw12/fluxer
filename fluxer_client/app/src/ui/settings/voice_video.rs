@@ -1387,7 +1387,6 @@ pub(super) fn render_voice_tab(
         None,
         div()
             .w_full()
-            .h(px(461.))
             .flex()
             .flex_col()
             .gap(px(10.))
@@ -1506,7 +1505,6 @@ pub(super) fn render_voice_tab(
                 for guild in view.guilds.iter().take(3) {
                     scopes.push((EntranceSoundScope::Community(guild.id), guild.name.to_string()));
                 }
-                let sounds = view.entrance_sound_library.sounds.clone();
                 div()
                     .w_full()
                     .p(px(12.))
@@ -1562,63 +1560,7 @@ pub(super) fn render_voice_tab(
                                     }))
                             })),
                     )
-                    .child(if sounds.is_empty() {
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(resolved.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| l10n::tr("Default chime"))),
-                            )
-                            .child(
-                                Button::new("settings-entrance-sound-preview")
-                                    .ghost()
-                                    .small()
-                                    .label(l10n::tr("Play"))
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.notifier.preview(crate::notify::Sound::UserJoin);
-                                        cx.notify();
-                                    })),
-                            )
-                            .into_any_element()
-                    } else {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .children(sounds.into_iter().enumerate().map(|(ix, sound)| {
-                                let is_selected = direct.as_ref().is_some_and(|s| s.id == sound.id);
-                                let sound_id = sound.id.clone();
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(theme.foreground)
-                                            .child(sound.name),
-                                    )
-                                    .child(
-                                        Button::new(("settings-entrance-sound-select", ix))
-                                            .small()
-                                            .when(!is_selected, |b| b.ghost())
-                                            .label(if is_selected { l10n::tr("Clear") } else { l10n::tr("Use") })
-                                            .on_click(cx.listener(move |view, _, _, cx| {
-                                                let next = if is_selected { None } else { Some(sound_id.clone()) };
-                                                view.select_entrance_sound(active_scope, next, cx);
-                                            })),
-                                    )
-                            }))
-                            .into_any_element()
-                    })
+                    .child(crate::ui::entrance_sound::render_library_card(view, active_scope, theme, cx))
             })
             .into_any_element(),
         theme,

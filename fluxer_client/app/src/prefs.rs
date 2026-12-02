@@ -19,7 +19,7 @@ pub const FILE_NAME: &str = "prefs.json";
 pub const MIN_VOICE_VOLUME: u16 = 0;
 pub const MAX_VOICE_VOLUME: u16 = 200;
 pub const DEFAULT_VOICE_VOLUME: u16 = 100;
-pub const MAX_ENTRANCE_SOUND_VOLUME: u16 = 100;
+pub const MAX_ENTRANCE_SOUND_VOLUME: u16 = 200;
 pub const DEFAULT_ENTRANCE_SOUND_VOLUME: u16 = 100;
 
 /// Live-measured official layout resize bounds (`Logs/parity/m93_official/resize_spec.json`).
@@ -2041,8 +2041,10 @@ mod tests {
         let user = Snowflake(42);
         assert_eq!(store.entrance_sound_volume(user), DEFAULT_ENTRANCE_SOUND_VOLUME);
         assert!(!store.is_entrance_sound_muted(user));
+        store.set_entrance_sound_volume(user, 500);
+        assert_eq!(store.entrance_sound_volume(user), MAX_ENTRANCE_SOUND_VOLUME);
         store.set_entrance_sound_volume(user, 150);
-        assert_eq!(store.entrance_sound_volume(user), DEFAULT_ENTRANCE_SOUND_VOLUME);
+        assert_eq!(store.entrance_sound_volume(user), 150);
         store.set_entrance_sound_volume(user, 65);
         store.set_entrance_sound_muted(user, true);
         let mut loaded = PrefsStore::open(path.clone());

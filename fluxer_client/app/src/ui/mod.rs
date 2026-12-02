@@ -2,6 +2,7 @@
 //! the view owns the state and the actions the listeners call.
 
 pub mod access;
+pub mod entrance_sound;
 pub mod alert_center;
 pub mod account_switcher;
 pub mod avatar;

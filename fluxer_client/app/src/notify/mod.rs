@@ -29,6 +29,7 @@ use crate::view_model::channel_name;
 /// play a sound.
 #[cfg(not(test))]
 pub mod os;
+pub mod entrance;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DesktopNotificationStatus {

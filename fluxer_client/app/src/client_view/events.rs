@@ -30,6 +30,9 @@ impl ClientView {
                     self.sync_watched_video_frame();
                     self.sync_incoming_call();
                 }
+                UiEvent::EntranceSoundPlay { user_id, channel_id, hash, url, .. } => {
+                    self.on_entrance_sound_play(user_id, channel_id, &hash, &url);
+                }
                 UiEvent::GuildAvailable { guild_id } => {
                     guild_available |= self.place == Place::Guild(guild_id);
                 }
@@ -44,6 +47,9 @@ impl ClientView {
                         if !self.backend.state().saved_messages_loaded {
                             self.backend.load_saved_messages();
                         }
+                        // The own entrance sound is requested on every voice join, so the library
+                        // must be loaded without opening Settings first.
+                        self.refresh_entrance_sounds(cx);
                     }
                     self.connection = match status {
                         GatewayStatus::Ready => Connection::Online,

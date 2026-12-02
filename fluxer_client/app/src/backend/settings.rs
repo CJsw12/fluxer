@@ -642,12 +642,78 @@ impl Backend {
         })
     }
 
-    pub fn play_entrance_sound(&self, channel_id: Snowflake, sound_id: String) {
+    /// Downloads another member's entrance sound clip and plays it once at `volume_percent`.
+    /// Download and decode failures (including m4a, which rodio is not built for) are logged only.
+    pub fn play_entrance_sound_clip(&self, url: String, hash: String, volume_percent: u16) {
+        self.runtime.spawn(async move {
+            match crate::notify::entrance::fetch_bytes(&url, &hash).await {
+                Ok(bytes) => crate::notify::entrance::play_in_background(bytes, volume_percent),
+                Err(err) => {
+                    crate::notify::entrance::FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    tracing::warn!(%err, "entrance sound download failed");
+                }
+            }
+        });
+    }
+
+    pub fn upload_entrance_sound(
+        &self,
+        name: String,
+        audio_base64: String,
+    ) -> tokio::task::JoinHandle<Result<fluxer_client_core::rest::EntranceSound, String>> {
         let rest = self.rest.clone();
         self.runtime.spawn(async move {
-            if let Err(err) = rest.play_entrance_sound(channel_id, &sound_id).await {
-                tracing::debug!(%err, %channel_id, %sound_id, "entrance sound playback request failed");
+            rest.upload_entrance_sound(&name, &audio_base64)
+                .await
+                .map_err(|err| format!("Could not upload entrance sound: {err}"))
+        })
+    }
+
+    pub fn rename_entrance_sound(&self, sound_id: String, name: String) -> tokio::task::JoinHandle<Result<(), String>> {
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            rest.rename_entrance_sound(&sound_id, &name)
+                .await
+                .map(|_| ())
+                .map_err(|err| format!("Could not rename entrance sound: {err}"))
+        })
+    }
+
+    pub fn delete_entrance_sound(&self, sound_id: String) -> tokio::task::JoinHandle<Result<(), String>> {
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            rest.delete_entrance_sound(&sound_id)
+                .await
+                .map_err(|err| format!("Could not delete entrance sound: {err}"))
+        })
+    }
+
+    /// Asks the server to fan the own entrance sound out to the channel. The server rejects the
+    /// request until it sees the sender's voice state in the channel (HTTP 400 right after the
+    /// LiveKit connect), so a rejected request is retried a few times.
+    pub fn play_entrance_sound(&self, channel_id: Snowflake, sound_id: String) {
+        const ATTEMPTS: u32 = 5;
+        const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(900);
+        let rest = self.rest.clone();
+        self.runtime.spawn(async move {
+            for attempt in 1..=ATTEMPTS {
+                match rest.play_entrance_sound(channel_id, &sound_id).await {
+                    Ok(()) => {
+                        crate::notify::entrance::REQUESTS_OK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        return;
+                    }
+                    Err(err) => {
+                        tracing::debug!(%err, %channel_id, %sound_id, attempt, "entrance sound playback request failed");
+                        *crate::notify::entrance::REQUEST_ERROR
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) = format!("{err} (attempt {attempt})");
+                        if attempt < ATTEMPTS {
+                            tokio::time::sleep(RETRY_DELAY).await;
+                        }
+                    }
+                }
             }
+            crate::notify::entrance::REQUESTS_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         });
     }
 }

@@ -81,9 +81,9 @@ struct EntranceSoundVolumeSlider {
 
 impl RenderOnce for EntranceSoundVolumeSlider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        const MARKS: &[u16] = &[0, 50, 100];
+        const MARKS: &[u16] = &[0, 100, 200];
         let min: u16 = 0;
-        let max: u16 = 100;
+        let max: u16 = crate::prefs::MAX_ENTRANCE_SOUND_VOLUME;
         let fraction = |v: u16| gpui_kit::relative(f32::from(v) / f32::from(max));
         let user_id = self.user_id;
         let view = self.view;

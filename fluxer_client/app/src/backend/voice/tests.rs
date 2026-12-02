@@ -2314,3 +2314,23 @@ fn guild_refresh_removing_active_voice_channel_leaves_voice() {
     assert_eq!(backend.voice_snapshot().state, VoiceConnectionState::Disconnected);
     assert_eq!(backend.voice_snapshot().channel_id, None);
 }
+
+#[test]
+fn entrance_sound_play_payload_becomes_a_ui_event() {
+    let event = parse_entrance_sound_play(&serde_json::json!({
+        "user_id": "11", "channel_id": "22", "guild_id": "33", "sound_id": "44",
+        "hash": "abc", "url": "http://cdn/x.wav", "duration_ms": 1200, "content_type": "audio/wav"
+    }));
+    assert_eq!(
+        event,
+        Some(UiEvent::EntranceSoundPlay {
+            user_id: Snowflake(11),
+            channel_id: Snowflake(22),
+            hash: "abc".to_owned(),
+            url: "http://cdn/x.wav".to_owned(),
+            duration_ms: 1200,
+        })
+    );
+    assert_eq!(parse_entrance_sound_play(&serde_json::json!({"user_id": "11", "channel_id": "22", "url": ""})), None);
+    assert_eq!(parse_entrance_sound_play(&serde_json::json!({"channel_id": "22", "url": "u"})), None);
+}

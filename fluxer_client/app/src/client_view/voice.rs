@@ -67,7 +67,11 @@ impl ClientView {
             .is_none_or(|at| now.saturating_duration_since(at) >= crate::notify::voice_sounds::ROSTER_SETTLE);
         let joined_remotes = crate::notify::voice_sounds::joined_remote_users(&self.voice, &next, me, settled);
         let sounds = crate::notify::voice_sounds::voice_sounds(&self.voice, &next, me, settled);
-        let local_join = sounds.contains(&crate::notify::Sound::UserJoin) && next.channel_id != self.voice.channel_id;
+        // The channel id is set while still connecting, so a real join arrives as `Connected` with an
+        // unchanged channel id: compare the connection state too, or the own entrance sound never fires.
+        let was_connected = self.voice.state == crate::backend::voice::VoiceConnectionState::Connected;
+        let local_join = sounds.contains(&crate::notify::Sound::UserJoin)
+            && (!was_connected || next.channel_id != self.voice.channel_id);
         if local_join {
             self.voice_joined_at = Some(now);
             self.last_input_at = now;
@@ -120,6 +124,35 @@ impl ClientView {
                 self.notifier.play_voice(sound, now);
             }
         }
+    }
+
+    /// `ENTRANCE_SOUND_PLAY` (`EntranceSoundPlay.ts` + `EntranceSoundPlaybackEngine.play`): only for the
+    /// connected channel, then skipped for a muted sender, a deafened listener, streamer mode or
+    /// sounds off, and played at listener volume x output volume.
+    pub(crate) fn on_entrance_sound_play(&self, user_id: Snowflake, channel_id: Snowflake, hash: &str, url: &str) {
+        let skip = if self.voice.state != crate::backend::voice::VoiceConnectionState::Connected
+            || self.voice.channel_id != Some(channel_id)
+        {
+            Some("other channel")
+        } else if self.prefs.is_entrance_sound_muted(user_id) {
+            Some("muted sender")
+        } else if self.voice.self_deaf || self.voice.server_deaf {
+            Some("deafened")
+        } else if self.notifier.streamer_disable_sounds {
+            Some("streamer mode")
+        } else if !self.notifier.sounds_enabled {
+            Some("sounds off")
+        } else {
+            None
+        };
+        crate::notify::entrance::record_event(format!("user {user_id} channel {channel_id}: {}", skip.unwrap_or("play")));
+        if skip.is_some() {
+            return;
+        }
+        let listener = u32::from(self.prefs.entrance_sound_volume(user_id));
+        let output = u32::from(self.prefs.data.voice_output_volume);
+        let volume = u16::try_from(listener * output / 100).unwrap_or(u16::MAX);
+        self.backend.play_entrance_sound_clip(url.to_owned(), hash.to_owned(), volume);
     }
 
     fn maybe_play_local_entrance_sound(&self) {

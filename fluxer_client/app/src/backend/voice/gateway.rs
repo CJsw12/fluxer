@@ -247,6 +247,19 @@ pub(super) fn start_auto_reconnect(
     true
 }
 
+/// Reads an `ENTRANCE_SOUND_PLAY` payload (`user_id`, `channel_id`, `hash`, `url`, `duration_ms`).
+pub(super) fn parse_entrance_sound_play(data: &Value) -> Option<UiEvent> {
+    let id = |key: &str| data.get(key).and_then(Value::as_str).and_then(Snowflake::parse);
+    let text = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    Some(UiEvent::EntranceSoundPlay {
+        user_id: id("user_id")?,
+        channel_id: id("channel_id")?,
+        hash: text("hash"),
+        url: data.get("url").and_then(Value::as_str).filter(|url| !url.is_empty())?.to_owned(),
+        duration_ms: data.get("duration_ms").and_then(Value::as_u64).unwrap_or(0),
+    })
+}
+
 pub(crate) fn on_gateway_dispatch(
     dispatch: &fluxer_client_core::Dispatch,
     state: &Mutex<ClientState>,
@@ -353,6 +366,11 @@ pub(super) fn on_gateway_dispatch_inner(
                 #[cfg(test)]
                 sent_voice_states,
             );
+        }
+        "ENTRANCE_SOUND_PLAY" => {
+            if let Some(event) = parse_entrance_sound_play(&dispatch.d) {
+                let _ = events.send(event);
+            }
         }
         "VOICE_STATE_UPDATE" => {
             let current_user_id = lock(state).current_user.as_ref().map(|u| u.id);

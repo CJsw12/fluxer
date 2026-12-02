@@ -160,9 +160,27 @@ impl ClientView {
         }
         match self.attachments.add(channel_id, files) {
             Ok(()) => self.error = None,
-            Err(err) => self.error = Some(err.to_string().into()),
+            Err(err) => self.report_attach_error(&err, cx),
         }
         cx.notify();
+    }
+
+    /// Count and size rejections open the official modals (`TooManyAttachmentsModal`,
+    /// `FileSizeTooLargeModal`); a read failure stays an error line.
+    pub(crate) fn report_attach_error(&mut self, err: &attachments::AttachError, cx: &mut Context<Self>) {
+        use attachments::AttachError;
+        let kind = match err {
+            AttachError::TooMany { max } => ErrorModalKind::TooManyAttachments { max: *max },
+            AttachError::TooLarge { limit, count, .. } => {
+                ErrorModalKind::FileSizeTooLarge { limit: *limit, files: Some(*count) }
+            }
+            AttachError::Unreadable { .. } => {
+                self.error = Some(err.to_string().into());
+                return;
+            }
+        };
+        self.error = None;
+        self.open_error_modal(kind, cx);
     }
 
     /// Dropped or picked paths.
@@ -170,7 +188,7 @@ impl ClientView {
         match attachments::files_from_paths(paths) {
             Ok(files) => self.add_files(files, cx),
             Err(err) => {
-                self.error = Some(err.to_string().into());
+                self.report_attach_error(&err, cx);
                 cx.notify();
             }
         }
@@ -202,12 +220,9 @@ impl ClientView {
         }
     }
 
-    pub(crate) fn cancel_channel_uploads(&mut self, cx: &mut Context<Self>) {
-        for (nonce, (channel, _)) in &self.sent_files {
-            if Some(*channel) == self.selected_channel {
-                self.backend.cancel_upload(*nonce);
-            }
-        }
+    /// The X on a pending message's upload card (`MessageUploadProgress`): cancels that whole message.
+    pub(crate) fn cancel_message_upload(&mut self, nonce: Snowflake, cx: &mut Context<Self>) {
+        self.backend.cancel_upload(nonce);
         cx.notify();
     }
 
@@ -252,7 +267,7 @@ impl ClientView {
                 ClipboardEntry::Image(image) => match self.attachments.pasted_image(image) {
                     Ok(file) => files.extend(file),
                     Err(err) => {
-                        self.error = Some(err.to_string().into());
+                        self.report_attach_error(&err, cx);
                         cx.notify();
                         return true;
                     }
@@ -264,7 +279,7 @@ impl ClientView {
             match attachments::files_from_paths(&paths) {
                 Ok(from_paths) => files.extend(from_paths),
                 Err(err) => {
-                    self.error = Some(err.to_string().into());
+                    self.report_attach_error(&err, cx);
                     cx.notify();
                     return true;
                 }
@@ -320,7 +335,7 @@ impl ClientView {
         };
         let max = self.attachments.max_count;
         if self.attachments.files(channel_id).len() > max {
-            self.error = Some(attachments::AttachError::TooMany { max }.to_string().into());
+            self.report_attach_error(&attachments::AttachError::TooMany { max }, cx);
             cx.notify();
             return;
         }
@@ -361,6 +376,10 @@ impl ClientView {
         self.uploads.remove(&nonce);
         let Some((channel_id, files)) = self.sent_files.remove(&nonce) else { return };
         let Some(error) = error else { return };
+        // `MessageUploadProgress` cancel: the message and its files are discarded without any notice.
+        if error.cancelled {
+            return;
+        }
         let (confirmed, channel_retained) = {
             let state = self.backend.state();
             (
@@ -382,8 +401,12 @@ impl ClientView {
             l10n::tr("Failed to send message.")
         };
         self.error = Some(format!("{title} {}", error.message).into());
-        if !error.uncertain {
-            self.open_error_modal(ErrorModalKind::SendFailed { attachments: true }, cx);
-        }
+        // `MessageQueue`: a 413 is `FileSizeTooLargeModal`; any other failure (including a dropped connection)
+        // is `MessageSendFailedModal(hasAttachments)`.
+        let kind = match error.too_large_limit {
+            Some(limit) => ErrorModalKind::FileSizeTooLarge { limit, files: None },
+            None => ErrorModalKind::SendFailed { attachments: true },
+        };
+        self.open_error_modal(kind, cx);
     }
 }

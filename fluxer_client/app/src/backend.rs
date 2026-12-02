@@ -45,6 +45,10 @@ pub enum ErrorModalKind {
     EntranceSoundLibraryFull { max: usize },
     /// `useEntranceSound` rejected file (`Invalid audio file`): over the size limit or an unsupported type.
     EntranceSoundRejected { too_large: bool },
+    /// `TooManyAttachmentsModal`: more than `max` files in one message.
+    TooManyAttachments { max: usize },
+    /// `FileSizeTooLargeModal`; `files` is the oversized file count when known (`oversizedFileCount`).
+    FileSizeTooLarge { limit: u64, files: Option<usize> },
 }
 
 impl ErrorModalKind {
@@ -255,10 +259,14 @@ pub struct HistoryStamp {
     ready_generation: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UploadFailure {
     pub message: String,
     pub uncertain: bool,
+    /// The user cancelled the upload (official: abort, no modal).
+    pub cancelled: bool,
+    /// The server rejected the file size (413); the per-file limit that applied.
+    pub too_large_limit: Option<u64>,
 }
 
 /// Instance endpoints plus a REST client for them (token not set yet).

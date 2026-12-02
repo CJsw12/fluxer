@@ -207,7 +207,8 @@ impl PendingAttachment {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttachError {
     TooMany { max: usize },
-    TooLarge { name: String, size: u64, limit: u64 },
+    /// `count` is how many files of the batch exceed `limit` (`oversizedFileCount`).
+    TooLarge { name: String, size: u64, limit: u64, count: usize },
     Unreadable { name: String, error: String },
 }
 
@@ -215,7 +216,7 @@ impl fmt::Display for AttachError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooMany { max } => write!(f, "You can only attach up to {max} files per message."),
-            Self::TooLarge { name, size, limit } => write!(
+            Self::TooLarge { name, size, limit, .. } => write!(
                 f,
                 "{}",
                 l10n::tr_args_or_en(
@@ -234,8 +235,9 @@ pub fn validate_add(existing: usize, new: &[NewFile], max_count: usize, max_size
     if existing + new.len() > max_count {
         return Err(AttachError::TooMany { max: max_count });
     }
+    let count = new.iter().filter(|f| f.size > max_size).count();
     match new.iter().find(|f| f.size > max_size) {
-        Some(f) => Err(AttachError::TooLarge { name: f.name.clone(), size: f.size, limit: max_size }),
+        Some(f) => Err(AttachError::TooLarge { name: f.name.clone(), size: f.size, limit: max_size, count }),
         None => Ok(()),
     }
 }
@@ -393,7 +395,7 @@ impl AttachmentTray {
         let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         if size > self.max_file_size {
             let name = format!("clipboard-image.{}", format.extension());
-            return Err(AttachError::TooLarge { name, size, limit: self.max_file_size });
+            return Err(AttachError::TooLarge { name, size, limit: self.max_file_size, count: 1 });
         }
         self.pasted_images += 1;
         Ok(Some(NewFile {
@@ -513,7 +515,7 @@ mod tests {
         assert_eq!(validate_add(8, &two, 10, 5), Ok(()));
         assert_eq!(validate_add(9, &two, 10, 5), Err(AttachError::TooMany { max: 10 }));
         let big = [file("a", 1), file("huge.bin", 6)];
-        assert_eq!(validate_add(0, &big, 10, 5), Err(AttachError::TooLarge { name: "huge.bin".into(), size: 6, limit: 5 }));
+        assert_eq!(validate_add(0, &big, 10, 5), Err(AttachError::TooLarge { name: "huge.bin".into(), size: 6, limit: 5, count: 1 }));
     }
 
     /// A spoiler is the flag only; the file keeps its name (web client).

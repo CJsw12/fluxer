@@ -304,7 +304,6 @@ impl ClientView {
                                     .when(self.has_more_after && self.selected_channel.is_some(), |d| {
                                         d.child(self.render_jump_to_present(theme, cx))
                                     })
-                                    .children(ui::attachments::tray::render_progress(self, theme, cx))
                                     .child(composer),
                             )
                             .children(search_panel),
@@ -424,7 +423,6 @@ impl ClientView {
                                 .when(self.has_more_after && self.selected_channel.is_some(), |d| {
                                     d.child(self.render_jump_to_present(theme, cx))
                                 })
-                                .children(ui::attachments::tray::render_progress(self, theme, cx))
                                 .child(composer),
                         )
                         .children(right_panel.take()),

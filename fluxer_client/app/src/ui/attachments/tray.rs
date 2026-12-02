@@ -26,21 +26,6 @@ use crate::ui::overlay::Overlay;
 const CHIP_WIDTH: f32 = 148.;
 const THUMB_HEIGHT: f32 = 84.;
 
-pub fn render_progress(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> Option<AnyElement> {
-    let channel = view.selected_channel?;
-    let progress: Vec<u8> = view.sent_files.iter()
-        .filter(|(_, (id, _))| *id == channel)
-        .map(|(nonce, _)| view.uploads.get(nonce).copied().unwrap_or(0))
-        .collect();
-    if progress.is_empty() { return None; }
-    let percent = progress.iter().map(|p| u32::from(*p)).sum::<u32>() / progress.len() as u32;
-    Some(div().flex().items_center().gap_2().px_2().text_color(theme.foreground)
-        .child(format!("{} {percent}%", l10n::tr("Uploading")))
-        .child(Button::new("cancel-uploads").ghost().xsmall().label(l10n::tr("Cancel all"))
-            .on_click(cx.listener(|view, _, _, cx| view.cancel_channel_uploads(cx))))
-        .into_any_element())
-}
-
 /// `None` when nothing is queued.
 pub fn render(files: &[PendingAttachment], theme: &Theme, cx: &mut Context<ClientView>) -> Option<AnyElement> {
     if files.is_empty() {
@@ -118,7 +103,7 @@ fn chip(file: &PendingAttachment, theme: &Theme, cx: &mut Context<ClientView>) -
     let remove = Button::new(("attachment-remove", id))
         .ghost()
         .xsmall()
-        .icon(AppIcon::X)
+        .icon(if file.failed { AppIcon::Trash } else { AppIcon::X })
         .tooltip(l10n::tr("Remove attachment"))
         .on_click(cx.listener(move |view, _, _, cx| view.remove_attachment(id, cx)));
     let edit = Button::new(("attachment-edit", id))
@@ -193,16 +178,19 @@ fn chip(file: &PendingAttachment, theme: &Theme, cx: &mut Context<ClientView>) -
                         .text_color(theme.muted_foreground)
                         .child(format_size(file.file.size)),
                 )
-                .child(
-                    div()
-                        .flx("channel.channel-attachment-area.attachment-action-bar-button.tooltip")
-                        .child(edit),
-                )
-                .child(
-                    div()
-                        .flx("channel.channel-attachment-area.attachment-action-bar-button.tooltip")
-                        .child(spoiler),
-                )
+                // `ChannelAttachmentArea`: a failed upload only offers Remove (retry is on the failed message row).
+                .when(!file.failed, |d| {
+                    d.child(
+                        div()
+                            .flx("channel.channel-attachment-area.attachment-action-bar-button.tooltip")
+                            .child(edit),
+                    )
+                    .child(
+                        div()
+                            .flx("channel.channel-attachment-area.attachment-action-bar-button.tooltip")
+                            .child(spoiler),
+                    )
+                })
                 .child(
                     div()
                         .flx("channel.channel-attachment-area.attachment-action-bar-button.tooltip")

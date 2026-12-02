@@ -516,6 +516,110 @@ fn upload_bar(percent: u8, theme: &Theme) -> impl IntoElement {
         .child(div().h_full().rounded(px(2.)).bg(theme.mention_fg).w(gpui_kit::relative(fraction)))
 }
 
+/// Official `MessageUploadProgress`: one 400px card per pending attachment (file icon, name, size, progress bar)
+/// with an X that cancels the whole message's upload (`MessageQueue.cancelRequest` + `deleteOptimistic`).
+#[inline(never)]
+fn upload_progress_card(
+    file: &crate::view_model::FileAttachmentRow,
+    percent: u8,
+    nonce: Snowflake,
+    ix: usize,
+    theme: &Theme,
+    view: &WeakEntity<ClientView>,
+) -> AnyElement {
+    let fraction = f32::from(percent.min(100)) / 100.;
+    let view_cancel = view.clone();
+    let (danger, on_fill) = (theme.danger, theme.on_fill);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.))
+        .w(px(400.))
+        .max_w(px(400.))
+        .p(px(12.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.background_modifier_accent)
+        .bg(theme.background_secondary)
+        .flx("channel.message-upload-progress.container")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .size(px(48.))
+                .rounded(px(8.))
+                .bg(theme.background_tertiary)
+                .text_color(theme.text_tertiary)
+                .flx("channel.message-upload-progress.icon-container")
+                .child(Icon::new(AppIcon::File).with_size(px(32.))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .flx("channel.message-upload-progress.content")
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .flx("channel.message-upload-progress.file-name")
+                        .child(file.filename.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme.text_tertiary)
+                        .flx("channel.message-upload-progress.file-size")
+                        .child(crate::ui::media_viewer::format_file_size_narrow(file.size_bytes)),
+                )
+                .child(
+                    div()
+                        .mt(px(6.))
+                        .h(px(4.))
+                        .w_full()
+                        .overflow_hidden()
+                        .rounded_full()
+                        .bg(theme.background_tertiary)
+                        .flx("channel.message-upload-progress.progress-container")
+                        .child(
+                            div()
+                                .h_full()
+                                .rounded_full()
+                                .bg(theme.mention_fg)
+                                .w(gpui_kit::relative(fraction))
+                                .flx("channel.message-upload-progress.progress-bar"),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("cancel-upload-{}-{ix}", nonce.0)))
+                .debug_selector(move || format!("cancel-upload-{}-{ix}", nonce.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .size(px(40.))
+                .rounded(px(8.))
+                .bg(theme.background_tertiary)
+                .text_color(theme.text_tertiary)
+                .cursor_pointer()
+                .hover(move |s| s.bg(danger).text_color(on_fill))
+                .flx("channel.message-upload-progress.cancel-button")
+                .on_click(move |_, _, cx| {
+                    let _ = view_cancel.update(cx, |v, cx| v.cancel_message_upload(nonce, cx));
+                })
+                .child(Icon::new(AppIcon::X).with_size(px(20.))),
+        )
+        .into_any_element()
+}
+
 /// A group start has the avatar, author and time; the rest of the group is
 /// only the body, aligned with the first one. A reply has its preview line
 /// above; embeds and reactions go under the body. Clicks go to `view`.
@@ -734,7 +838,7 @@ pub fn render(
                 .child(div().line_height(px(24.)).child(body)),
         );
     }
-    if let (MessageState::Sending, Some(percent)) = (row.state, row.upload_percent) {
+    if let (MessageState::Sending, Some(percent), true) = (row.state, row.upload_percent, row.file_attachments.is_empty()) {
         content = content.child(upload_bar(percent, theme));
     }
     let mut accessories = div()
@@ -1221,6 +1325,10 @@ pub fn render(
         has_accessories = true;
         let mut list = div().flex().flex_col().gap_1().mt_1();
         for (ix, file) in row.file_attachments.iter().enumerate() {
+            if let (MessageState::Sending, Some(percent), true) = (row.state, row.upload_percent, file.url.is_empty()) {
+                list = list.child(upload_progress_card(file, percent, row.id, ix, theme, view));
+                continue;
+            }
             let ext = file_extension_badge(&file.filename);
             let kind = file_menu_kind(file.content_type.as_deref());
             let preview = cx.try_global::<TextAttachmentPreview>().filter(|p| p.url == file.url);

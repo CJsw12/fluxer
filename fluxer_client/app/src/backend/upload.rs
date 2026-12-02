@@ -89,7 +89,7 @@ impl Backend {
                     title: None,
                     description: None,
                     content_type: f.content_type.clone(),
-                    size: 0,
+                    size: upload_source_len(&f.source),
                     url: None,
                     proxy_url: None,
                     width: None,
@@ -159,8 +159,9 @@ impl Backend {
             if let Some(map) = UPLOAD_CANCEL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { map.remove(&key); }
             let failure = match result {
                 None => {
-                    lock(&state).messages.mark_failed(nonce);
-                    Some(UploadFailure { message: "Upload cancelled.".to_owned(), uncertain: true })
+                    // Official cancel (`MessageUploadProgress`): the optimistic message is deleted.
+                    lock(&state).messages.remove_pending(channel_id, nonce);
+                    Some(UploadFailure { message: "Upload cancelled.".to_owned(), uncertain: true, cancelled: true, ..UploadFailure::default() })
                 }
                 Some(Ok(body)) => {
                     match serde_json::from_value::<Message>(body) {
@@ -181,13 +182,29 @@ impl Backend {
                             &err,
                             RestError::Transport(_) | RestError::Decode(_) | RestError::ResponseTooLarge { .. }
                         ) || err.status().is_some_and(|status| status >= 500);
-                        Some(UploadFailure { message: upload_error(&err, &files), uncertain })
+                        let too_large = matches!(&err, RestError::AttachmentTooLarge { .. })
+                            || err.status() == Some(413);
+                        Some(UploadFailure {
+                            message: upload_error(&err, &files),
+                            uncertain,
+                            cancelled: false,
+                            too_large_limit: too_large.then_some(max_file_size),
+                        })
                     }
                 }
             };
             let _ = events.send(UiEvent::UploadEnded { nonce, error: failure });
         });
         Some(nonce)
+    }
+}
+
+/// Byte length of an upload's source for the pending card's size line (0 when the file cannot be stat'ed).
+fn upload_source_len(source: &fluxer_client_core::rest::UploadSource) -> u64 {
+    use fluxer_client_core::rest::UploadSource;
+    match source {
+        UploadSource::Bytes(bytes) => bytes.len() as u64,
+        UploadSource::Path(path) => std::fs::metadata(path).map_or(0, |m| m.len()),
     }
 }
 

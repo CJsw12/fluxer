@@ -13,13 +13,14 @@ use crate::notify::Sound;
 use crate::notify::tests::{Recorder, notification};
 use crate::tests::{backend_with_fixture, draw, focus_composer, open_client, open_general, runtime};
 use crate::ui::attachments::{NewFile, Preview, text_file};
+use crate::ui::overlay::Overlay;
 use crate::view_model::Place;
 
 const GUILD: Snowflake = Snowflake(1);
 const GENERAL: Snowflake = Snowflake(11);
 
 fn upload_failure(nonce: Snowflake, message: &str, uncertain: bool) -> UiEvent {
-    UiEvent::UploadEnded { nonce, error: Some(UploadFailure { message: message.to_owned(), uncertain }) }
+    UiEvent::UploadEnded { nonce, error: Some(UploadFailure { message: message.to_owned(), uncertain, ..UploadFailure::default() }) }
 }
 
 fn bytes_file(name: &str, size: u64) -> NewFile {
@@ -111,18 +112,29 @@ fn tray_add_remove_spoiler_and_limits(cx: &mut TestAppContext) {
     // Ten in total at most, counting the queued one; nothing is added.
     let eleven: Vec<NewFile> = (0..10).map(|i| bytes_file(&format!("f{i}.bin"), 1)).collect();
     view.update(cx, |v, cx| v.add_files(eleven, cx));
+    cx.run_until_parked();
     view.read_with(cx, |v, _| {
         assert_eq!(v.attachments.files(GENERAL).len(), 1);
-        let error = v.error.clone().expect("error shown");
-        assert!(error.contains("up to 10 files"), "{error}");
+        assert!(v.error.is_none(), "the count rejection is a modal, not an error line");
+        let Overlay::ErrorModal(modal) = &v.overlay else { panic!("too-many modal") };
+        assert_eq!(modal.title, "Whoa, this is heavy");
+        assert_eq!(modal.body, "You can only upload 10 files at a time. Try again with fewer files.");
     });
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
 
     // Over 25 MiB.
     view.update(cx, |v, cx| v.add_files(vec![bytes_file("big.mp4", 26 * 1024 * 1024)], cx));
+    cx.run_until_parked();
     view.read_with(cx, |v, _| {
         assert_eq!(v.attachments.files(GENERAL).len(), 1);
-        let error = v.error.clone().expect("error shown");
-        assert_eq!(error.as_ref(), "big.mp4 is too large (26.0 MB; the limit is 25.0 MB).");
+        assert!(v.error.is_none());
+        let Overlay::ErrorModal(modal) = &v.overlay else { panic!("file-size modal") };
+        assert_eq!(modal.title, "File size too large");
+        assert_eq!(
+            modal.body,
+            "The file you're trying to upload exceeds the maximum size limit of 25MB. This limit is configured by your instance administrator."
+        );
     });
     drop(rt);
 }
@@ -188,6 +200,17 @@ fn enter_sends_text_and_files_as_one_multipart_message(cx: &mut TestAppContext) 
     view.update(cx, |v, cx| v.handle_events(vec![UiEvent::UploadProgress { nonce, percent: 42 }], cx));
     view.read_with(cx, |v, _| assert_eq!(v.rows.borrow().last().and_then(|r| r.upload_percent), Some(42)));
     draw(cx);
+
+    // `MessageUploadProgress`: one card per pending file, each with an X that cancels the whole message.
+    for ix in 0..2 {
+        let selector: &'static str = Box::leak(format!("cancel-upload-{}-{ix}", nonce.0).into_boxed_str());
+        assert!(cx.debug_bounds(selector).is_some(), "{selector} drawn");
+    }
+    let selector: &'static str = Box::leak(format!("cancel-upload-{}-1", nonce.0).into_boxed_str());
+    let at = cx.debug_bounds(selector).expect("cancel button").center();
+    cx.simulate_click(at, gpui_kit::Modifiers::default());
+    // The cancel itself runs in the backend's upload task (verified in the live client: the row disappears).
+    cx.run_until_parked();
     drop(rt);
 }
 
@@ -259,6 +282,54 @@ fn failed_upload_restores_the_files(cx: &mut TestAppContext) {
     drop(rt);
 }
 
+/// `MessageQueue`: a dropped connection and a server 413 open modals, a user cancel stays silent.
+#[gpui_kit::test]
+fn upload_end_modals_follow_the_failure_kind(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_general(cx, backend.clone(), events);
+    let send = |cx: &mut gpui_kit::VisualTestContext, name: &str| {
+        view.update(cx, |v, cx| v.add_files(vec![bytes_file(name, 4)], cx));
+        focus_composer(&view, cx);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let upload = lock_sent(&backend.sent_uploads).last().cloned().expect("a multipart POST");
+        Snowflake::parse(&upload.request.nonce).unwrap()
+    };
+    let end = |cx: &mut gpui_kit::VisualTestContext, nonce: Snowflake, failure: UploadFailure| {
+        backend.state().messages.mark_failed(nonce);
+        view.update(cx, |v, cx| v.handle_events(vec![UiEvent::UploadEnded { nonce, error: Some(failure) }], cx));
+        cx.run_until_parked();
+    };
+    let modal_title = |cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |v, _| match &v.overlay {
+            Overlay::ErrorModal(m) => Some((m.title.clone(), m.body.clone())),
+            _ => None,
+        })
+    };
+
+    // Cancel: no modal, no error line.
+    let nonce = send(cx, "a.bin");
+    end(cx, nonce, UploadFailure { message: "Upload cancelled.".into(), uncertain: true, cancelled: true, ..Default::default() });
+    assert_eq!(modal_title(cx), None);
+    assert!(view.read_with(cx, |v, _| v.error.is_none()));
+
+    // Connection lost mid-upload: the send-failed modal, even though the message may have arrived.
+    let nonce = send(cx, "b.bin");
+    end(cx, nonce, UploadFailure { message: "connection reset".into(), uncertain: true, ..Default::default() });
+    assert_eq!(modal_title(cx).map(|m| m.0).as_deref(), Some("Your message didn't send"));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    // Server 413: the file-size modal with the limit that applied.
+    let nonce = send(cx, "c.bin");
+    end(cx, nonce, UploadFailure { message: "too big".into(), too_large_limit: Some(25 * 1024 * 1024), ..Default::default() });
+    let (title, body) = modal_title(cx).expect("file-size modal");
+    assert_eq!(title, "File size too large");
+    assert!(body.starts_with("One or more files you're trying to upload exceed the maximum size limit of 25MB per file."), "{body}");
+    drop(rt);
+}
+
 #[gpui_kit::test]
 fn failed_upload_restores_files_without_a_message_window(cx: &mut TestAppContext) {
     let rt = runtime();
@@ -326,7 +397,7 @@ fn failed_upload_keeps_newly_queued_files_and_checks_the_next_send_limit(cx: &mu
         let names: Vec<_> = v.attachments.files(GENERAL).iter().map(|file| file.file.name.as_str()).collect();
         names == ["first.txt", "second.txt"]
             && v.composer.read(cx).value().as_ref() == "still my draft"
-            && v.error.as_ref().is_some_and(|error| error.contains("up to 1"))
+            && matches!(&v.overlay, Overlay::ErrorModal(m) if m.body.starts_with("You can only upload 1 file at a time."))
     }));
 }
 
@@ -418,10 +489,11 @@ fn tray_ui_renders_and_drop_paths_respect_limits(cx: &mut TestAppContext) {
         extra_paths.push(p);
     }
     view.update(cx, |v, cx| v.add_paths(&extra_paths, cx));
+    cx.run_until_parked();
     draw(cx);
     view.read_with(cx, |v, _| {
         assert_eq!(v.attachments.files(GENERAL).len(), 2, "limit enforced on dropped batch");
-        assert!(v.error.as_ref().is_some_and(|e| e.contains("up to 10 files")));
+        assert!(matches!(&v.overlay, Overlay::ErrorModal(m) if m.title == "Whoa, this is heavy"));
     });
 
     let _ = std::fs::remove_dir_all(&temp_dir);

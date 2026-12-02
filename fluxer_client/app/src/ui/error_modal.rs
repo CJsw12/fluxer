@@ -84,6 +84,33 @@ pub fn texts(kind: &ErrorModalKind) -> (String, String) {
                 l10n::tr("Unsupported audio file.")
             },
         ),
+        ErrorModalKind::TooManyAttachments { max } => (
+            l10n::tr("Whoa, this is heavy"),
+            l10n::tr_args(
+                "{count, plural, one {You can only upload # file at a time. Try again with fewer files.} other {You can only upload # files at a time. Try again with fewer files.}}",
+                &[("count", &max.to_string())],
+            ),
+        ),
+        ErrorModalKind::FileSizeTooLarge { limit, files } => {
+            let formatted = crate::ui::media_viewer::format_file_size_narrow(*limit);
+            let max = &[("maxSizeFormatted", formatted.as_str())];
+            let body = match files {
+                None => l10n::tr_args(
+                    "One or more files you're trying to upload exceed the maximum size limit of {maxSizeFormatted} per file.",
+                    max,
+                ),
+                Some(n) if *n > 1 => l10n::tr_args(
+                    "Some files you're trying to upload exceed the maximum size limit of {maxSizeFormatted} per file.",
+                    max,
+                ),
+                Some(_) => l10n::tr_args(
+                    "The file you're trying to upload exceeds the maximum size limit of {maxSizeFormatted}.",
+                    max,
+                ),
+            };
+            // No premium upsell here: the instance-admin variant of the official modal.
+            (l10n::tr("File size too large"), format!("{body} {}", l10n::tr("This limit is configured by your instance administrator.")))
+        }
     }
 }
 

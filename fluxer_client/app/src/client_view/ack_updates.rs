@@ -301,20 +301,63 @@ impl ClientView {
         }));
     }
 
+    /// Official `offerDesktopUpdate`: asks before the app restarts to install the verified download.
+    #[cfg(windows)]
+    #[inline(never)]
+    pub(crate) fn confirm_apply_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::{WindowExt as _, button::ButtonVariant};
+        if !matches!(self.update_status, crate::updater::UpdateStatus::Downloaded { manifest: Some(_), .. }) {
+            return;
+        }
+        let handle = cx.weak_entity();
+        window.open_alert_dialog(cx, move |alert, window, _| {
+            let handle = handle.clone();
+            let desc = l10n::tr("Fluxer will restart to finish updating.");
+            alert
+                .confirm()
+                .margin_top(crate::ui::alert_center::alert_margin_top(window, &desc, 0.0))
+                .title(l10n::tr("An update for Fluxer is ready to install."))
+                .description(desc)
+                .ok_text(l10n::tr("Update now"))
+                .ok_variant(ButtonVariant::Primary)
+                .on_ok(move |_, _, cx| {
+                    let _ = handle.update(cx, |view, cx| view.apply_downloaded_update(cx));
+                    true
+                })
+        });
+    }
+
+    /// Before the app quits for an update: saves the composer draft now (the 400 ms debounce
+    /// would be cut off) and leaves a voice channel so the call ends cleanly.
+    pub(crate) fn prepare_update_exit(&mut self, cx: &mut Context<Self>) {
+        self.flush_draft_now(cx);
+        if self.voice.channel_id.is_some() {
+            self.leave_voice_channel(cx);
+        }
+    }
+
     /// Installs a verified downloaded archive: starts the apply helper and quits
-    /// so it can swap the install folder and restart the app.
+    /// so it can swap the install folder and restart the app. Only a signed
+    /// (`manifest`) archive is accepted; the helper re-verifies everything.
     #[cfg(windows)]
     pub(crate) fn apply_downloaded_update(&mut self, cx: &mut Context<Self>) {
         let crate::updater::UpdateStatus::Downloaded { path, manifest: Some(manifest), .. } = &self.update_status else {
             return;
         };
+        let (path, manifest) = (path.clone(), manifest.clone());
         if !path.to_ascii_lowercase().ends_with(".zip") {
             self.update_status = crate::updater::UpdateStatus::Error("The update is not a zip archive".to_owned());
             cx.notify();
             return;
         }
-        match crate::update_apply::spawn_helper(std::path::Path::new(path), manifest.clone()) {
-            Ok(()) => cx.quit(),
+        // The draft is saved first (harmless if the helper fails); a voice call is left only once the
+        // helper is running, so a refused update does not drop the call.
+        self.flush_draft_now(cx);
+        match crate::update_apply::spawn_helper(std::path::Path::new(&path), manifest) {
+            Ok(()) => {
+                self.prepare_update_exit(cx);
+                cx.quit();
+            }
             Err(err) => {
                 self.update_status = crate::updater::UpdateStatus::Error(format!("Could not start the update: {err:#}"));
                 cx.notify();

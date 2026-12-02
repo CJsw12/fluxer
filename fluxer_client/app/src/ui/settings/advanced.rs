@@ -566,8 +566,10 @@ fn render_updates_section(view: &ClientView, theme: &Theme, cx: &mut Context<Cli
                     path,
                     sha256,
                     verified,
-                    ..
+                    manifest,
                 } => {
+                    // Only a publisher-signed archive can be installed (the apply helper re-verifies it).
+                    let can_install = cfg!(windows) && manifest.is_some();
                     let short_hash = &sha256[..sha256.len().min(16)];
                     let verify_label = if *verified {
                         l10n::tr("SHA-256 verified")
@@ -586,7 +588,33 @@ fn render_updates_section(view: &ClientView, theme: &Theme, cx: &mut Context<Cli
                                 "{} v{latest} ({verify_label} · {short_hash})",
                                 l10n::tr("Downloaded")
                             ))
-                            .child(div().text_color(theme.muted_foreground).child(path.clone())),
+                            .child(div().text_color(theme.muted_foreground).child(path.clone()))
+                            .when(can_install, |col| {
+                                col.child(
+                                    div().debug_selector(|| "settings-restart-to-update".to_owned()).mt_1().child(
+                                        Button::new("settings-restart-to-update")
+                                            .primary()
+                                            .small()
+                                            .label(l10n::tr("Restart to update"))
+                                            .on_click(cx.listener(|this, _, _window, _cx| {
+                                                #[cfg(windows)]
+                                                this.confirm_apply_update(_window, _cx);
+                                                #[cfg(not(windows))]
+                                                let _ = this;
+                                            })),
+                                    ),
+                                )
+                            })
+                            .when(!can_install, |col| {
+                                col.child(
+                                    div()
+                                        .debug_selector(|| "settings-update-unsigned".to_owned())
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr(
+                                            "This download has no publisher signature, so it cannot be installed automatically. Get the signed release from the release page.",
+                                        )),
+                                )
+                            }),
                     )
                 }
                 UpdateStatus::Error(err) => d.child(

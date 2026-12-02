@@ -397,6 +397,18 @@ impl ClientView {
         self.schedule_draft_save(channel_id, cx);
     }
 
+    /// Saves the open channel's draft immediately (cancels the pending debounce); used before the
+    /// app quits for an update.
+    pub(crate) fn flush_draft_now(&mut self, cx: &mut Context<Self>) {
+        self._draft_flush = None;
+        let Some(channel_id) = self.selected_channel else { return };
+        if matches!(self.composer_mode.mode(), ComposerMode::Editing(_)) {
+            return;
+        }
+        let content = self.pending_composer.clone().unwrap_or_else(|| self.composer.read(cx).content());
+        self.save_draft(channel_id, &content);
+    }
+
     /// Debounced draft save (400 ms). Editing a message never saves (the
     /// pre-edit draft stays stashed); the flush re-reads the composer.
     #[inline(never)]

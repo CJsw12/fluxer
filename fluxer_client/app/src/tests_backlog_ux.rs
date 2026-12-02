@@ -16,6 +16,7 @@ use crate::ui::search_panel::SearchScopeChoice;
 use crate::ui::settings::SettingsTab;
 use crate::updater::UpdateStatus;
 use crate::view_model::Place;
+use gpui_kit::component::WindowExt as _;
 
 const ME: Snowflake = Snowflake(100);
 const PEER_A: Snowflake = Snowflake(201);
@@ -262,12 +263,46 @@ fn header_search_scope_and_update_buttons_work(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         draw(cx);
+        // The header button asks first; Escape ("Later") keeps the app running and the download as is.
         click_selector(cx, "header-update-btn");
+        assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "restart asks for confirmation");
+        assert!(view.read_with(cx, |v, _| matches!(&v.update_status, UpdateStatus::Downloaded { .. })));
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(view.read_with(cx, |v, _| matches!(&v.update_status, UpdateStatus::Downloaded { .. })));
+
+        // "Update now" reaches the (test-disabled) apply helper.
+        click_selector(cx, "header-update-btn");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        draw(cx);
         assert!(view.read_with(cx, |v, _| matches!(
             &v.update_status,
             UpdateStatus::Error(msg) if msg.contains("disabled in tests")
         )));
     }
+}
+
+#[gpui_kit::test]
+fn prepare_update_exit_saves_the_composer_draft_immediately(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    assert!(!backend.state().apply(&ready_with_social()).is_empty());
+    let (view, cx) = open_client(cx, backend, events);
+    view.update(cx, |v, cx| v.select_place(Place::Guild(GUILD), cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.composer.update(cx, |s, cx| s.set_value("typed just before the update", window, cx));
+        });
+    });
+    cx.run_until_parked();
+    view.update(cx, |v, cx| {
+        assert!(!v.prefs.data.drafts.contains_key(&GENERAL), "the 400 ms debounce has not saved it yet");
+        v.prepare_update_exit(cx);
+        assert!(v.prefs.data.drafts.contains_key(&GENERAL), "the draft is saved before the app quits");
+    });
 }
 
 #[gpui_kit::test]

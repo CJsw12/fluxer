@@ -417,6 +417,40 @@ fn settings_modal_renders_all_update_statuses(cx: &mut TestAppContext) {
     cx.run_until_parked();
     draw(cx);
     assert!(cx.debug_bounds("settings-update-downloaded").is_some());
+    assert!(cx.debug_bounds("settings-update-unsigned").is_some(), "an unsigned asset shows why it cannot be installed");
+    assert!(cx.debug_bounds("settings-restart-to-update").is_none());
+
+    #[cfg(windows)]
+    {
+        use gpui_kit::component::WindowExt as _;
+        view.update(cx, |v, cx| {
+            v.update_status = UpdateStatus::Downloaded {
+                latest: "0.2.0".to_owned(),
+                path: "fluxer.zip".to_owned(),
+                sha256: "ab".repeat(32),
+                verified: true,
+                manifest: Some(crate::update_manifest::SignedManifest::signed(
+                    "0.2.0",
+                    &"ab".repeat(32),
+                    &crate::update_manifest::test_key(),
+                )),
+            };
+            cx.notify();
+        });
+        cx.run_until_parked();
+        draw(cx);
+        assert!(cx.debug_bounds("settings-update-unsigned").is_none());
+        assert!(cx.debug_bounds("settings-restart-to-update").is_some(), "signed download offers a restart button");
+        // The button runs this same handler (the card may sit below the visible part of the tab).
+        view.update_in(cx, |v, window, cx| v.confirm_apply_update(window, cx));
+        cx.run_until_parked();
+        draw(cx);
+        assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "the card asks before restarting");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(view.read_with(cx, |v, _| matches!(&v.update_status, UpdateStatus::Downloaded { .. })));
+    }
 
     view.update(cx, |v, cx| {
         v.update_status = UpdateStatus::Downloaded {

@@ -1165,7 +1165,7 @@ impl ClientView {
                 ..
             } => self.download_available_update(cx),
             #[cfg(windows)]
-            crate::updater::UpdateStatus::Downloaded { manifest: Some(_), .. } => self.apply_downloaded_update(cx),
+            crate::updater::UpdateStatus::Downloaded { manifest: Some(_), .. } => self.confirm_apply_update(window, cx),
             crate::updater::UpdateStatus::Available { .. } | crate::updater::UpdateStatus::Downloaded { .. } => {
                 if !matches!(self.overlay, Overlay::Settings(_)) {
                     self.open_settings(window, cx);

@@ -1494,12 +1494,41 @@ def cmd_down(cfg: Config, args: argparse.Namespace) -> int:
     return emit({}, actions, args.json, cfg)
 
 
+def warn_stale_debug_exe(cfg: Config, actions: list[str]) -> None:
+    if not cfg.rust_exe.is_file():
+        return
+    worktree = cfg.worktree or REPO
+    try:
+        tracked = subprocess.run(
+            ["git", "ls-files", "--cached", "-z", "--", "fluxer_client/"],
+            cwd=worktree, check=True, capture_output=True, encoding="utf-8", timeout=10,
+        )
+        built = cfg.rust_exe.stat().st_mtime_ns
+        latest = 0
+        for name in tracked.stdout.split("\0"):
+            if not name:
+                continue
+            try:
+                latest = max(latest, (worktree / name).stat().st_mtime_ns)
+            except FileNotFoundError:
+                continue  # A tracked file can be deleted in the working tree.
+    except (OSError, subprocess.SubprocessError) as exc:
+        actions.append(f"warning: debug executable freshness check failed ({type(exc).__name__})")
+        return
+    if built < latest:
+        actions.append(
+            "warning: debug executable is older than tracked fluxer_client/ sources. "
+            f"Run python -I tools/parity_lab/cycle.py --skip-tests --lane {cfg.lane} to rebuild."
+        )
+
+
 def cmd_restart_client(cfg: Config, args: argparse.Namespace) -> int:
     actions: list[str] = []
     kill_cfg = cfg  # stop any running client (dist or debug) before launching the requested one
     if getattr(args, "dev", False):
         target = cfg.target_dir or (REPO / "target" / "fc-root")
         cfg = dataclasses.replace(cfg, rust_exe=(target / "debug" / "fluxer_client.exe").resolve())
+        warn_stale_debug_exe(cfg, actions)
     procs = process_snapshot()
     targets = [t for t in find_targets(kill_cfg, procs) if t["kind"] in ("rust", "voice-worker")]
     if args.dry_run:

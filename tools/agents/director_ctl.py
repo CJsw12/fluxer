@@ -910,6 +910,17 @@ def autopilot_messages(run_id: str, *, history: bool = False) -> list[dict]:
     return messages
 
 
+def _msg_payload(message: dict) -> dict:
+    """Orca may deliver payload as a JSON string; normalize to dict."""
+    payload = message.get("payload") or {}
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
     """Lane-parallel loop: every free lane starts its next queue item at once; each worker_done finishes only its lane."""
     processed = 0
@@ -1014,7 +1025,7 @@ def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
             worker, message = None, None
             while message is None:
                 for candidate in messages:
-                    payload = candidate.get("payload") or {}
+                    payload = _msg_payload(candidate)
                     dispatch = candidate.get("dispatchId") or payload.get("dispatchId")
                     task = candidate.get("taskId") or payload.get("taskId")
                     sender = candidate.get("from")
@@ -1040,7 +1051,7 @@ def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
             if queued is None or queued.get("t3"):
                 kind = "큐 밖 워커" if queued is None else "T3 워커"
                 return stop(4, f"{batch_id} worker_done ({kind}): 지시 세션이 finish·검토해야 합니다.")
-            outcome = (message.get("payload") or {}).get("outcome")
+            outcome = _msg_payload(message).get("outcome")
             report = {}
             with redirect_stdout(StringIO()):
                 rc = cmd_finish(argparse.Namespace(id=batch_id, result="", dry_run=False, report=report))

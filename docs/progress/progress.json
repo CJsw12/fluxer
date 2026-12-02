@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 707,
+    "tests_passed": 714,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -221,6 +221,18 @@
     "core71": {
       "commit": "74771a84d",
       "note": "A·B(e8ab9e501): 공지 채널 메시지 Publish(호버 바 버튼·메뉴 항목·'Publish this message?' 확인·POST crosspost·게시 후 Published 비활성)와 길드 AFK 채널 자동 이동(10초 타이머, 무입력·무발화 afk_timeout 경과 시 이동, 실기 약 63초에 이동 확인). C(74771a84d): 서버별 안읽음 배지 레벨 Default/All/Only @mentions/Nothing 설정 UI와 공식 ChannelUnreadState 규칙(점·멘션 배지·하이라이트) 반영. #23 채널 다중 선택 일괄 변경은 공식에 해당 경로가 없어 parked. app 707 테스트와 빠른 게이트 통과."
+    },
+    "core72": {
+      "commit": "f694c8116",
+      "note": "A(f694c8116): 공식 앱 CDP 캡처로 이미지 뷰어를 하단 좌측 아이콘 액션 바·우측 정보 바·썸네일 스트립·무프레임 이미지로 재구성하고 삭제 확인 문구를 공식 전체 문구로 교체. B(be6aa862a): 통화 크롬 자동 숨김에 220ms ease-out 페이드. C(dd3e39249): 초대 미리보기 로그인 링크와 카드 정렬 컨트롤. app 708 테스트와 빠른 게이트 통과."
+    },
+    "core73": {
+      "commit": "fec0d5fda",
+      "note": "게이트 오탐 2건(shots 복원 재시도·사용자 영역 마이크 라벨 대기, 공식 사이드바 스크롤 정규화)과 도구 3건(cycle.py 빌드 BelowNormal/Idle 우선순위, 레인 종료 확인, ALTCHA 자동 풀이 REST 로그인 probe_api.py rest-as)을 처리하고 전체 게이트 13 PASS."
+    },
+    "core74": {
+      "commit": "cbca17acf",
+      "note": "A(693986724): 음성 채널 한 번 클릭이 바로 입장(공식 기본값 더블클릭 off)하고 confirm_before_joining_voice_channels가 켜지면 'Join voice channel' 확인 모달을 거치도록 사이드바 클릭 호출부에 추가(더블클릭·Join 버튼·딥링크·AFK 경로는 확인 생략). 입장 전 화면의 팬 전체 대체 배치는 채팅 유지와 달라 남은 차이. B(98302da5b): 삭제 첨부 모달 440x200(width·min_h)과 정보 바 공식 formatFileSize(12.4kB) 표시, 뷰어 배경 blur는 요소 단위 API가 없어 parked. C(cbca17acf): Windows ISpellChecker로 작성창 우클릭 메뉴에 오타 제안 최대 6개·Add to dictionary 추가, 설정 Enable 토글 연동. 인라인 밑줄과 서버 spellcheck 설정 동기화는 parked. app 714 테스트와 빠른 게이트 통과."
     }
   },
   "areas": [

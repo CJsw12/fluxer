@@ -133,6 +133,7 @@ pub struct ClientState {
     pub(super) ready_generation: u64,
     pub current_user: Option<User>,
     pub(super) current_user_mfa_enabled: Option<bool>,
+    pub(super) current_user_authenticator_types: Vec<u8>,
     pub users: BTreeMap<Snowflake, User>,
     pub guilds: BTreeMap<Snowflake, Guild>,
     pub unavailable_guilds: BTreeSet<Snowflake>,
@@ -212,6 +213,23 @@ impl ClientState {
 
     pub fn current_user_id(&self) -> Option<Snowflake> {
         self.current_user.as_ref().map(|u| u.id)
+    }
+
+    pub fn has_totp_authenticator(&self) -> bool {
+        self.current_user_authenticator_types.contains(&0)
+    }
+
+    pub fn has_mfa_authenticator(&self) -> bool {
+        !self.current_user_authenticator_types.is_empty() || self.current_user_mfa_enabled == Some(true)
+    }
+
+    pub fn set_totp_authenticator(&mut self, enabled: bool) {
+        // UserAuthenticatorTypes.TOTP is 0 in the gateway user payload.
+        self.current_user_authenticator_types.retain(|kind| *kind != 0);
+        if enabled {
+            self.current_user_authenticator_types.push(0);
+        }
+        self.current_user_mfa_enabled = Some(!self.current_user_authenticator_types.is_empty());
     }
 
     /// Apply one gateway dispatch at the current wall-clock time. Unknown

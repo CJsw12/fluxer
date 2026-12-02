@@ -215,6 +215,80 @@ fn loopback_options() -> DiscoveryOptions {
     DiscoveryOptions { policy: loopback_policy(), release_channel: ReleaseChannel::Stable }
 }
 
+#[tokio::test]
+async fn account_security_routes_serialize_and_hide_credentials() {
+    let fixture = Fixture::start(|_, index| match index {
+        0..=2 => Resp::json(200, json!({ "backup_codes": [{ "code": "fake-backup", "consumed": false }] })),
+        3 => Resp::empty(204),
+        _ => Resp::json(403, json!({
+            "code": "SUDO_MODE_REQUIRED", "message": "fake-seed fake-backup 123456",
+            "errors": [{ "path": "123456", "message": "fake-seed" }], "secret": "fake-seed",
+        })),
+    }).await;
+    let client = authed(&fixture).await;
+    let key = Secret::new("fake-seed");
+    let code = Secret::new("123456");
+    let password = SecurityVerification::Password(Secret::new(FAKE_PASSWORD));
+    let codes = client.enable_totp(&key, &code, Some(&password)).await.unwrap();
+    assert_eq!(codes[0].code.expose(), "fake-backup");
+    assert!(!format!("{key:?} {code:?} {codes:?} {password:?}").contains("fake-"));
+    assert!(!format!("{code:?} {password:?}").contains("123456"));
+    assert!(!format!("{password:?}").contains(FAKE_PASSWORD));
+    let totp = SecurityVerification::Totp(code.clone());
+    client.backup_codes(false, None).await.unwrap();
+    client.backup_codes(true, Some(&totp)).await.unwrap();
+    client.disable_totp(&code).await.unwrap();
+    let error = client.enable_totp(&key, &code, None).await.unwrap_err();
+    assert_eq!(error.code(), Some("SUDO_MODE_REQUIRED"));
+    let diagnostic = format!("{error:?} {error}");
+    for sensitive in ["fake-seed", "fake-backup", "123456"] {
+        assert!(!diagnostic.contains(sensitive));
+    }
+    let requests = fixture.requests();
+    assert!(requests.iter().all(|request| request.method == "POST" && request.header("authorization") == Some(FAKE_TOKEN)));
+    assert_eq!(requests[0].target, "/api/v1/users/@me/mfa/totp/enable");
+    assert_eq!(requests[0].json(), json!({ "secret": "fake-seed", "code": "123456", "password": FAKE_PASSWORD }));
+    assert_eq!(requests[1].target, "/api/v1/users/@me/mfa/backup-codes");
+    assert_eq!(requests[1].json(), json!({ "regenerate": false }));
+    assert_eq!(requests[2].json(), json!({ "regenerate": true, "mfa_method": "totp", "mfa_code": "123456" }));
+    assert_eq!(requests[3].target, "/api/v1/users/@me/mfa/totp/disable");
+    assert_eq!(requests[3].json(), json!({ "code": "123456" }));
+    assert_eq!(requests[4].json(), json!({ "secret": "fake-seed", "code": "123456" }));
+}
+
+#[tokio::test]
+async fn auth_sessions_logout_rechecks_current_session_and_confirmed_targets() {
+    let fixture = Fixture::start(|_, index| match index {
+        0 | 1 => Resp::json(200, json!([
+            { "id_hash": "active-id", "current": true, "client_info": null, "masked_ip": "192.0.2.*" },
+            { "id_hash": "other-id", "current": false },
+            { "id_hash": "new-id", "current": false },
+        ])),
+        2 => Resp::empty(204),
+        _ => Resp::json(200, json!([{ "id_hash": "other-id", "current": false }])),
+    }).await;
+    let client = authed(&fixture).await;
+    let sessions = client.list_auth_sessions().await.unwrap();
+    assert!(sessions[0].current && sessions[0].client_info.is_none());
+    assert_eq!(sessions[0].masked_ip.as_ref().unwrap().expose(), "192.0.2.*");
+    assert!(!format!("{sessions:?}").contains("192.0.2"));
+    assert!(!format!("{sessions:?}").contains("active-id"));
+    let confirmed = [Secret::new("active-id"), Secret::new("other-id"), Secret::new("gone-id")];
+    let password = SecurityVerification::Password(Secret::new(FAKE_PASSWORD));
+    client.logout_other_sessions(&[], None).await.unwrap();
+    client.logout_other_sessions(&confirmed, Some(&password)).await.unwrap();
+    assert!(client.has_token().await);
+    assert!(client.logout_other_sessions(&confirmed, None).await.is_err());
+    let requests = fixture.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(requests.iter().all(|request| request.header("authorization") == Some(FAKE_TOKEN)));
+    assert_eq!(requests[1].method, "GET");
+    assert_eq!(requests[1].target, "/api/v1/auth/sessions");
+    assert_eq!(requests[2].method, "POST");
+    assert_eq!(requests[2].target, "/api/v1/auth/sessions/logout");
+    assert_eq!(requests[2].json(), json!({ "session_id_hashes": ["other-id"], "password": FAKE_PASSWORD }));
+}
+
 // --------------------------------------------------------------- discovery
 
 #[tokio::test]

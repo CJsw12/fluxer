@@ -63,6 +63,9 @@ impl ClientState {
             .get("user")
             .and_then(|user| user.get("mfa_enabled"))
             .and_then(Value::as_bool);
+        if let Some(types) = d.get("user").and_then(|user| user.get("authenticator_types")) {
+            self.current_user_authenticator_types = serde_json::from_value(types.clone()).unwrap_or_default();
+        }
 
         for g in guilds {
             self.insert_guild_payload(g);

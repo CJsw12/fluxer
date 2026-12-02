@@ -10,7 +10,11 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import deque
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -462,7 +466,9 @@ def cmd_start(args: argparse.Namespace) -> int:
             print(f"ERROR: {state['blocker']}")
             return 4
 
-    _, u = parse_usage()
+    u = getattr(args, "usage", None)
+    if u is None:
+        _, u = parse_usage()
     print(recommend_agent(u))
     scores = provider_scores(u)
     if scores.get(args.agent, -1) <= WORKER_FLOOR.get(args.agent, CREDIT_FLOOR):
@@ -582,7 +588,9 @@ def cmd_finish(args: argparse.Namespace) -> int:
     res_path = REPO / (args.result or aw.get("result_file", ""))
     res_data = {}
     if res_path.is_file():
-        res_data = json.loads(res_path.read_text(encoding="utf-8"))
+        res_data = json.loads(res_path.read_text(encoding="utf-8-sig"))
+        if not isinstance(res_data, dict):
+            raise ValueError("결과 JSON은 객체여야 합니다.")
 
     timing = res_data.get("verify_timing_sec")
     vsum = None if timing else latest_verify_summary(started_dt)
@@ -647,6 +655,9 @@ def cmd_finish(args: argparse.Namespace) -> int:
         for a in alerts:
             print(" -", a)
 
+    report = getattr(args, "report", None)
+    if report is not None:
+        report.update(result=res_data, elapsed_min=elapsed_min, kpi=kpi_str, alerts=alerts)
     if not args.dry_run:
         state.setdefault("completed_batches", []).append({
             "batch_id": aw.get("batch_id"),
@@ -654,6 +665,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
             "agent": f"{aw.get('agent')}/{aw.get('model')}-{aw.get('effort')}",
             "duration_min": round(elapsed_min, 1),
             "result": (res_data.get("summary") or "")[:160],
+            "failed_gates": failed_gates(res_data),
         })
         down_cmd = lane_down_cmd(int(lane_key) if str(lane_key).isdigit() else 0)
         if down_cmd:
@@ -669,6 +681,331 @@ def cmd_finish(args: argparse.Namespace) -> int:
         save_state(state)
         print(f"State updated (lane {lane_key} worker cleared; remaining={len(workers)}). Append 1 row to Logs/handoff/worker_retro.md now.")
     return 0
+
+
+def load_queue(path: Path) -> list[dict]:
+    queue = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(queue, list):
+        raise ValueError("큐는 JSON 배열이어야 합니다.")
+    ids = set()
+    for index, item in enumerate(queue, 1):
+        if not isinstance(item, dict) or any(
+            not isinstance(item.get(key), str) or not item[key].strip()
+            for key in ("id", "title", "spec", "result")
+        ):
+            raise ValueError(f"큐 {index}번 항목에 id, title, spec, result가 필요합니다.")
+        batch_id = item["id"]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", batch_id) or batch_id in ids:
+            raise ValueError(f"큐 ID가 잘못되었거나 중복되었습니다 ({batch_id}).")
+        ids.add(batch_id)
+        if type(item.get("lane", 0)) is not int or item.get("lane", 0) not in (0, 1, 2):
+            raise ValueError(f"{batch_id}의 lane은 0, 1, 2 중 하나여야 합니다.")
+        if any(type(item.get(key, False)) is not bool for key in ("t3", "done")):
+            raise ValueError(f"{batch_id}의 t3와 done은 bool이어야 합니다.")
+        if "agent" in item and item["agent"] not in ALLOWED_AGENTS:
+            raise ValueError(f"{batch_id}의 agent가 지원되지 않습니다.")
+        if any(key in item and (not isinstance(item[key], str) or not item[key].strip())
+               for key in ("model", "effort")):
+            raise ValueError(f"{batch_id}의 model과 effort는 비어 있지 않은 문자열이어야 합니다.")
+        if "pack" in item:
+            pack = item["pack"]
+            if not isinstance(pack, dict) or any(
+                not isinstance(pack.get(key), str) or not pack[key].strip() for key in ("out", "prompt")
+            ):
+                raise ValueError(f"{batch_id}의 pack에 out과 prompt가 필요합니다.")
+        if not item.get("done") and not (REPO / item["spec"]).is_file():
+            raise ValueError(f"{batch_id}의 브리프를 찾을 수 없습니다 ({item['spec']}).")
+    return queue
+
+
+def save_queue(path: Path, queue: list[dict]) -> None:
+    tmp = NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False)
+    pending = Path(tmp.name)
+    try:
+        with tmp:
+            json.dump(queue, tmp, ensure_ascii=False, indent=2)
+            tmp.write("\n")
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def failed_gates(result: dict) -> list[str]:
+    def failures(value, name):
+        if isinstance(value, dict):
+            if isinstance(value.get("name"), str) and "status" in value:
+                return failures(value["status"], value["name"])
+            return {gate for key, verdict in value.items() for gate in failures(verdict, key)}
+        if isinstance(value, list):
+            return {gate for verdict in value for gate in failures(verdict, name)}
+        if isinstance(value, str):
+            verdict = re.sub(r"\b0\s+failed\b", "", value, flags=re.I)
+            match = re.search(r"\bFAIL(?:ED)?\b", verdict, re.I)
+            if match:
+                return {name if name != "gate" else verdict[:match.start()].strip(" :") or name}
+        return set()
+
+    if result.get("failed_gate"):
+        return [str(result["failed_gate"])]
+    tests = result.get("tests") or {}
+    nested = [tests.get(key) for key in ("gates", "gate")] if isinstance(tests, dict) else []
+    gates = [result.get("gates"), result.get("gate"), *nested]
+    return sorted(failures(gates, "gate"))
+
+
+def start_ctxpack(item: dict) -> None:
+    pack = item.get("pack")
+    if not pack or (REPO / pack["out"]).exists():
+        return
+    log = REPO / "target" / "parity-tmp" / "runner" / f"ds_ctxpack_{item['id']}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    title = f"director-helper-ctxpack-{item['id']}"
+    cmd = ["opencode", "run", "-m", "deepseek/deepseek-flash", "--archived", "--title", title, pack["prompt"]]
+    options = {"start_new_session": True}
+    if os.name == "nt":
+        # npm on Windows exposes opencode as a PowerShell shim.
+        pwsh = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "PowerShell" / "7" / "pwsh.exe"
+        cmd = [
+            str(pwsh) if pwsh.is_file() else "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            "& opencode run -m deepseek/deepseek-flash --archived --title "
+            "$env:FLUXER_CTXPACK_TITLE $env:FLUXER_CTXPACK_PROMPT; exit $LASTEXITCODE",
+        ]
+        options = {
+            "creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+            "env": {**os.environ, "FLUXER_CTXPACK_TITLE": title, "FLUXER_CTXPACK_PROMPT": pack["prompt"]},
+        }
+    with log.open("wb") as stream:
+        subprocess.Popen(
+            cmd, cwd=REPO, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, **options
+        )
+
+
+def append_autopilot_retro(worker: dict, report: dict, outcome: str) -> None:
+    result = report["result"]
+    parked = result.get("parked")
+    if parked is None:
+        items = result.get("items") or {}
+        if isinstance(items, list):
+            items = {item.get("id", "?"): item for item in items if isinstance(item, dict)}
+        parked = [
+            key for key, item in items.items()
+            if isinstance(item, dict) and item.get("status") == "parked"
+        ] if isinstance(items, dict) else []
+    def cell(value, limit=500):
+        return " ".join(str(value or "-").replace("|", "/").split())[:limit]
+
+    commits = result.get("commits") or result.get("commit")
+    values = [
+        dt.date.today().isoformat(),
+        worker.get("batch_id"),
+        f"{worker.get('agent')}/{worker.get('model')}-{worker.get('effort')}",
+        f"{report['elapsed_min']:.1f}분",
+        report["kpi"],
+        (f"{outcome} · {cell(result.get('summary') or result.get('status'), 160)} · "
+         f"커밋 {cell(commits, 105)} · 테스트 {cell(result.get('tests'), 105)} · parked {cell(parked, 80)}"),
+        result.get("friction"),
+        "-",
+    ]
+    cells = [cell(value) for value in values]
+    RETRO_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with RETRO_PATH.open("a", encoding="utf-8") as retro:
+        if retro.tell() == 0:
+            retro.write(
+                "# 워커 회고\n\n"
+                "| 날짜 | 작업 | brain / 모델 | 시간 · 스텝 · 토큰 | KPI | 결과 | Friction | 반영한 개선 |\n"
+                "|---|---|---|---|---|---|---|---|\n"
+            )
+        retro.write("| " + " | ".join(cells) + " |\n")
+
+
+def autopilot_messages(run_id: str, *, history: bool = False) -> list[dict]:
+    cmd = [ORCA_BIN, "orchestration", "check", "--environment", "local", "--run", run_id,
+           "--types", "worker_done,escalation", "--json", "--full"]
+    cmd += ["--all"] if history else ["--wait", "--timeout-ms", "3600000"]
+    rc, output = run_cmd(cmd, timeout=30 if history else 3630)
+    if rc:
+        raise ValueError(f"Orca check 실패 (종료 코드 {rc})")
+    # run_cmd appends the wait's stderr keepalives after stdout.
+    data, _ = json.JSONDecoder().raw_decode(output)
+    messages = (data.get("result") or {}).get("messages") or []
+    if not data.get("ok") or not isinstance(messages, list):
+        raise ValueError("Orca check 응답 형식 오류")
+    return messages
+
+
+def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
+    processed = 0
+    summaries = deque(maxlen=26)
+    messages = []
+    history = True
+    progress_due = False
+
+    def stop(code, reason):
+        if processed > len(summaries):
+            print(f"이전 처리 기록 {processed - len(summaries)}건 생략")
+        for line in summaries:
+            print(line)
+        print(f"STOP ({code}) {' '.join(reason.split())[:400]}")
+        next_item = next((item for item in queue if not item.get("done")), None)
+        print(f"NEXT {next_item['id'] if next_item else '-'}")
+        return code
+
+    try:
+        while True:
+            if limit is not None and processed >= limit:
+                return stop(0, f"--max-batches {limit} 도달")
+            pending = [item for item in queue if not item.get("done")]
+            state = load_state()
+            workers = get_active_workers(state)
+            if workers:
+                run_id = state.get("orca_run_id")
+                if not run_id:
+                    return stop(2, "활성 워커의 Orca Run ID가 없습니다.")
+                if history:
+                    messages = autopilot_messages(run_id, history=True)
+                    history = False
+                worker, message = None, None
+                while message is None:
+                    for candidate in messages:
+                        payload = candidate.get("payload") or {}
+                        dispatch = candidate.get("dispatchId") or payload.get("dispatchId")
+                        task = candidate.get("taskId") or payload.get("taskId")
+                        sender = candidate.get("from")
+                        matched = next((
+                            active for active in workers.values()
+                            if (dispatch and active.get("dispatch_id") == dispatch)
+                            or (task and active.get("task_id") == task)
+                            or (active.get("dispatch_id") and sender == f"dispatch:{active['dispatch_id']}")
+                        ), None)
+                        if candidate.get("type") == "escalation" and matched is not None:
+                            return stop(4, f"escalation ({matched['batch_id']}) {candidate.get('subject') or ''}")
+                        if candidate.get("type") == "worker_done" and matched is not None and message is None:
+                            worker, message = matched, candidate
+                    if message is not None:
+                        messages.remove(message)
+                        break
+                    messages = autopilot_messages(run_id)
+                    if not messages:
+                        return stop(4, "Orca 워커 대기 시간 초과")
+
+                batch_id = worker["batch_id"]
+                outcome = (message.get("payload") or {}).get("outcome")
+                report = {}
+                with redirect_stdout(StringIO()):
+                    rc = cmd_finish(argparse.Namespace(id=batch_id, result="", dry_run=False, report=report))
+                if rc:
+                    return stop(rc, f"{batch_id} finish 실패")
+
+                result = report["result"]
+                append_autopilot_retro(worker, report, outcome)
+                for item in pending:
+                    if item["id"] == batch_id:
+                        item["done"] = True
+                        save_queue(path, queue)
+                        break
+
+                processed += 1
+                commits = result.get("commits") or result.get("commit") or "-"
+                if isinstance(commits, list):
+                    commits = ", ".join(str(commit).partition(" ")[0] for commit in commits)
+                commit_line = " ".join(str(commits).split())[:160]
+                summary = " ".join(str(result.get("summary") or result.get("status") or outcome).split())
+                summaries.append(f"{batch_id} {report['elapsed_min']:.1f}분 {commit_line} {summary[:160]}")
+                if outcome != "succeeded":
+                    return stop(4, f"{batch_id} worker_done outcome={outcome!r}")
+                if not result:
+                    return stop(4, f"{batch_id} 결과 JSON이 비어 있거나 없습니다.")
+                gates = failed_gates(result)
+                previous = state.get("completed_batches") or []
+                repeated = set(gates).intersection(previous[-1].get("failed_gates", [])) if previous else set()
+                if repeated:
+                    return stop(4, f"같은 게이트 2회 연속 실패 ({', '.join(sorted(repeated))})")
+                if gates:
+                    return stop(4, f"{batch_id} 게이트 FAIL ({', '.join(gates)})")
+                blocking = [alert for alert in report["alerts"] if not alert.startswith("PROGRESS SYNC DUE")]
+                if blocking:
+                    return stop(4, "finish ALERTS " + " / ".join(blocking))
+                progress_due = any(alert.startswith("PROGRESS SYNC DUE") for alert in report["alerts"])
+                continue
+
+            if not pending:
+                return stop(0, "큐 소진")
+            item = pending[0]
+            if any(batch.get("batch_id") == item["id"] for batch in state.get("completed_batches", [])):
+                return stop(2, f"{item['id']} 감사 기록이 이미 있습니다. 큐의 done 상태를 확인하십시오.")
+            if item.get("t3"):
+                return stop(4, f"{item['id']} T3는 지시 세션에서 직접 시작해야 합니다.")
+            _, usage = parse_usage()
+            recommended, _, _, reason = pick_best_director(usage)
+            if not recommended:
+                with redirect_stdout(StringIO()):
+                    rc = cmd_pause(argparse.Namespace(dry_run=False, reason="quota"))
+                return stop(rc or 3, reason)
+            agent = item.get("agent", recommended)
+            model, effort, _ = AGENT_MODELS[agent]
+            start = argparse.Namespace(
+                id=item["id"], title=item["title"], lane=item.get("lane", 0),
+                spec=item["spec"], result=item["result"], agent=agent,
+                model=item.get("model", model), effort=item.get("effort", effort), usage=usage,
+            )
+            if progress_due or state.get("batches_since_progress_sync", 0) >= state.get("progress_sync_every_n_batches", 2):
+                brief = REPO / item["spec"]
+                copy = REPO / "target" / "parity-tmp" / "runner" / f"autopilot_sync_{item['id']}.md"
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_text(
+                    brief.read_text(encoding="utf-8").rstrip()
+                    + "\n\n- 완료 배치를 docs/progress/progress.json에 반영하고 scripts/progress_svg.py로 SVG를 갱신한다."
+                    + "\n- 진행도 변경은 별도 docs(progress) 커밋으로 push하고 결과 JSON에 기록한다.\n",
+                    encoding="utf-8",
+                )
+                start.spec = str(copy)
+            log = StringIO()
+            with redirect_stdout(log):
+                rc = cmd_start(start)
+            if rc:
+                error = log.getvalue().splitlines()
+                detail = next((line for line in reversed(error) if line.startswith("ERROR:")), "")
+                return stop(rc, f"{item['id']} start 실패 {detail}")
+            messages = []
+            history = False
+            progress_due = False
+            if len(pending) > 1:
+                start_ctxpack(pending[1])
+    except (OSError, ValueError) as exc:
+        return stop(2, str(exc))
+
+
+def cmd_autopilot(args: argparse.Namespace) -> int:
+    path = Path(args.queue).resolve()
+    try:
+        if args.max_batches is not None and args.max_batches < 1:
+            raise ValueError("--max-batches는 1 이상이어야 합니다.")
+        if args.dry_run:
+            queue = load_queue(path)
+            item = next((item for item in queue if not item.get("done")), None)
+            print(f"DRY RUN 큐 {len(queue)}건 검증")
+            if item is None:
+                print("NEXT 큐 소진")
+            elif item.get("t3"):
+                print(f"NEXT {item['id']} T3 수동 시작")
+            else:
+                print(f"NEXT {item['id']} lane={item.get('lane', 0)} agent={item.get('agent', 'WORKER RECOMMEND')}")
+                print("활성 워커가 있으면 먼저 완료를 기다립니다.")
+            return 0
+
+        if not STATE_PATH.is_file():
+            raise ValueError("지시 세션 상태가 없습니다. 먼저 director_ctl.py boot를 실행하십시오.")
+        sys.path.insert(0, str(Path(__file__).resolve().parent))  # Python -I excludes the script directory.
+        from coordinator_runner import DEFAULT_LOCK_PATH, ExclusiveFileLock, RunnerError
+        try:
+            with ExclusiveFileLock(STATE_PATH.with_name(DEFAULT_LOCK_PATH.name)):
+                return run_autopilot(path, load_queue(path), args.max_batches)
+        except RunnerError as exc:
+            print(f"STOP ({exc.exit_code}) {exc}")
+            return exc.exit_code
+    except (OSError, ValueError) as exc:
+        print(f"STOP (2) {exc}")
+        return 2
 
 
 def cmd_rotate(args: argparse.Namespace) -> int:
@@ -1153,8 +1490,146 @@ def cmd_selftest(_args: argparse.Namespace) -> int:
     wmap.pop(k1)
     set_active_workers(multi, wmap)
     assert list(multi["active_workers"]) == ["0"] and multi["active_worker"]["batch_id"] == "b0"
-    print("SELFTEST PASS (batch timing + credit router + rotate guard + multi-lane verified)")
+    selftest_autopilot()
+    print("SELFTEST PASS (batch timing + credit router + rotate guard + multi-lane + autopilot verified)")
     return 0
+
+
+def selftest_autopilot() -> None:
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    module = sys.modules[__name__]
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        state_path = root / "state.json"
+        retro_path = root / "worker_retro.md"
+        queue_path = root / "queue.json"
+        spec = root / "brief.md"
+        spec.write_text("먼저 WORKER_RULES.md를 읽어라.\n", encoding="utf-8")
+        entries = [
+            {"id": batch_id, "title": batch_id, "spec": str(spec), "result": f"{batch_id}.json"}
+            for batch_id in ("alpha", "beta")
+        ]
+        entries[1]["pack"] = {"out": "beta.md", "prompt": "beta 팩 작성"}
+
+        def scenario(*, active=False, t3=False, empty=False, limit=None, alerts=(), gate="PASS",
+                     outcome="succeeded", escalate=False, headroom=True, repeated=False,
+                     already_finished=False):
+            actions = []
+            briefs = []
+            active_worker = {"batch_id": "alpha", "dispatch_id": "d-alpha", "task_id": "t-alpha"}
+            state = {"orca_run_id": "fake-run"}
+            if active:
+                state["active_workers"] = {"0": active_worker}
+            if repeated:
+                state["completed_batches"] = [{"failed_gates": ["build"]}]
+            if already_finished:
+                state["completed_batches"] = [{"batch_id": "alpha"}]
+
+            def fake_orca(cmd, timeout):
+                assert cmd[1:3] == ["orchestration", "check"]
+                assert cmd[cmd.index("--run") + 1] == "fake-run"
+                assert cmd[cmd.index("--types") + 1] == "worker_done,escalation"
+                if "--all" in cmd:
+                    return 0, '{"ok":true,"result":{"messages":[]}}'
+                assert cmd[cmd.index("--timeout-ms") + 1] == "3600000" and timeout > 3600
+                worker = next(iter(get_active_workers(load_state()).values()))
+                messages = [{"type": "worker_done", "dispatchId": "stale"}]
+                messages.append({
+                    "type": "escalation" if escalate else "worker_done",
+                    "taskId": worker["task_id"], "payload": {"outcome": outcome},
+                })
+                return 0, json.dumps({"ok": True, "result": {"messages": messages}}) + '\n{"_keepalive":true}'
+
+            def fake_start(args):
+                actions.append(f"start {args.id}")
+                assert (args.agent, args.model, args.effort) == ("codex", *AGENT_MODELS["codex"][:2])
+                briefs.append(Path(args.spec).read_text(encoding="utf-8"))
+                state = load_state()
+                state["active_workers"] = {
+                    "0": {"batch_id": args.id, "dispatch_id": f"d-{args.id}", "task_id": f"t-{args.id}"}
+                }
+                save_state(state)
+                return 0
+
+            def fake_finish(args):
+                actions.append(f"finish {args.id}")
+                assert args.id == next(iter(get_active_workers(load_state()).values()))["batch_id"]
+                result = {
+                    "summary": "검증 결과", "gates": {"build": gate}, "commits": ["abcdef 작업"],
+                    "tests": {"selftest": "PASS"}, "parked": ["미검증"], "friction": ["지연"],
+                }
+                args.report.update(
+                    result=result, elapsed_min=1.2, kpi="-",
+                    alerts=list(alerts) if args.id == "alpha" else [],
+                )
+                state = load_state()
+                set_active_workers(state, {})
+                state.setdefault("completed_batches", []).append({
+                    "batch_id": args.id, "failed_gates": failed_gates(result),
+                })
+                save_state(state)
+                return 0
+
+            queue = [] if empty else [dict(item) for item in entries]
+            if t3:
+                queue[0]["t3"] = True
+            queue_path.write_text(json.dumps(queue), encoding="utf-8")
+            state_path.write_text(json.dumps(state), encoding="utf-8")
+            retro_path.unlink(missing_ok=True)
+            usage = {"codex_5h": 80, "codex_week": 70} if headroom else {}
+            with (
+                patch.object(module, "REPO", root),
+                patch.object(module, "STATE_PATH", state_path),
+                patch.object(module, "RETRO_PATH", retro_path),
+                patch.object(module, "run_cmd", side_effect=fake_orca),
+                patch.object(module, "cmd_start", side_effect=fake_start),
+                patch.object(module, "cmd_finish", side_effect=fake_finish),
+                patch.object(module, "parse_usage", return_value=("", usage)),
+                patch.object(module, "cmd_pause", return_value=0) as pause,
+                patch.object(module, "start_ctxpack", side_effect=lambda item: actions.append(f"pack {item['id']}")),
+                redirect_stdout(StringIO()) as out,
+            ):
+                rc = cmd_autopilot(argparse.Namespace(queue=queue_path, max_batches=limit, dry_run=False))
+                assert pause.called == (not headroom)
+            assert len(out.getvalue().splitlines()) <= 30
+            saved = json.loads(queue_path.read_text(encoding="utf-8"))
+            return rc, out.getvalue(), actions, briefs, [item["id"] for item in saved if item.get("done")]
+
+        progress = ("PROGRESS SYNC DUE: update",)
+        rc, out, actions, briefs, done = scenario(alerts=progress)
+        assert rc == 0 and "큐 소진" in out and done == ["alpha", "beta"], out
+        assert actions == ["start alpha", "pack beta", "finish alpha", "start beta", "finish beta"], actions
+        assert "docs/progress/progress.json" not in briefs[0] and "docs/progress/progress.json" in briefs[1]
+        assert "docs(progress)" in briefs[1] and spec.read_text(encoding="utf-8") == briefs[0]
+        retro = retro_path.read_text(encoding="utf-8")
+        assert all(term in retro for term in ("abcdef", "selftest", "미검증", "지연", "검증 결과"))
+        for options, code, reason, done in (
+            ({"empty": True}, 0, "큐 소진", []),
+            ({"active": True, "escalate": True}, 4, "escalation", []),
+            ({"active": True, "outcome": "failed"}, 4, "outcome='failed'", ["alpha"]),
+            ({"active": True, "gate": "FAIL"}, 4, "게이트 FAIL", ["alpha"]),
+            ({"active": True, "gate": "FAIL", "repeated": True}, 4, "2회 연속", ["alpha"]),
+            ({"t3": True}, 4, "T3", []),
+            ({"headroom": False}, 3, "exhausted", []),
+            ({"limit": 1}, 0, "--max-batches", ["alpha"]),
+            ({"active": True, "alerts": (*progress, "SESSION ROTATION DUE")}, 4, "finish ALERTS", ["alpha"]),
+            ({"already_finished": True}, 2, "감사 기록이 이미 있습니다", []),
+        ):
+            actual, out, actions, _, saved = scenario(**options)
+            assert actual == code and reason in out and done == saved, (options, out, actions, saved)
+            assert "start beta" not in actions, (options, actions)
+
+        queue_path.write_text(json.dumps(entries), encoding="utf-8")
+        original = queue_path.read_bytes()
+        with patch.object(module, "load_state", side_effect=AssertionError("dry-run read state")), \
+                patch.object(module, "run_cmd", side_effect=AssertionError("dry-run called Orca")), \
+                redirect_stdout(StringIO()) as out:
+            assert cmd_autopilot(argparse.Namespace(queue=queue_path, max_batches=None, dry_run=True)) == 0
+        assert "DRY RUN" in out.getvalue() and "NEXT alpha" in out.getvalue() and queue_path.read_bytes() == original
+        assert failed_gates({"tests": {"gate": "build,colors: FAIL"}}) == ["build,colors"]
+        assert failed_gates({"gates": {"check": "23 passed / 0 failed (PASS)"}}) == []
 
 
 def main() -> int:
@@ -1178,6 +1653,10 @@ def main() -> int:
     p_fn.add_argument("--lane", type=int, default=None, help="lane index to finish")
     p_fn.add_argument("--result", default="")
     p_fn.add_argument("--dry-run", action="store_true")
+    p_ap = sub.add_parser("autopilot", help="Run the batch queue through start and finish")
+    p_ap.add_argument("--queue", required=True)
+    p_ap.add_argument("--max-batches", type=int)
+    p_ap.add_argument("--dry-run", action="store_true")
     p_rt = sub.add_parser("rotate", help="Hand off to a new Claude Director terminal (pauses if no Codex/Gemini worker quota)")
     p_rt.add_argument("--dry-run", action="store_true")
     p_rt.add_argument("--force", action="store_true")
@@ -1194,6 +1673,7 @@ def main() -> int:
         "credits": cmd_credits,
         "start": cmd_start,
         "finish": cmd_finish,
+        "autopilot": cmd_autopilot,
         "rotate": cmd_rotate,
         "pause": cmd_pause,
         "resume-check": cmd_resume_check,

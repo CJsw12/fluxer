@@ -39,3 +39,8 @@
 - **T3(삭제·인증·권한·저장 형식):** 구현 전 지시 세션에서 다른 모델 계열의 독립 검토를 받는다. 구현은 GPT-6.2 Sol high(또는 Gemini 4 Neon high)에 맡기고, 구현 뒤 검토는 구현에 참여하지 않은 다른 계열(Gemini 4 Neon high, GPT-6.2 Sol high, 또는 읽기 전용 Claude Opus high 검토 서브에이전트)에 배정한다. 교차 검토와 통합 검증이 통과한 뒤 지시 세션에서 커밋을 진행한다.
 - **즉시 중단·보고:** 동일 게이트 2회 연속 실패, 백로그 소진, 외부 승인·차단 발생.
 - **비차단 진행:** 외부 승인·T3가 아닌 차단(항목 하나의 구현 실패·측정 불가)은 워커가 그 항목을 `parked`로 결과 JSON에 기록하고 나머지 항목을 계속 진행한다. 사용자 질문은 배치 끝에 모아 보낸다.
+
+## 7. 자동 배치 루프
+- `python -I tools/agents/director_ctl.py autopilot --queue target/parity-tmp/runner/queue.json [--max-batches N] [--dry-run]`. 큐는 `{id,title,spec,result,lane?,t3?,agent?,model?,effort?,pack?:{out,prompt}}` 객체 배열이다. dry-run은 큐만 검증한다.
+- 기존 Run에서 완료를 기다려 감사·회고·`done` 기록 후 다음 작업을 시작하고 그다음 팩을 미리 만든다. T3·실패·회전 경보에서 아래 작업으로 넘어가지 않으며 진행도 동기화 경보는 다음 브리프에 붙인다.
+- `coordinator_runner.py`와 동시에 실행하지 않는다. 브리프는 `tools/agents/BRIEF_TEMPLATE.md` 양식대로 작성하고 공통 규칙은 반복하지 않는다.

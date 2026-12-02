@@ -622,7 +622,7 @@ pub(super) fn render_language_tab(
         ))
         .into_any_element();
 
-    let personal_dict_subsection = (spellcheck_engine != 2).then(|| {
+    let personal_dict_subsection = (spellcheck_engine == 1).then(|| {
         let words = spellcheck.personal_dictionary.clone();
         let add_row = div()
             .w_full()

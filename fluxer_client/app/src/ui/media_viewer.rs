@@ -844,7 +844,7 @@ fn viewer_item_size_bytes(item: &MediaViewerItem, client: &ClientView) -> Option
 
 /// Official `formatFileSize` (`FileUtils.ts`): 1024-based, `Intl` narrow units (`12.4kB`, `2MB`), at most one
 /// fraction digit, promoted to the next unit when the rounded value reaches 1024.
-fn format_file_size_narrow(bytes: u64) -> String {
+pub(crate) fn format_file_size_narrow(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
     let mut unit = if bytes == 0 { 0 } else { (((bytes as f64).ln() / 1024f64.ln()).floor() as usize).min(4) };
     let mut value = bytes as f64 / 1024f64.powi(unit as i32);

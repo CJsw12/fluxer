@@ -216,6 +216,7 @@ impl ClientView {
                     | Overlay::MemberModeration(_)
                     | Overlay::ImageCrop(_)
                     | Overlay::MessageHistory(_)
+                    | Overlay::ErrorModal(_)
                     | Overlay::ChannelPopout(ChannelPopout { kind: ChannelPopoutKind::MemberContextMenu { .. }, .. })
             )
     }

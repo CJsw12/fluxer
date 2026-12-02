@@ -252,9 +252,7 @@ impl ClientView {
     }
 
     fn maybe_play_local_entrance_sound(&self) {
-        if self.prefs.data.entrance_sound_scope == "off" {
-            return;
-        }
+        // The official app has no "Where it plays" switch: the scope sounds alone decide (None = default chime).
         let Some(channel_id) = self.voice.channel_id else { return };
         let scope = {
             let state = self.backend.state();

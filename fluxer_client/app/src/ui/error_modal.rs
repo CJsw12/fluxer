@@ -69,26 +69,48 @@ pub fn texts(kind: &ErrorModalKind) -> (String, String) {
                 l10n::tr("Something went wrong. Try again later.")
             },
         ),
+        ErrorModalKind::EntranceSoundLibraryFull { max } => (
+            l10n::tr("Entrance sound library full"),
+            l10n::tr_args("Library full ({max} sounds max). Delete one before adding another.", &[("max", &max.to_string())]),
+        ),
+        ErrorModalKind::EntranceSoundRejected { too_large } => (
+            l10n::tr("Invalid audio file"),
+            if *too_large {
+                l10n::tr_args(
+                    "Entrance sound files must be {limit} or less.",
+                    &[("limit", &crate::ui::media_viewer::format_file_size_narrow(crate::ui::entrance_sound::MAX_BYTES as u64))],
+                )
+            } else {
+                l10n::tr("Unsupported audio file.")
+            },
+        ),
     }
 }
 
 impl ClientView {
     /// Opens the error modal for `kind` once the window is available. Skipped while another overlay
-    /// is open (the failure then only reaches the failed row / toast).
+    /// is open (the failure then only reaches the failed row / toast), except that Settings keeps
+    /// running underneath the kinds that stack over it (`overlay_parent`).
     pub(crate) fn open_error_modal(&mut self, kind: ErrorModalKind, cx: &mut Context<Self>) {
-        if self.overlay.is_open() {
+        let stack = kind.stacks_over_settings();
+        if self.overlay.is_open() && !(stack && matches!(self.overlay, Overlay::Settings(_))) {
             return;
         }
         let (view, handle) = (cx.weak_entity(), self.window_handle);
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = view.update(cx, |this, cx| {
-                    if this.overlay.is_open() {
+                    let over_settings = stack && matches!(this.overlay, Overlay::Settings(_));
+                    if this.overlay.is_open() && !over_settings {
                         return;
                     }
                     let (title, body) = texts(&kind);
                     let focus = cx.focus_handle();
-                    this.overlay = Overlay::ErrorModal(ErrorModal { title, body, focus: focus.clone(), debug: false });
+                    let modal = Overlay::ErrorModal(ErrorModal { title, body, focus: focus.clone(), debug: false });
+                    let prev = std::mem::replace(&mut this.overlay, modal);
+                    if over_settings {
+                        this.overlay_parent = Some(prev);
+                    }
                     window.focus(&focus, cx);
                     cx.notify();
                 });
@@ -222,5 +244,13 @@ mod tests {
         assert_eq!(body, "You're being rate limited. Wait 3 seconds before trying again.");
         let (_, body) = texts(&ErrorModalKind::SendFailed { attachments: false });
         assert_eq!(body, "Try sending your message again.");
+        let (title, body) = texts(&ErrorModalKind::EntranceSoundLibraryFull { max: 8 });
+        assert_eq!(title, "Entrance sound library full");
+        assert_eq!(body, "Library full (8 sounds max). Delete one before adding another.");
+        let (title, body) = texts(&ErrorModalKind::EntranceSoundRejected { too_large: true });
+        assert_eq!(title, "Invalid audio file");
+        assert_eq!(body, "Entrance sound files must be 1MB or less.");
+        let (_, body) = texts(&ErrorModalKind::EntranceSoundRejected { too_large: false });
+        assert_eq!(body, "Unsupported audio file.");
     }
 }

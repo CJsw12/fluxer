@@ -1038,7 +1038,7 @@ impl ClientView {
         }
         self.prepare_overlay_replace(cx);
         // A moderation modal or image crop modal opened over a parent modal returns to it.
-        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_) | Overlay::ImageCrop(_) | Overlay::MessageHistory(_)) {
+        let parent_modal = if matches!(self.overlay, Overlay::MemberModeration(_) | Overlay::ImageCrop(_) | Overlay::MessageHistory(_) | Overlay::ErrorModal(_)) {
             self.overlay_parent.take()
         } else {
             None

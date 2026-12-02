@@ -163,7 +163,12 @@ impl ClientView {
                     },
                     Some("pin") => ErrorModalKind::PinFailed { unpin: false, dm_restricted: false },
                     Some("unpin_dm") => ErrorModalKind::PinFailed { unpin: true, dm_restricted: true },
-                    _ => return json!({"ok": false, "error": "kind: send|send_attachments|edit|pin|unpin_dm"}),
+                    Some("entrance_full") => ErrorModalKind::EntranceSoundLibraryFull { max: 8 },
+                    Some("entrance_large") => ErrorModalKind::EntranceSoundRejected { too_large: true },
+                    Some("entrance_type") => ErrorModalKind::EntranceSoundRejected { too_large: false },
+                    _ => {
+                        return json!({"ok": false, "error": "kind: send|send_attachments|edit|pin|unpin_dm|entrance_full|entrance_large|entrance_type"});
+                    }
                 };
                 self.handle_events(vec![UiEvent::ErrorModal(kind)], cx);
                 json!({"ok": true})
@@ -910,12 +915,12 @@ impl ClientView {
             "user_volumes": self.voice.user_volumes.iter().map(|(u, v)| (u.0.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
             "ptt": json!({"mode": self.prefs.data.voice_push_to_talk, "held": self.ptt_held}),
             "active_speakers": self.voice.active_speakers.iter().map(|u| u.0.to_string()).collect::<Vec<_>>(),
+            "entrance_speaking": self.voice.entrance_speaking_until.iter().filter(|(_, until)| **until > std::time::Instant::now()).map(|(u, _)| u.0.to_string()).collect::<Vec<_>>(),
             "audio_levels": self.voice.audio_levels.iter().map(|(u, l)| (u.0.to_string(), json!(l))).collect::<serde_json::Map<_, _>>(),
             "published": self.voice.published_tracks.iter().map(track_json).collect::<Vec<_>>(),
             "subscribed": self.voice.subscribed_tracks.iter().map(track_json).collect::<Vec<_>>(),
         });
         let incoming_call_info = self.active_incoming_call.as_ref().map(|c| {
-            "entrance_speaking": self.voice.entrance_speaking_until.iter().filter(|(_, until)| **until > std::time::Instant::now()).map(|(u, _)| u.0.to_string()).collect::<Vec<_>>(),
             json!({
                 "channel_id": c.channel_id.0.to_string(),
                 "caller_name": c.caller_name,

@@ -11,6 +11,8 @@ use gpui_kit::component::{
 use gpui_kit::{App, FocusHandle, ImageSource, IntoElement, ObjectFit, RenderOnce, WeakEntity, img};
 
 use crate::css_generated::slider as slider_css;
+use fluxer_client_core::rest::EntranceSoundScope;
+use fluxer_client_core::state::Snowflake;
 
 #[inline(never)]
 fn render_camera_device_and_preview(
@@ -1397,184 +1399,7 @@ pub(super) fn render_voice_tab(
     let entrance_sound_subsection = voice_subsection(
         l10n::tr("Entrance sound"),
         None,
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(
-                div()
-                    .w_full()
-                    .h(px(315.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(settings_border(theme))
-                    .bg(theme.background_secondary)
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .line_height(px(18.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.foreground)
-                                    .child(l10n::tr("Where it plays")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .line_height(px(20.))
-                                    .text_color(theme.muted_foreground)
-                                    .child(l10n::tr(
-                                        "Choose where your entrance sound plays when you join a voice channel or call.",
-                                    )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .p(px(4.))
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(settings_border(theme))
-                            .bg(theme.background)
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .children(
-                                [
-                                    ("off", "Off", "Never play an entrance sound when joining."),
-                                    ("all", "All calls and voice channels", "Play in every call and voice channel you join."),
-                                    ("servers", "Specific servers", "Only play in selected servers."),
-                                    ("channels", "Specific channels", "Only play in selected voice channels."),
-                                ]
-                                .iter()
-                                .map(|&(id, title, desc)| {
-                                    let btn_id = format!("settings-entrance-scope-{id}");
-                                    let selected = view.prefs.data.entrance_sound_scope == id;
-                                    div()
-                                        .id(SharedString::from(btn_id))
-                                        .w_full()
-                                        .h(px(52.))
-                                        .px(px(8.))
-                                        .py(px(7.))
-                                        .rounded(px(6.))
-                                        .border_1()
-                                        .border_color(if selected { theme.brand } else { settings_border(theme) })
-                                        .flex()
-                                        .flex_col()
-                                        .justify_center()
-                                        .gap(px(1.))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.prefs.set_entrance_sound_scope(id);
-                                            cx.notify();
-                                        }))
-                                        .child(
-                                            div()
-                                                .text_size(px(13.))
-                                                .line_height(px(18.))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(theme.foreground)
-                                                .child(l10n::tr(title)),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .line_height(px(17.))
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr(desc)),
-                                        )
-                                }),
-                            ),
-                    ),
-            )
-            .child({
-                use fluxer_client_core::rest::EntranceSoundScope;
-                let active_scope = view.entrance_sound_scope_tab;
-                let direct = view.entrance_sound_library.direct(active_scope).cloned();
-                let resolved = view.entrance_sound_library.resolve(active_scope).cloned();
-                let badge_label = if direct.is_some() {
-                    l10n::tr("Set here")
-                } else if resolved.is_some() {
-                    l10n::tr("Inherited")
-                } else {
-                    l10n::tr("Default chime")
-                };
-                let mut scopes: Vec<(EntranceSoundScope, String)> = vec![
-                    (EntranceSoundScope::Global, l10n::tr("Global")),
-                    (EntranceSoundScope::Communities, l10n::tr("Communities")),
-                    (EntranceSoundScope::DirectMessages, l10n::tr("Direct messages")),
-                ];
-                for guild in view.guilds.iter().take(3) {
-                    scopes.push((EntranceSoundScope::Community(guild.id), guild.name.to_string()));
-                }
-                div()
-                    .w_full()
-                    .p(px(12.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(settings_border(theme))
-                    .bg(theme.background_secondary)
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme.foreground)
-                                    .child(l10n::tr("Scope override")),
-                            )
-                            .child(
-                                div()
-                                    .px(px(8.))
-                                    .py(px(2.))
-                                    .rounded(px(999.))
-                                    .bg(theme.background)
-                                    .border_1()
-                                    .border_color(if direct.is_some() { theme.brand } else { settings_border(theme) })
-                                    .text_xs()
-                                    .text_color(if direct.is_some() { theme.brand } else { theme.muted_foreground })
-                                    .child(badge_label),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap(px(6.))
-                            .children(scopes.into_iter().enumerate().map(|(ix, (scope, label))| {
-                                let is_active = scope == active_scope;
-                                Button::new(("settings-entrance-override-scope", ix))
-                                    .small()
-                                    .when(!is_active, |b| b.ghost())
-                                    .label(label)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.entrance_sound_scope_tab = scope;
-                                        cx.notify();
-                                    }))
-                            })),
-                    )
-                    .child(crate::ui::entrance_sound::render_library_card(view, active_scope, theme, cx))
-            })
-            .into_any_element(),
+        entrance_sound_content(view, theme, cx),
         theme,
     );
 
@@ -2068,3 +1893,458 @@ pub(super) fn render_voice_tab(
         )
         .into_any_element()
 }
+
+/// `EntranceSoundSection.tsx` content: the `Applies to` scope section, the "Sound for this scope"
+/// combobox and the library (upload, trimmer, one row per sound).
+#[inline(never)]
+fn entrance_sound_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let active_scope = view.entrance_sound_scope_tab;
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .flx("user.entrance-sound-section.content")
+        .child(entrance_scope_section(view, active_scope, theme, cx))
+        .child(entrance_sound_combobox(view, active_scope, theme, cx))
+        .child(crate::ui::entrance_sound::render_library_card(view, active_scope, theme, cx))
+        .into_any_element()
+}
+
+/// Label, description and hint of one scope (`getScopeLabel`, `getScopeDescription`, `getScopeHint`).
+fn entrance_scope_texts(scope: EntranceSoundScope, guild_name: Option<&str>) -> (String, String, String) {
+    match scope {
+        EntranceSoundScope::Global => (
+            l10n::tr("All communities and DMs"),
+            l10n::tr("Used by default unless a community or DM sound overrides it."),
+            l10n::tr("Your fallback entrance sound for all communities and direct messages. More specific settings override it."),
+        ),
+        EntranceSoundScope::Communities => (
+            l10n::tr("All communities"),
+            l10n::tr("Used in communities that do not have their own sound."),
+            l10n::tr("Used in communities that do not have their own sound set."),
+        ),
+        EntranceSoundScope::DirectMessages => (
+            l10n::tr("Direct messages"),
+            l10n::tr("Used for all direct-message calls."),
+            l10n::tr("Used in direct-message calls. If you do not set one, your global sound is used instead."),
+        ),
+        EntranceSoundScope::Community(_) => (
+            guild_name.map_or_else(|| l10n::tr("Unknown community"), str::to_owned),
+            l10n::tr("Used only in this community."),
+            l10n::tr_args(
+                "Used in this community. If you do not set one, {productName} falls back to your community default, then your global default.",
+                &[("productName", "Fluxer")],
+            ),
+        ),
+    }
+}
+
+/// Official `.scopeSection` card: `Applies to` label + hint, the tile grid (global, communities,
+/// DMs and the current community) and the `Community overrides` list of the other communities.
+#[inline(never)]
+fn entrance_scope_section(
+    view: &ClientView,
+    active: EntranceSoundScope,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let guild_name = |id: Snowflake| view.guilds.iter().find(|g| g.id == id).map(|g| g.name.to_string());
+    let hint = match active {
+        EntranceSoundScope::Community(id) => entrance_scope_texts(active, guild_name(id).as_deref()).2,
+        other => entrance_scope_texts(other, None).2,
+    };
+    let current_guild = view.current_guild_id().filter(|id| view.guilds.iter().any(|g| g.id == *id));
+    let mut tiles: Vec<(EntranceSoundScope, Option<usize>)> = vec![
+        (EntranceSoundScope::Global, None),
+        (EntranceSoundScope::Communities, None),
+        (EntranceSoundScope::DirectMessages, None),
+    ];
+    if let Some(id) = current_guild {
+        tiles.push((EntranceSoundScope::Community(id), view.guilds.iter().position(|g| g.id == id)));
+    }
+    let mut others: Vec<usize> = (0..view.guilds.len()).filter(|&ix| Some(view.guilds[ix].id) != current_guild).collect();
+    others.sort_by_key(|&ix| view.guilds[ix].name.to_lowercase());
+    let grid = div()
+        .w_full()
+        .p(px(4.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(settings_border(theme))
+        .bg(theme.entrance_sound_panel)
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .flx("user.entrance-sound-section.scope-tile-grid")
+        .children(tiles.into_iter().enumerate().map(|(ix, (scope, guild_ix))| {
+            let (label, description, _) = entrance_scope_texts(scope, guild_ix.map(|g| view.guilds[g].name.as_ref()));
+            entrance_scope_tile(
+                ("settings-entrance-scope-tile", ix),
+                scope,
+                guild_ix.map(|g| view.guilds[g].initials.to_string()),
+                label,
+                Some(description),
+                scope == active,
+                theme,
+                cx,
+            )
+        }));
+    let communities = (!others.is_empty()).then(|| {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .flx("user.entrance-sound-section.community-scope-panel")
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .flx("user.entrance-sound-section.community-scope-header")
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .flx("user.entrance-sound-section.community-scope-title")
+                            .child(l10n::tr("Community overrides")),
+                    ),
+            )
+            .child(
+                div()
+                    .id("settings-entrance-community-list")
+                    .w_full()
+                    .max_h(px(184.))
+                    .overflow_y_scroll()
+                    .p(px(4.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(settings_border(theme))
+                    .bg(theme.entrance_sound_panel)
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .flx("user.entrance-sound-section.community-scope-list")
+                    .children(others.into_iter().map(|ix| {
+                        let guild = &view.guilds[ix];
+                        let scope = EntranceSoundScope::Community(guild.id);
+                        entrance_community_tile(
+                            ("settings-entrance-community-tile", ix),
+                            scope,
+                            guild.initials.to_string(),
+                            guild.name.to_string(),
+                            scope == active,
+                            theme,
+                            cx,
+                        )
+                    })),
+            )
+    });
+    div()
+        .w_full()
+        .p(px(10.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(settings_border(theme))
+        .bg(theme.form_surface_background)
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .flx("user.entrance-sound-section.scope-section")
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(px(12.))
+                .flx("user.entrance-sound-section.scope-section-header")
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .flx("user.entrance-sound-section.scope-section-text")
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .line_height(px(18.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.foreground)
+                                .flx("user.entrance-sound-section.scope-section-label")
+                                .child(l10n::tr("Applies to")),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .line_height(px(20.))
+                                .text_color(theme.muted_foreground)
+                                .flx("user.entrance-sound-section.scope-hint")
+                                .child(hint),
+                        ),
+                ),
+        )
+        .child(grid)
+        .children(communities)
+        .into_any_element()
+}
+
+/// The 28px (24px compact) icon or initials avatar of a scope tile.
+fn entrance_scope_artwork(
+    scope: EntranceSoundScope,
+    initials: Option<String>,
+    selected: bool,
+    compact: bool,
+    theme: &Theme,
+) -> AnyElement {
+    if let Some(initials) = initials {
+        let size = if compact { 24. } else { 28. };
+        return div()
+            .size(px(size))
+            .flex_none()
+            .rounded(px(999.))
+            .border_1()
+            .border_color(settings_border(theme))
+            .bg(theme.scope_avatar_placeholder_bg)
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(if compact { 10. } else { 11. }))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.on_fill)
+            .flx("user.entrance-sound-section.scope-artwork.scope-avatar-placeholder")
+            .child(initials)
+            .into_any_element();
+    }
+    let icon = match (scope, selected) {
+        (EntranceSoundScope::Communities, false) => AppIcon::UsersThree,
+        (EntranceSoundScope::Communities, true) => AppIcon::UsersThreeFill,
+        (EntranceSoundScope::DirectMessages, false) => AppIcon::ChatCircleText,
+        (EntranceSoundScope::DirectMessages, true) => AppIcon::ChatCircleTextFill,
+        (_, false) => AppIcon::GlobeHemisphereWest,
+        (_, true) => AppIcon::GlobeHemisphereWestFill,
+    };
+    div()
+        .size(px(28.))
+        .flex_none()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(settings_border(theme))
+        .bg(if selected { settings_sub_selected_bg(theme) } else { theme.form_surface_background })
+        .flex()
+        .items_center()
+        .justify_center()
+        .flx("user.entrance-sound-section.scope-artwork.scope-icon-wrap")
+        .child(
+            div()
+                .size(px(18.))
+                .flx("user.entrance-sound-section.scope-artwork.icon")
+                .child(
+                    Icon::new(icon)
+                        .size(px(18.))
+                        .text_color(if selected { theme.foreground } else { theme.muted_foreground }),
+                ),
+        )
+        .into_any_element()
+}
+
+/// The 16px check circle at the right of a selected tile.
+fn entrance_scope_check(size: f32, theme: &Theme) -> AnyElement {
+    div()
+        .absolute()
+        .top(gpui_kit::relative(0.5))
+        .mt(px(-size / 2.))
+        .right(px(8.))
+        .size(px(size))
+        .rounded(px(999.))
+        .bg(theme.foreground)
+        .flex()
+        .items_center()
+        .justify_center()
+        .flx("user.entrance-sound-section.scope-tile.check")
+        .child(Icon::new(AppIcon::Check).size(px(size - 4.)).text_color(theme.background))
+        .into_any_element()
+}
+
+/// Official `ScopeTileButton`: artwork, label and description; the selected tile has the selected
+/// background and a check.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn entrance_scope_tile(
+    id: (&'static str, usize),
+    scope: EntranceSoundScope,
+    initials: Option<String>,
+    label: String,
+    description: Option<String>,
+    selected: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let hover_bg = theme.hover_bg;
+    div()
+        .id(id)
+        .relative()
+        .w_full()
+        .min_h(px(40.))
+        .pl(px(8.))
+        .pr(px(32.))
+        .py(px(7.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .when(selected, |d| d.bg(settings_sub_selected_bg(theme)))
+        .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .flx("user.entrance-sound-section.scope-tile")
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.entrance_sound_scope_tab = scope;
+            cx.notify();
+        }))
+        .child(entrance_scope_artwork(scope, initials, selected, false, theme))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .flx("user.entrance-sound-section.scope-tile.text")
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.foreground)
+                        .flx("user.entrance-sound-section.scope-tile.label")
+                        .child(label),
+                )
+                .children(description.map(|text| {
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(17.))
+                        .text_color(theme.muted_foreground)
+                        .flx("user.entrance-sound-section.scope-tile.description")
+                        .child(text)
+                })),
+        )
+        .when(selected, |d| d.child(entrance_scope_check(16., theme)))
+        .into_any_element()
+}
+
+/// Official compact `ScopeTileButton` of the community list: 24px avatar and the community name.
+#[inline(never)]
+fn entrance_community_tile(
+    id: (&'static str, usize),
+    scope: EntranceSoundScope,
+    initials: String,
+    label: String,
+    selected: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let hover_bg = theme.hover_bg;
+    div()
+        .id(id)
+        .relative()
+        .w_full()
+        .min_h(px(36.))
+        .pl(px(8.))
+        .pr(px(30.))
+        .py(px(6.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .when(selected, |d| d.bg(settings_sub_selected_bg(theme)))
+        .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .flx("user.entrance-sound-section.community-scope-tile")
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.entrance_sound_scope_tab = scope;
+            cx.notify();
+        }))
+        .child(entrance_scope_artwork(scope, Some(initials), selected, true, theme))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .flx("user.entrance-sound-section.community-scope-tile.text")
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.foreground)
+                        .flx("user.entrance-sound-section.community-scope-tile.label")
+                        .child(label),
+                ),
+        )
+        .when(selected, |d| d.child(entrance_scope_check(14., theme)))
+        .into_any_element()
+}
+
+/// Official `CompactComboboxRow` "Sound for this scope": `None` plus the library sounds with their length.
+#[inline(never)]
+fn entrance_sound_combobox(
+    view: &ClientView,
+    scope: EntranceSoundScope,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let library = &view.entrance_sound_library;
+    let direct = library.direct(scope).map(|s| s.id.clone());
+    let selected_label = library
+        .direct(scope)
+        .map_or_else(|| l10n::tr("None"), |s| s.name.clone());
+    let mut options = vec![PickOption {
+        label: l10n::tr("None"),
+        selected: direct.is_none(),
+        selector: Some("settings-entrance-combo-none".to_owned()),
+        on_pick: std::rc::Rc::new(move |view: &mut ClientView, _, cx| view.select_entrance_sound(scope, None, cx)),
+    }];
+    for (ix, sound) in library.sounds.iter().enumerate() {
+        let id = sound.id.clone();
+        options.push(PickOption {
+            label: format!("{}  {}", sound.name, crate::ui::entrance_sound::format_duration(sound.duration_ms)),
+            selected: direct.as_deref() == Some(sound.id.as_str()),
+            selector: Some(format!("settings-entrance-combo-{ix}")),
+            on_pick: std::rc::Rc::new(move |view: &mut ClientView, _, cx| {
+                view.select_entrance_sound(scope, Some(id.clone()), cx);
+            }),
+        });
+    }
+    let open = matches!(&view.overlay, Overlay::Settings(m) if m.open_select == Some(ENTRANCE_COMBO_ID));
+    div()
+        .w_full()
+        .flx("user.entrance-sound-section.control-panel")
+        .child(settings_combobox_row(
+            ENTRANCE_COMBO_ID,
+            row_flx!("user.entrance-sound-section.select--library"),
+            l10n::tr("Sound for this scope"),
+            selected_label,
+            options,
+            open,
+            (224., 352.),
+            theme,
+            cx,
+        ))
+        .into_any_element()
+}
+
+const ENTRANCE_COMBO_ID: &str = "settings-entrance-sound-combo";

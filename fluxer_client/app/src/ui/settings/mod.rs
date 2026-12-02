@@ -508,6 +508,10 @@ impl ClientView {
         self.prepare_overlay_replace(cx);
         self.refresh_audio_devices(cx);
         self.refresh_entrance_sounds(cx);
+        // `EntranceSoundSection`: the scope picker starts on the selected community, else on the global scope.
+        self.entrance_sound_scope_tab = self
+            .current_guild_id()
+            .map_or(fluxer_client_core::rest::EntranceSoundScope::Global, fluxer_client_core::rest::EntranceSoundScope::Community);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Search settings...")));
         let passkey_name = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Passkey or security key name")));
         let passkey_password = cx.new(|cx| {

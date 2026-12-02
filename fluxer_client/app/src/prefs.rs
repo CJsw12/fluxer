@@ -1243,11 +1243,6 @@ impl PrefsStore {
         self.persist();
     }
 
-    pub fn set_entrance_sound_scope(&mut self, scope: &str) {
-        self.data.entrance_sound_scope = scope.to_owned();
-        self.persist();
-    }
-
     pub fn set_show_voice_connection_id(&mut self, show: bool) {
         self.data.show_voice_connection_id = show;
         self.persist();

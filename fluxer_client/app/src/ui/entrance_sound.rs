@@ -1,6 +1,6 @@
 //! Settings -> Voice & video -> Entrance sound library: upload (file pick, trim, WAV slice),
 //! rename, delete and preview (`EntranceSoundSection.tsx`, `useEntranceSound.ts`,
-//! `EntranceSoundTrimmerModal.tsx`). The scope picker and the "Where it plays" cards stay in
+//! `EntranceSoundTrimmerModal.tsx`). The `Applies to` scope section and the combobox stay in
 //! `settings/voice_video.rs`, which calls [`render_library_card`].
 //!
 //! Difference from the official app: the trimmer is an inline card with start/end sliders instead
@@ -25,6 +25,7 @@ use gpui_kit::{
 };
 use rodio::Source as _;
 
+use crate::backend::ErrorModalKind;
 use crate::client_view::ClientView;
 use crate::css_generated::slider as slider_css;
 use crate::icons::AppIcon;
@@ -125,13 +126,13 @@ pub fn decode_clip(bytes: Vec<u8>) -> Result<Clip, String> {
 }
 
 /// `EntranceSoundClientValidators.ts`: size and extension.
-pub fn validate_file(file_name: &str, size: usize) -> Result<(), String> {
+pub fn validate_file(file_name: &str, size: usize) -> Result<(), ErrorModalKind> {
+    if size > MAX_BYTES {
+        return Err(ErrorModalKind::EntranceSoundRejected { too_large: true });
+    }
     let extension = file_name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
     if !EXTENSIONS.contains(&extension.as_str()) {
-        return Err(l10n::tr("This file type is not supported. Use an MP3, OGG, M4A or WAV file."));
-    }
-    if size > MAX_BYTES {
-        return Err(l10n::tr("This file is larger than 1 MiB."));
+        return Err(ErrorModalKind::EntranceSoundRejected { too_large: false });
     }
     Ok(())
 }
@@ -206,10 +207,7 @@ impl ClientView {
     /// "Upload new": library-full check, file picker, validation, decode, then the trimmer.
     pub(crate) fn pick_entrance_sound_file(&mut self, cx: &mut Context<Self>) {
         if self.entrance_sound_library.sounds.len() >= MAX_PER_USER {
-            self.show_error_toast(
-                l10n::tr_args("Your library is full ({max} sounds). Delete one to upload another.", &[("max", &MAX_PER_USER.to_string())]),
-                cx,
-            );
+            self.open_error_modal(ErrorModalKind::EntranceSoundLibraryFull { max: MAX_PER_USER }, cx);
             return;
         }
         let picked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
@@ -236,9 +234,12 @@ impl ClientView {
     pub(crate) fn open_entrance_trimmer(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let size = std::fs::metadata(path).map(|m| m.len() as usize).unwrap_or(usize::MAX);
-        let loaded = validate_file(&file_name, size)
-            .and_then(|()| std::fs::read(path).map_err(|err| err.to_string()))
-            .and_then(decode_clip);
+        if let Err(kind) = validate_file(&file_name, size) {
+            tracing::warn!(file = %file_name, ?kind, "entrance sound file rejected");
+            self.open_error_modal(kind, cx);
+            return;
+        }
+        let loaded = std::fs::read(path).map_err(|err| err.to_string()).and_then(decode_clip);
         let clip = match loaded {
             Ok(clip) => clip,
             Err(err) => {
@@ -299,8 +300,8 @@ impl ClientView {
             "remote_played": crate::notify::entrance::STARTED.load(std::sync::atomic::Ordering::Relaxed),
             "remote_failed": crate::notify::entrance::FAILED.load(std::sync::atomic::Ordering::Relaxed),
             "last_event": crate::notify::entrance::last_event(),
-        })
             "event_log": crate::notify::entrance::event_log(),
+        })
     }
 
     fn preview_entrance_trim(&mut self) {
@@ -756,7 +757,6 @@ pub(crate) fn render_library_card(
             .child(
                 Button::new("settings-entrance-upload")
                         .flx("user.entrance-sound-section.action-button.open-upload-dialog")
-                    .small()
                     .primary()
                     .icon(AppIcon::UploadSimpleFill)
                     .disabled(busy)

@@ -331,6 +331,10 @@ pub struct Theme {
     pub code_highlight: &'static Arc<HighlightTheme>,
     /// `--settings-danger-text`: status danger 78% mixed with text primary 22%.
     pub settings_danger_text: Hsla,
+    /// `EntranceSoundSection` `--entrance-sound-panel`: form surface 88% mixed with the primary background.
+    pub entrance_sound_panel: Hsla,
+    /// `.scopeAvatarPlaceholder` fill: `#0f1014` 80% mixed with the secondary header background.
+    pub scope_avatar_placeholder_bg: Hsla,
     /// User panel status dot.
     pub status_online: Hsla,
     /// `--status-idle`.
@@ -791,6 +795,8 @@ impl Theme {
             text_code: text_primary.color(),
             code_highlight: code_highlight(light),
             settings_danger_text: STATUS_DANGER.color(),
+            entrance_sound_panel: STATUS_DANGER.color(),
+            scope_avatar_placeholder_bg: STATUS_DANGER.color(),
             status_online: p.online.color(),
             status_connecting: p.idle.color(),
             status_idle: p.idle.color(),
@@ -863,6 +869,9 @@ impl Theme {
             ThemeKind::Darker | ThemeKind::Black => {}
         }
         theme.settings_danger_text = mix_srgb(theme.danger, 0.78, theme.foreground);
+        theme.entrance_sound_panel = mix_srgb(theme.form_surface_background, 0.88, theme.background);
+        theme.scope_avatar_placeholder_bg =
+            mix_srgb(rgba_u32(0x0F1014FF), 0.8, theme.background_header_secondary);
 
         theme
     }

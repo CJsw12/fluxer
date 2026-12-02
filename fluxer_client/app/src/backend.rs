@@ -41,6 +41,17 @@ pub enum ErrorModalKind {
     EditTooQuick { retry_after_secs: Option<u64> },
     /// `PinFailedModal`; `dm_restricted` selects the interaction-blocked wording.
     PinFailed { unpin: bool, dm_restricted: bool },
+    /// `useEntranceSound` library quota reached (`LIBRARY_FULL_*`), opened over Settings.
+    EntranceSoundLibraryFull { max: usize },
+    /// `useEntranceSound` rejected file (`Invalid audio file`): over the size limit or an unsupported type.
+    EntranceSoundRejected { too_large: bool },
+}
+
+impl ErrorModalKind {
+    /// Modals opened from Settings stack over it (`overlay_parent`) instead of being skipped.
+    pub fn stacks_over_settings(&self) -> bool {
+        matches!(self, Self::EntranceSoundLibraryFull { .. } | Self::EntranceSoundRejected { .. })
+    }
 }
 
 /// Something the UI should react to. The UI re-reads the state on every

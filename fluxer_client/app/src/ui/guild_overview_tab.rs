@@ -1653,6 +1653,67 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
     }
 }
 
+/// Official `AuthBottomLink variant="login"` inside the inert preview card: "Already have an account?" +
+/// "Sign in" (`--text-tertiary` / `--text-link`, .875rem, margin-top 1rem). The card is `pointer-events: none`
+/// with `a { opacity: .75 }`, so the link is a static label without a click handler.
+#[inline(never)]
+fn invite_preview_login_link(theme: &Theme) -> AnyElement {
+    div()
+        .mt(px(4.))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .text_size(px(14.))
+        .flx("guild.overview.invite-page-preview.login-link")
+        .child(div().text_color(theme.text_tertiary).child(l10n::tr("Already have an account?")))
+        .child(div().text_color(theme.text_link.opacity(0.75)).child(l10n::tr("Sign in")))
+        .into_any_element()
+}
+
+/// Official `CardAlignmentControls` at `bottom: 1.5rem; left: 50%` of the page preview (Left / Center / Right).
+/// Shares `splash_card_alignment` with the settings field, so both update together.
+/// TODO(backlog): official disables these below 1600px window width (`ALIGNMENT_MIN_WIDTH`); the width is not
+/// available in `guild_overview_tab::render`, so they stay enabled.
+#[inline(never)]
+fn invite_preview_alignment_controls(current: u8, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let options: [(&'static str, &'static str, u8); 3] = [
+        ("invite-preview-card-alignment-left", "Left", 1),
+        ("invite-preview-card-alignment-center", "Center", 0),
+        ("invite-preview-card-alignment-right", "Right", 2),
+    ];
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .gap_1()
+        .p_1()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .flx("guild.overview.invite-page-preview.alignment-controls")
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    for (id, label, value) in options {
+        row = row.child(
+            div().debug_selector(move || id.to_owned()).child(
+                Button::new(id)
+                    .ghost()
+                    .small()
+                    .selected(current == value)
+                    .label(l10n::tr(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Overlay::GuildOverview(m) = &mut this.overlay {
+                            m.splash_card_alignment = value;
+                            m.saved_notice = false;
+                            cx.notify();
+                        }
+                    })),
+            ),
+        );
+    }
+    div().absolute().bottom(px(24.)).left_0().right_0().flex().justify_center().child(row).into_any_element()
+}
+
 /// Renders the `InvitePagePreviewModal` or `InviteAcceptModalPreview` overlay above guild settings.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -1776,7 +1837,8 @@ fn render_invite_preview_overlay(
                                 .disabled(true)
                                 .label(l10n::tr("Create account")),
                         ),
-                );
+                )
+                .child(invite_preview_login_link(theme));
             card = card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
             let mut body_row = div().flex_1().w_full().px(px(64.)).flex().items_center();
             body_row = match card_alignment {
@@ -1836,6 +1898,7 @@ fn render_invite_preview_overlay(
                         ),
                 )
                 .child(body_row.relative().child(card))
+                .child(invite_preview_alignment_controls(card_alignment, theme, cx))
                 .into_any_element()
         }
         InvitePreviewKind::Modal => div()

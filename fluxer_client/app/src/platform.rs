@@ -13,9 +13,9 @@ pub const APP_USER_MODEL_ID: &str = "Fluxer.Client.Rust";
 pub const APP_DISPLAY_NAME: &str = "Fluxer";
 
 /// File name inside `%LOCALAPPDATA%\FluxerClient\logs`.
-const LOG_FILE_NAME: &str = "client.log";
+pub(crate) const LOG_FILE_NAME: &str = "client.log";
 /// Previous log kept by the size rotation.
-const LOG_PREVIOUS_FILE_NAME: &str = "client.prev.log";
+pub(crate) const LOG_PREVIOUS_FILE_NAME: &str = "client.prev.log";
 /// The log is rotated once at startup above this size; one previous file is kept.
 const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -243,7 +243,17 @@ fn register_protocol_handler() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Release builds have no console, so record panics in the log file.
+/// `%LOCALAPPDATA%\FluxerClient\logs` (the temp directory without `LOCALAPPDATA`): the log, its previous
+/// generation, and the crash logs live here.
+pub(crate) fn log_dir() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("FluxerClient")
+        .join("logs")
+}
+
+/// Release builds have no console, so record panics in the log file and a local crash log.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -256,6 +266,8 @@ fn install_panic_hook() {
             .map(|s| (*s).to_owned())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
+        // The crash log goes first and uses its own file handle, so a busy logger lock cannot lose it.
+        let _ = crate::diagnostics::record_panic(&log_dir(), name, &location, &message);
         tracing::error!(thread = name, %location, %message, "panic");
         previous(info);
     }));
@@ -475,12 +487,7 @@ mod logging {
     }
 
     fn log_path() -> PathBuf {
-        std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("FluxerClient")
-            .join("logs")
-            .join(super::LOG_FILE_NAME)
+        super::log_dir().join(super::LOG_FILE_NAME)
     }
 
     /// Keeps at most one previous log and bounds the active file. This runs

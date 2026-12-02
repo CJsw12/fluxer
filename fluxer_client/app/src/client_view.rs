@@ -1533,6 +1533,7 @@ impl Render for ClientView {
 
 mod ack_updates;
 mod deep_links;
+mod diagnostics;
 mod events;
 mod keybinds;
 mod keyboard;

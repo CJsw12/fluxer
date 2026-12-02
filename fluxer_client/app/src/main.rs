@@ -21,6 +21,7 @@ mod backend;
 mod clipboard_file;
 mod client_view;
 mod deep_links;
+mod diagnostics;
 mod downloads;
 mod format;
 mod frecency;
@@ -108,6 +109,8 @@ mod tests_social;
 mod tests_voice;
 #[cfg(test)]
 mod tests_attachments;
+#[cfg(test)]
+mod tests_diagnostics;
 #[cfg(test)]
 mod tests_media_menu;
 

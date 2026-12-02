@@ -433,7 +433,45 @@ pub(super) fn render_advanced_tab(
         // TODO(backlog): The official Advanced tab has no "About & Updates" section; the Rust-only updater
         // controls stay here (below the nine official categories) until the desktop shell tab (F3-3) hosts them.
         .when(query.is_empty(), |d| d.child(render_updates_section(view, theme, cx)))
+        .when(query.is_empty(), |d| d.child(render_troubleshooting_section(view, theme, cx)))
         .into_any_element()
+}
+
+/// Rust-only entry point of the local problem report (the official app has only external feedback links):
+/// copies the build info, connection state and scrubbed recent logs to the clipboard; nothing is sent.
+#[inline(never)]
+fn render_troubleshooting_section(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let build_info = crate::diagnostics::build_info_line(&view.problem_report_context());
+    settings_section_block(
+        l10n::tr("Troubleshooting"),
+        None,
+        div()
+            .p_3()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(settings_border(theme))
+            .bg(settings_card_bg(theme))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(div().text_sm().text_color(theme.muted_foreground).child(build_info))
+            .child(
+                div().debug_selector(|| "settings-report-problem".to_owned()).flx("report-problem").child(
+                    Button::new("settings-report-problem")
+                        .ghost()
+                        .small()
+                        .label(l10n::tr("Report issue"))
+                        .accessibility_label(l10n::tr("Report issue"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.copy_problem_report(cx);
+                        })),
+                ),
+            )
+            .into_any_element(),
+        theme,
+    )
 }
 
 fn render_updates_section(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {

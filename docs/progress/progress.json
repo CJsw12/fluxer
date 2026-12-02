@@ -9,7 +9,7 @@
       "missing": 382,
       "differs": 69
     },
-    "tests_passed": 744,
+    "tests_passed": 760,
     "ratchet_scenes_passed": 41,
     "ratchet_scenes_total": 41,
     "verified": true,
@@ -257,6 +257,18 @@
     "core80": {
       "commit": "cccd2f5cc",
       "note": "A: 레일 Favorites가 DM Home 대신 즐겨찾기 사이드바(320px 폭·56px 헤더·36px 행, 카테고리 그룹, 행 아이콘으로 길드 표시, 안읽음 점·멘션 배지, Hide muted channels, 빈 상태 환영 화면, 삭제된 채널 건너뛰기)를 열고 채널을 열어도 Favorites 경로와 뒤로 가기 이력이 유지된다. 별표 토글은 다른 항목의 parent_id·별명·카테고리·모르는 필드를 보존하고 제거 시 position을 다시 매기며 왕복 단위 테스트가 있다. 실기로 시험 채널 2개를 별표로 넣어 목록·이동·뒤로 가기·메뉴 해제를 확인하고 원복했다(공식 tester2 Favorites 나란히 비교, 카테고리·별명·Move to 쓰기는 parked/T3). B(551064b9e): 헤더 Restart to update와 Advanced Downloaded 카드가 확인 모달을 거쳐 초안 즉시 저장·음성 퇴장 후 기존 서명 검증 헬퍼 경로로만 재시작하고, 서명 없는 자산 카드는 설치 불가 사유를 표시한다(Opus 검토 반영)."
+    },
+    "core81": {
+      "commit": "b74c63d32",
+      "note": "서버 아이콘 우클릭 메뉴를 안읽음 여부와 무관하게 항상 열고 공식 순서·구분선(Mark as read, Invite, Community settings, 채널 만들기, 알림·개인정보·프로필 편집, Hide muted channels, 내 메시지 삭제, 신고, 나가기, ID 복사, 기간 음소거)으로 채웠다. 접근성 플래그 5종 중 포커스 링·Esc 키보드 모드·툴팁 키 힌트·비활성 창 상호작용 4종을 동작에 연결했고, 텍스트 선택은 공식 실측 결과 연결할 대상이 없어 parked다. Report community는 모달이 없어 닫기만 하며 Community settings 하위 탭 메뉴와 호버 하위 음소거 메뉴는 parked다."
+    },
+    "core82": {
+      "commit": "dbf9f331a",
+      "note": "창 아이콘이 없는 창은 소유 프로세스 실행 파일에서 아이콘을 추출해 화면 공유 선택기에 보이고(UWP 프레임은 자리표시 유지), 반응 툴팁이 :shortcode: 접두와 가운데 정렬을 공식과 맞췄다. 반응·초대 임베드 숫자를 지역 형식으로 묶고(ru/pl/cs/sv/fi CLDR 구분자, es/pl 4자리 예외), 메시지 기록 모달에 달력 팝오버 날짜 선택기와 How this works 접이식을 붙였다. 앱 테스트 756개 통과, UWP 창 아이콘과 1,000 이상 반응은 실기 미확인이다."
+    },
+    "core83": {
+      "commit": "c704bfe4b",
+      "note": "A(6db5f3823): 상대 입장 효과(ENTRANCE_SOUND_PLAY)를 참여 차임이 시작된 뒤 재생하고(차임 시작 1.5초 데드라인, 이벤트가 로스터보다 먼저 와도 대기), 재생 동안 그 사용자의 말하는 링을 duration+80ms 켠다. 실기로 공식 tester2 입장 시 차임 로그 뒤 218ms에 효과가 시작되고 링이 3.0초 켜짐을 확인했다. B(c704bfe4b): Entrance sound 설정을 공식 Applies to 타일 그리드·Community overrides 목록·Sound for this scope 콤보박스로 바꾸고, 비공식 Where it plays 카드(꺼짐 스위치 포함)를 없앴으며, 큰 파일·지원하지 않는 형식·가득 찬 라이브러리는 설정 위에 쌓이는 공식 오류 모달로 보여 준다. 업로드 버튼 크기·사운드 카드·라이브러리 행 구조와 길드 아이콘 이미지 아바타, 오류 모달의 공식 앱 나란히 캡처는 parked다."
     }
   },
   "areas": [

@@ -283,11 +283,19 @@ pub(crate) fn render_context_menu(
         }
         SidebarMenuKind::Favorites => content
             .flx("ui.action-menu.favorites-guild-context-menu.menu-group")
-            .child(row("favorites-menu-toggle-mute", "ui.action-menu.favorites-guild-context-menu.menu-item.toggle-mute", l10n::tr("Mute Favorites"))
+            .child(
+                row(
+                    "favorites-menu-toggle-mute",
+                    "ui.action-menu.favorites-guild-context-menu.menu-item.toggle-mute",
+                    l10n::tr(if view.prefs.data.favorites_muted { "Unmute Favorites" } else { "Mute Favorites" }),
+                )
                 .on_click(cx.listener(|view, _, _, cx| {
-                    // TODO(backlog): Persist favorites mute state once favorites settings exist.
+                    // TODO(backlog): also PATCH `@favorites` guild settings once the state model keys non-snowflake guilds.
+                    let muted = !view.prefs.data.favorites_muted;
+                    view.prefs.set_favorites_muted(muted);
                     close_context_menu(view, cx);
-                }))),
+                })),
+            ),
         SidebarMenuKind::Guild(guild_id) => {
             if !view.guild_has_unread(guild_id) {
                 return None;

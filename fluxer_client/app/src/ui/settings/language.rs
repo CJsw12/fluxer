@@ -387,11 +387,15 @@ pub(super) fn render_language_tab(
                     .hover(move |s| s.bg(hover_bg))
                     .flx("app.language-tab.regional-format-option")
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        // TODO(backlog): persist regional_format to UserSettings
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.regional_format = choice_id;
                             m.regional_dropdown_open = false;
                         }
+                        // TODO(backlog): apply the regional format to number/date rendering.
+                        this.patch_format_settings(UserSettingsPatch {
+                            regional_format: Some((choice_id != "language").then(|| choice_id.to_owned())),
+                            ..Default::default()
+                        });
                         cx.notify();
                     }))
                     .child(div().text_sm().text_color(theme.foreground).child(l10n::tr(choice.name)))
@@ -444,10 +448,12 @@ pub(super) fn render_language_tab(
                     time_format_mode == 0,
                     theme,
                     |this, _, _, cx| {
-                        // TODO(backlog): persist Auto time format mode to UserSettings
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.time_format_mode = 0;
                         }
+                        // Auto shows the en-US sample ("2:30 PM"), so the effective clock is 12-hour.
+                        this.prefs.set_time_format_24h(false);
+                        this.patch_format_settings(UserSettingsPatch { time_format: Some(0), ..Default::default() });
                         cx.notify();
                     },
                     cx,
@@ -463,6 +469,7 @@ pub(super) fn render_language_tab(
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.time_format_mode = 1;
                         }
+                        this.patch_format_settings(UserSettingsPatch { time_format: Some(1), ..Default::default() });
                         this.apply_settings_effect(SettingsEffect::TimeFormat24hChanged(false), window, cx);
                     },
                     cx,
@@ -478,6 +485,7 @@ pub(super) fn render_language_tab(
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.time_format_mode = 2;
                         }
+                        this.patch_format_settings(UserSettingsPatch { time_format: Some(2), ..Default::default() });
                         this.apply_settings_effect(SettingsEffect::TimeFormat24hChanged(true), window, cx);
                     },
                     cx,
@@ -502,10 +510,11 @@ pub(super) fn render_language_tab(
             date_format_mode == 0,
             theme,
             |this, _, _, cx| {
-                // TODO(backlog): persist timestamp_format to UserSettings
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.date_format_mode = 0;
                 }
+                // TODO(backlog): apply the chosen timestamp format when rendering message times.
+                this.patch_format_settings(UserSettingsPatch { timestamp_format: Some(0), ..Default::default() });
                 cx.notify();
             },
             cx,
@@ -518,10 +527,11 @@ pub(super) fn render_language_tab(
             date_format_mode == 1,
             theme,
             |this, _, _, cx| {
-                // TODO(backlog): persist timestamp_format to UserSettings
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.date_format_mode = 1;
                 }
+                // TODO(backlog): apply the chosen timestamp format when rendering message times.
+                this.patch_format_settings(UserSettingsPatch { timestamp_format: Some(1), ..Default::default() });
                 cx.notify();
             },
             cx,
@@ -534,10 +544,11 @@ pub(super) fn render_language_tab(
             date_format_mode == 2,
             theme,
             |this, _, _, cx| {
-                // TODO(backlog): persist timestamp_format to UserSettings
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.date_format_mode = 2;
                 }
+                // TODO(backlog): apply the chosen timestamp format when rendering message times.
+                this.patch_format_settings(UserSettingsPatch { timestamp_format: Some(2), ..Default::default() });
                 cx.notify();
             },
             cx,
@@ -550,10 +561,11 @@ pub(super) fn render_language_tab(
             date_format_mode == 3,
             theme,
             |this, _, _, cx| {
-                // TODO(backlog): persist timestamp_format to UserSettings
                 if let Overlay::Settings(m) = &mut this.overlay {
                     m.date_format_mode = 3;
                 }
+                // TODO(backlog): apply the chosen timestamp format when rendering message times.
+                this.patch_format_settings(UserSettingsPatch { timestamp_format: Some(3), ..Default::default() });
                 cx.notify();
             },
             cx,
@@ -791,4 +803,19 @@ pub(super) fn render_language_tab(
             theme,
         ))
         .into_any_element()
+}
+
+/// Maps a stored `regional_format` back to the static choice id (unknown locales fall back to "language").
+pub(super) fn regional_choice_id(stored: Option<&str>) -> &'static str {
+    stored
+        .and_then(|value| REGIONAL_FORMAT_CHOICES.iter().find(|choice| choice.id == value))
+        .map_or("language", |choice| choice.id)
+}
+
+impl ClientView {
+    /// Sends a time/date/regional format change to the server user settings (`UserSettings.timeFormat` etc.);
+    /// the patch is also applied to the local settings immediately.
+    pub(crate) fn patch_format_settings(&mut self, patch: UserSettingsPatch) {
+        self.backend.update_user_settings(patch);
+    }
 }

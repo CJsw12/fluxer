@@ -544,6 +544,10 @@ impl ClientView {
             .collect();
         let section_anchors = (0..MAX_TAB_SECTIONS).map(|_| ScrollAnchor::for_handle(content_scroll.clone())).collect();
         let spellcheck_personal_word = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Add a word…")));
+        let format_settings = {
+            let state = self.backend.state();
+            (state.user_settings.time_format(), state.user_settings.timestamp_format(), state.user_settings.regional_format())
+        };
         let default_tab = SettingsTab::default();
         let default_section = default_tab.sections().first().map(|(id, _)| *id);
         self.overlay = Overlay::Settings(SettingsModal {
@@ -599,9 +603,9 @@ impl ClientView {
             open_select: None,
             advanced_modal: None,
             regional_dropdown_open: false,
-            regional_format: "language",
-            time_format_mode: 0,
-            date_format_mode: 0,
+            regional_format: language::regional_choice_id(format_settings.2.as_deref()),
+            time_format_mode: format_settings.0,
+            date_format_mode: format_settings.1,
             spellcheck_enabled: crate::ui::spellcheck::is_enabled(),
             spellcheck_engine: 0,
             spellcheck_auto_detect: true,

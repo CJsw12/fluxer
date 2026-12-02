@@ -47,7 +47,7 @@ pub(super) fn render_accessibility_tab(
                 .child(settings_section(
                     l10n::tr("Keyboard"),
                     false,
-                    keyboard_content(theme, cx),
+                    keyboard_content(view, theme, cx),
                     theme,
                 ))
                 .child(settings_section(
@@ -480,17 +480,27 @@ fn tts_rate_row(open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyE
 }
 
 /// Official `KeyboardTabContent`: five switches (the last one carries a description).
-fn keyboard_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let (focus_ring, escape_exits, context_shortcuts) = {
+        let state = view.backend.state();
+        let raw = &state.user_settings.raw;
+        (
+            fluxer_client_core::rest::UserSettingsPatch::show_textarea_focus_ring(raw),
+            fluxer_client_core::rest::UserSettingsPatch::escape_exits_keyboard_mode(raw),
+            fluxer_client_core::rest::UserSettingsPatch::show_context_menu_shortcuts(raw),
+        )
+    };
     content_column()
         .child(settings_switch_row(
             "settings-a11y-show-focus-ring",
             l10n::tr("Show focus ring on chat text area"),
             None,
-            true,
+            focus_ring,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `showTextareaFocusRing` and toggle the composer focus ring
+            |view, checked, _, cx| {
+                // TODO(backlog): the composer focus ring does not follow the persisted value yet.
+                patch_synced_flag(view, *checked, fluxer_client_core::rest::UserSettingsPatch::with_show_textarea_focus_ring, cx);
             },
             cx,
         ))
@@ -498,11 +508,12 @@ fn keyboard_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
             "settings-a11y-escape-exits-keyboard-mode",
             l10n::tr("Escape key exits keyboard mode"),
             None,
-            false,
+            escape_exits,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `escapeExitsKeyboardMode`
+            |view, checked, _, cx| {
+                // TODO(backlog): there is no keyboard mode to exit in this client yet; the value is only stored.
+                patch_synced_flag(view, *checked, fluxer_client_core::rest::UserSettingsPatch::with_escape_exits_keyboard_mode, cx);
             },
             cx,
         ))
@@ -510,11 +521,12 @@ fn keyboard_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
             "settings-a11y-show-context-menu-shortcuts",
             l10n::tr("Show context menu keybinds"),
             None,
-            false,
+            context_shortcuts,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `showContextMenuShortcuts` and draw keybinds in context menus
+            |view, checked, _, cx| {
+                // TODO(backlog): context menus do not draw keybinds yet; the value is only stored.
+                patch_synced_flag(view, *checked, fluxer_client_core::rest::UserSettingsPatch::with_show_context_menu_shortcuts, cx);
             },
             cx,
         ))
@@ -1069,5 +1081,6 @@ pub(super) fn render_accessibility_preview(view: &ClientView, theme: &Theme) -> 
                                 ),
                         ),
                 ),
-        ).into_any_element()
+        )
+.into_any_element()
 }

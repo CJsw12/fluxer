@@ -46,6 +46,21 @@ impl UserSettings {
         self.raw.get("animate_stickers").and_then(Value::as_u64).filter(|value| *value <= 2).map(|value| value as u8)
     }
 
+    /// `time_format` (`TimeFormatTypes`: 0 auto, 1 12-hour, 2 24-hour).
+    pub fn time_format(&self) -> u8 {
+        self.raw.get("time_format").and_then(Value::as_u64).filter(|value| *value <= 2).map_or(0, |value| value as u8)
+    }
+
+    /// `timestamp_format` (`TimestampFormatTypes`: 0 auto, 1 ISO 8601, 2 D/M/Y, 3 M/D/Y).
+    pub fn timestamp_format(&self) -> u8 {
+        self.raw.get("timestamp_format").and_then(Value::as_u64).filter(|value| *value <= 3).map_or(0, |value| value as u8)
+    }
+
+    /// `regional_format`: a locale code, `system`, or `None` for "same as language".
+    pub fn regional_format(&self) -> Option<String> {
+        self.raw.get("regional_format").and_then(Value::as_str).map(str::to_owned)
+    }
+
     pub fn inline_attachment_media(&self) -> bool {
         self.raw.get("inline_attachment_media").and_then(Value::as_bool).unwrap_or(true)
     }

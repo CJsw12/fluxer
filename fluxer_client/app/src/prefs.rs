@@ -310,6 +310,9 @@ pub struct Prefs {
     /// Unsent composer text per channel (`MessagingDrafts`), restored after a restart.
     pub drafts: BTreeMap<Snowflake, DraftRecord>,
     pub time_format_24h: bool,
+    /// Favorites guild mute (official: server guild settings `@favorites.muted`; stored locally until the
+    /// state model can key non-snowflake guild settings).
+    pub favorites_muted: bool,
     pub reduced_motion: ReducedMotionPref,
     pub sidebar_width: u16,
     pub voice_call_height: u16,
@@ -411,6 +414,7 @@ impl Default for Prefs {
             category_collapse: BTreeMap::new(),
             drafts: BTreeMap::new(),
             time_format_24h: false,
+            favorites_muted: false,
             reduced_motion: ReducedMotionPref::System,
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
             voice_call_height: VOICE_CALL_HEIGHT_DEFAULT,
@@ -820,6 +824,10 @@ impl Prefs {
                 .get("time_format_24h")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.time_format_24h),
+            favorites_muted: value
+                .get("favorites_muted")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.favorites_muted),
             reduced_motion: value
                 .get("reduced_motion")
                 .and_then(Value::as_str)
@@ -976,6 +984,7 @@ impl Prefs {
         map.insert("category_collapse".into(), json!(self.category_collapse));
         map.insert("drafts".into(), json!(self.drafts));
         map.insert("time_format_24h".into(), json!(self.time_format_24h));
+        map.insert("favorites_muted".into(), json!(self.favorites_muted));
         map.insert("reduced_motion".into(), json!(self.reduced_motion.as_str()));
         map.insert("sidebar_width".into(), json!(self.sidebar_width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)));
         map.insert("voice_call_height".into(), json!(self.voice_call_height.clamp(VOICE_CALL_HEIGHT_MIN, VOICE_CALL_HEIGHT_MAX)));
@@ -1557,6 +1566,11 @@ impl PrefsStore {
         }
     }
 
+    pub fn set_favorites_muted(&mut self, muted: bool) {
+        self.data.favorites_muted = muted;
+        self.persist();
+    }
+
     pub fn set_time_format_24h(&mut self, enabled: bool) {
         self.data.time_format_24h = enabled;
         self.persist();
@@ -1889,6 +1903,7 @@ mod tests {
                 convert_emoticons: theme != ThemeKind::Light,
                 unread_badge_enabled: theme != ThemeKind::Darker,
                 time_format_24h: theme == ThemeKind::Black,
+                favorites_muted: false,
                 reduced_motion: match theme {
                     ThemeKind::Light => ReducedMotionPref::On,
                     ThemeKind::Dark => ReducedMotionPref::Off,
@@ -2153,6 +2168,7 @@ mod tests {
             "category_collapse",
             "drafts",
             "time_format_24h",
+            "favorites_muted",
             "reduced_motion",
             "sidebar_width",
             "voice_call_height",
@@ -2218,6 +2234,16 @@ mod tests {
         assert_eq!(restored.entrance_sound_scope, "channels");
         let bad = Prefs::from_value(&json!({ "entrance_sound_scope": "nope" }));
         assert_eq!(bad.entrance_sound_scope, "all");
+    }
+
+    #[test]
+    fn favorites_mute_defaults_off_for_legacy_files_and_round_trips() {
+        let old = Prefs::from_value(&json!({ "time_format_24h": true }));
+        assert!(!old.favorites_muted && old.time_format_24h);
+        let mut changed = old.clone();
+        changed.favorites_muted = true;
+        let restored = Prefs::from_value(&changed.to_value());
+        assert!(restored.favorites_muted && restored.time_format_24h);
     }
 
     #[test]

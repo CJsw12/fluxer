@@ -1055,6 +1055,19 @@ impl ClientView {
                         self.prefs.set_compact(server_compact);
                     }
                 }
+                if state.user_settings.raw.get("time_format").is_some() {
+                    // Server `timeFormat`: 1 = 12-hour, 2 = 24-hour; auto keeps the current clock.
+                    let server_24h = match state.user_settings.time_format() {
+                        1 => Some(false),
+                        2 => Some(true),
+                        _ => None,
+                    };
+                    if let Some(server_24h) = server_24h
+                        && self.prefs.data.time_format_24h != server_24h
+                    {
+                        self.prefs.set_time_format_24h(server_24h);
+                    }
+                }
                 if state.user_settings.raw.get("trusted_domains").is_some() {
                     self.prefs.set_trusted_domains(state.user_settings.trusted_domains());
                 }

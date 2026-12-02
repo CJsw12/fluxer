@@ -132,6 +132,9 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let scroll_on_send = fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(&state.user_settings.raw);
     let show_favorites = fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw);
     let developer_mode = state.user_settings.developer_mode();
+    let hide_keyboard_hints = fluxer_client_core::rest::UserSettingsPatch::hide_keyboard_hints(&state.user_settings.raw);
+    let enable_text_selection = fluxer_client_core::rest::UserSettingsPatch::enable_text_selection(&state.user_settings.raw);
+    let stay_interactive_unfocused = fluxer_client_core::rest::UserSettingsPatch::stay_interactive_when_unfocused(&state.user_settings.raw);
     let voice_join_double_click =
         fluxer_client_core::rest::UserSettingsPatch::voice_channel_join_requires_double_click(&state.user_settings.raw);
     let voice_join_confirm =
@@ -236,13 +239,13 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persist `accessibility.hideKeyboardHints` (inverted, synced_preferences, F3-2).
+                // TODO(backlog): Persisted (inverted `accessibility.hideKeyboardHints`); tooltips do not draw keybind hints yet.
                 AdvRow::switch(
                     "appearance-hide-keyboard-hints",
                     "Keyboard hints",
                     "Keybind hints in tooltips",
-                    true,
-                    |_, _, _, _| {},
+                    !hide_keyboard_hints,
+                    |view, checked, _, cx| patch_synced_flag(view, !checked, fluxer_client_core::rest::UserSettingsPatch::with_hide_keyboard_hints, cx),
                 ),
                 // Hidden in the desktop shell: `!Platform.isElectron && !Platform.isPWA`.
                 // TODO(backlog): Persist `hiddenGuildButtons.downloadButton` if the row ever becomes visible.
@@ -353,13 +356,13 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-accessibility",
             title: "Accessibility",
             rows: vec![
-                // TODO(backlog): Persist `accessibility.enableTextSelection` (synced_preferences, F3-2).
+                // TODO(backlog): Persisted (`accessibility.enableTextSelection`); the GPUI shell does not gate selection on it yet.
                 AdvRow::switch(
                     "accessibility-text-selection",
                     "Enable text selection",
                     "Allow selecting text in the app",
-                    false,
-                    |_, _, _, _| {},
+                    enable_text_selection,
+                    |view, checked, _, cx| patch_synced_flag(view, checked, fluxer_client_core::rest::UserSettingsPatch::with_enable_text_selection, cx),
                 ),
                 // TODO(backlog): Persist video seek thumbnails (local + `accessibility`, F3-2).
                 AdvRow::switch(
@@ -377,13 +380,13 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     true,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persist `accessibility.stayInteractiveWhenUnfocused` (F3-2).
+                // TODO(backlog): Persisted (`accessibility.stayInteractiveWhenUnfocused`); unfocused throttling is not gated on it yet.
                 AdvRow::switch(
                     "accessibility-stay-interactive-unfocused",
                     "Stay fully interactive when unfocused",
                     "Keep animations, GIF playback, hover effects, and tooltips running while the window is unfocused.",
-                    false,
-                    |_, _, _, _| {},
+                    stay_interactive_unfocused,
+                    |view, checked, _, cx| patch_synced_flag(view, checked, fluxer_client_core::rest::UserSettingsPatch::with_stay_interactive_when_unfocused, cx),
                 ),
                 // Hidden unless the desktop shell runs on Linux (`platform === 'linux'`); this is a Windows build.
                 // TODO(backlog): Chromium middle-click autoscroll option for a Linux build (F3-3).

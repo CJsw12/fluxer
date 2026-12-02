@@ -62,6 +62,15 @@ pub struct UserSettingsPatch {
     /// Locale code such as `en-US`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
+    /// `TimeFormatTypes`: 0 auto, 1 12-hour, 2 24-hour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_format: Option<u8>,
+    /// `TimestampFormatTypes`: 0 auto, 1 ISO 8601, 2 day-month-year, 3 month-day-year.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp_format: Option<u8>,
+    /// Regional format locale; `Some(None)` clears it (null = same as language).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub regional_format: Option<Option<String>>,
     /// Ordered guild IDs of the sidebar.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guild_positions: Option<Vec<String>>,
@@ -219,6 +228,12 @@ const CHANNEL_TYPING_INDICATOR_MODE: u64 = 32;
 const DM_MESSAGE_PREVIEW_MODE: u64 = 48;
 const SHOW_FADED_UNREAD_ON_MUTED_CHANNELS: u64 = 51;
 const CONFIRM_BEFORE_JOINING_VOICE_CHANNELS: u64 = 57;
+const ENABLE_TEXT_SELECTION: u64 = 3;
+const SHOW_TEXTAREA_FOCUS_RING: u64 = 5;
+const HIDE_KEYBOARD_HINTS: u64 = 6;
+const ESCAPE_EXITS_KEYBOARD_MODE: u64 = 7;
+const SHOW_CONTEXT_MENU_SHORTCUTS: u64 = 52;
+const STAY_INTERACTIVE_WHEN_UNFOCUSED: u64 = 56;
 const SCROLL_ON_SEND: u64 = 61;
 const DIM_STRIKETHROUGH_TEXT: u64 = 62;
 const FAVORITES: u64 = 40;
@@ -357,6 +372,60 @@ impl UserSettingsPatch {
 
     pub fn with_always_underline_links(raw: &Value, enabled: bool) -> Option<Self> {
         write_varint_pref(raw, ACCESSIBILITY, ALWAYS_UNDERLINE_LINKS, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.enable_text_selection` (default off).
+    pub fn enable_text_selection(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, ENABLE_TEXT_SELECTION).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_enable_text_selection(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, ENABLE_TEXT_SELECTION, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.show_textarea_focus_ring` (default on).
+    pub fn show_textarea_focus_ring(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, SHOW_TEXTAREA_FOCUS_RING).map_or(true, |v| v != 0)
+    }
+
+    pub fn with_show_textarea_focus_ring(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, SHOW_TEXTAREA_FOCUS_RING, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.hide_keyboard_hints` (default off; the Advanced switch is the inverse).
+    pub fn hide_keyboard_hints(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, HIDE_KEYBOARD_HINTS).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_hide_keyboard_hints(raw: &Value, hidden: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, HIDE_KEYBOARD_HINTS, u64::from(hidden))
+    }
+
+    /// `AccessibilitySettings.escape_exits_keyboard_mode` (default off).
+    pub fn escape_exits_keyboard_mode(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, ESCAPE_EXITS_KEYBOARD_MODE).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_escape_exits_keyboard_mode(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, ESCAPE_EXITS_KEYBOARD_MODE, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.show_context_menu_shortcuts` (default off).
+    pub fn show_context_menu_shortcuts(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, SHOW_CONTEXT_MENU_SHORTCUTS).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_show_context_menu_shortcuts(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, SHOW_CONTEXT_MENU_SHORTCUTS, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.stay_interactive_when_unfocused` (default off).
+    pub fn stay_interactive_when_unfocused(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, STAY_INTERACTIVE_WHEN_UNFOCUSED).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_stay_interactive_when_unfocused(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, STAY_INTERACTIVE_WHEN_UNFOCUSED, u64::from(enabled))
     }
 
     pub fn enable_tts_command(raw: &Value) -> bool {
@@ -505,6 +574,12 @@ fn validate_user_settings_patch(patch: &UserSettingsPatch) -> Result<(), RestErr
     }
     if patch.animate_stickers.is_some_and(|value| value > 2) {
         return Err(RestError::InvalidArgument("animate_stickers"));
+    }
+    if patch.time_format.is_some_and(|value| value > 2) {
+        return Err(RestError::InvalidArgument("time_format"));
+    }
+    if patch.timestamp_format.is_some_and(|value| value > 3) {
+        return Err(RestError::InvalidArgument("timestamp_format"));
     }
     if let Some(Some(status)) = &patch.custom_status
         && let Some(id) = &status.emoji_id
@@ -676,6 +751,33 @@ mod tests {
         assert!(UserSettingsPatch::always_underline_links(&s6));
         assert!(!UserSettingsPatch::dim_strikethrough_text(&s6));
         assert!(UserSettingsPatch::scroll_on_send(&s6));
+    }
+
+    #[test]
+    fn synced_preferences_round_trip_keyboard_and_display_flags() {
+        let raw = |patch: UserSettingsPatch| serde_json::json!({"synced_preferences": patch.synced_preferences.unwrap()});
+        let empty = serde_json::json!({});
+        assert!(!UserSettingsPatch::enable_text_selection(&empty));
+        assert!(UserSettingsPatch::show_textarea_focus_ring(&empty));
+        assert!(!UserSettingsPatch::hide_keyboard_hints(&empty));
+        assert!(!UserSettingsPatch::escape_exits_keyboard_mode(&empty));
+        assert!(!UserSettingsPatch::show_context_menu_shortcuts(&empty));
+        assert!(!UserSettingsPatch::stay_interactive_when_unfocused(&empty));
+        let s1 = raw(UserSettingsPatch::with_show_textarea_focus_ring(&empty, false).unwrap());
+        let s2 = raw(UserSettingsPatch::with_escape_exits_keyboard_mode(&s1, true).unwrap());
+        let s3 = raw(UserSettingsPatch::with_hide_keyboard_hints(&s2, true).unwrap());
+        let s4 = raw(UserSettingsPatch::with_enable_text_selection(&s3, true).unwrap());
+        let s5 = raw(UserSettingsPatch::with_show_context_menu_shortcuts(&s4, true).unwrap());
+        let s6 = raw(UserSettingsPatch::with_stay_interactive_when_unfocused(&s5, true).unwrap());
+        assert!(!UserSettingsPatch::show_textarea_focus_ring(&s6));
+        assert!(UserSettingsPatch::escape_exits_keyboard_mode(&s6));
+        assert!(UserSettingsPatch::hide_keyboard_hints(&s6));
+        assert!(UserSettingsPatch::enable_text_selection(&s6));
+        assert!(UserSettingsPatch::show_context_menu_shortcuts(&s6));
+        assert!(UserSettingsPatch::stay_interactive_when_unfocused(&s6));
+        // Unrelated defaults survive the rewrites.
+        assert!(UserSettingsPatch::scroll_on_send(&s6));
+        assert!(UserSettingsPatch::dim_strikethrough_text(&s6));
     }
 
     #[test]

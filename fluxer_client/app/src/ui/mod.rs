@@ -19,6 +19,7 @@ pub mod composer;
 pub mod spellcheck;
 pub mod create_thread_modal;
 pub mod custom_status_modal;
+pub mod date_picker;
 pub mod downloads_panel;
 pub mod emoji_picker;
 pub mod explore;

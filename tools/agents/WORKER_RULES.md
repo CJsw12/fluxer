@@ -15,6 +15,7 @@
 
 ## 빌드·실기
 - `cargo check`/`cargo test`는 `fluxer_client/`로 이동해 `-p fluxer_client_app -j 4`로 실행한다(`CARGO_TARGET_DIR=<repo>/target/fc-root`, `jobs=4`). `voice_worker`도 새 target 디렉터리를 만들지 말고 기존 `target/vw`를 쓴다(새 디렉터리는 전체 재빌드 3분). 루트에서 `--manifest-path`로 돌리면 `fluxer_client/.cargo` 설정이 빠져 전체 재빌드·게이트 시간 초과가 난다. 병렬 `swarm`·Codex 서브에이전트는 `check_colors.py`·`check_icons.py`만 돌리고, 배치 워커가 통합 빌드와 테스트를 맡는다.
+- `cycle.py`(`verify_all.py --build` 포함)는 cargo·rustc·패키징 자식을 BelowNormal 우선순위로 돌린다(`FLUXER_BUILD_PRIORITY=idle`이면 Idle). 사용자 렉 제보가 있으면 idle로 쓰고, cargo를 직접 돌릴 때는 `$p=Get-Process -Id $PID; $p.PriorityClass='BelowNormal'` 뒤에 실행한다.
 - 수정 후 실기 재측정이 필요하면 `python -I tools/parity_lab/cycle.py --skip-tests`로 한다. 클라이언트는 `cycle.py`·`env.py`가 띄우므로 직접 실행 파일을 띄우지 않는다. 사용자가 같은 PC를 쓰므로 실제 커서를 움직이는 입력(`SetCursorPos`·`mouse_event`, 창 끌기 등)은 쓰지 않고 IPC·probe·소스 계측으로 대체한다.
 - 기존 UI 행 수·칩 인덱스·표시용 콤보(`default_shortcut_rows` 등)는 명시적 요청 없이 바꾸지 않고, 수정으로 대상 장면의 `deltas`/`missing`이 늘면 즉시 원복한다.
 - `flx` 태그·구조를 바꾼 뒤 `verify_all` 전에 `cycle.py --skip-tests` + `spec_delta.py <S.json> --live --scope <flx>`로 해당 장면 deltas가 늘지 않았는지 먼저 확인한다. 늘면 공식 rect·부모 구조·스크롤 위치를 맞추거나 그 묶음만 되돌린다.

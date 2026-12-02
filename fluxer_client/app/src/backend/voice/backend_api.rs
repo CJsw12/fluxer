@@ -221,6 +221,25 @@ impl Backend {
         mgr.apply_audio_mute_flags();
     }
 
+    /// Push-to-mute hold (`VoiceEngineV2AppMediaExecutionAdapter`): while held the mic is muted and
+    /// `self_mute: true` is reported to the gateway; the manual mute state is left untouched.
+    pub fn set_voice_push_to_mute(&self, held: bool) {
+        let mut mgr = lock(&self.voice);
+        if mgr.ptm_held == held {
+            return;
+        }
+        mgr.ptm_held = held;
+        mgr.apply_audio_mute_flags();
+        let payload = mgr.current_state_update_payload();
+        drop(mgr);
+        if let Some(payload) = payload {
+            #[cfg(test)]
+            lock(&self.sent_voice_states).push(payload.clone());
+            let _ = send_voice_gateway_update(self.gateway.as_ref(), &payload);
+        }
+        let _ = self.events.send(UiEvent::VoiceChanged);
+    }
+
     pub(crate) fn voice_microphone_gated_off(&self) -> bool {
         lock(&self.voice).microphone_gated_off()
     }

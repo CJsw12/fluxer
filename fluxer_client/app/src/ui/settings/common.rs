@@ -277,6 +277,9 @@ pub(super) fn switch_group_item_with(
     on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    // The official label is a `<button>` that toggles the switch (SwitchGroup.tsx); share the handler.
+    let on_change = std::rc::Rc::new(on_change);
+    let label_change = on_change.clone();
     div()
         .w_full()
         .h(px(68.))
@@ -302,7 +305,14 @@ pub(super) fn switch_group_item_with(
                         .flex_row()
                         .items_center()
                         .gap(px(8.))
+                        .id(format!("{id}-label"))
+                        .when(!disabled, |d| d.cursor_pointer())
                         .flx("ui.switch-group.switch-group-item.item-label.click")
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            if !disabled {
+                                label_change(view, &!checked, window, cx);
+                            }
+                        }))
                         .child(
                             div()
                                 .flex()
@@ -328,7 +338,7 @@ pub(super) fn switch_group_item_with(
                                 .flex_none()
                                 .debug_selector(move || id.to_owned())
                                 .flx("ui.form.switch.switch-root")
-                                .child(official_switch(id, label, checked, disabled, theme, on_change, cx)),
+                                .child(official_switch(id, label, checked, disabled, theme, move |view, value, window, cx| on_change(view, value, window, cx), cx)),
                         ),
                 ),
         )
@@ -1021,4 +1031,26 @@ pub(crate) fn privacy_review_pending(view: &ClientView) -> bool {
         .get("privacy_setup_version")
         .and_then(|v| v.as_u64())
         .is_some_and(|version| version < PRIVACY_SETUP_VERSION)
+}
+
+/// Writes one synced-preferences flag (`UserSettings.synced_preferences` accessibility group) through the
+/// backend patch path; the settings raw is updated optimistically so the switch follows immediately.
+#[inline(never)]
+pub(super) fn patch_synced_flag(
+    view: &mut ClientView,
+    checked: bool,
+    make: fn(&serde_json::Value, bool) -> Option<UserSettingsPatch>,
+    cx: &mut Context<ClientView>,
+) {
+    let patch = {
+        let state = view.backend.state();
+        if state.current_user_id().is_none() {
+            return;
+        }
+        make(&state.user_settings.raw, checked)
+    };
+    if let Some(patch) = patch {
+        view.backend.update_user_settings(patch);
+        cx.notify();
+    }
 }

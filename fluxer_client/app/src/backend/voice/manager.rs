@@ -231,6 +231,8 @@ pub(crate) struct VoiceManager {
     pub(super) user_volumes: BTreeMap<Snowflake, u16>,
     /// Push-to-talk gate: `None` = voice activity mode, `Some(open)` = PTT mode with the key state.
     pub(super) ptt_gate: Option<bool>,
+    /// Push-to-mute key held (`HoldSources.pushToMuteHeld`): reported as `self_mute` without touching the manual mute.
+    pub(super) ptm_held: bool,
     pub(super) reconnect: VoiceReconnectPolicy,
     pub(super) preview_cleaner: Option<PreviewCleaner>,
     /// Screen share (source and quality) that was live when the transport dropped;
@@ -288,6 +290,7 @@ impl VoiceManager {
             playback_muted_users: BTreeSet::new(),
             user_volumes: BTreeMap::new(),
             ptt_gate: None,
+            ptm_held: false,
             reconnect: VoiceReconnectPolicy::default(),
             preview_cleaner: None,
             pending_screen_share_restore: None,
@@ -305,6 +308,7 @@ impl VoiceManager {
             self_mute: self.self_mute,
             self_deaf: self.self_deaf,
             should_unmute_on_undeafen: self.should_unmute_on_undeafen,
+            push_to_mute: self.ptm_held,
             self_video: self.self_video,
             self_stream: self.self_stream,
             screen_share_audio: self.screen_share_audio,
@@ -481,7 +485,7 @@ impl VoiceManager {
     }
 
     pub(super) fn current_self_flags(&self) -> (bool, bool) {
-        (self.self_mute, self.self_deaf)
+        (self.self_mute || self.ptm_held, self.self_deaf)
     }
 
     /// Worker-side microphone mute: the user/server flags plus the 0% input volume and a closed push-to-talk gate.
@@ -492,6 +496,7 @@ impl VoiceManager {
             || self.speak_denied
             || self.audio_settings.input_volume == 0
             || self.ptt_gate == Some(false)
+            || self.ptm_held
     }
 
     pub(super) fn apply_audio_mute_flags(&self) {

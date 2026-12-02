@@ -175,6 +175,8 @@ pub struct VoiceSnapshot {
     pub self_mute: bool,
     pub self_deaf: bool,
     pub should_unmute_on_undeafen: bool,
+    /// Push-to-mute key currently held (official `UserAreaState.effectiveMuted`).
+    pub push_to_mute: bool,
     pub self_video: bool,
     pub self_stream: bool,
     pub screen_share_audio: bool,
@@ -215,6 +217,7 @@ impl Default for VoiceSnapshot {
             self_mute: false,
             self_deaf: false,
             should_unmute_on_undeafen: false,
+            push_to_mute: false,
             self_video: false,
             self_stream: false,
             screen_share_audio: false,
@@ -290,6 +293,7 @@ impl VoiceSnapshot {
     /// Effective microphone muted state (`UserAreaState.ts:selectUserAreaMicrophoneState`).
     pub fn effective_muted(&self) -> bool {
         self.self_mute
+            || self.push_to_mute
             || self.self_deaf
             || self.server_mute
             || self.server_deaf

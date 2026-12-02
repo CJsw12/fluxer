@@ -287,6 +287,8 @@ impl ClientView {
             self.ptm_held.then_some(false)
         };
         self.backend.set_voice_ptt_gate(gate);
+        // Official: held push-to-mute is reported as `self_mute` and shown on the mic icon.
+        self.backend.set_voice_push_to_mute(!self.prefs.data.voice_push_to_talk && self.ptm_held);
     }
 
     /// Starts draining key events from the system-wide hook (once).

@@ -1630,6 +1630,38 @@ fn zero_input_volume_and_closed_ptt_gate_mute_the_worker_microphone() {
 }
 
 #[test]
+fn push_to_mute_hold_reports_self_mute_without_touching_manual_mute() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (backend, mut rx) = test_backend(&rt);
+    let room = seed_guild_voice_channel_and_connect(
+        &rt,
+        &backend,
+        &mut rx,
+        bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK,
+    );
+    let sent_before = lock(&backend.sent_voice_states).len();
+    backend.set_voice_push_to_mute(true);
+    assert!(room.mic_muted.load(Ordering::SeqCst));
+    let snap = backend.voice_snapshot();
+    assert!(snap.push_to_mute && snap.effective_muted());
+    assert!(!snap.self_mute, "manual mute baseline is untouched");
+    assert!(lock(&backend.sent_voice_states).last().unwrap().self_mute);
+    backend.set_voice_push_to_mute(true);
+    assert_eq!(lock(&backend.sent_voice_states).len(), sent_before + 1, "unchanged hold sends nothing");
+    backend.set_voice_push_to_mute(false);
+    assert!(!room.mic_muted.load(Ordering::SeqCst));
+    assert!(!backend.voice_snapshot().effective_muted());
+    assert!(!lock(&backend.sent_voice_states).last().unwrap().self_mute);
+
+    // A manual mute stays muted after release (`targetMute = held || baselineMute`).
+    backend.set_voice_mute(true);
+    backend.set_voice_push_to_mute(true);
+    backend.set_voice_push_to_mute(false);
+    assert!(backend.voice_snapshot().self_mute);
+    assert!(lock(&backend.sent_voice_states).last().unwrap().self_mute);
+}
+
+#[test]
 fn per_user_playback_mute_reaches_the_room_without_deafening() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (backend, mut rx) = test_backend(&rt);

@@ -106,17 +106,84 @@ def pid(ipc_path: Path | None = None) -> int:
     return int(_ipc(ipc_path)["pid"])
 
 
-def screenshot(out: Path, ipc_path: Path | None = None) -> Path:
+def _enum_pid_windows(target_pid: int) -> list[tuple[int, int, str]]:
+    """Returns [(area, hwnd, title)] for visible top-level windows of target_pid, largest first."""
+    import ctypes  # noqa: PLC0415
+    import ctypes.wintypes as wt  # noqa: PLC0415
+
+    user32 = ctypes.windll.user32
+    found: list[tuple[int, int, str]] = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def _enum_cb(hwnd: int, _lparam: int) -> bool:
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        wpid = wt.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
+        if wpid.value == target_pid:
+            rect = wt.RECT()
+            if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                area = max(0, rect.right - rect.left) * max(0, rect.bottom - rect.top)
+                if area > 10_000:
+                    length = user32.GetWindowTextLengthW(hwnd)
+                    buf = ctypes.create_unicode_buffer(length + 1)
+                    if length > 0:
+                        user32.GetWindowTextW(hwnd, buf, length + 1)
+                    found.append((area, hwnd, buf.value))
+        return True
+
+    user32.EnumWindows(_enum_cb, 0)
+    found.sort(key=lambda item: item[0], reverse=True)
+    return found
+
+
+def _select_window_hwnd(windows: list[tuple[int, int, str]], window: str | None) -> int | None:
+    if not windows:
+        return None
+    if not window:
+        return windows[0][1]
+    needle = window.strip().lower()
+    if needle == "popout":
+        aux = windows[1:]
+        if not aux:
+            return None
+        for _area, hwnd, title in aux:
+            low = title.lower()
+            if any(k in low for k in ("popout", "voice", "video", "stream", "call")):
+                return hwnd
+        return aux[0][1]
+    for _area, hwnd, title in windows:
+        if needle in title.lower():
+            return hwnd
+    return None
+
+
+def _find_window_for_pid(target_pid: int, window: str | None = None, timeout_s: float = 5.0) -> int:
+    deadline = time.monotonic() + timeout_s
+    last_titles: list[str] = []
+    while time.monotonic() < deadline:
+        windows = _enum_pid_windows(target_pid)
+        last_titles = [t for _, _, t in windows]
+        hwnd = _select_window_hwnd(windows, window)
+        if hwnd is not None:
+            return hwnd
+        time.sleep(0.05)
+    if window:
+        raise RuntimeError(f"No visible window matching {window!r} for PID {target_pid} (found: {last_titles})")
+    raise RuntimeError(f"No visible top-level window found for PID {target_pid}")
+
+
+def screenshot(out: Path, ipc_path: Path | None = None, window: str | None = None) -> Path:
     """Captures the Rust window client area via PrintWindow (works while occluded)."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     import visual_parity_diff as vpd  # noqa: PLC0415
 
-    hwnd = vpd._find_window_for_pid(pid(ipc_path), timeout_s=5.0)
+    hwnd = _find_window_for_pid(pid(ipc_path), window=window, timeout_s=5.0)
     vpd.capture_hwnd_to_png(hwnd, out)
     return out
 
 
-def shot_via_broker(out: Path, lane: int | None = None) -> dict:
+def shot_via_broker(out: Path, lane: int | None = None, window: str | None = None) -> dict:
     """Off the interactive desktop EnumWindows cannot see the client; ask the user-desktop broker."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import env  # noqa: PLC0415
@@ -126,20 +193,25 @@ def shot_via_broker(out: Path, lane: int | None = None) -> dict:
     resolved_lane = _lanes.resolve_lane(lane)
     if resolved_lane:
         extra += ["--lane", str(resolved_lane)]
+    if window:
+        extra += ["--window", window]
     code, text = env.submit_broker_request("shot", extra)
     if code == 0 and out.is_file():
         return {"ok": True, "file": str(out)}
     return {"ok": False, "error": f"broker shot failed (exit {code}): {text[-300:]}"}
 
 
-def shot(out: Path, ipc_path: Path | None = None) -> dict:
+def shot(out: Path, ipc_path: Path | None = None, window: str | None = None) -> dict:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import env  # noqa: PLC0415
 
     lane = _lanes.resolve_lane()
     if ipc_path is None and (os.environ.get("FLUXER_ENV_FORCE_BROKER") == "1" or not env.on_interactive_desktop()):
-        return shot_via_broker(out, lane=lane)
-    return {"ok": True, "file": str(screenshot(out, ipc_path))}
+        return shot_via_broker(out, lane=lane, window=window)
+    try:
+        return {"ok": True, "file": str(screenshot(out, ipc_path, window=window))}
+    except RuntimeError as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def wake_a11y(ipc_path: Path | None = None) -> bool:
@@ -228,7 +300,23 @@ def main(argv: list[str]) -> int:
     elif cmd == "link":
         r = deep_link(rest[0], ipc_override)
     elif cmd == "shot":
-        r = shot(Path(rest[0]), ipc_override)
+        win_filter: str | None = None
+        shot_out: str | None = None
+        j = 0
+        while j < len(rest):
+            if rest[j] == "--window" and j + 1 < len(rest):
+                win_filter = rest[j + 1]
+                j += 2
+            elif shot_out is None:
+                shot_out = rest[j]
+                j += 1
+            else:
+                print(__doc__)
+                return 2
+        if not shot_out:
+            print(__doc__)
+            return 2
+        r = shot(Path(shot_out), ipc_override, window=win_filter)
     else:
         print(__doc__)
         return 2

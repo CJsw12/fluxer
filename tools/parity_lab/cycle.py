@@ -47,6 +47,16 @@ DIST_EXE = DIST / "fluxer_client.exe"
 STAMP = DIST / "BUILD_STAMP.json"
 STAMP_SKIP_LINE = "cycle: dist matches HEAD (stamp), skipping build/package"
 TIMING_LOG = REPO / "target" / "parity-tmp" / "runner" / "timing.jsonl"
+DEFAULT_RUST_MIN_STACK = str(16 * 1024 * 1024)
+
+
+def _select_summary_lines(stdout: str, stderr: str, tail: int = 6) -> list[str]:
+    lines = [l for l in (stdout + "\n" + stderr).splitlines() if l.strip()]
+    always = [l for l in lines if ("test result:" in l or "SHA256:" in l)]
+    keep = [l for l in lines if any(k in l for k in ("test result", "FAILED", "panicked", "error", "warning: unused", "SHA256"))]
+    rest = [l for l in keep if l not in always]
+    tail_lines = rest[-tail:] if rest else ([] if always else lines[-tail:])
+    return always + tail_lines
 
 
 def run(cmd: list[str], cwd: Path = REPO, env: dict | None = None, tail: int = 6, timeout: int = 900) -> int:
@@ -56,10 +66,8 @@ def run(cmd: list[str], cwd: Path = REPO, env: dict | None = None, tail: int = 6
     except subprocess.TimeoutExpired:
         print(f"cycle: {cmd[0]} timed out after {timeout}s")
         return 124
-    lines = [l for l in (r.stdout + r.stderr).splitlines() if l.strip()]
-    keep = [l for l in lines if any(k in l for k in ("test result", "FAILED", "panicked", "error", "warning: unused", "SHA256"))]
     print(f"[{time.monotonic() - t:5.1f}s] {' '.join(cmd[:4])} -> {r.returncode}")
-    for l in (keep or lines)[-tail:]:
+    for l in _select_summary_lines(r.stdout, r.stderr, tail=tail):
         print("   ", l[:200])
     return r.returncode
 
@@ -215,6 +223,7 @@ def run_cycle(opts: argparse.Namespace, timing: dict | None = None) -> int:
     dist_exe = dist_dir / "fluxer_client.exe"
     stamp_path = dist_dir / "BUILD_STAMP.json"
     env = _lanes.cargo_env(spec.lane)
+    env.setdefault("RUST_MIN_STACK", DEFAULT_RUST_MIN_STACK)
     linker_var = "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"
     if sys.platform == "win32" and not env.get(linker_var) and not shutil.which("rust-lld.exe"):
         target_lib = subprocess.run(
@@ -363,6 +372,10 @@ def selftest() -> int:
         check("timing rounds and keeps None", recs[0]["build_s"] == 12.3 and recs[0]["test_s"] is None)
         check("timing git_tree short", 12 <= len(recs[0]["git_tree"]) <= 30)
     check("profile name", cycle_profile(parse_args(["--release", "--fast", "--skip-tests"])) == "release-fast+skip-tests")
+    warn_spam = "\n".join(f"warning: unused variable x{i}" for i in range(12))
+    sel = _select_summary_lines("test result: ok. 120 passed; 0 failed; 0 ignored", warn_spam, tail=6)
+    check("summary keeps test result despite stderr warnings", any("test result: ok. 120 passed;" in l for l in sel))
+    check("default rust min stack is 16MiB", int(DEFAULT_RUST_MIN_STACK) == 16 * 1024 * 1024)
 
     if failures:
         print("selftest FAILED: " + ", ".join(failures))

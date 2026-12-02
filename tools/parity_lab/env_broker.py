@@ -137,13 +137,30 @@ def validate(req: object, now: float) -> tuple[str | None, list[str], str | None
         return None, [], "bad args"
     extra: list[str] = []
     if action == "shot":
-        if len(raw) == 1:
-            target = shot_path(raw[0])
-            return (action, [target], None) if target else (None, [], "shot path not allowed")
-        if len(raw) == 3 and raw[1] == "--lane" and raw[2].isdigit():
-            target = shot_path(raw[0])
-            return (action, [target, "--lane", raw[2]], None) if target else (None, [], "shot path not allowed")
-        return None, [], "shot path not allowed"
+        if not raw:
+            return None, [], "shot path not allowed"
+        target = shot_path(raw[0])
+        if not target:
+            return None, [], "shot path not allowed"
+        shot_extra = [target]
+        j = 1
+        while j < len(raw):
+            if raw[j] == "--lane" and j + 1 < len(raw) and raw[j + 1].isdigit():
+                shot_extra += ["--lane", raw[j + 1]]
+                j += 2
+            elif (
+                raw[j] == "--window"
+                and j + 1 < len(raw)
+                and raw[j + 1]
+                and not raw[j + 1].startswith("-")
+                and "\x00" not in raw[j + 1]
+                and len(raw[j + 1]) <= 120
+            ):
+                shot_extra += ["--window", raw[j + 1]]
+                j += 2
+            else:
+                return None, [], "shot arg not allowed"
+        return action, shot_extra, None
     if action == "gate":
         g = gate_args(raw)
         return (action, g, None) if g else (None, [], "gate args not allowed")

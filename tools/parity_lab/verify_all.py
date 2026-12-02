@@ -1190,6 +1190,7 @@ def selftest() -> None:
     assert not stable({**ready_frame, "elements": layout[:1] + layout[2:]})
     assert not stable(ready_frame) and not stable(ready_frame) and stable(ready_frame)
     assert parse_build(BUILD_SAMPLE) == (512, 0, "9f2c1c0d4b3a2e5f6a7b8c9d0e1f2a3b4c5d6e7f")
+    assert parse_build(BUILD_SAMPLE + "\nwarning: unused foo\nwarning: unused bar\n") == (512, 0, "9f2c1c0d4b3a2e5f6a7b8c9d0e1f2a3b4c5d6e7f")
     assert parse_build("test result: FAILED. 4 passed; 1 failed; 0 ignored")[:2] == (4, 1)
     assert parse_build("no tests here") == (0, 0, None)
 

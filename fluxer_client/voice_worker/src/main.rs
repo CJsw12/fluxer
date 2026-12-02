@@ -26,6 +26,8 @@ use url::Url;
 #[cfg(windows)]
 mod audio_engine;
 mod camera;
+#[cfg(windows)]
+mod process_loopback;
 mod screen_audio;
 #[cfg(windows)]
 mod win_volume;

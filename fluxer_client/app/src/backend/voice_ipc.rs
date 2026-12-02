@@ -37,6 +37,8 @@ const MAX_IPC_VIDEO_HEIGHT: u32 = 1080;
 const MAX_IPC_VIDEO_B64_LEN: usize = 12 * 1024 * 1024;
 const MAX_WORKER_EVENT_LINE_BYTES: usize = 13 * 1024 * 1024;
 const VOICE_WORKER_ENV_VAR: &str = "FLUXER_VOICE_WORKER_PATH";
+/// Environment variable carrying the app PID to the voice worker (screen-share audio self-exclusion).
+const APP_PID_ENV: &str = "FLUXER_APP_PID";
 #[cfg(windows)]
 const VOICE_WORKER_BIN: &str = "fluxer_voice_worker.exe";
 #[cfg(not(windows))]
@@ -534,6 +536,9 @@ impl VoiceTransport for ProcessVoiceTransport {
                 // CREATE_NO_WINDOW
                 cmd.creation_flags(1 << 27);
             }
+            // Screen-share audio capture excludes this app's process tree (core94), so the worker
+            // needs the app PID; the worker is a child of the app and therefore inside that tree.
+            cmd.env(APP_PID_ENV, std::process::id().to_string());
             if should_strip_proxy_env(&credentials.endpoint) {
                 for var in [
                     "HTTP_PROXY",

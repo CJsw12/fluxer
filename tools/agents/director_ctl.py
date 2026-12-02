@@ -976,6 +976,7 @@ def run_autopilot(path: Path, queue: list[dict], limit: int | None) -> int:
                         id=item["id"], title=item["title"], lane=lane,
                         spec=item["spec"], result=item["result"], agent=agent,
                         model=item.get("model", model), effort=item.get("effort", effort), usage=usage,
+                        resume_wip=bool(item.get("resume_wip")),
                     )
                     if progress_due or state.get("batches_since_progress_sync", 0) >= state.get("progress_sync_every_n_batches", 2):
                         brief = REPO / item["spec"]

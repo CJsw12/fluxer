@@ -47,6 +47,7 @@ notify-rust = "4.19"
 rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "vorbis"] }
 # OS audio input/output device enumeration (already in Cargo.lock via rodio).
 cpal = "0.18"
+qrcodegen = "=1.8.0"
 
 [target.'cfg(windows)'.dependencies]
 # System tray icon and HKCU Run autostart registry access (cached locally).

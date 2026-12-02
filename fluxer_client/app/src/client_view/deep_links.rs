@@ -153,6 +153,7 @@ impl ClientView {
                 let target_tab = match *tab {
                     "profile" => ui::settings::SettingsTab::Profile,
                     "account" => ui::settings::SettingsTab::Account,
+                    "devices" => ui::settings::SettingsTab::Devices,
                     "privacy" => ui::settings::SettingsTab::PrivacySafety,
                     "connections" => ui::settings::SettingsTab::Connections,
                     "appearance" => ui::settings::SettingsTab::Appearance,

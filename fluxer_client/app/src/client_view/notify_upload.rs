@@ -158,6 +158,7 @@ impl ClientView {
             cx.notify();
             return;
         }
+        self.attachments.max_file_size = self.backend.max_attachment_file_size(channel_id);
         match self.attachments.add(channel_id, files) {
             Ok(()) => self.error = None,
             Err(err) => self.report_attach_error(&err, cx),
@@ -255,9 +256,8 @@ impl ClientView {
     /// images go to the tray; text over the message length becomes
     /// `message.txt`. True when the paste was taken (the input skips it).
     pub(crate) fn paste(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
-        if self.selected_channel.is_none() || !self.can_send {
-            return false;
-        }
+        let Some(channel_id) = self.selected_channel.filter(|_| self.can_send) else { return false };
+        self.attachments.max_file_size = self.backend.max_attachment_file_size(channel_id);
         let mut files = Vec::new();
         let mut paths = Vec::new();
         self.attachments.begin_paste();
@@ -354,7 +354,7 @@ impl ClientView {
         }
         let pending = self.attachments.take(channel_id);
         let files = pending.iter().map(PendingAttachment::upload_file).collect();
-        let max_size = self.attachments.max_file_size;
+        let max_size = self.backend.max_attachment_file_size(channel_id);
         match self.backend.send_with_files(channel_id, content, files, reply, max_size) {
             Some(nonce) => {
                 // Kept until the upload ends: a failed one puts them back.

@@ -34,6 +34,51 @@ pub const MAX_ATTACHMENTS_PER_MESSAGE: usize = 10;
 /// runtime limit, which this module does not know; pass it in
 /// [`UploadOptions::max_file_size`] when available.
 pub const DEFAULT_MAX_ATTACHMENT_FILE_SIZE: u64 = 25 * 1024 * 1024;
+
+/// Resolve the user-scoped attachment limit from the instance's discovery rules.
+pub fn attachment_file_size_limit(limits: &serde_json::Value, traits: &[String], features: &[String]) -> u64 {
+    let fallback = DEFAULT_MAX_ATTACHMENT_FILE_SIZE;
+    let Some(rules) = limits.get("rules").and_then(serde_json::Value::as_array) else { return fallback };
+    let overrides = limits.get("version").and_then(serde_json::Value::as_u64) == Some(2);
+    let mut baseline = fallback;
+    let mut elevated = 0;
+    for rule in rules {
+        let value = rule
+            .pointer(if overrides { "/overrides/max_attachment_file_size" } else { "/limits/max_attachment_file_size" })
+            .and_then(serde_json::Value::as_u64);
+        let Some(value) = value.or(overrides.then_some(fallback)) else { continue };
+        let required_traits = rule.pointer("/filters/traits").and_then(serde_json::Value::as_array);
+        let required_features = rule.pointer("/filters/guildFeatures").and_then(serde_json::Value::as_array);
+        if required_traits.is_none_or(Vec::is_empty) && required_features.is_none_or(Vec::is_empty) {
+            baseline = value;
+        } else if required_traits.into_iter().flatten().all(|required| {
+            required.as_str().is_some_and(|required| traits.iter().any(|t| t.eq_ignore_ascii_case(required)))
+        }) && required_features.into_iter().flatten().all(|required| {
+            required.as_str().is_some_and(|required| features.iter().any(|feature| feature == required))
+        }) {
+            elevated = elevated.max(value);
+        }
+    }
+    baseline.max(elevated)
+}
+
+#[cfg(test)]
+#[test]
+fn attachment_limit_uses_instance_and_matching_user_rules() {
+    use serde_json::json;
+
+    let limits = json!({"version": 2, "rules": [
+        {"filters": {"traits": ["PREMIUM"]}, "overrides": {"max_attachment_file_size": 524288000}},
+        {"overrides": {"max_attachment_file_size": 33554432}},
+        {"filters": {"guildFeatures": ["GUILD_OVERRIDE"]}, "overrides": {"max_attachment_file_size": 67108864}},
+    ]});
+    assert_eq!(attachment_file_size_limit(&limits, &[], &[]), 33_554_432);
+    assert_eq!(attachment_file_size_limit(&limits, &["premium".to_owned()], &[]), 524_288_000);
+    assert_eq!(attachment_file_size_limit(&limits, &[], &["GUILD_OVERRIDE".to_owned()]), 67_108_864);
+    let legacy = json!({"rules": [{"limits": {"max_attachment_file_size": 0}}]});
+    assert_eq!(attachment_file_size_limit(&legacy, &[], &[]), 0);
+    assert_eq!(attachment_file_size_limit(&json!(null), &[], &[]), DEFAULT_MAX_ATTACHMENT_FILE_SIZE);
+}
 /// Chunk size for in-memory bodies (progress granularity).
 const MEMORY_CHUNK: usize = 64 * 1024;
 /// Upload timeout: the request timeout plus this much per byte rate floor.

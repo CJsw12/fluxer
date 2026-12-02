@@ -450,6 +450,7 @@ mod tests {
         assert!(fuzzy_matches("General", "gnl"));
         assert!(!fuzzy_matches("General", "lg"));
         let user = User {
+            traits: Vec::new(),
             mention_flags: None,
             id: Snowflake(5),
             username: "ann".into(),

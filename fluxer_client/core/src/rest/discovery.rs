@@ -112,6 +112,13 @@ pub struct Endpoints {
     pub document: Value,
 }
 
+impl Endpoints {
+    /// The discovery document carries full rules (v1) or restricted-default overrides (v2).
+    pub fn attachment_limit_rules(&self) -> Value {
+        self.document.get("limits").cloned().unwrap_or_default()
+    }
+}
+
 struct EndpointRule {
     schemes: &'static [&'static str],
     allow_path: bool,

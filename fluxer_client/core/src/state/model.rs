@@ -48,6 +48,8 @@ pub(crate) fn overlay<T: Serialize + DeserializeOwned>(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct User {
     pub id: Snowflake,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub traits: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mention_flags: Option<u8>,
     #[serde(default, deserialize_with = "null_default")]
@@ -116,6 +118,8 @@ pub struct PermissionOverwrite {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Guild {
     pub id: Snowflake,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
     pub name: String,
     pub icon: Option<String>,
     #[serde(default)]

@@ -796,7 +796,7 @@ impl ClientView {
             duration: Some(duration_secs.max(1)),
             waveform: Some(waveform_b64),
         };
-        let max_size = self.attachments.max_file_size;
+        let max_size = self.backend.max_attachment_file_size(modal.channel_id);
         let flags = message_flags::VOICE_MESSAGE as u32;
         if self
             .backend

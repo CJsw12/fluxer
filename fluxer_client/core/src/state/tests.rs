@@ -152,6 +152,7 @@ fn ready_state() -> ClientState {
 
 fn guild(owner: Option<u64>, roles: &[(u64, u64)]) -> Guild {
     Guild {
+        features: Vec::new(),
         id: sf(GUILD),
         name: "g".into(),
         icon: None,

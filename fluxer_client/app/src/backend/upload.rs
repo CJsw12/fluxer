@@ -183,7 +183,8 @@ impl Backend {
                             RestError::Transport(_) | RestError::Decode(_) | RestError::ResponseTooLarge { .. }
                         ) || err.status().is_some_and(|status| status >= 500);
                         let too_large = matches!(&err, RestError::AttachmentTooLarge { .. })
-                            || err.status() == Some(413);
+                            || err.status() == Some(413)
+                            || err.code() == Some("FILE_SIZE_TOO_LARGE");
                         Some(UploadFailure {
                             message: upload_error(&err, &files),
                             uncertain,

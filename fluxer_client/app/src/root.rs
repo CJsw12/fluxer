@@ -336,7 +336,14 @@ impl AppRoot {
                 return;
             }
             let cache = cached_endpoints(&endpoints, now_ms());
-            let _ = this.update(cx, |root, _| root.resave_for(&expected_key, None, Some(cache)));
+            let _ = this.update(cx, |root, cx| {
+                if root.account_key.as_deref() == Some(expected_key.as_str())
+                    && let Screen::Client(client) = &root.screen
+                {
+                    client.update(cx, |view, _| view.backend.set_attachment_limit_rules(&endpoints));
+                }
+                root.resave_for(&expected_key, None, Some(cache))
+            });
         }));
     }
 

@@ -13,7 +13,7 @@ use fluxer_client_core::rest::{
     AckRequest, ClientIdentity, ConnectionPatch, DeveloperApplication, DiscoveryCategory, DiscoveryGuildList,
     DiscoveryOptions, Endpoints, GuildBanEntry, MessageQuery, MessageSearchOutcome, PinsQuery, RestClient, RestConfig,
     SecretToken, SendMessageRequest, TransportPolicy, UserConnection, UserProfileFull, WebAuthnCredential,
-    discover_with,
+    attachment_file_size_limit, discover_with,
 };
 #[cfg(test)]
 use fluxer_client_core::rest::{
@@ -345,6 +345,7 @@ pub struct Backend {
     last_nonce: Arc<AtomicU64>,
     /// Instance media endpoint (avatars), from discovery.
     media: Option<Arc<str>>,
+    attachment_limit_rules: Value,
     pub(crate) static_cdn: Option<Arc<str>>,
     /// Web app origin for `Copy message link`.
     webapp: Option<Arc<str>>,
@@ -475,6 +476,7 @@ impl Backend {
         };
         let (mut backend, rx) = Self::new(runtime, instance.rest, Some(gateway));
         backend.media = instance.endpoints.media.as_deref().map(Arc::from);
+        backend.attachment_limit_rules = instance.endpoints.attachment_limit_rules();
         backend.gif_enabled = instance
             .endpoints
             .document
@@ -536,6 +538,7 @@ impl Backend {
             gateway,
             last_nonce: Arc::new(AtomicU64::new(0)),
             media: None,
+            attachment_limit_rules: Value::Null,
             static_cdn: None,
             webapp: None,
             invite_origin: None,
@@ -621,6 +624,20 @@ impl Backend {
 
     pub fn state(&self) -> MutexGuard<'_, ClientState> {
         lock(&self.state)
+    }
+
+    pub(crate) fn set_attachment_limit_rules(&mut self, endpoints: &Endpoints) {
+        self.attachment_limit_rules = endpoints.attachment_limit_rules();
+    }
+
+    pub(crate) fn max_attachment_file_size(&self, channel_id: Snowflake) -> u64 {
+        let state = self.state();
+        let traits = state.current_user.as_ref().map_or(&[][..], |user| user.traits.as_slice());
+        let features = state.channels.get(&channel_id)
+            .and_then(|channel| channel.guild_id)
+            .and_then(|guild_id| state.guilds.get(&guild_id))
+            .map_or(&[][..], |guild| guild.features.as_slice());
+        attachment_file_size_limit(&self.attachment_limit_rules, traits, features)
     }
 
     pub fn media(&self) -> Option<&str> {

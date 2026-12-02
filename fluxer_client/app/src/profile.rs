@@ -471,6 +471,7 @@ mod tests {
 
     fn make_user(id: u64, username: &str) -> User {
         User {
+            traits: Vec::new(),
             mention_flags: None,
             id: Snowflake(id),
             username: username.to_owned(),
@@ -485,6 +486,7 @@ mod tests {
 
     fn make_guild(id: u64, name: &str, roles: Vec<Role>) -> Guild {
         Guild {
+            features: Vec::new(),
             id: Snowflake(id),
             name: name.to_owned(),
             icon: None,

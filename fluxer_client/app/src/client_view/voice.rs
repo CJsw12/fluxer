@@ -1752,6 +1752,7 @@ mod default_focus_tests {
         state.guilds.insert(
             guild_id,
             fluxer_client_core::state::Guild {
+                features: Vec::new(),
                 id: guild_id,
                 name: "Test".to_owned(),
                 icon: None,

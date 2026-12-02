@@ -40,6 +40,7 @@ impl ClientState {
         let voice_e2ee = props.has_feature("VOICE_E2EE");
         let guild = Guild {
             id,
+            features: props.features,
             default_message_notifications: props.default_message_notifications,
             large_feature,
             member_dms_disabled,
@@ -203,6 +204,7 @@ impl ClientState {
         } else {
             self.voice_e2ee_guilds.remove(&id);
         }
+        guild.features = props.features;
         guild.message_history_cutoff = props.message_history_cutoff;
         guild.name = props.name;
         guild.icon = props.icon;

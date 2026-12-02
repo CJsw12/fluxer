@@ -75,5 +75,6 @@ pub use profile::{
 pub use secret::{Secret, SecretToken, redact_json};
 pub use upload::{
     DEFAULT_MAX_ATTACHMENT_FILE_SIZE, MAX_ATTACHMENTS_PER_MESSAGE, UploadFile, UploadOptions, UploadProgress,
+    attachment_file_size_limit,
     UploadSource,
 };

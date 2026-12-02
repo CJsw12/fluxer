@@ -44,7 +44,7 @@ impl fmt::Display for SecretToken {
 
 /// Any other secret string: password, MFA ticket, TOTP code. Zeroed on
 /// drop like [`SecretToken`].
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct Secret(String);
 
 impl Secret {
@@ -80,6 +80,15 @@ impl fmt::Display for Secret {
 const REDACTED_KEYS: &[&str] = &[
     "token",
     "password",
+    "secret",
+    "backup_codes",
+    "mfa_code",
+    "email_code",
+    "email_code_ticket",
+    "verification_proof",
+    "session_id_hashes",
+    "id_hash",
+    "masked_ip",
     "ticket",
     "device_proof",
     "poll_secret",

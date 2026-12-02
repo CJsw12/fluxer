@@ -9,16 +9,96 @@
 //! the caller solved itself. WebAuthn/passkeys surface as
 //! `RestError::Unsupported`.
 
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::api::encode_uri_component;
-use super::client::{Auth, RestClient};
+use super::client::{Auth, RequestOptions, RestClient};
 use super::error::RestError;
 use super::secret::{Secret, SecretToken, redact_json};
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BackupCode {
+    pub code: Secret,
+    pub consumed: bool,
+}
+
+#[derive(Debug)]
+pub enum SecurityVerification {
+    Password(Secret),
+    Totp(Secret),
+}
+
+impl SecurityVerification {
+    pub(super) fn add_to(&self, body: &mut Value) {
+        match self {
+            Self::Password(password) => body["password"] = json!(password.expose()),
+            Self::Totp(code) => {
+                body["mfa_method"] = json!("totp");
+                body["mfa_code"] = json!(code.expose());
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct BackupCodesResponse {
+    backup_codes: Vec<BackupCode>,
+}
+
+impl RestClient {
+    pub async fn enable_totp(
+        &self, secret: &Secret, code: &Secret, verification: Option<&SecurityVerification>,
+    ) -> Result<Vec<BackupCode>, RestError> {
+        self.mfa_backup_codes_request(
+            "/users/@me/mfa/totp/enable",
+            json!({ "secret": secret.expose(), "code": code.expose() }),
+            verification,
+        ).await
+    }
+
+    pub async fn disable_totp(&self, code: &Secret) -> Result<(), RestError> {
+        self.security_request(
+            Method::POST, "/users/@me/mfa/totp/disable", Some(&json!({ "code": code.expose() })), None,
+        ).await.map(|_| ())
+    }
+
+    pub async fn backup_codes(
+        &self, regenerate: bool, verification: Option<&SecurityVerification>,
+    ) -> Result<Vec<BackupCode>, RestError> {
+        self.mfa_backup_codes_request(
+            "/users/@me/mfa/backup-codes", json!({ "regenerate": regenerate }), verification,
+        ).await
+    }
+
+    async fn mfa_backup_codes_request(
+        &self, path: &str, mut body: Value, verification: Option<&SecurityVerification>,
+    ) -> Result<Vec<BackupCode>, RestError> {
+        if let Some(verification) = verification {
+            verification.add_to(&mut body);
+        }
+        let value = self.security_request(Method::POST, path, Some(&body), None).await?;
+        serde_json::from_value::<BackupCodesResponse>(value)
+            .map(|response| response.backup_codes)
+            .map_err(|_| RestError::Decode("unexpected backup codes response".to_owned()))
+    }
+
+    pub(super) async fn security_request(
+        &self, method: Method, path: &str, body: Option<&Value>, token: Option<&SecretToken>,
+    ) -> Result<Value, RestError> {
+        let write = method == Method::POST;
+        self.request_with(method, path, &[], body, Auth::Required, RequestOptions {
+            token,
+            timeout: write.then(|| Duration::from_secs(10)),
+            rate_limit_retries: write.then_some(0),
+            sensitive_response: true,
+            ..RequestOptions::default()
+        }).await
+    }
+}
 
 /// Registered WebAuthn passkey or hardware security key (`GET /users/@me/mfa/webauthn/credentials`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

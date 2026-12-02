@@ -167,6 +167,8 @@ pub(crate) struct RequestOptions<'a> {
     /// Optional reason sent percent-encoded in `X-Audit-Log-Reason`.
     pub audit_log_reason: Option<&'a str>,
     pub max_response_bytes: Option<usize>,
+    /// Do not keep free-form diagnostic fields that could echo credentials.
+    pub sensitive_response: bool,
 }
 
 /// The body of one request attempt.
@@ -558,6 +560,9 @@ impl RestClient {
                 return Ok(bytes);
             }
             let raw: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            if options.sensitive_response {
+                return Err(RestError::Api(security_api_error(status.as_u16(), &raw)));
+            }
             if solves < MAX_CAPTCHA_SOLVES && is_captcha_error(status.as_u16(), &raw) {
                 if let Some(challenge) = read_altcha_challenge(&raw) {
                     solves += 1;
@@ -722,6 +727,29 @@ pub(crate) async fn read_body_capped(mut response: reqwest::Response, limit: usi
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+fn security_api_error(status: u16, body: &Value) -> ApiError {
+    let top_level = body.get("code").and_then(Value::as_str);
+    let fields = body.get("errors").and_then(Value::as_array).into_iter().flatten();
+    let code = std::iter::once(top_level).chain(fields.map(|field| field.get("code").and_then(Value::as_str)))
+        .find_map(|code| match code {
+            Some("SUDO_MODE_REQUIRED" | "SUDO_REQUIRED") => Some("SUDO_MODE_REQUIRED"),
+            Some("INVALID_MFA_CODE" | "INVALID_CODE") => Some("INVALID_MFA_CODE"),
+            Some("INVALID_PASSWORD") => Some("INVALID_PASSWORD"),
+            _ => None,
+        });
+    let code = match code {
+        Some(code) => code,
+        _ => return api_error(status, &Value::Null),
+    };
+    ApiError {
+        status,
+        code: code.to_owned(),
+        message: String::new(),
+        errors: Vec::new(),
+        body: Value::Null,
+    }
 }
 
 fn api_error(status: u16, body: &Value) -> ApiError {

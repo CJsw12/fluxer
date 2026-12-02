@@ -23,6 +23,7 @@ mod relationships;
 mod reports;
 mod saved_messages;
 mod search;
+mod sessions;
 mod settings;
 mod stickers;
 mod stream_previews;
@@ -61,6 +62,7 @@ pub use invites::{
     CreateInviteRequest, GuildInviteMetadata, MAX_INVITE_AGE_SECONDS, MAX_INVITE_USES, parse_guild_invites,
 };
 pub use relationships::parse_user_tag;
+pub use sessions::{AuthSession, AuthSessionClientInfo, AuthSessionLocation};
 pub use settings::{
     ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MAX_FAVORITE_EMOJI, MuteConfig,
     FavoriteCategory, FavoriteChannel, FavoritesList, SpellcheckPrefs, UserSettingsPatch,

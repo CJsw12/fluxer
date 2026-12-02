@@ -27,6 +27,11 @@ impl ClientState {
             if let Some(enabled) = d.get("mfa_enabled").and_then(Value::as_bool) {
                 self.current_user_mfa_enabled = Some(enabled);
             }
+            if let Some(types) = d.get("authenticator_types")
+                && let Ok(types) = serde_json::from_value(types.clone())
+            {
+                self.current_user_authenticator_types = types;
+            }
         }
         self.users.insert(id, user);
         out.push(StateChange::UserUpdated { user_id: id });

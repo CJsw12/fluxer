@@ -41,21 +41,41 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True, timeout=10).strip()
 
 
-def restore():
-    rp.send("probe_key", keystroke="escape")
-    rp.deep_link("fluxer://scene/voice-leave")
-    rp.deep_link("fluxer://scene/theme/dark")
-    rp.deep_link(BASE_LINK)
-    frame = rp.inspect_until(rp.markdown_ready, 4)
-    if not rp.markdown_ready(frame):
-        raise RuntimeError("#markdown did not restore")
+def _mic_state(frame):
+    """Return 'on' (Mute microphone shown), 'off' (Unmute shown) or None while the user area is unsettled."""
     a11y = json.dumps(frame.get("a11y", {}))
     if "Unmute microphone" in a11y:
-        rp.send("probe_click", flx=MUTE)
-        frame = rp.inspect_until(lambda f: "Mute microphone" in json.dumps(f.get("a11y", {})), 3)
-        a11y = json.dumps(frame.get("a11y", {}))
-    if "Mute microphone" not in a11y:
-        raise RuntimeError("could not confirm Rust microphone restore")
+        return "off"
+    if "Mute microphone" in a11y:
+        return "on"
+    return None
+
+
+def restore(attempts=3):
+    """Return to dark #markdown with the microphone on, retrying while the UI settles after a restart."""
+    last = "#markdown did not restore"
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(1.5)
+        rp.send("probe_key", keystroke="escape")
+        rp.deep_link("fluxer://scene/voice-leave")
+        rp.deep_link("fluxer://scene/theme/dark")
+        rp.deep_link(BASE_LINK)
+        frame = rp.inspect_until(rp.markdown_ready, 6)
+        if not rp.markdown_ready(frame):
+            last = "#markdown did not restore"
+            continue
+        # The user area can render after the channel header; wait for either mic label before judging.
+        frame = rp.inspect_until(lambda f: _mic_state(f) is not None, 4)
+        state = _mic_state(frame)
+        if state == "off":
+            rp.send("probe_click", flx=MUTE)
+            frame = rp.inspect_until(lambda f: _mic_state(f) == "on", 4)
+            state = _mic_state(frame)
+        if state == "on":
+            return
+        last = f"could not confirm Rust microphone restore (state={state}, attempt {attempt + 1}/{attempts})"
+    raise RuntimeError(last)
 
 
 def capture(scene, folder):

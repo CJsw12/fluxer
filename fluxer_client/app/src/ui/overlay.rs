@@ -210,8 +210,18 @@ pub fn modal_centered(
     theme: &Theme,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    modal_centered_width(content, size.width(), theme, on_dismiss)
+}
+
+/// [`modal_centered`] with an explicit root width (modals whose CSS overrides the `Modal` size width).
+pub fn modal_centered_width(
+    content: impl IntoElement,
+    width: f32,
+    theme: &Theme,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
     let panel = div()
-        .w(px(size.width()))
+        .w(px(width))
         .max_w_full()
         .rounded(px(modal_css::ROOT_BORDER_RADIUS))
         .border(px(modal_css::ROOT_BORDER_WIDTH))

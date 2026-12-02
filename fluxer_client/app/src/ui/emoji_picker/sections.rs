@@ -4,9 +4,9 @@
 
 use fluxer_client_core::search::emoji::{
     PICKER_FRECENT_LIMIT, EmojiCategory, EmojiChoice, EmojiFrecency, custom_choices_by_guild, frecency_choices,
-    unicode_emojis_in,
+    unicode_emojis, unicode_emojis_in,
 };
-use fluxer_client_core::state::{ClientState, Snowflake};
+use fluxer_client_core::state::{ClientState, PartialEmoji, Snowflake};
 
 use crate::ui::l10n;
 
@@ -29,6 +29,8 @@ pub enum PickerTarget {
 /// What a picker section lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SectionKind {
+    /// `Favorited` (`EmojiPicker.favoriteEmojis`, synced `emoji_picker.favorite_emoji_ids`).
+    Favorites,
     FrequentlyUsed,
     Guild(Snowflake),
     Category(EmojiCategory),
@@ -56,15 +58,66 @@ pub fn category_title(category: EmojiCategory) -> String {
     }
 }
 
-/// Picker sections in display order: frequently used, custom emoji by guild
+/// Official `getEmojiUsageKey`: `custom:{guildId}:{emojiId}` or `unicode:{uniqueName}`.
+/// A custom choice without a guild has no key.
+pub fn favorite_key(choice: &EmojiChoice) -> Option<String> {
+    match (choice.custom_id, choice.guild_id) {
+        (Some(id), Some(guild)) => Some(format!("custom:{guild}:{id}")),
+        (Some(_), None) => None,
+        (None, _) => Some(format!("unicode:{}", choice.name)),
+    }
+}
+
+/// Favorite key of a reaction emoji (`canFavorite` in `ExpressionMenuConfig`): a custom emoji needs its guild,
+/// found by searching the guild emoji lists; a unicode emoji is looked up in the emoji table. `None` hides the item.
+pub fn favorite_key_for_emoji(state: &ClientState, emoji: &PartialEmoji) -> Option<String> {
+    if let Some(id) = emoji.id {
+        let (guild, _) = state.emojis.iter().find(|(_, list)| list.iter().any(|e| e.id == id))?;
+        return Some(format!("custom:{guild}:{id}"));
+    }
+    let plain = |text: &str| text.replace('\u{fe0f}', "");
+    let wanted = plain(&emoji.name);
+    unicode_emojis()
+        .iter()
+        .find(|e| plain(&e.surrogates) == wanted || e.skins.iter().any(|skin| plain(skin) == wanted))
+        .map(|e| format!("unicode:{}", e.name))
+}
+
+/// Favorited emoji in picker order (usable custom emoji by guild, then unicode), for the `Favorited` section.
+pub fn favorite_choices(state: &ClientState, channel_id: Option<Snowflake>, keys: &[String]) -> Vec<EmojiChoice> {
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let wanted: std::collections::HashSet<&str> = keys.iter().map(String::as_str).collect();
+    let mut out = Vec::new();
+    for (_, _, choices) in custom_choices_by_guild(state, channel_id) {
+        out.extend(choices.into_iter().filter(|c| favorite_key(c).is_some_and(|k| wanted.contains(k.as_str()))));
+    }
+    for category in EmojiCategory::ALL {
+        out.extend(
+            unicode_emojis_in(category)
+                .map(EmojiChoice::from_unicode)
+                .filter(|c| favorite_key(c).is_some_and(|k| wanted.contains(k.as_str()))),
+        );
+    }
+    out
+}
+
+/// Picker sections in display order: favorited, frequently used, custom emoji by guild
 /// (current guild first), then the eight unicode categories.
 pub fn build_sections(
     state: &ClientState,
     channel_id: Option<Snowflake>,
     frecency: &EmojiFrecency,
+    favorites: &[String],
     now_ms: u64,
 ) -> Vec<PickerSection> {
     let mut sections = Vec::new();
+
+    let favorited = favorite_choices(state, channel_id, favorites);
+    if !favorited.is_empty() {
+        sections.push(PickerSection { kind: SectionKind::Favorites, title: l10n::tr("Favorited"), choices: favorited });
+    }
 
     let frecent = frecency_choices(state, channel_id, frecency, now_ms, PICKER_FRECENT_LIMIT);
     if !frecent.is_empty() {
@@ -172,7 +225,7 @@ mod tests {
         let mut frecency = EmojiFrecency::default();
         frecency.record("custom:9001", 1_000);
 
-        let sections = build_sections(&state, Some(Snowflake(11)), &frecency, 2_000);
+        let sections = build_sections(&state, Some(Snowflake(11)), &frecency, &[], 2_000);
         let mut expected = vec![
             SectionKind::FrequentlyUsed,
             SectionKind::Guild(Snowflake(1)),
@@ -194,7 +247,7 @@ mod tests {
         );
         assert_eq!(sections[3].choices, unicode_emojis_in(EmojiCategory::People).map(EmojiChoice::from_unicode).collect::<Vec<_>>());
 
-        let no_frecent = build_sections(&state, Some(Snowflake(11)), &EmojiFrecency::default(), 2_000);
+        let no_frecent = build_sections(&state, Some(Snowflake(11)), &EmojiFrecency::default(), &[], 2_000);
         assert_eq!(no_frecent.first().map(|s| s.kind), Some(SectionKind::Guild(Snowflake(1))));
         assert_eq!(no_frecent.len(), 2 + EmojiCategory::ALL.len());
     }

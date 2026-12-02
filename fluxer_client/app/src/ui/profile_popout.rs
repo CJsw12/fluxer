@@ -428,7 +428,7 @@ impl ClientView {
 
 /// The custom status line under the name and tag (`UserProfilePopout.tsx` `CustomStatusDisplay`).
 #[inline(never)]
-fn profile_custom_status((text, emoji, url): (String, Option<String>, Option<String>), theme: &Theme) -> AnyElement {
+pub(crate) fn profile_custom_status((text, emoji, url): (String, Option<String>, Option<String>), theme: &Theme) -> AnyElement {
     div()
         .flex()
         .flex_row()

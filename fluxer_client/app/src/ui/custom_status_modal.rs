@@ -7,7 +7,8 @@
 //! single overlay slot, so the draft is parked in `ClientView::custom_status_draft` and the modal is
 //! rebuilt from it once the picker closes (picked or dismissed).
 //!
-//! TODO(backlog): the official modal shows a profile preview card above the field; it is not drawn here.
+//! The profile preview card above the field (`ProfilePreview`) shows the avatar, name, tag and the draft status
+//! line; bio, badges and the time zone are not drawn (TODO(backlog): they need `GET /users/{id}/profile`).
 
 use chrono::{DateTime, Duration, Local, Utc};
 use fluxer_client_core::rest::{CustomStatus as CustomStatusPatch, UserSettingsPatch};
@@ -25,7 +26,7 @@ use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::emoji_picker::sections::PickerTarget;
-use crate::ui::overlay::{self, ModalSize, Overlay};
+use crate::ui::overlay::{self, Overlay};
 use crate::ui::{l10n, reactions};
 
 pub const CONTEXT: &str = "CustomStatusModal";
@@ -302,6 +303,125 @@ fn emoji_preview(emoji: &PartialEmoji, media: Option<&str>) -> AnyElement {
     }
 }
 
+/// Official modal root width (`CustomStatusModal.module.css`, measured 457px in the official app).
+const MODAL_WIDTH: f32 = 457.;
+
+/// Profile preview card (`ProfilePreview` with membership info, message button and label hidden): banner, avatar,
+/// display name, tag and the draft status line, 305px wide and centered. Measured in the official app:
+/// 2px border, header 140px (banner 105px, avatar box 86px at 10/55), 4px gap, content padding 8/16 with 8px gaps.
+#[inline(never)]
+fn profile_preview(view: &ClientView, modal: &CustomStatusModal, text: &str, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let media = view.backend.media();
+    let card = {
+        let state = view.backend.state();
+        state.current_user_id().map(|me| crate::profile::build_profile_card(&state, media, me, None, None))
+    };
+    let Some(card) = card else { return div().into_any_element() };
+    let draft = CustomStatus {
+        text: Some(text.to_owned()),
+        emoji_id: modal.emoji.as_ref().and_then(|e| e.id),
+        emoji_name: modal.emoji.as_ref().map(|e| e.name.clone()),
+        ..Default::default()
+    };
+    let status = display_parts(&draft, media, Utc::now())
+        .map(|(text, emoji, url)| (text.to_string(), emoji.map(|e| e.to_string()), url.map(|u| u.to_string())));
+    let banner = div()
+        .relative()
+        .w_full()
+        .h(px(105.3))
+        .rounded_t(px(3.5))
+        .overflow_hidden()
+        .bg(gpui_kit::rgb(card.banner_color))
+        .children(card.banner_url.clone().map(|url| {
+            img(SharedString::from(url)).size_full().object_fit(ObjectFit::Cover)
+        }))
+        .flx("user.profile.profile-card.profile-card-banner.banner-wrapper.banner-context-menu");
+    let avatar = div()
+        .absolute()
+        .left(px(10.))
+        .top(px(55.))
+        .size(px(86.))
+        .p(px(3.))
+        .rounded_full()
+        .bg(theme.background)
+        .flx("user.profile.profile-card.profile-card-banner.avatar-button.avatar-click")
+        .child(crate::ui::avatar::render_avatar(
+            crate::ui::avatar::AvatarSpec {
+                user_id: card.user_id,
+                avatar_url: card.avatar_url.clone().map(SharedString::from),
+                display_name: card.display_name.clone().into(),
+                size: 80.,
+                status: None,
+                status_border_bg: Some(theme.background),
+            },
+            theme,
+        ));
+    let info = div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .h(px(24.))
+                .min_w_0()
+                .truncate()
+                .text_size(px(20.))
+                .line_height(px(24.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.foreground)
+                .flx("user.profile.profile-card.profile-card-user-info.name-row")
+                .child(card.display_name.clone()),
+        )
+        .child(
+            div()
+                .h(px(18.))
+                .min_w_0()
+                .truncate()
+                .text_size(px(14.))
+                .line_height(px(18.))
+                .text_color(theme.muted_foreground)
+                .flx("user.profile.profile-card.profile-card-user-info.username-row")
+                .child(card.username_tag.clone()),
+        );
+    let content = div()
+        .mt(px(4.))
+        .pt(px(8.))
+        .px(px(16.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .flx("user.profile.profile-card.profile-card-content.content-section")
+        .child(info)
+        .children(status.map(|status| {
+            div()
+                .h(px(18.))
+                .flex()
+                .items_center()
+                .flx("user.profile.profile-preview.profile-custom-status")
+                .child(crate::ui::profile_popout::profile_custom_status(status, theme))
+        }));
+    let _ = cx;
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .flx("user.custom-status-modal.preview-section")
+        .child(
+            div()
+                .w(px(305.))
+                .pb(px(12.))
+                .border(px(2.))
+                .border_color(theme.border)
+                .rounded(px(6.))
+                .bg(theme.background)
+                .flex()
+                .flex_col()
+                .flx("user.profile.profile-card.profile-card-layout.profile-card")
+                .child(div().relative().w_full().h(px(140.)).child(banner).child(avatar))
+                .child(content),
+        )
+        .into_any_element()
+}
+
 /// The modal (`Modal` size medium): field row, expiry list and the update button.
 #[inline(never)]
 pub fn render(view: &ClientView, modal: &CustomStatusModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
@@ -521,12 +641,13 @@ pub fn render(view: &ClientView, modal: &CustomStatusModal, theme: &Theme, cx: &
             this.close_overlay(window, cx);
         }))
         .child(header)
+        .child(profile_preview(view, modal, &text, theme, cx))
         .child(div().flex().flex_col().gap(px(4.)).child(counter).child(field))
         .child(footer)
         .flx("user.custom-status-modal");
 
     let view = cx.weak_entity();
-    overlay::modal_centered(content, ModalSize::Small, theme, move |window, cx| {
+    overlay::modal_centered_width(content, MODAL_WIDTH, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
 }

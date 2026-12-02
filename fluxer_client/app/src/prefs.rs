@@ -254,6 +254,8 @@ pub struct Prefs {
     pub preupload_attachments: bool,
     /// Send file messages one after another in the order sent (`accessibility.sequentialFileSend`).
     pub sequential_file_send: bool,
+    /// Show the emoji clone shortcut in expression menus (`AdvancedSettings.expressionCloneShortcutsEnabled`, device-local, default off).
+    pub expression_clone_shortcuts: bool,
     /// Screen-share codec opt-ins (`VoiceSettings.screenShareAv1OptIn` / `screenShareHevcOptIn`).
     pub screen_share_av1_opt_in: bool,
     pub screen_share_hevc_opt_in: bool,
@@ -364,6 +366,7 @@ impl Default for Prefs {
             disable_stream_previews: false,
             preupload_attachments: true,
             sequential_file_send: false,
+            expression_clone_shortcuts: false,
             screen_share_av1_opt_in: false,
             screen_share_hevc_opt_in: false,
             show_connection_volume_controls: false,
@@ -577,6 +580,10 @@ impl Prefs {
                 .get("sequential_file_send")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.sequential_file_send),
+            expression_clone_shortcuts: value
+                .get("expression_clone_shortcuts")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.expression_clone_shortcuts),
             screen_share_av1_opt_in: value
                 .get("screen_share_av1_opt_in")
                 .and_then(Value::as_bool)
@@ -932,6 +939,7 @@ impl Prefs {
         map.insert("disable_stream_previews".into(), json!(self.disable_stream_previews));
         map.insert("preupload_attachments".into(), json!(self.preupload_attachments));
         map.insert("sequential_file_send".into(), json!(self.sequential_file_send));
+        map.insert("expression_clone_shortcuts".into(), json!(self.expression_clone_shortcuts));
         map.insert("screen_share_av1_opt_in".into(), json!(self.screen_share_av1_opt_in));
         map.insert("screen_share_hevc_opt_in".into(), json!(self.screen_share_hevc_opt_in));
         map.insert("show_connection_volume_controls".into(), json!(self.show_connection_volume_controls));
@@ -1212,6 +1220,11 @@ impl PrefsStore {
 
     pub fn set_sequential_file_send(&mut self, value: bool) {
         self.data.sequential_file_send = value;
+        self.persist();
+    }
+
+    pub fn set_expression_clone_shortcuts(&mut self, value: bool) {
+        self.data.expression_clone_shortcuts = value;
         self.persist();
     }
 
@@ -1804,6 +1817,7 @@ mod tests {
                 disable_stream_previews: theme == ThemeKind::Darker,
                 preupload_attachments: theme != ThemeKind::Light,
                 sequential_file_send: theme == ThemeKind::Darker,
+                expression_clone_shortcuts: theme == ThemeKind::Light,
                 screen_share_av1_opt_in: theme == ThemeKind::Light,
                 screen_share_hevc_opt_in: theme == ThemeKind::Darker,
                 show_connection_volume_controls: theme == ThemeKind::Light,
@@ -2195,6 +2209,7 @@ mod tests {
             "disable_stream_previews",
             "preupload_attachments",
             "sequential_file_send",
+            "expression_clone_shortcuts",
             "screen_share_av1_opt_in",
             "screen_share_hevc_opt_in",
             "show_connection_volume_controls",

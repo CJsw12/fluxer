@@ -30,6 +30,8 @@ pub(crate) enum SidebarMenuKind {
     HeaderFavorites,
     /// Right-click menu of the message textarea.
     Composer,
+    /// `Spellcheck` submenu of the textarea menu (replaces it at the same anchor, like `CategoryMute`).
+    ComposerSpellcheck,
     Dm(Snowflake),
     Friend(Snowflake),
     GroupDmMember(Snowflake, Snowflake),
@@ -124,7 +126,8 @@ fn composer_spellcheck_rows(view: &ClientView, theme: &Theme, cx: &mut Context<C
         let composer = view.composer.read(cx);
         (composer.value().to_string(), composer.cursor())
     };
-    let Some(miss) = crate::ui::spellcheck::misspelling_at(&text, cursor) else { return Vec::new() };
+    let prefs = fluxer_client_core::rest::UserSettingsPatch::spellcheck(&view.backend.state().user_settings.raw);
+    let Some(miss) = crate::ui::spellcheck::misspelling_at(&text, cursor, &prefs) else { return Vec::new() };
     let item = |id: ElementId, tag: &'static str, label: String| {
         div()
             .id(id)
@@ -161,21 +164,147 @@ fn composer_spellcheck_rows(view: &ClientView, theme: &Theme, cx: &mut Context<C
         );
     }
     let word = miss.word.clone();
-    rows.push(
-        item(
-            "composer-menu-spell-add".into(),
-            "channel.textarea.textarea-context-menu.menu-item.spellcheck-add-word",
+    // Official `TextareaContextMenu`: `Remove from dictionary` for a personal word, otherwise `Add to dictionary`.
+    let (id, tag, label) = if miss.in_personal {
+        (
+            "composer-menu-spell-remove",
+            "channel.textarea.textarea-context-menu.menu-item.remove-from-dictionary",
+            l10n::tr("Remove from dictionary"),
+        )
+    } else {
+        (
+            "composer-menu-spell-add",
+            "channel.textarea.textarea-context-menu.menu-item.add-to-dictionary",
             l10n::tr("Add to dictionary"),
         )
-        .on_click(cx.listener(move |view, _, _, cx| {
-            close_context_menu(view, cx);
-            crate::ui::spellcheck::add_to_dictionary(&word);
-            cx.notify();
-        }))
-        .into_any_element(),
+    };
+    let remove = miss.in_personal;
+    rows.push(
+        item(id.into(), tag, label)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                close_context_menu(view, cx);
+                let word = word.clone();
+                view.update_spellcheck(move |prefs| {
+                    if remove {
+                        prefs.personal_dictionary.retain(|w| *w != word);
+                    } else {
+                        prefs.personal_dictionary.push(word);
+                    }
+                });
+                cx.notify();
+            }))
+            .into_any_element(),
     );
     rows.push(div().mx_1().my_1().h(px(1.)).bg(theme.border).into_any_element());
     rows
+}
+
+/// Official `SpellcheckSubmenu` (Electron branch): enable checkbox, engine radios, auto-detect checkbox and the
+/// settings shortcut. The submenu stays open after a change. The languages submenu needs the bundled dictionary
+/// list, which this client does not have (it uses the OS checker).
+#[inline(never)]
+fn composer_spellcheck_submenu(view: &ClientView, content: gpui_kit::Stateful<gpui_kit::Div>, theme: &Theme, cx: &mut Context<ClientView>) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let prefs = fluxer_client_core::rest::UserSettingsPatch::spellcheck(&view.backend.state().user_settings.raw);
+    let entry = |id: &'static str, tag: &'static str, label: String, checked: bool| {
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .min_h(px(30.))
+            .px_2()
+            .py_1()
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.control_hover_bg))
+            .flx(tag)
+            .child(div().min_w_0().child(label))
+            .child(div().flex_none().size(px(16.)).children(
+                checked.then(|| Icon::new(AppIcon::Check).size(px(16.)).text_color(theme.brand)),
+            ))
+    };
+    let separator = || div().mx_1().my_1().h(px(1.)).bg(theme.border);
+    let enabled = prefs.enabled;
+    let auto_detect = prefs.auto_detect;
+    let mut content = content
+        .flx("channel.textarea.textarea-context-menu.spellcheck-submenu")
+        .child(
+            entry(
+                "composer-spellcheck-enabled",
+                "channel.textarea.textarea-context-menu.spellcheck-submenu.checkbox-item--2",
+                l10n::tr("Enabled"),
+                enabled,
+            )
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.update_spellcheck(move |p| p.enabled = !enabled);
+                cx.notify();
+            })),
+        );
+    if enabled {
+        content = content.child(separator());
+        for (engine, id, label) in [
+            ("auto", "composer-spellcheck-engine-auto", "Recommended"),
+            ("hunspell", "composer-spellcheck-engine-hunspell", "In-app dictionaries"),
+            ("system", "composer-spellcheck-engine-system", "Operating system"),
+        ] {
+            content = content.child(
+                entry(
+                    id,
+                    "channel.textarea.textarea-context-menu.spellcheck-submenu.menu-item-radio.set-engine",
+                    l10n::tr(label),
+                    prefs.engine == engine,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.update_spellcheck(move |p| p.engine = engine.to_owned());
+                    cx.notify();
+                })),
+            );
+        }
+        content = content.child(separator()).child(
+            entry(
+                "composer-spellcheck-auto-detect",
+                "channel.textarea.textarea-context-menu.spellcheck-submenu.checkbox-item--3",
+                l10n::tr("Detect while typing"),
+                auto_detect,
+            )
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.update_spellcheck(move |p| p.auto_detect = !auto_detect);
+                cx.notify();
+            })),
+        );
+    }
+    content.child(separator()).child(
+        entry(
+            "composer-spellcheck-settings",
+            "channel.textarea.textarea-context-menu.spellcheck-submenu.menu-item.open-spellcheck-settings",
+            l10n::tr("Fluxer spellcheck settings\u{2026}"),
+            false,
+        )
+        .on_click(cx.listener(|view, _, window, cx| {
+            close_context_menu(view, cx);
+            view.open_settings(window, cx);
+            view.select_settings_tab(crate::ui::settings::SettingsTab::Language, cx);
+        })),
+    )
+}
+
+impl ClientView {
+    /// Writes a change to the server `spellcheck` synced preference (no-op when logged out or the snapshot is unreadable).
+    pub(crate) fn update_spellcheck(&mut self, change: impl FnOnce(&mut fluxer_client_core::rest::SpellcheckPrefs)) {
+        let patch = {
+            let state = self.backend.state();
+            state
+                .current_user_id()
+                .and_then(|_| fluxer_client_core::rest::UserSettingsPatch::with_spellcheck(&state.user_settings.raw, change))
+        };
+        if let Some(patch) = patch {
+            self.backend.update_user_settings(patch);
+        }
+    }
 }
 
 fn close_context_menu(view: &mut ClientView, cx: &mut Context<ClientView>) {
@@ -517,17 +646,19 @@ pub(crate) fn render_context_menu(
                 .child(
                     row(
                         "composer-menu-spellcheck",
-                        "channel.textarea.textarea-context-menu.menu-item.spellcheck",
-                        l10n::tr("Spellcheck settings"),
+                        "channel.textarea.textarea-context-menu.menu-item-submenu",
+                        l10n::tr("Spellcheck"),
                     )
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        close_context_menu(view, cx);
-                        view.open_settings(window, cx);
-                        view.select_settings_tab(crate::ui::settings::SettingsTab::Language, cx);
+                    .justify_between()
+                    .child(Icon::new(AppIcon::CaretRight).size(px(16.)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.sidebar_context_menu = Some(SidebarContextMenu { kind: SidebarMenuKind::ComposerSpellcheck, anchor });
+                        cx.notify();
                     })),
                 );
             content
         }
+        SidebarMenuKind::ComposerSpellcheck => composer_spellcheck_submenu(view, content, theme, cx),
         SidebarMenuKind::ChannelList(guild_id) => {
             let (hide_muted, can_invite) = {
                 let state = view.backend.state();

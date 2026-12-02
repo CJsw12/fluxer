@@ -646,6 +646,20 @@ impl Backend {
         });
     }
 
+    /// `POST /guilds/{guild_id}/emojis/clone`: copies `emoji_id` into `guild_id` (`GuildEmojiCommands.clone`).
+    pub fn clone_guild_emoji(&self, guild_id: Snowflake, emoji_id: Snowflake, source: String, target: String) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let error = rest
+                .clone_guild_emoji(&guild_id.to_string(), &emoji_id.to_string())
+                .await
+                .err()
+                .map(|err| err.to_string());
+            let _ = events.send(UiEvent::EmojiCloned { source, target, error });
+        });
+    }
+
     pub fn delete_message_attachment(
         &self,
         channel_id: Snowflake,

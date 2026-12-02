@@ -160,6 +160,12 @@ pub struct Guild {
     /// `DETACHED_BANNER` in `features`.
     #[serde(default)]
     pub detached_banner: bool,
+    /// `CLONE_EMOJI_ENABLED` in `features` (`Guild.cloneEmojiAllowed`): others may clone this guild's emoji.
+    #[serde(default)]
+    pub clone_emoji_allowed: bool,
+    /// `UNLIMITED_EMOJI` in `features` (`Guild.maxEmojis` is unbounded).
+    #[serde(default)]
+    pub unlimited_emoji: bool,
     /// System channel for join messages (`system_channel_id`).
     #[serde(default)]
     pub system_channel_id: Option<Snowflake>,

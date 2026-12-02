@@ -420,13 +420,17 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Persist `AdvancedSettings.expressionCloneShortcutsEnabled` (local).
+                // The sticker half of the shortcut is not built (TODO(backlog)); the emoji clone item in the reactions
+                // modal filter menu follows this switch.
                 AdvRow::switch(
                     "advanced-expression-clone-shortcuts",
                     "Emoji and sticker cloning shortcuts",
                     "Show a one-click shortcut for copying custom emojis and stickers from communities that allow it",
-                    false,
-                    |_, _, _, _| {},
+                    prefs.expression_clone_shortcuts,
+                    |view, checked, _, cx| {
+                        view.prefs.set_expression_clone_shortcuts(checked);
+                        cx.notify();
+                    },
                 )
                 .experimental(),
                 // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.

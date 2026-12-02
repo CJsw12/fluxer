@@ -217,7 +217,8 @@ impl ClientView {
         let placeholder = expressions::search_placeholder(active_tab, &provider_name, None);
         let sections = {
             let state = self.backend.state();
-            build_sections(&state, self.selected_channel, &self.frecency.data, now_ms())
+            let favorites = fluxer_client_core::rest::UserSettingsPatch::favorite_emoji_ids(&state.user_settings.raw);
+            build_sections(&state, self.selected_channel, &self.frecency.data, &favorites, now_ms())
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let subscription = cx.subscribe_in(&input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {

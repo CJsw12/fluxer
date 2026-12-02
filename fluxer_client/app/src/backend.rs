@@ -88,6 +88,8 @@ pub enum UiEvent {
     /// A user note save finished (error is `Some` on failure after rollback).
     NoteSaved { user_id: Snowflake, error: Option<String> },
     AvatarUpdated { error: Option<String> },
+    /// Result of `POST /guilds/{id}/emojis/clone` (the reactions modal `Clone emoji to...` item).
+    EmojiCloned { source: String, target: String, error: Option<String> },
     /// Friend request by username/tag finished.
     FriendRequestSent { input: String, error: Option<String> },
     /// `GET /invites/{code}` preview finished.

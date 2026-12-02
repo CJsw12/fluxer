@@ -3,25 +3,16 @@
 //!
 //! All COM calls live in the private `native` module (the only `unsafe`); everything exposed here is safe.
 //! The checker is bound to the UI thread (apartment), so it is cached per thread.
-//! TODO(backlog): inline underlines need a text-widget hook in gpui-kit, and `enabled`/personal words are not
-//! yet synced to the server `spellcheck` preference (they live for the process; the dictionary is the OS one).
+//! The on/off switch, engine, auto-detect and the personal dictionary live in the server `spellcheck` synced
+//! preference (`UserSettingsPatch::spellcheck`); personal words are never written to the OS user dictionary.
+//! TODO(backlog): inline underlines need a text-widget hook in gpui-kit.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
+
+use fluxer_client_core::rest::SpellcheckPrefs;
 
 /// Suggestions shown in the context menu (`TextareaContextMenu`: `suggestions.slice(0, 6)`).
 pub const MAX_SUGGESTIONS: usize = 6;
-
-/// Official default (`Spellcheck.ts` `enabled = true`).
-static ENABLED: AtomicBool = AtomicBool::new(true);
-
-pub fn is_enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
-}
-
-pub fn set_enabled(enabled: bool) {
-    ENABLED.store(enabled, Ordering::Relaxed);
-}
 
 /// A misspelled word in the composer text: its UTF-8 byte range, the word and its suggestions.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +20,8 @@ pub struct Misspelling {
     pub range: Range<usize>,
     pub word: String,
     pub suggestions: Vec<String>,
+    /// The word is in the personal dictionary (the menu offers `Remove from dictionary`).
+    pub in_personal: bool,
 }
 
 fn is_word_char(c: char) -> bool {
@@ -64,22 +57,19 @@ pub fn word_range_at(text: &str, cursor: usize) -> Option<Range<usize>> {
 }
 
 /// The misspelled word at `cursor` with its suggestions, if spellcheck is on and the OS has a dictionary.
-pub fn misspelling_at(text: &str, cursor: usize) -> Option<Misspelling> {
-    if !is_enabled() {
+/// A word from the personal dictionary is reported as correct, but returned (`in_personal`) so it can be removed.
+pub fn misspelling_at(text: &str, cursor: usize, prefs: &SpellcheckPrefs) -> Option<Misspelling> {
+    if !prefs.enabled {
         return None;
     }
     let range = word_range_at(text, cursor)?;
     let word = text.get(range.clone())?.to_owned();
-    if !native::is_misspelled(&word) {
+    let in_personal = prefs.personal_dictionary.iter().any(|w| *w == word);
+    if !in_personal && !native::is_misspelled(&word) {
         return None;
     }
-    let suggestions = native::suggest(&word, MAX_SUGGESTIONS);
-    Some(Misspelling { range, word, suggestions })
-}
-
-/// "Add to dictionary": the word stops being reported (kept in the OS user dictionary).
-pub fn add_to_dictionary(word: &str) -> bool {
-    native::add(word)
+    let suggestions = if in_personal { Vec::new() } else { native::suggest(&word, MAX_SUGGESTIONS) };
+    Some(Misspelling { range, word, suggestions, in_personal })
 }
 
 #[cfg(windows)]
@@ -176,15 +166,6 @@ mod native {
         })
         .unwrap_or_default()
     }
-
-    pub fn add(word: &str) -> bool {
-        with_checker(|checker| {
-            let wword = wide(word);
-            // SAFETY: `wword` is NUL-terminated and outlives the call.
-            unsafe { checker.Add(PCWSTR(wword.as_ptr())) }.ok()
-        })
-        .is_some()
-    }
 }
 
 #[cfg(not(windows))]
@@ -195,10 +176,6 @@ mod native {
 
     pub fn suggest(_word: &str, _max: usize) -> Vec<String> {
         Vec::new()
-    }
-
-    pub fn add(_word: &str) -> bool {
-        false
     }
 }
 
@@ -234,14 +211,20 @@ mod tests {
     /// Needs the Windows spell checker with an `en-US` dictionary; passes vacuously when none is installed.
     #[test]
     fn os_checker_flags_typos_and_suggests() {
-        let Some(miss) = misspelling_at("hello wrld", 10) else {
+        let prefs = SpellcheckPrefs::default();
+        let Some(miss) = misspelling_at("hello wrld", 10, &prefs) else {
             eprintln!("spellcheck: no OS dictionary or word accepted");
             return;
         };
         assert_eq!(miss.word, "wrld");
         assert_eq!(miss.range, 6..10);
         assert!(miss.suggestions.len() <= MAX_SUGGESTIONS);
-        assert!(misspelling_at("hello world", 11).is_none());
+        assert!(misspelling_at("hello world", 11, &prefs).is_none());
+        let personal = SpellcheckPrefs { personal_dictionary: vec!["wrld".to_owned()], ..SpellcheckPrefs::default() };
+        let known = misspelling_at("hello wrld", 10, &personal).unwrap();
+        assert!(known.in_personal && known.suggestions.is_empty());
+        let off = SpellcheckPrefs { enabled: false, ..SpellcheckPrefs::default() };
+        assert!(misspelling_at("hello wrld", 10, &off).is_none());
         eprintln!("spellcheck suggestions: {:?}", miss.suggestions);
     }
 }

@@ -512,6 +512,149 @@ impl UserSettingsPatch {
     }
 }
 
+const SPELLCHECK: u64 = 101;
+const EMOJI_PICKER: u64 = 20;
+const FAVORITE_EMOJI_IDS: u64 = 2;
+/// Official `EmojiPicker.ts` keeps at most 500 favorite emoji.
+pub const MAX_FAVORITE_EMOJI: usize = 500;
+
+/// `SpellcheckSettings` (`preferences.proto`): `enabled=1, languages=2, personal_dictionary=3, auto_detect=4, engine=5`.
+/// Defaults match the official `Spellcheck.ts` store (enabled, `auto` engine, auto-detect on).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpellcheckPrefs {
+    pub enabled: bool,
+    /// `auto`, `hunspell` or `system`.
+    pub engine: String,
+    pub auto_detect: bool,
+    pub languages: Vec<String>,
+    pub personal_dictionary: Vec<String>,
+}
+
+impl Default for SpellcheckPrefs {
+    fn default() -> Self {
+        Self { enabled: true, engine: "auto".to_owned(), auto_detect: true, languages: Vec::new(), personal_dictionary: Vec::new() }
+    }
+}
+
+fn repeated_strings(group: &[u8], number: u64) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    for field in preference_fields(group)? {
+        if field.number == number && field.wire == 2 {
+            out.push(String::from_utf8(field.value.to_vec()).ok()?);
+        }
+    }
+    Some(out)
+}
+
+/// Official `normalizePersonal`: trim, drop empties and duplicates.
+fn normalize_words(words: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in words {
+        let word = word.trim();
+        if !word.is_empty() && !out.iter().any(|w| w == word) {
+            out.push(word.to_owned());
+        }
+    }
+    out
+}
+
+fn read_spellcheck(raw: &Value) -> Option<SpellcheckPrefs> {
+    let snapshot = preference_snapshot(raw)?;
+    let group = nested_preference(&snapshot, SPELLCHECK)?;
+    let mut prefs = SpellcheckPrefs::default();
+    for field in preference_fields(&group)? {
+        match (field.number, field.wire) {
+            (1, 0) => prefs.enabled = take_varint(&mut &*field.value)? != 0,
+            (4, 0) => prefs.auto_detect = take_varint(&mut &*field.value)? != 0,
+            (5, 2) => {
+                if let Ok(engine) = std::str::from_utf8(field.value)
+                    && matches!(engine, "auto" | "hunspell" | "system")
+                {
+                    prefs.engine = engine.to_owned();
+                }
+            }
+            _ => {}
+        }
+    }
+    prefs.languages = repeated_strings(&group, 2)?;
+    prefs.personal_dictionary = normalize_words(&repeated_strings(&group, 3)?);
+    Some(prefs)
+}
+
+impl UserSettingsPatch {
+    /// Server `spellcheck` preference (group 101); unreadable data falls back to the official defaults.
+    pub fn spellcheck(raw: &Value) -> SpellcheckPrefs {
+        read_spellcheck(raw).unwrap_or_default()
+    }
+
+    /// Reads the current `spellcheck` group, applies `change` and writes the whole group back
+    /// (every known field is rewritten, unknown fields are kept).
+    pub fn with_spellcheck(raw: &Value, change: impl FnOnce(&mut SpellcheckPrefs)) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, SPELLCHECK)?;
+        let mut prefs = read_spellcheck(raw)?;
+        change(&mut prefs);
+        prefs.personal_dictionary = normalize_words(&prefs.personal_dictionary);
+        let mut bytes = Vec::new();
+        for field in preference_fields(&group)? {
+            if !matches!(field.number, 1..=5) {
+                bytes.extend_from_slice(field.bytes);
+            }
+        }
+        push_varint(&mut bytes, 1 << 3);
+        push_varint(&mut bytes, u64::from(prefs.enabled));
+        for language in &prefs.languages {
+            push_message(&mut bytes, 2, language.as_bytes());
+        }
+        for word in &prefs.personal_dictionary {
+            push_message(&mut bytes, 3, word.as_bytes());
+        }
+        push_varint(&mut bytes, 4 << 3);
+        push_varint(&mut bytes, u64::from(prefs.auto_detect));
+        push_message(&mut bytes, 5, prefs.engine.as_bytes());
+        preference_patch(&snapshot, SPELLCHECK, &bytes)
+    }
+
+    /// `EmojiPickerState.favorite_emoji_ids`: `custom:{guildId}:{emojiId}` or `unicode:{uniqueName}`.
+    pub fn favorite_emoji_ids(raw: &Value) -> Vec<String> {
+        let read = || {
+            let snapshot = preference_snapshot(raw)?;
+            let group = nested_preference(&snapshot, EMOJI_PICKER)?;
+            repeated_strings(&group, FAVORITE_EMOJI_IDS)
+        };
+        read().unwrap_or_default()
+    }
+
+    pub fn is_emoji_favorite(raw: &Value, key: &str) -> bool {
+        Self::favorite_emoji_ids(raw).iter().any(|id| id == key)
+    }
+
+    /// Adds or removes `key` (newest last, capped at [`MAX_FAVORITE_EMOJI`]); other picker state is kept.
+    pub fn toggle_emoji_favorite(raw: &Value, key: &str) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, EMOJI_PICKER)?;
+        let mut ids = repeated_strings(&group, FAVORITE_EMOJI_IDS)?;
+        if let Some(index) = ids.iter().position(|id| id == key) {
+            ids.remove(index);
+        } else {
+            if ids.len() >= MAX_FAVORITE_EMOJI {
+                return None;
+            }
+            ids.push(key.to_owned());
+        }
+        let mut bytes = Vec::new();
+        for field in preference_fields(&group)? {
+            if !(field.number == FAVORITE_EMOJI_IDS && field.wire == 2) {
+                bytes.extend_from_slice(field.bytes);
+            }
+        }
+        for id in &ids {
+            push_message(&mut bytes, FAVORITE_EMOJI_IDS, id.as_bytes());
+        }
+        preference_patch(&snapshot, EMOJI_PICKER, &bytes)
+    }
+}
+
 fn favorite_id(bytes: &[u8]) -> Option<&[u8]> {
     preference_fields(bytes)?.into_iter().rev()
         .find(|field| field.number == 1 && field.wire == 2).map(|field| field.value)
@@ -730,6 +873,48 @@ mod tests {
         let removed = UserSettingsPatch::toggle_channel_favorite(&favorite_raw, "42", "@me").unwrap();
         assert!(!UserSettingsPatch::is_channel_favorite(&raw(removed.synced_preferences.unwrap()), "42"));
         assert!(UserSettingsPatch::with_scroll_on_send(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), false).is_none());
+    }
+
+    #[test]
+    fn synced_preferences_round_trip_spellcheck_and_favorite_emoji() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |patch: UserSettingsPatch| serde_json::json!({"synced_preferences": patch.synced_preferences.unwrap()});
+        let empty = serde_json::json!({});
+        assert_eq!(UserSettingsPatch::spellcheck(&empty), SpellcheckPrefs::default());
+        let s1 = raw(UserSettingsPatch::with_spellcheck(&empty, |p| {
+            p.enabled = false;
+            p.engine = "hunspell".to_owned();
+            p.auto_detect = false;
+            p.languages = vec!["en-US".to_owned(), "ko".to_owned()];
+            p.personal_dictionary = vec![" fluxer ".to_owned(), "fluxer".to_owned(), String::new(), "Orca".to_owned()];
+        }).unwrap());
+        let read = UserSettingsPatch::spellcheck(&s1);
+        assert!(!read.enabled && !read.auto_detect);
+        assert_eq!(read.engine, "hunspell");
+        assert_eq!(read.languages, ["en-US", "ko"]);
+        assert_eq!(read.personal_dictionary, ["fluxer", "Orca"]);
+        let s2 = raw(UserSettingsPatch::with_spellcheck(&s1, |p| p.personal_dictionary.retain(|w| w != "fluxer")).unwrap());
+        assert_eq!(UserSettingsPatch::spellcheck(&s2).personal_dictionary, ["Orca"]);
+        assert_eq!(UserSettingsPatch::spellcheck(&s2).engine, "hunspell");
+
+        // Unrelated groups survive and the emoji picker group keeps its other fields.
+        let mut input = Vec::new();
+        push_message(&mut input, ACCESSIBILITY, &[0x28, 0x01]);
+        let mut picker = Vec::new();
+        push_message(&mut picker, 3, b"collapsed");
+        push_message(&mut input, EMOJI_PICKER, &picker);
+        let base = serde_json::json!({"synced_preferences": STANDARD.encode(&input)});
+        assert!(UserSettingsPatch::favorite_emoji_ids(&base).is_empty());
+        let f1 = raw(UserSettingsPatch::toggle_emoji_favorite(&base, "custom:1:2").unwrap());
+        let f2 = raw(UserSettingsPatch::toggle_emoji_favorite(&f1, "unicode:smile").unwrap());
+        assert_eq!(UserSettingsPatch::favorite_emoji_ids(&f2), ["custom:1:2", "unicode:smile"]);
+        assert!(UserSettingsPatch::is_emoji_favorite(&f2, "unicode:smile"));
+        let bytes = preference_snapshot(&f2).unwrap();
+        assert!(nested_preference(&bytes, ACCESSIBILITY).unwrap().starts_with(&[0x28, 0x01]));
+        assert!(nested_preference(&bytes, EMOJI_PICKER).unwrap().windows(9).any(|w| w == b"collapsed"));
+        let f3 = raw(UserSettingsPatch::toggle_emoji_favorite(&f2, "custom:1:2").unwrap());
+        assert_eq!(UserSettingsPatch::favorite_emoji_ids(&f3), ["unicode:smile"]);
+        assert!(UserSettingsPatch::scroll_on_send(&f3));
     }
 
     #[test]

@@ -507,6 +507,8 @@ mod tests {
             has_banner_feature: false,
             has_invite_splash_feature: false,
             detached_banner: false,
+            clone_emoji_allowed: false,
+            unlimited_emoji: false,
             system_channel_id: None,
             system_channel_flags: 0,
             afk_channel_id: None,

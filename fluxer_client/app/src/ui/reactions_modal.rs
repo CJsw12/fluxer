@@ -3,12 +3,15 @@
 //! and the reactors of the selected emoji (avatar, name, tag, remove X) in a scrolling list. Reactors
 //! load 100 per page and continue `after` the last user id once the list is scrolled past 80%.
 //!
-//! Right-clicking a filter opens `ExpressionContextMenuItems` + `Remove reaction` (Manage Messages); a
-//! unicode emoji without that permission opens no menu.
+//! Right-clicking a filter opens `ExpressionContextMenuItems` + `Remove reaction` (Manage Messages): Favorite /
+//! Unfavorite (synced `emoji_picker.favorite_emoji_ids`; hidden when the emoji's guild is unknown), Copy Emoji ID,
+//! `Clone emoji to...` (device switch `Emoji and sticker cloning shortcuts`, source guild with
+//! `CLONE_EMOJI_ENABLED`, targets with Manage Expressions), Copy emoji URL and Open emoji in browser. A unicode
+//! emoji without Manage Messages still gets Favorite.
 //!
-//! TODO(backlog): the filter `:name:` tooltip, the menu's Favorite/Unfavorite, Clone Emoji and Reverse
-//! image search items (no favorite-emoji store, clone flow or image search in the client), and closing the
-//! modal when the message or its last reaction disappears.
+//! TODO(backlog): the filter `:name:` tooltip, the Reverse image search items (no search engine list here), the
+//! clone metadata lookup for emoji of guilds the user is not in, URLs of unicode emoji, and closing the modal when
+//! the message or its last reaction disappears.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -60,25 +63,99 @@ pub struct ReactionsModal {
     pub scroll: ScrollHandle,
     /// Open filter context menu: window-space anchor and the emoji it was opened on.
     pub menu: Option<(Point<Pixels>, PartialEmoji)>,
+    /// The `Clone emoji to...` guild list replaces the menu.
+    pub clone_menu: bool,
 }
 
-/// Items of a filter's context menu (`MessageReactionsModal.tsx` `handleContextMenu`): `Copy Emoji ID`
-/// for a custom emoji, `Remove reaction` with Manage Messages. No items means no menu.
+/// Items of a filter's context menu (`ExpressionContextMenuItems` + `handleContextMenu`), in menu order.
+/// No items means no menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterMenuItem {
+    /// `Favorite emoji` / `Unfavorite emoji`; carries whether the emoji is favorited now.
+    ToggleFavorite(bool),
     CopyEmojiId,
+    CloneEmoji,
+    CopyEmojiUrl,
+    OpenEmojiInBrowser,
     RemoveReaction,
 }
 
-pub fn filter_menu_items(emoji: &PartialEmoji, can_manage: bool) -> Vec<FilterMenuItem> {
+impl FilterMenuItem {
+    /// Menu group (`MenuGroup`): a separator is drawn between groups.
+    fn group(self) -> u8 {
+        match self {
+            Self::ToggleFavorite(_) | Self::CopyEmojiId => 0,
+            Self::CloneEmoji => 1,
+            Self::CopyEmojiUrl | Self::OpenEmojiInBrowser => 2,
+            Self::RemoveReaction => 3,
+        }
+    }
+}
+
+/// What decides the filter menu items besides the emoji itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FilterMenuContext {
+    pub can_manage: bool,
+    /// `Some(favorited)` when the emoji can be favorited.
+    pub favorite: Option<bool>,
+    /// The clone item is shown (switch on, source clonable, at least one target guild).
+    pub clone: bool,
+}
+
+pub fn filter_menu_items(emoji: &PartialEmoji, ctx: FilterMenuContext) -> Vec<FilterMenuItem> {
     let mut items = Vec::new();
+    if let Some(favorited) = ctx.favorite {
+        items.push(FilterMenuItem::ToggleFavorite(favorited));
+    }
     if emoji.id.is_some() {
         items.push(FilterMenuItem::CopyEmojiId);
+        if ctx.clone {
+            items.push(FilterMenuItem::CloneEmoji);
+        }
+        items.push(FilterMenuItem::CopyEmojiUrl);
+        items.push(FilterMenuItem::OpenEmojiInBrowser);
     }
-    if can_manage {
+    if ctx.can_manage {
         items.push(FilterMenuItem::RemoveReaction);
     }
     items
+}
+
+/// A guild the emoji can be cloned into (`CloneExpressionMenuItem` `eligible`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloneTarget {
+    pub guild_id: Snowflake,
+    pub name: String,
+    pub slots_full: bool,
+}
+
+/// Official `Guild.maxEmojis` fallback (`MAX_GUILD_EMOJIS`), used because the server limit config is not loaded.
+const MAX_GUILD_EMOJIS: usize = 500;
+
+/// Clone targets of `emoji`: needs the source guild to allow cloning and the device switch; targets are the other
+/// guilds with Manage Expressions, sorted by name. Unknown source guilds (metadata lookup) give none.
+pub fn clone_targets(state: &fluxer_client_core::state::ClientState, emoji: &PartialEmoji, enabled: bool) -> Vec<CloneTarget> {
+    let Some(id) = emoji.id.filter(|_| enabled) else { return Vec::new() };
+    let Some(source) = state.emojis.iter().find(|(_, list)| list.iter().any(|e| e.id == id)).map(|(guild, _)| *guild) else {
+        return Vec::new();
+    };
+    if !state.guilds.get(&source).is_some_and(|guild| guild.clone_emoji_allowed) {
+        return Vec::new();
+    }
+    let mut targets: Vec<CloneTarget> = state
+        .guilds
+        .values()
+        .filter(|guild| guild.id != source)
+        .filter(|guild| state.guild_permissions(guild.id) & bits::MANAGE_EXPRESSIONS != 0)
+        .map(|guild| CloneTarget {
+            guild_id: guild.id,
+            name: guild.name.clone(),
+            slots_full: !guild.unlimited_emoji
+                && state.emojis.get(&guild.id).is_some_and(|list| list.len() >= MAX_GUILD_EMOJIS),
+        })
+        .collect();
+    targets.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    targets
 }
 
 /// Map key of an emoji: the custom emoji id, else the unicode emoji.
@@ -114,6 +191,7 @@ impl ClientView {
             focus: focus.clone(),
             scroll: ScrollHandle::new(),
             menu: None,
+            clone_menu: false,
         });
         window.focus(&focus, cx);
         self.load_reactors(emoji, cx);
@@ -203,16 +281,30 @@ impl ClientView {
         }
     }
 
+    /// Decides the filter menu items of `emoji` from the live state and settings.
+    fn filter_menu_context(&self, channel_id: Snowflake, emoji: &PartialEmoji) -> FilterMenuContext {
+        let state = self.backend.state();
+        let favorite = crate::ui::emoji_picker::sections::favorite_key_for_emoji(&state, emoji).map(|key| {
+            fluxer_client_core::rest::UserSettingsPatch::is_emoji_favorite(&state.user_settings.raw, &key)
+        });
+        FilterMenuContext {
+            can_manage: state.channel_permissions(channel_id) & bits::MANAGE_MESSAGES != 0,
+            favorite,
+            clone: !clone_targets(&state, emoji, self.prefs.data.expression_clone_shortcuts).is_empty(),
+        }
+    }
+
     /// Right-click on a filter: opens its context menu unless it would be empty.
     #[inline(never)]
     fn open_filter_menu(&mut self, anchor: Point<Pixels>, emoji: PartialEmoji, cx: &mut Context<Self>) {
         let Overlay::ReactionsModal(modal) = &self.overlay else { return };
-        let can_manage = self.backend.state().channel_permissions(modal.channel_id) & bits::MANAGE_MESSAGES != 0;
-        if filter_menu_items(&emoji, can_manage).is_empty() {
+        let ctx = self.filter_menu_context(modal.channel_id, &emoji);
+        if filter_menu_items(&emoji, ctx).is_empty() {
             return;
         }
         if let Overlay::ReactionsModal(modal) = &mut self.overlay {
             modal.menu = Some((anchor, emoji));
+            modal.clone_menu = false;
         }
         cx.notify();
     }
@@ -220,15 +312,56 @@ impl ClientView {
     #[inline(never)]
     fn run_filter_menu_item(&mut self, item: FilterMenuItem, cx: &mut Context<Self>) {
         let Overlay::ReactionsModal(modal) = &mut self.overlay else { return };
+        if item == FilterMenuItem::CloneEmoji {
+            modal.clone_menu = true;
+            cx.notify();
+            return;
+        }
         let Some((_, emoji)) = modal.menu.take() else { return };
+        modal.clone_menu = false;
         let (channel_id, message_id) = (modal.channel_id, modal.message_id);
         match item {
+            FilterMenuItem::ToggleFavorite(_) => {
+                let patch = {
+                    let state = self.backend.state();
+                    crate::ui::emoji_picker::sections::favorite_key_for_emoji(&state, &emoji).and_then(|key| {
+                        fluxer_client_core::rest::UserSettingsPatch::toggle_emoji_favorite(&state.user_settings.raw, &key)
+                    })
+                };
+                if let Some(patch) = patch {
+                    self.backend.update_user_settings(patch);
+                }
+            }
             FilterMenuItem::CopyEmojiId => {
                 if let Some(id) = emoji.id {
                     cx.write_to_clipboard(ClipboardItem::new_string(id.to_string()));
                 }
             }
+            FilterMenuItem::CopyEmojiUrl => {
+                if let Some(url) = self.backend.media().and_then(|media| emoji_full_url(media, &emoji)) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(url));
+                    self.show_toast(l10n::tr("Link copied to clipboard"), cx);
+                }
+            }
+            FilterMenuItem::OpenEmojiInBrowser => {
+                if let Some(url) = self.backend.media().and_then(|media| emoji_full_url(media, &emoji)) {
+                    cx.open_url(&url);
+                }
+            }
+            FilterMenuItem::CloneEmoji => {}
             FilterMenuItem::RemoveReaction => self.backend.remove_reaction_emoji(channel_id, message_id, emoji),
+        }
+        cx.notify();
+    }
+
+    /// `Clone emoji to...` target picked: `POST /guilds/{target}/emojis/clone`.
+    #[inline(never)]
+    fn clone_filter_emoji(&mut self, target: Snowflake, target_name: String, cx: &mut Context<Self>) {
+        let Overlay::ReactionsModal(modal) = &mut self.overlay else { return };
+        let Some((_, emoji)) = modal.menu.take() else { return };
+        modal.clone_menu = false;
+        if let Some(id) = emoji.id {
+            self.backend.clone_guild_emoji(target, id, emoji.name.clone(), target_name);
         }
         cx.notify();
     }
@@ -250,48 +383,90 @@ impl ClientView {
     }
 }
 
-/// The filter context menu (`ContextMenu` popup) at the pointer.
+/// Full-size URL of a custom emoji (`AvatarUtils.getEmojiURL`).
+fn emoji_full_url(media: &str, emoji: &PartialEmoji) -> Option<String> {
+    let id = emoji.id?;
+    let suffix = if emoji.animated { "?animated=true" } else { "" };
+    Some(format!("{}/emojis/{id}.webp{suffix}", media.trim_end_matches('/')))
+}
+
+/// The filter context menu (`ContextMenu` popup) at the pointer. With `clone_targets` it lists the guilds of
+/// `Clone emoji to...` instead of the items.
 #[inline(never)]
 fn render_filter_menu(
     anchor: Point<Pixels>,
     items: &[FilterMenuItem],
+    clone_targets: Option<&[CloneTarget]>,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let hover_bg = theme.hover_bg;
-    let mut col = div().flex().flex_col().p(px(6.));
-    for item in items.iter().copied() {
-        let (label, icon, danger) = match item {
-            FilterMenuItem::CopyEmojiId => (l10n::tr("Copy Emoji ID"), AppIcon::Copy, false),
-            FilterMenuItem::RemoveReaction => (l10n::tr("Remove reaction"), AppIcon::Trash, true),
-        };
-        let color = if danger { theme.danger } else { theme.foreground };
-        let id = format!("reactions-menu-{item:?}");
+    let row = |id: String, label: String, hint: Option<String>, icon: Option<AppIcon>, color, disabled: bool| {
         let selector = id.clone();
-        col = col.child(
-            div()
-                .id(SharedString::from(id))
-                .debug_selector(move || selector.clone())
-                .role(Role::Button)
-                .min_h(px(32.))
-                .px(px(8.))
-                .py(px(5.))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(color)
-                .on_click(cx.listener(move |this, _, _, cx| this.run_filter_menu_item(item, cx)))
-                .child(div().flex_1().min_w_0().child(label))
-                .child(div().size(px(18.)).flex_none().child(Icon::new(icon).with_size(px(18.)).text_color(color))),
-        );
+        div()
+            .id(SharedString::from(id))
+            .debug_selector(move || selector.clone())
+            .role(Role::Button)
+            .min_h(px(32.))
+            .px(px(8.))
+            .py(px(5.))
+            .rounded(px(6.))
+            .when(!disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover_bg)))
+            .when(disabled, |d| d.opacity(0.5))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .text_size(px(13.))
+            .line_height(px(18.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(color)
+            .child(div().flex_1().min_w_0().child(label))
+            .children(hint.map(|hint| div().flex_none().text_size(px(12.)).text_color(theme.muted_foreground).child(hint)))
+            .children(icon.map(|icon| div().size(px(18.)).flex_none().child(Icon::new(icon).with_size(px(18.)).text_color(color))))
+    };
+    let mut col = div().flex().flex_col().p(px(6.));
+    if let Some(targets) = clone_targets {
+        for target in targets {
+            let (guild_id, name, slots_full) = (target.guild_id, target.name.clone(), target.slots_full);
+            let item = row(
+                format!("reactions-menu-clone-{guild_id}"),
+                target.name.clone(),
+                slots_full.then(|| l10n::tr("Emoji slots full")),
+                None,
+                theme.foreground,
+                slots_full,
+            );
+            col = col.child(if slots_full {
+                item.into_any_element()
+            } else {
+                item.on_click(cx.listener(move |this, _, _, cx| this.clone_filter_emoji(guild_id, name.clone(), cx)))
+                    .into_any_element()
+            });
+        }
+    } else {
+        let mut previous_group = None;
+        for item in items.iter().copied() {
+            if previous_group.is_some_and(|group| group != item.group()) {
+                col = col.child(div().mx(px(4.)).my(px(4.)).h(px(1.)).bg(theme.border));
+            }
+            previous_group = Some(item.group());
+            let (label, icon, danger) = match item {
+                FilterMenuItem::ToggleFavorite(true) => (l10n::tr("Unfavorite emoji"), AppIcon::Star, false),
+                FilterMenuItem::ToggleFavorite(false) => (l10n::tr("Favorite emoji"), AppIcon::Star, false),
+                FilterMenuItem::CopyEmojiId => (l10n::tr("Copy Emoji ID"), AppIcon::Copy, false),
+                FilterMenuItem::CloneEmoji => (l10n::tr("Clone emoji to..."), AppIcon::Copy, false),
+                FilterMenuItem::CopyEmojiUrl => (l10n::tr("Copy emoji URL"), AppIcon::Copy, false),
+                FilterMenuItem::OpenEmojiInBrowser => (l10n::tr("Open emoji in browser"), AppIcon::ArrowSquareOut, false),
+                FilterMenuItem::RemoveReaction => (l10n::tr("Remove reaction"), AppIcon::Trash, true),
+            };
+            let color = if danger { theme.danger } else { theme.foreground };
+            col = col.child(
+                row(format!("reactions-menu-{item:?}"), label, None, Some(icon), color, false)
+                    .on_click(cx.listener(move |this, _, _, cx| this.run_filter_menu_item(item, cx))),
+            );
+        }
     }
     let panel = div()
         .id("reactions-filter-menu")
@@ -307,6 +482,7 @@ fn render_filter_menu(
         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
             if let Overlay::ReactionsModal(modal) = &mut this.overlay {
                 modal.menu = None;
+                modal.clone_menu = false;
             }
             cx.notify();
         }))
@@ -561,16 +737,67 @@ pub fn render(view: &ClientView, modal: &ReactionsModal, theme: &Theme, cx: &mut
         }))
         .child(header)
         .child(div().flex_1().min_h_0().flex().flex_row().child(sidebar).child(list_panel))
-        .children(
-            modal
-                .menu
-                .as_ref()
-                .map(|(anchor, emoji)| render_filter_menu(*anchor, &filter_menu_items(emoji, can_manage), theme, cx)),
-        )
+        .children(modal.menu.as_ref().map(|(anchor, emoji)| {
+            let ctx = view.filter_menu_context(modal.channel_id, emoji);
+            let targets = modal
+                .clone_menu
+                .then(|| clone_targets(&view.backend.state(), emoji, view.prefs.data.expression_clone_shortcuts));
+            render_filter_menu(*anchor, &filter_menu_items(emoji, ctx), targets.as_deref(), theme, cx)
+        }))
         .flx("modal.reactions-modal");
 
     let view = cx.weak_entity();
     overlay::modal_centered_box(content, MODAL_WIDTH, MODAL_HEIGHT, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn custom() -> PartialEmoji {
+        PartialEmoji { id: Some(Snowflake(7)), name: "blob".to_owned(), animated: false }
+    }
+
+    fn unicode() -> PartialEmoji {
+        PartialEmoji { id: None, name: "😀".to_owned(), animated: false }
+    }
+
+    #[test]
+    fn menu_items_follow_the_official_expression_menu_order() {
+        let ctx = FilterMenuContext { can_manage: true, favorite: Some(false), clone: true };
+        assert_eq!(
+            filter_menu_items(&custom(), ctx),
+            [
+                FilterMenuItem::ToggleFavorite(false),
+                FilterMenuItem::CopyEmojiId,
+                FilterMenuItem::CloneEmoji,
+                FilterMenuItem::CopyEmojiUrl,
+                FilterMenuItem::OpenEmojiInBrowser,
+                FilterMenuItem::RemoveReaction,
+            ]
+        );
+        let no_guild = FilterMenuContext { can_manage: false, favorite: None, clone: false };
+        assert_eq!(
+            filter_menu_items(&custom(), no_guild),
+            [FilterMenuItem::CopyEmojiId, FilterMenuItem::CopyEmojiUrl, FilterMenuItem::OpenEmojiInBrowser]
+        );
+    }
+
+    #[test]
+    fn unicode_emoji_gets_favorite_without_manage_messages_and_nothing_without_both() {
+        let favorite = FilterMenuContext { can_manage: false, favorite: Some(true), clone: true };
+        assert_eq!(filter_menu_items(&unicode(), favorite), [FilterMenuItem::ToggleFavorite(true)]);
+        assert!(filter_menu_items(&unicode(), FilterMenuContext::default()).is_empty());
+    }
+
+    #[test]
+    fn emoji_url_marks_animated_emoji() {
+        let mut emoji = custom();
+        assert_eq!(emoji_full_url("https://m.example/", &emoji).as_deref(), Some("https://m.example/emojis/7.webp"));
+        emoji.animated = true;
+        assert_eq!(emoji_full_url("https://m.example", &emoji).as_deref(), Some("https://m.example/emojis/7.webp?animated=true"));
+        assert_eq!(emoji_full_url("https://m.example", &unicode()), None);
+    }
 }

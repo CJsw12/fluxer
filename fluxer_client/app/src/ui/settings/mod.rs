@@ -480,11 +480,7 @@ pub struct SettingsModal {
     pub regional_format: &'static str,
     pub time_format_mode: u8,
     pub date_format_mode: u8,
-    pub spellcheck_enabled: bool,
-    pub spellcheck_engine: u8,
-    pub spellcheck_auto_detect: bool,
     pub spellcheck_personal_word: Entity<InputState>,
-    pub spellcheck_personal_words: Vec<String>,
 }
 
 impl ClientView {
@@ -606,11 +602,7 @@ impl ClientView {
             regional_format: language::regional_choice_id(format_settings.2.as_deref()),
             time_format_mode: format_settings.0,
             date_format_mode: format_settings.1,
-            spellcheck_enabled: crate::ui::spellcheck::is_enabled(),
-            spellcheck_engine: 0,
-            spellcheck_auto_detect: true,
             spellcheck_personal_word,
-            spellcheck_personal_words: Vec::new(),
         });
         cx.notify();
     }

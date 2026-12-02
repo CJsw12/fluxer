@@ -30,6 +30,7 @@ const CELL_SIZE: f32 = 44.;
 
 fn rail_icon(kind: SectionKind, title: &str) -> SharedString {
     match kind {
+        SectionKind::Favorites => SharedString::new_static("⭐"),
         SectionKind::FrequentlyUsed => SharedString::new_static("🕒"),
         SectionKind::Guild(_) => SharedString::from(initials(title)),
         SectionKind::Category(cat) => SharedString::new_static(match cat {
@@ -185,7 +186,7 @@ pub fn render(
         let buttons = picker.sections.iter().enumerate().map(|(ix, section)| {
             let active = ix == picker.active_section;
             let tooltip_flx = match section.kind {
-                SectionKind::FrequentlyUsed => "channel.emoji-picker.emoji-picker-category-list.tooltip",
+                SectionKind::Favorites | SectionKind::FrequentlyUsed => "channel.emoji-picker.emoji-picker-category-list.tooltip",
                 SectionKind::Guild(_) => "channel.emoji-picker.emoji-picker-category-list.tooltip--2",
                 SectionKind::Category(_) => "channel.emoji-picker.emoji-picker-category-list.tooltip--3",
             };

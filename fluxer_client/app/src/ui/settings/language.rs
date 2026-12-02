@@ -568,7 +568,12 @@ pub(super) fn render_language_tab(
         .into_any_element();
 
     // 5. Spellcheck
-    let spellcheck_engine = modal.spellcheck_engine;
+    let spellcheck = fluxer_client_core::rest::UserSettingsPatch::spellcheck(&view.backend.state().user_settings.raw);
+    let spellcheck_engine = match spellcheck.engine.as_str() {
+        "hunspell" => 1,
+        "system" => 2,
+        _ => 0,
+    };
     let engine_group = div()
         .w_full()
         .h(px(189.38))
@@ -584,10 +589,7 @@ pub(super) fn render_language_tab(
             spellcheck_engine == 0,
             theme,
             |this, _, _, cx| {
-                // TODO(backlog): wire native spellcheck engine setting
-                if let Overlay::Settings(m) = &mut this.overlay {
-                    m.spellcheck_engine = 0;
-                }
+                this.update_spellcheck(|p| p.engine = "auto".to_owned());
                 cx.notify();
             },
             cx,
@@ -600,10 +602,7 @@ pub(super) fn render_language_tab(
             spellcheck_engine == 1,
             theme,
             |this, _, _, cx| {
-                // TODO(backlog): wire native spellcheck engine setting
-                if let Overlay::Settings(m) = &mut this.overlay {
-                    m.spellcheck_engine = 1;
-                }
+                this.update_spellcheck(|p| p.engine = "hunspell".to_owned());
                 cx.notify();
             },
             cx,
@@ -616,18 +615,15 @@ pub(super) fn render_language_tab(
             spellcheck_engine == 2,
             theme,
             |this, _, _, cx| {
-                // TODO(backlog): wire native spellcheck engine setting
-                if let Overlay::Settings(m) = &mut this.overlay {
-                    m.spellcheck_engine = 2;
-                }
+                this.update_spellcheck(|p| p.engine = "system".to_owned());
                 cx.notify();
             },
             cx,
         ))
         .into_any_element();
 
-    let personal_dict_subsection = (spellcheck_engine == 1).then(|| {
-        let words = modal.spellcheck_personal_words.clone();
+    let personal_dict_subsection = (spellcheck_engine != 2).then(|| {
+        let words = spellcheck.personal_dictionary.clone();
         let add_row = div()
             .w_full()
             .flex()
@@ -640,15 +636,18 @@ pub(super) fn render_language_tab(
                     .small()
                     .label(l10n::tr("Add"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        // TODO(backlog): persist personal dictionary words
-                        if let Overlay::Settings(m) = &mut this.overlay {
+                        if let Overlay::Settings(m) = &this.overlay {
                             let word = m.spellcheck_personal_word.read(cx).value().trim().to_owned();
-                            if !word.is_empty() && !m.spellcheck_personal_words.contains(&word) {
-                                m.spellcheck_personal_words.push(word);
-                            }
                             m.spellcheck_personal_word.update(cx, |input, cx| {
                                 input.set_value("", window, cx);
                             });
+                            if !word.is_empty() {
+                                this.update_spellcheck(move |p| {
+                                    if !p.personal_dictionary.contains(&word) {
+                                        p.personal_dictionary.push(word);
+                                    }
+                                });
+                            }
                         }
                         cx.notify();
                     })),
@@ -684,9 +683,8 @@ pub(super) fn render_language_tab(
                                 .cursor_pointer()
                                 .text_color(theme.muted_foreground)
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Overlay::Settings(m) = &mut this.overlay {
-                                        m.spellcheck_personal_words.retain(|w| w != &word);
-                                    }
+                                    let word = word.clone();
+                                    this.update_spellcheck(move |p| p.personal_dictionary.retain(|w| *w != word));
                                     cx.notify();
                                 }))
                                 .child("×"),
@@ -717,20 +715,17 @@ pub(super) fn render_language_tab(
             "settings-spellcheck-enabled",
             l10n::tr("Enable spellcheck"),
             None,
-            modal.spellcheck_enabled,
+            spellcheck.enabled,
             false,
             theme,
             |this, checked: &bool, _, cx| {
-                // TODO(backlog): sync with the server `spellcheck` preference (process-local until then).
-                crate::ui::spellcheck::set_enabled(*checked);
-                if let Overlay::Settings(m) = &mut this.overlay {
-                    m.spellcheck_enabled = *checked;
-                }
+                let enabled = *checked;
+                this.update_spellcheck(move |p| p.enabled = enabled);
                 cx.notify();
             },
             cx,
         ))
-        .when(modal.spellcheck_enabled, |d| {
+        .when(spellcheck.enabled, |d| {
             d.child(settings_subsection(
                 l10n::tr("Spellcheck engine"),
                 engine_group,
@@ -742,14 +737,12 @@ pub(super) fn render_language_tab(
                     "settings-spellcheck-auto-detect",
                     l10n::tr("Detect while typing"),
                     None,
-                    modal.spellcheck_auto_detect,
+                    spellcheck.auto_detect,
                     false,
                     theme,
                     |this, checked: &bool, _, cx| {
-                        // TODO(backlog): wire native spellcheck auto-detect setting
-                        if let Overlay::Settings(m) = &mut this.overlay {
-                            m.spellcheck_auto_detect = *checked;
-                        }
+                        let auto_detect = *checked;
+                        this.update_spellcheck(move |p| p.auto_detect = auto_detect);
                         cx.notify();
                     },
                     cx,

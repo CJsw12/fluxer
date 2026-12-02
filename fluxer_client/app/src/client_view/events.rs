@@ -146,6 +146,12 @@ impl ClientView {
                         self.error = Some(error.into());
                     }
                 }
+                UiEvent::EmojiCloned { source, target, error } => match error {
+                    None => self.show_toast(l10n::tr("Cloned :{sourceName}: to {targetName}")
+                        .replace("{sourceName}", &source)
+                        .replace("{targetName}", &target), cx),
+                    Some(error) => self.show_error_toast(format!("{}: {error}", l10n::tr("Could not clone the emoji")), cx),
+                },
                 UiEvent::FriendRequestSent { input, error } => {
                     self.friends_status = Some(match error {
                         Some(err) => Err(err),

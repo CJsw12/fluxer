@@ -13,6 +13,7 @@ mod gifs;
 mod guild_membership;
 mod guilds;
 mod invites;
+mod emojis;
 mod memes;
 mod messages;
 mod notes;
@@ -61,8 +62,8 @@ pub use invites::{
 };
 pub use relationships::parse_user_tag;
 pub use settings::{
-    ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MuteConfig,
-    UserSettingsPatch,
+    ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MAX_FAVORITE_EMOJI, MuteConfig,
+    SpellcheckPrefs, UserSettingsPatch,
 };
 pub use memes::{
     SaveMessageMemeRequest, delete_favorite_meme_path, save_message_meme_body, save_message_meme_path,

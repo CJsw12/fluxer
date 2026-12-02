@@ -23,6 +23,29 @@ const REPORT_LABEL_MARGIN: usize = 256;
 
 const CRASH_PREFIX: &str = "crash-";
 const CRASH_SUFFIX: &str = ".log";
+const VOICE_WORKER_LOG: &str = "voice_worker.log";
+const VOICE_WORKER_PREVIOUS_LOG: &str = "voice_worker.prev.log";
+const VOICE_WORKER_LOG_MAX_BYTES: u64 = 256 * 1024;
+const VOICE_WORKER_TAIL_BYTES: usize = 8 * 1024;
+
+pub(crate) fn append_voice_worker_log(dir: &Path, event: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|err| err.into_inner());
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(VOICE_WORKER_LOG);
+    let entry = format!("{} {}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), redact_text(event));
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() + entry.len() as u64 > VOICE_WORKER_LOG_MAX_BYTES) {
+        let previous = dir.join(VOICE_WORKER_PREVIOUS_LOG);
+        if let Err(err) = std::fs::remove_file(&previous)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(err);
+        }
+        std::fs::rename(&path, previous)?;
+    }
+    std::fs::OpenOptions::new().create(true).append(true).open(path)?.write_all(entry.as_bytes())
+}
 
 /// Replaces secrets and personal data in `input` with `***`, `[email]` or `[ip]` and keeps the context
 /// around them: tokens (`Authorization`, `Bearer`, `token=`, JWT and `flx_` shapes), passwords, `otpauth://`
@@ -76,7 +99,7 @@ pub(crate) fn build_info_line(ctx: &ReportContext) -> String {
 }
 
 /// Builds the pasteable report: build info, connection state, the newest crash log excerpt and the tails
-/// of `client.prev.log` and `client.log` from `log_dir`, scrubbed by [`redact_text`] and capped at
+/// of the client and voice worker logs from `log_dir`, scrubbed by [`redact_text`] and capped at
 /// [`REPORT_MAX_BYTES`].
 pub(crate) fn build_problem_report(ctx: &ReportContext, log_dir: &Path) -> String {
     let mut head = String::new();
@@ -85,14 +108,20 @@ pub(crate) fn build_problem_report(ctx: &ReportContext, log_dir: &Path) -> Strin
     let _ = writeln!(head, "Build: {}", build_info_line(ctx));
     let _ = writeln!(head, "Gateway: {}", ctx.gateway);
     let _ = writeln!(head, "Voice: {}", ctx.voice);
-    let _ = writeln!(head, "Voice worker log: not recorded (the voice worker writes no log file)");
     let crashes = crash_log_files(log_dir);
     let _ = writeln!(head, "Crash logs: {}", crashes.len());
     let head = redact_text(&head);
 
     let crash = crashes.last().map(|path| crash_excerpt(path)).unwrap_or_default();
 
-    let fixed = head.len() + crash.len() + REPORT_LABEL_MARGIN;
+    let worker_current = read_log_tail(&log_dir.join(VOICE_WORKER_LOG), VOICE_WORKER_TAIL_BYTES);
+    let worker_previous = read_log_tail(
+        &log_dir.join(VOICE_WORKER_PREVIOUS_LOG),
+        VOICE_WORKER_TAIL_BYTES.saturating_sub(worker_current.len()),
+    );
+    let worker_text = redact_text(&format!("{worker_previous}{worker_current}"));
+    let worker_tail = fit_tail(&worker_text, VOICE_WORKER_TAIL_BYTES);
+    let fixed = head.len() + crash.len() + worker_tail.len() + REPORT_LABEL_MARGIN;
     let budget = REPORT_MAX_BYTES.saturating_sub(fixed);
     let current_text = redact_text(&read_log_tail(&log_dir.join(LOG_FILE_NAME), budget));
     let current = fit_tail(&current_text, budget);
@@ -105,6 +134,12 @@ pub(crate) fn build_problem_report(ctx: &ReportContext, log_dir: &Path) -> Strin
     };
 
     let mut report = head;
+    let _ = writeln!(report, "\n--- {VOICE_WORKER_LOG} (tail) ---");
+    if worker_tail.is_empty() {
+        let _ = writeln!(report, "No voice worker events recorded.");
+    } else {
+        let _ = writeln!(report, "{}", worker_tail.trim_end());
+    }
     if !crash.is_empty() {
         let _ = write!(report, "\n--- Latest crash log (excerpt) ---\n{crash}");
         if !crash.ends_with('\n') {

@@ -1014,6 +1014,18 @@ where
 }
 
 async fn emit_event(stdout: &mut tokio::io::Stdout, event: &WorkerEvent) {
+    // Only event names go to diagnostics. Payloads can contain private media or connection data.
+    let diagnostic = match event {
+        WorkerEvent::Connected => Some("connected"),
+        WorkerEvent::Error { .. } => Some("connection error"),
+        WorkerEvent::Disconnected { .. } => Some("disconnected"),
+        WorkerEvent::ScreenShareAudio { error: Some(_), .. } => Some("screen share audio error"),
+        WorkerEvent::CameraState { error: Some(_), .. } => Some("camera error"),
+        _ => None,
+    };
+    if let Some(diagnostic) = diagnostic {
+        eprintln!("voice_worker: {diagnostic}");
+    }
     if let Ok(mut line) = serde_json::to_string(event) {
         line.push('\n');
         let _ = stdout.write_all(line.as_bytes()).await;
@@ -2222,7 +2234,9 @@ async fn main() {
         }
         return;
     }
+    eprintln!("voice_worker: started");
     let code = run_worker().await;
+    eprintln!("voice_worker: exited ({code})");
     if code != 0 {
         std::process::exit(code);
     }

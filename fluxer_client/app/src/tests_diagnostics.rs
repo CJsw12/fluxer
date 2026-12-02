@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::diagnostics::{
     CRASH_LOGS_KEPT, REPORT_MAX_BYTES, ReportContext, build_info_line, build_problem_report, format_crash_log, read_log_tail,
-    record_panic, redact_text, write_crash_log,
+    append_voice_worker_log, record_panic, redact_text, write_crash_log,
 };
 use crate::platform::{LOG_FILE_NAME, LOG_PREVIOUS_FILE_NAME};
 
@@ -123,6 +123,21 @@ fn problem_report_is_capped_and_keeps_the_newest_lines() {
     assert!(!report.contains("current line 00000"), "the oldest lines are cut");
     assert!(report.contains("Crash logs: 1") && report.contains("--- Latest crash log (excerpt) ---"), "{report}");
     assert!(report.matches("crash line").count() <= 30, "the crash excerpt is limited to 30 lines");
+}
+
+#[test]
+fn voice_worker_log_rotates_and_report_scrubs_both_files() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let current = dir.path().join("voice_worker.log");
+    let previous = dir.path().join("voice_worker.prev.log");
+    let full = "old padding\n".repeat(256 * 1024 / 12) + "token=PRIVATE_ROTATED latest old event\n";
+    std::fs::write(&current, &full).expect("seed full worker log");
+    append_voice_worker_log(dir.path(), "password=PRIVATE_NEW connected").expect("record worker event");
+    assert_eq!(std::fs::metadata(&previous).unwrap().len(), full.len() as u64);
+    let report = build_problem_report(&ReportContext::sample(), dir.path());
+    assert!(report.contains("--- voice_worker.log (tail) ---"));
+    assert!(report.contains("latest old event") && report.contains("connected"));
+    assert_hidden(&report, &["PRIVATE_ROTATED", "PRIVATE_NEW"]);
 }
 
 #[test]

@@ -527,7 +527,7 @@ impl VoiceTransport for ProcessVoiceTransport {
             let mut cmd = tokio::process::Command::new(&worker_path);
             cmd.stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
+                .stderr(Stdio::piped())
                 .kill_on_drop(true);
             #[cfg(windows)]
             {
@@ -550,6 +550,9 @@ impl VoiceTransport for ProcessVoiceTransport {
             let mut child = cmd
                 .spawn()
                 .map_err(|err| format!("failed to spawn voice worker: {err}"))?;
+            if let Some(stderr) = child.stderr.take() {
+                tokio::spawn(record_worker_log(stderr));
+            }
             let Some(stdin) = child.stdin.take() else {
                 let _ = child.kill().await;
                 return Err("voice worker stdin pipe unavailable".to_owned());
@@ -917,6 +920,28 @@ async fn run_writer<W>(
         }
     }
     let _ = writer.shutdown().await;
+}
+
+async fn record_worker_log(stderr: tokio::process::ChildStderr) {
+    let mut reader = BufReader::new(stderr);
+    loop {
+        match read_line_limited(&mut reader, 4096).await {
+            Ok(Some(line)) => {
+                if let Some(event) = line.strip_prefix("voice_worker: ")
+                    && matches!(
+                        event,
+                        "started" | "connected" | "connection error" | "disconnected"
+                            | "screen share audio error" | "camera error" | "exited (0)" | "exited (1)"
+                    )
+                {
+                    let dir = crate::platform::log_dir();
+                    let _ = crate::diagnostics::append_voice_worker_log(&dir, event);
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::InvalidData => continue,
+            _ => break,
+        }
+    }
 }
 
 async fn read_line_limited<R>(

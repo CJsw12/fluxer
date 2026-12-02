@@ -119,6 +119,9 @@ pub enum AppIcon {
     ArrowLeftBold,
     CornersOutBold,
     CornersInBold,
+    MagnifyingGlassPlusBold,
+    MagnifyingGlassMinusBold,
+    ArrowsInSimpleBold,
 }
 
 impl AppIcon {
@@ -227,6 +230,9 @@ impl AppIcon {
         Self::ArrowLeftBold,
         Self::CornersOutBold,
         Self::CornersInBold,
+        Self::MagnifyingGlassPlusBold,
+        Self::MagnifyingGlassMinusBold,
+        Self::ArrowsInSimpleBold,
     ];
 
     pub const fn asset_path(self) -> &'static str {
@@ -335,6 +341,9 @@ impl AppIcon {
             Self::ArrowLeftBold => "icons/phosphor/arrow-left-bold.svg",
             Self::CornersOutBold => "icons/phosphor/corners-out-bold.svg",
             Self::CornersInBold => "icons/phosphor/corners-in-bold.svg",
+            Self::MagnifyingGlassPlusBold => "icons/phosphor/magnifying-glass-plus-bold.svg",
+            Self::MagnifyingGlassMinusBold => "icons/phosphor/magnifying-glass-minus-bold.svg",
+            Self::ArrowsInSimpleBold => "icons/phosphor/arrows-in-simple-bold.svg",
         }
     }
 
@@ -444,6 +453,9 @@ impl AppIcon {
             Self::ArrowLeftBold => include_bytes!("../assets/icons/arrow-left-bold.svg"),
             Self::CornersOutBold => include_bytes!("../assets/icons/corners-out-bold.svg"),
             Self::CornersInBold => include_bytes!("../assets/icons/corners-in-bold.svg"),
+            Self::MagnifyingGlassPlusBold => include_bytes!("../assets/icons/magnifying-glass-plus-bold.svg"),
+            Self::MagnifyingGlassMinusBold => include_bytes!("../assets/icons/magnifying-glass-minus-bold.svg"),
+            Self::ArrowsInSimpleBold => include_bytes!("../assets/icons/arrows-in-simple-bold.svg"),
         }
     }
 }

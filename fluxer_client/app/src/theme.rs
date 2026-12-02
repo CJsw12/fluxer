@@ -241,6 +241,12 @@ pub struct Theme {
     pub modal_backdrop: Hsla,
     /// Official `.modalBackdrop` (pure black) at the `default` modal tone opacity 0.85 (`ModalMotion.ts`); drives the gpui-kit alert dialog overlay.
     pub dialog_overlay: Hsla,
+    /// Official `MediaModal.module.css` `.modalContentInner` button surface `rgb(0 0 0 / .58)` (nav buttons, thumbnail strip).
+    pub media_overlay_surface: Hsla,
+    /// Official media modal surface border `rgb(255 255 255 / .11)`.
+    pub media_overlay_border: Hsla,
+    /// Official `.overlayActionButton:hover` `rgb(255 255 255 / .14)`.
+    pub media_overlay_hover: Hsla,
     /// `--background-secondary-lighter` (`OutlineFrame` main content frame:
     /// channel header, chat area, member list, right panels).
     pub background_secondary_lighter: Hsla,
@@ -706,6 +712,9 @@ impl Theme {
             popover_shadow: hsla(0., 0., 0., 0.24),
             modal_backdrop: hsla(0., 0., 0., 0.55),
             dialog_overlay: hsla(0., 0., 0., 0.85),
+            media_overlay_surface: hsla(0., 0., 0., 0.58),
+            media_overlay_border: hsla(0., 0., 1., 0.11),
+            media_overlay_hover: hsla(0., 0., 1., 0.14),
             background_secondary_lighter: lighter.color(),
             background_tertiary: p.surface(p.stops.2).color(),
             form_surface_background: p.surface(p.stops.2).color(),

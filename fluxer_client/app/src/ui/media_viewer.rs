@@ -77,6 +77,9 @@ pub struct MediaViewerItem {
     pub fallback_url: Option<SharedString>,
     pub width: f32,
     pub height: f32,
+    /// Original pixel size shown in the info bar (`width`/`height` are the fitted stage size).
+    pub natural_w: f32,
+    pub natural_h: f32,
     pub animated: bool,
     pub label: Option<SharedString>,
     pub channel_id: Option<Snowflake>,
@@ -325,7 +328,10 @@ fn fit_viewer_sizes(width: f32, height: f32, scale: f32, animated: bool) -> (f32
     let w = if width.is_finite() && width > 0. { width } else { 800. };
     let h = if height.is_finite() && height > 0. { height } else { 600. };
     let safe_scale = if scale.is_finite() && scale > 0. { scale } else { 1. };
-    let css_scale = (MAX_STAGE_WIDTH / w).min(MAX_STAGE_HEIGHT / h).min(2.0);
+    let fit_scale = (MAX_STAGE_WIDTH / w).min(MAX_STAGE_HEIGHT / h);
+    // Fetch size keeps the 2x headroom (zoom sharpness); the stage itself never upscales past the natural
+    // size (official `.image { max-width/max-height: fit; object-fit: contain }`).
+    let css_scale = fit_scale.min(2.0);
     let css_w = (w * css_scale).clamp(1., MAX_STAGE_WIDTH);
     let css_h = (h * css_scale).clamp(1., MAX_STAGE_HEIGHT);
     let (max_dev_w, max_dev_h) = if animated {
@@ -336,7 +342,10 @@ fn fit_viewer_sizes(width: f32, height: f32, scale: f32, animated: bool) -> (f32
     let dev_scale = (max_dev_w / css_w).min(max_dev_h / css_h).min(safe_scale);
     let dev_w = (css_w * dev_scale).round().clamp(1., max_dev_w) as u32;
     let dev_h = (css_h * dev_scale).round().clamp(1., max_dev_h) as u32;
-    (css_w, css_h, dev_w, dev_h)
+    let show_scale = fit_scale.min(1.0);
+    let show_w = (w * show_scale).clamp(1., MAX_STAGE_WIDTH);
+    let show_h = (h * show_scale).clamp(1., MAX_STAGE_HEIGHT);
+    (show_w, show_h, dev_w, dev_h)
 }
 
 pub fn from_attachment(image: &ImagePreview, scale: f32) -> MediaViewerItem {
@@ -377,6 +386,8 @@ fn from_attachment_with_message(
         fallback_url,
         width: css_w,
         height: css_h,
+        natural_w: image.width,
+        natural_h: image.height,
         animated: image.animated,
         label: None,
         channel_id,
@@ -415,6 +426,8 @@ pub fn from_embed_media(media: &MediaView, scale: f32) -> Option<MediaViewerItem
         fallback_url,
         width: css_w,
         height: css_h,
+        natural_w: media.width,
+        natural_h: media.height,
         animated,
         label: media.label.clone(),
         channel_id: None,
@@ -432,6 +445,8 @@ pub(super) fn from_file(file: &FileAttachmentRow) -> MediaViewerItem {
         fallback_url: None,
         width: 0.,
         height: 0.,
+        natural_w: 0.,
+        natural_h: 0.,
         animated: false,
         label: Some(file.filename.clone().into()),
         channel_id: None,
@@ -678,7 +693,7 @@ impl ClientView {
             return;
         }
         let view = cx.weak_entity();
-        let description = l10n::tr("Are you sure you want to delete this attachment? This action cannot be undone.");
+        let description = l10n::tr("Are you sure you want to delete this attachment? This action cannot be undone and will remove the attachment from this message.");
         window.open_alert_dialog(cx, move |alert, window, _| {
             let margin_top = crate::ui::alert_center::alert_margin_top(window, &description, 0.0);
             let view = view.clone();
@@ -731,6 +746,112 @@ impl ClientView {
             cx.notify();
         }
     }
+}
+
+/// File name of an attachment URL (last path segment, query stripped), used by the viewer info bar.
+fn url_file_name(url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next()?;
+    let name = path.rsplit('/').next()?;
+    (!name.trim().is_empty()).then(|| name.to_owned())
+}
+
+/// Official `MediaModal.module.css` `.overlayActionButton`: 2.375rem square, transparent, white 20px icon,
+/// hover `rgb(255 255 255 / .14)`, radius .75rem.
+#[inline(never)]
+fn viewer_icon_button(
+    theme: &Theme,
+    id: &'static str,
+    flx: Option<&'static str>,
+    icon: AppIcon,
+    tooltip: impl Into<SharedString>,
+    disabled: bool,
+    icon_color: Option<gpui_kit::Hsla>,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> AnyElement {
+    let tooltip: SharedString = tooltip.into();
+    let hover_bg = theme.media_overlay_hover;
+    let color = icon_color.unwrap_or_else(gpui_kit::white);
+    let mut el = div()
+        .id(id)
+        .debug_selector(|| id.to_owned())
+        .size(px(38.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(12.))
+        .child(Icon::new(icon).with_size(px(20.)).text_color(color));
+    if let Some(flx) = flx {
+        el = el.flx(flx);
+    }
+    if disabled {
+        return el.opacity(0.4).into_any_element();
+    }
+    el.cursor_pointer()
+        .hover(|s| s.bg(hover_bg))
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx))
+        .on_click(on_click)
+        .into_any_element()
+}
+
+/// Official `.bottomInfoBar`: `[file name, dimensions, zoom %]`, bottom right, gap 1.125rem, .8125rem white text.
+#[inline(never)]
+fn viewer_info_bar(name: Option<String>, dims: Option<(f32, f32)>, zoom: Option<String>) -> AnyElement {
+    let mut bar = div()
+        .absolute()
+        .right(px(10.))
+        .bottom(px(12.))
+        .h(px(20.))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(18.))
+        .text_size(px(13.))
+        .text_color(gpui_kit::white())
+        .flx("messaging.media-modal.bottom-info-bar");
+    if let Some(name) = name {
+        bar = bar.child(div().max_w(px(360.)).truncate().flx("messaging.media-modal.bottom-info-item").child(name));
+    }
+    if let Some((w, h)) = dims {
+        bar = bar.child(div().flx("messaging.media-modal.bottom-info-item").child(format!("{}×{}", w.round() as u32, h.round() as u32)));
+    }
+    if let Some(zoom) = zoom {
+        bar = bar.child(div().flx("messaging.media-modal.bottom-info-item").child(zoom));
+    }
+    bar.into_any_element()
+}
+
+/// Official `.floatingNavButton`: 3rem square, radius 1.125rem, dark surface, vertically centred at the side.
+#[inline(never)]
+fn viewer_nav_button(
+    theme: &Theme,
+    id: &'static str,
+    left: bool,
+    disabled: bool,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> AnyElement {
+    let mut el = div()
+        .id(id)
+        .debug_selector(|| id.to_owned())
+        .absolute()
+        .top_1_2()
+        .mt(px(-24.))
+        .size(px(48.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(18.))
+        .bg(theme.media_overlay_surface)
+        .border_1()
+        .border_color(theme.media_overlay_border)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .text_size(px(28.))
+        .text_color(gpui_kit::white())
+        .child(if left { "‹" } else { "›" });
+    el = if left { el.left(px(16.)) } else { el.right(px(16.)) };
+    if disabled {
+        return el.opacity(0.4).into_any_element();
+    }
+    el.cursor_pointer().on_click(on_click).into_any_element()
 }
 
 pub fn render(
@@ -901,221 +1022,231 @@ pub fn render(
             .into_any_element()
     };
 
+    let zoom_pct = (modal.scale * 100.0).round() as u32;
+    let rot_deg = (quarters as u16) * 90;
+    let tooltip_copy_media = l10n::tr("Copy media");
+    let tooltip_download = l10n::tr("Download");
+
+    // Official `MediaControls.tsx` `.overlayActionBar`: close / open / link / copy / favorite /
+    // download / delete, a 0.375rem gap, then rotate / reset / zoom controls (icon-only, 38px).
     let mut toolbar = div()
+        .absolute()
+        .left(px(10.))
+        .bottom(px(12.))
         .flex()
         .flex_row()
         .items_center()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .rounded(px(8.))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background_secondary)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-
-    if count > 1 {
+        .gap(px(2.))
+        .flx("messaging.media-modal.media-overlay-actions.action-bar")
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(viewer_icon_button(
+            theme,
+            "media-viewer-close",
+            None,
+            AppIcon::X,
+            l10n::tr("Close"),
+            false,
+            None,
+            cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+        ))
+        .child(div().w(px(6.)).h(px(1.)))
+        .child(viewer_icon_button(
+            theme,
+            "media-viewer-open",
+            None,
+            AppIcon::ArrowSquareOut,
+            l10n::tr("Open in browser"),
+            false,
+            None,
+            cx.listener(move |this, _, window, cx| {
+                this.open_external_url(&open_url, window, cx);
+            }),
+        ))
+        .child(viewer_icon_button(
+            theme,
+            "media-viewer-copy",
+            None,
+            AppIcon::LinkBold,
+            l10n::tr("Copy link"),
+            false,
+            None,
+            move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copy_url.to_string()));
+            },
+        ));
+    if !is_file {
+        let target = action_target.clone();
+        toolbar = toolbar.child(viewer_icon_button(
+            theme,
+            "media-viewer-copy-media",
+            None,
+            AppIcon::Copy,
+            tooltip_copy_media,
+            false,
+            None,
+            cx.listener(move |this, _, window, cx| {
+                media_context_menu::execute_action(this, media_context_menu::MediaMenuAction::CopyMedia, &target, window, cx);
+            }),
+        ));
+    }
+    if can_favorite {
+        let target = action_target.clone();
+        toolbar = toolbar.child(viewer_icon_button(
+            theme,
+            "media-viewer-favorite",
+            Some("messaging.media-controls.favorite"),
+            if is_favorited { AppIcon::StarBold } else { AppIcon::Star },
+            if is_favorited { l10n::tr("Remove from favorites") } else { l10n::tr("Add to favorites") },
+            false,
+            is_favorited.then_some(favorite_color),
+            cx.listener(move |this, _, _, cx| this.toggle_media_favorite(&target, cx)),
+        ));
+    }
+    {
+        let target = action_target.clone();
+        toolbar = toolbar.child(viewer_icon_button(
+            theme,
+            "media-viewer-download",
+            None,
+            AppIcon::DownloadSimple,
+            tooltip_download,
+            false,
+            None,
+            cx.listener(move |this, _, window, cx| {
+                media_context_menu::execute_action(this, media_context_menu::MediaMenuAction::DownloadMedia, &target, window, cx);
+            }),
+        ));
+    }
+    if can_delete {
+        let target = action_target.clone();
+        toolbar = toolbar.child(viewer_icon_button(
+            theme,
+            "media-viewer-delete",
+            Some("messaging.media-controls.delete"),
+            AppIcon::Trash,
+            l10n::tr("Delete attachment"),
+            false,
+            None,
+            cx.listener(move |this, _, window, cx| {
+                let skip_confirm = window.modifiers().shift;
+                this.request_delete_media_attachment(&target, skip_confirm, window, cx);
+            }),
+        ));
+    }
+    if !is_file {
         toolbar = toolbar
-            .child(
-                div().debug_selector(|| "media-viewer-prev".to_owned()).child(
-                    Button::new("media-viewer-prev")
-                        .ghost()
-                        .small()
-                        .disabled(!has_prev)
-                        .label(l10n::tr("Previous"))
-                        .on_click(cx.listener(|this, _, _, cx| this.media_viewer_step(-1, cx))),
-                ),
-            )
-            .child(
-                div()
-                    .px_1()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{} / {count}", modal.index + 1)),
-            )
-            .child(
-                div().debug_selector(|| "media-viewer-next".to_owned()).child(
-                    Button::new("media-viewer-next")
-                        .ghost()
-                        .small()
-                        .disabled(!has_next)
-                        .label(l10n::tr("Next"))
-                        .on_click(cx.listener(|this, _, _, cx| this.media_viewer_step(1, cx))),
-                ),
-            );
+            .child(div().w(px(6.)).h(px(1.)))
+            .child(viewer_icon_button(
+                theme,
+                "media-viewer-rotate-ccw",
+                Some("messaging.media-controls.rotate-ccw"),
+                AppIcon::ArrowCounterClockwiseBold,
+                l10n::tr("Rotate counterclockwise"),
+                false,
+                None,
+                cx.listener(|this, _, _, cx| this.media_viewer_rotate(-90, cx)),
+            ))
+            .child(viewer_icon_button(
+                theme,
+                "media-viewer-rotate-cw",
+                Some("messaging.media-controls.rotate-cw"),
+                AppIcon::ArrowClockwise,
+                l10n::tr("Rotate clockwise"),
+                false,
+                None,
+                cx.listener(|this, _, _, cx| this.media_viewer_rotate(90, cx)),
+            ))
+            .child(viewer_icon_button(
+                theme,
+                "media-viewer-reset",
+                Some("messaging.media-controls.reset"),
+                AppIcon::ArrowsInSimpleBold,
+                l10n::tr("Reset"),
+                is_default_view,
+                None,
+                cx.listener(|this, _, _, cx| this.media_viewer_reset(cx)),
+            ))
+            .child(viewer_icon_button(
+                theme,
+                "media-viewer-zoom-in",
+                Some("messaging.media-controls.zoom-in"),
+                AppIcon::MagnifyingGlassPlusBold,
+                l10n::tr("Zoom in"),
+                !can_zoom_in,
+                None,
+                cx.listener(|this, _, _, cx| this.media_viewer_step_zoom(ZOOM_STEP, cx)),
+            ))
+            .child(viewer_icon_button(
+                theme,
+                "media-viewer-zoom-out",
+                Some("messaging.media-controls.zoom-out"),
+                AppIcon::MagnifyingGlassMinusBold,
+                l10n::tr("Zoom out"),
+                !can_zoom_out,
+                None,
+                cx.listener(|this, _, _, cx| this.media_viewer_step_zoom(1.0 / ZOOM_STEP, cx)),
+            ));
     }
 
-    if let Some(label) = item.label.filter(|l| !l.trim().is_empty()) {
-        toolbar = toolbar.child(div().text_xs().text_color(muted_fg).truncate().max_w(px(240.)).child(label));
-    }
+    // Official `.bottomInfoBar`: [file name, dimensions, zoom %] at the bottom right, never interactive.
+    let info_name = item
+        .label
+        .clone()
+        .map(|l| l.to_string())
+        .or_else(|| url_file_name(item.url.as_ref()));
+    let zoom_text = if rot_deg > 0 { format!("{zoom_pct}% · {rot_deg}°") } else { format!("{zoom_pct}%") };
+    let info_bar = viewer_info_bar(info_name, (!is_file && item.natural_w > 0.).then_some((item.natural_w, item.natural_h)), (!is_file).then_some(zoom_text));
 
-    let zoom_pct = (modal.scale * 100.0).round() as u32;
-    let rot_deg = (quarters as u16) * 90;
-
-    toolbar = toolbar
-        .when(!is_file, |toolbar| {
-            toolbar
-                .child(
-                    div()
-                        .debug_selector(|| "media-viewer-rotate-ccw".to_owned())
-                        .flx("messaging.media-controls.rotate-ccw")
-                        .child(
-                            Button::new("media-viewer-rotate-ccw")
-                                .ghost()
-                                .small()
-                                .icon(Icon::new(AppIcon::ArrowCounterClockwiseBold).with_size(px(14.)))
-                                .tooltip(l10n::tr("Rotate counterclockwise"))
-                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_rotate(-90, cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "media-viewer-rotate-cw".to_owned())
-                        .flx("messaging.media-controls.rotate-cw")
-                        .child(
-                            Button::new("media-viewer-rotate-cw")
-                                .ghost()
-                                .small()
-                                .icon(Icon::new(AppIcon::ArrowClockwise).with_size(px(14.)))
-                                .tooltip(l10n::tr("Rotate clockwise"))
-                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_rotate(90, cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "media-viewer-reset".to_owned())
-                        .flx("messaging.media-controls.reset")
-                        .child(
-                            Button::new("media-viewer-reset")
-                                .ghost()
-                                .small()
-                                .disabled(is_default_view)
-                                .label(l10n::tr("Reset"))
-                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_reset(cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "media-viewer-zoom-in".to_owned())
-                        .flx("messaging.media-controls.zoom-in")
-                        .child(
-                            Button::new("media-viewer-zoom-in")
-                                .ghost()
-                                .small()
-                                .disabled(!can_zoom_in)
-                                .label("+")
-                                .tooltip(l10n::tr("Zoom in"))
-                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_step_zoom(ZOOM_STEP, cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "media-viewer-zoom-out".to_owned())
-                        .flx("messaging.media-controls.zoom-out")
-                        .child(
-                            Button::new("media-viewer-zoom-out")
-                                .ghost()
-                                .small()
-                                .disabled(!can_zoom_out)
-                                .label("−")
-                                .tooltip(l10n::tr("Zoom out"))
-                                .on_click(cx.listener(|this, _, _, cx| this.media_viewer_step_zoom(1.0 / ZOOM_STEP, cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .px_1()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .flx_text(
-                            "messaging.media-controls.zoom-status",
-                            if rot_deg > 0 {
-                                format!("{zoom_pct}% · {rot_deg}°")
-                            } else {
-                                format!("{zoom_pct}%")
-                            },
-                        )
-                        .child(if rot_deg > 0 {
-                            format!("{zoom_pct}% · {rot_deg}°")
-                        } else {
-                            format!("{zoom_pct}%")
-                        }),
-                )
-        })
-        .child(
-            div().debug_selector(|| "media-viewer-copy".to_owned()).child(
-                Button::new("media-viewer-copy")
-                    .ghost()
-                    .small()
-                    .label(l10n::tr("Copy link"))
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy_url.to_string()));
-                    }),
-            ),
-        )
-        .when(can_favorite, |toolbar| {
-            let target = action_target.clone();
-            toolbar.child(
+    // Official floating prev/next buttons and (multi-attachment) thumbnail strip.
+    let mut extras: Vec<AnyElement> = Vec::new();
+    if count > 1 {
+        extras.push(viewer_nav_button(theme, "media-viewer-prev", true, !has_prev, cx.listener(|this, _, _, cx| this.media_viewer_step(-1, cx))));
+        extras.push(viewer_nav_button(theme, "media-viewer-next", false, !has_next, cx.listener(|this, _, _, cx| this.media_viewer_step(1, cx))));
+        let current = modal.index;
+        let thumbs: Vec<AnyElement> = modal
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| it.file.is_none())
+            .map(|(i, it)| {
+                let source = it.preview_url.clone();
                 div()
-                    .debug_selector(|| "media-viewer-favorite".to_owned())
-                    .flx("messaging.media-controls.favorite")
-                    .child(
-                        Button::new("media-viewer-favorite")
-                            .ghost()
-                            .small()
-                            .icon(
-                                Icon::new(if is_favorited { AppIcon::StarBold } else { AppIcon::Star })
-                                    .with_size(px(14.))
-                                    .when(is_favorited, |icon| icon.text_color(favorite_color)),
-                            )
-                            .tooltip(if is_favorited {
-                                l10n::tr("Remove from favorites")
-                            } else {
-                                l10n::tr("Add to favorites")
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_media_favorite(&target, cx))),
-                    ),
-            )
-        })
-        .when(can_delete, |toolbar| {
-            let target = action_target.clone();
-            toolbar.child(
-                div()
-                    .debug_selector(|| "media-viewer-delete".to_owned())
-                    .flx("messaging.media-controls.delete")
-                    .child(
-                        Button::new("media-viewer-delete")
-                            .ghost()
-                            .small()
-                            .icon(Icon::new(AppIcon::Trash).with_size(px(14.)))
-                            .tooltip(l10n::tr("Delete attachment"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let skip_confirm = window.modifiers().shift;
-                                this.request_delete_media_attachment(&target, skip_confirm, window, cx);
-                            })),
-                    ),
-            )
-        })
-        .child(
-            div().debug_selector(|| "media-viewer-open".to_owned()).child(
-                Button::new("media-viewer-open")
-                    .primary()
-                    .small()
-                    .label(l10n::tr("Open in browser"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_external_url(&open_url, window, cx);
-                    })),
-            ),
-        )
-        .child(
-            div().debug_selector(|| "media-viewer-close".to_owned()).child(
-                Button::new("media-viewer-close")
-                    .ghost()
-                    .small()
-                    .label(l10n::tr("Close"))
-                    .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
-            ),
+                    .id(SharedString::from(format!("media-viewer-thumb-{i}")))
+                    .size(px(44.))
+                    .rounded(px(8.))
+                    .overflow_hidden()
+                    .cursor_pointer()
+                    .opacity(if i == current { 1.0 } else { 0.55 })
+                    .on_click(cx.listener(move |this, _, _, cx| this.media_viewer_step(i as isize - current as isize, cx)))
+                    .child(img(source).image_cache(&cache).size_full().object_fit(ObjectFit::Cover))
+                    .into_any_element()
+            })
+            .collect();
+        extras.push(
+            div()
+                .absolute()
+                .top(px(16.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(px(6.))
+                        .px(px(6.4))
+                        .py(px(5.6))
+                        .rounded(px(12.))
+                        .bg(theme.media_overlay_surface)
+                        .border_1()
+                        .border_color(theme.media_overlay_border)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(thumbs),
+                )
+                .into_any_element(),
         );
+    }
 
     let stage = if is_file {
         div()
@@ -1157,11 +1288,6 @@ pub fn render(
         div()
             .id("media-viewer-stage")
             .debug_selector(|| "media-viewer-stage".to_owned())
-            .rounded(px(8.))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .p_2()
             .flx("messaging.media-modal.stage")
             .when(dragging, |s| s.cursor_grabbing())
             .when(!dragging && zoomed, |s| s.cursor_grab())
@@ -1270,8 +1396,6 @@ pub fn render(
         .flex_col()
         .items_center()
         .justify_center()
-        .gap_3()
-        .p_4()
         .bg(gpui_kit::hsla(0., 0., 0., 0.78))
         .occlude()
         .on_mouse_down(
@@ -1323,6 +1447,8 @@ pub fn render(
         }))
         .child(stage)
         .child(toolbar)
+        .child(info_bar)
+        .children(extras)
         .children(context_menu_el)
         .into_any_element()
 }

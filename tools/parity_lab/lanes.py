@@ -169,6 +169,102 @@ def cargo_env(
     return env
 
 
+# Incremental compilation caches grow without bound (fc-root reached 67 GB on 2026-12-02); above this
+# total the next build removes them (only the local crates are recompiled from scratch afterwards).
+INCREMENTAL_LIMIT_BYTES = 20 * 1024**3
+
+
+def incremental_dirs(target_dir: Path) -> list[Path]:
+    """`<target>/<profile>/incremental` and `<target>/<triple>/<profile>/incremental` directories."""
+    found: list[Path] = []
+    for pattern in ("*/incremental", "*/*/incremental"):
+        found.extend(path for path in target_dir.glob(pattern) if path.is_dir())
+    return found
+
+
+def dir_size(path: Path, stop_above: int | None = None) -> int:
+    """Total file size under `path`; stops early once the sum exceeds `stop_above`."""
+    total = 0
+    stack = [path]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        else:
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+        if stop_above is not None and total > stop_above:
+            return total
+    return total
+
+
+def cargo_target_busy(target_dir: Path) -> bool:
+    """True when a cargo process holds a build lock in this target (build/check/test hold the lock files for the whole run).
+
+    Tries to lock byte 0 of every `<target>/**/.cargo-*lock` (`.cargo-lock`, and `.cargo-build-lock` /
+    `.cargo-artifact-lock` of newer cargo) without blocking; a lock held by cargo (LockFileEx over the
+    whole file, shared or exclusive) makes that fail. Unreadable lock files count as busy to stay on the safe side.
+    """
+    locks = [*target_dir.glob("*/.cargo-*lock"), *target_dir.glob("*/*/.cargo-*lock")]
+    for lock in locks:
+        try:
+            fd = os.open(str(lock), os.O_RDWR)
+        except OSError:
+            return True
+        try:
+            if sys.platform == "win32":
+                import msvcrt  # noqa: PLC0415
+
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                except OSError:
+                    return True
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl  # noqa: PLC0415
+
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    return True
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+    return False
+
+
+def prune_incremental(target_dir: Path, limit: int = INCREMENTAL_LIMIT_BYTES, log=print) -> int:
+    """Deletes the incremental caches of `target_dir` when they exceed `limit` bytes and no cargo uses it.
+
+    Returns the number of bytes removed (0 when under the limit, busy, or nothing to remove) and logs one line.
+    """
+    dirs = incremental_dirs(target_dir)
+    total = 0
+    for path in dirs:
+        total += dir_size(path, stop_above=limit - total)
+        if total > limit:
+            break
+    if total <= limit:
+        return 0
+    if cargo_target_busy(target_dir):
+        log(f"lanes: incremental caches under {target_dir} exceed {limit / 1024**3:.0f} GB but cargo is using this target; not deleting")
+        return 0
+    freed = 0
+    for path in dirs:
+        size = dir_size(path)
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            freed += size
+    log(f"lanes: deleted incremental caches under {target_dir} (>{limit / 1024**3:.0f} GB, freed {freed / 1024**3:.1f} GB)")
+    return freed
+
+
 @dataclass(frozen=True)
 class LaneSpec:
     lane: int
@@ -324,6 +420,34 @@ def selftest() -> None:
     assert l2.cdp_port == 9336 and l2.rust_account == "tester4" and l2.official_account == "tester6"
     assert l1.ipc_path != l2.ipc_path and l1.official_user_data_dir != l2.official_user_data_dir
     assert l1.window_pos != l2.window_pos
+
+    import tempfile  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory() as td:
+        target = Path(td) / "fc-test"
+        for rel, size in (("debug/incremental/a/blob", 700), ("x86_64-pc-windows-msvc/release/incremental/b/blob", 500), ("debug/deps/keep", 900)):
+            blob = target / rel
+            blob.parent.mkdir(parents=True)
+            blob.write_bytes(b"x" * size)
+        assert len(incremental_dirs(target)) == 2
+        lines: list[str] = []
+        assert prune_incremental(target, limit=2000, log=lines.append) == 0 and not lines, lines  # 1200 B <= limit
+        (target / "debug" / ".cargo-lock").write_bytes(b"")
+        if sys.platform == "win32":
+            import msvcrt  # noqa: PLC0415
+
+            holder = os.open(str(target / "debug" / ".cargo-lock"), os.O_RDWR)
+            msvcrt.locking(holder, msvcrt.LK_NBLCK, 1)
+            try:
+                assert cargo_target_busy(target)
+                assert prune_incremental(target, limit=1000, log=lines.append) == 0 and "cargo is using" in lines[-1], lines
+                assert (target / "debug" / "incremental" / "a" / "blob").is_file()
+            finally:
+                msvcrt.locking(holder, msvcrt.LK_UNLCK, 1)
+                os.close(holder)
+        assert not cargo_target_busy(target)
+        assert prune_incremental(target, limit=1000, log=lines.append) == 1200 and "deleted incremental" in lines[-1], lines
+        assert not incremental_dirs(target) and (target / "debug" / "deps" / "keep").is_file()
 
     print("lanes.py selftest ok")
 

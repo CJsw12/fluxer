@@ -259,6 +259,8 @@ def run_cycle(opts: argparse.Namespace, timing: dict | None = None) -> int:
         if stamp_matches(stamp_data, state, opts.worker):
             do_build = False
             print(STAMP_SKIP_LINE)
+    if do_build:
+        _lanes.prune_incremental(target_dir)  # >20 GB of incremental caches: delete before building (idle target only)
     if do_build and not opts.skip_tests:
         t_test = time.monotonic()
         code = run(["cargo", "test", "-p", "fluxer_client_app", "-j", "4", "--", "--test-threads=2"], worktree / "fluxer_client", env, timeout=300)

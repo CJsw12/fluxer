@@ -319,7 +319,7 @@ fn render_invite_embeds(
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .flx("channel.invite-embed.stat-text")
-                                    .child(format!("{online} Online")),
+                                    .child(format!("{} Online", crate::format::localized_count(u64::from(online)))),
                             ),
                     );
                 }
@@ -338,7 +338,7 @@ fn render_invite_embeds(
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .flx("channel.invite-embed.stat-text--2")
-                                    .child(format!("{members} {suffix}")),
+                                    .child(format!("{} {suffix}", crate::format::localized_count(u64::from(*members)))),
                             ),
                     );
                 }

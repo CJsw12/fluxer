@@ -137,7 +137,7 @@ pub fn reaction_bar(
                     .flex()
                     .justify_center()
                     .flx("channel.message-reactions.message-reaction-item.div")
-                    .child(pill.count.to_string()),
+                    .child(crate::format::localized_count(u64::from(pill.count))),
             )
             .flx("channel.message-reactions.message-reaction-item.count-wrapper");
         let inner = div()

@@ -454,16 +454,27 @@ where
     }
 }
 
-/// Formats a non-negative integer with locale-appropriate thousands grouping.
-#[allow(dead_code)]
+/// `formatNumber(value, getFormattingLocale())`: a count grouped by the account's regional format.
+#[inline(never)]
+pub(crate) fn localized_count(n: u64) -> String {
+    format_number_for_locale(n, &formatting_locale())
+}
+
+/// Formats a non-negative integer with locale-appropriate thousands grouping (CLDR separators; `es` and
+/// `pl` only group from five digits like `minimumGroupingDigits: 2`).
 pub(crate) fn format_number_for_locale(n: u64, locale: &str) -> String {
     let s = n.to_string();
     if s.len() <= 3 {
         return s;
     }
-    let sep = match base_lang(locale).as_str() {
+    let lang = base_lang(locale);
+    if matches!(lang.as_str(), "es" | "pl") && s.len() == 4 {
+        return s;
+    }
+    let sep = match lang.as_str() {
         "de" | "es" | "it" | "pt" | "nl" | "tr" | "vi" | "id" => ".",
-        "fr" | "ru" | "pl" | "cs" | "sv" | "fi" => "\u{202F}",
+        "fr" => "\u{202F}",
+        "ru" | "pl" | "cs" | "sv" | "fi" => "\u{A0}",
         _ => ",",
     };
     let mut out = String::with_capacity(s.len() + (s.len() / 3) * sep.len());
@@ -871,6 +882,21 @@ mod tests {
         assert_eq!(format_number_for_locale(1_234_567, "de"), "1.234.567");
         assert_eq!(format_number_for_locale(1000, "fr"), "1\u{202F}000");
         assert_eq!(format_number_for_locale(1_234_567, "fr"), "1\u{202F}234\u{202F}567");
+        assert_eq!(format_number_for_locale(12_345, "ru"), "12\u{A0}345");
+        assert_eq!(format_number_for_locale(1000, "es"), "1000");
+        assert_eq!(format_number_for_locale(12_345, "es"), "12.345");
+    }
+
+    #[test]
+    fn counts_follow_the_regional_format_setting() {
+        let _guard = format_guard();
+        set_format_settings(0, 0, Some("de"));
+        assert_eq!(localized_count(1234), "1.234");
+        set_format_settings(0, 0, Some("en-US"));
+        assert_eq!(localized_count(1234), "1,234");
+        set_format_settings(0, 0, Some("fr"));
+        assert_eq!(localized_count(1234), "1\u{202F}234");
+        reset_format_settings();
     }
 
     #[test]

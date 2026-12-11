@@ -14,11 +14,13 @@ Usage:
   python -I tools/client/codegen_css.py                      # generate css_generated.rs
   python -I tools/client/codegen_css.py --check              # fail if out of date
   python -I tools/client/codegen_css.py --report-unsupported # print unsupported CSS table
+  python -I tools/client/codegen_css.py --report-unsupported-summary # count unsupported properties
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -1202,12 +1204,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Exit non-zero if css_generated.rs is out of date")
     parser.add_argument("--report-unsupported", action="store_true", help="Print unsupported CSS declarations")
+    parser.add_argument("--report-unsupported-summary", action="store_true", help="Count unsupported declarations by property")
     args = parser.parse_args(argv)
 
     rendered, unsupported = generate()
-    if args.report_unsupported:
+    if args.report_unsupported or args.report_unsupported_summary:
         total = sum(len(v) for v in unsupported.values())
         print(f"Unsupported GPUI declarations across {len(MODULES)} managed CSS modules: {total}")
+        if args.report_unsupported_summary:
+            counts = Counter(prop for items in unsupported.values() for _, prop, _ in items)
+            for prop, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+                print(f"  {prop}: {count}")
+            return 0
         for mod, items in unsupported.items():
             print(f"  [{mod}] ({len(items)})")
             for sel, _prop, reason in sorted(set(items))[:15]:

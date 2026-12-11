@@ -9,6 +9,7 @@
 - **코드젠 규모:** 공식 CSS 모듈 **71종** → 타입 안전 줌·테마 연동 GPUI 스타일 함수 **1,098개** 자동 생성
 
 ## Done (밤샘 자율 실행 1~3차 완료)
+- **파이프라인 개선 (`meta-improve-35`, 커밋 대기):** 미지원 CSS 선언을 속성별 빈도로 요약하여 검토 출력량을 줄였다. 정적 검사, 코드젠 테스트 9건과 테마 테스트 14건이 통과했다.
 - **기반 전환:** `core95`·`core98` 통합, 레거시 122파일(64,178줄)·여분 워크트리 3개·`target/` ~35GB·`FluxerEnvBroker.cmd` 제거, 소스 기반 4테마 토큰 생성·`dev.py`·4도구(`opencode`·`codex`·`claude`·`agy`) 자율 루프 구축
 - **1차~3차 자율 구현 (20건 커밋·push):**
   - 공용 프리미티브 및 설정·메뉴 적용: `Checkbox`, `RadioGroup`, `Modal`, `Button`, `FormSwitch`, `Tooltip`, `Slider`, `ContextMenu`/`MenuItem`, `FormCombobox`, `Tabs`/`LiveBadge`/`MentionBadge`

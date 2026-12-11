@@ -4,15 +4,26 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codegen_css as cg  # noqa: E402
 
 
 class CodegenCssMathTests(unittest.TestCase):
+    def test_unsupported_summary_counts_all_occurrences(self) -> None:
+        items = {"a": [(".x", "color", "unsupported"), (".x", "color", "unsupported")],
+                 "b": [(".y", "display", "unsupported")]}
+        output = StringIO()
+        with patch.object(cg, "generate", return_value=("", items)), redirect_stdout(output):
+            self.assertEqual(cg.main(["--report-unsupported-summary"]), 0)
+        self.assertIn("modules: 3\n  color: 2\n  display: 1\n", output.getvalue())
+
     def test_position_edges_and_ellipsis(self) -> None:
         def translate(prop: str, value: str) -> tuple[list[str], str | None]:
             return cg.translate_declaration(prop, value, value)

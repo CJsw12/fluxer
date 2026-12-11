@@ -42,6 +42,11 @@ MODULES: dict[str, str] = {
     "tabs": "features/ui/tabs/Tabs.module.css",
     "live_badge": "features/ui/components/LiveBadge.module.css",
     "mention_badge": "features/ui/components/MentionBadge.module.css",
+    "channel_header": "features/channel/components/ChannelHeader.module.css",
+    "textarea_input": "features/channel/components/textarea/TextareaInput.module.css",
+    "textarea_button": "features/channel/components/textarea/TextareaButton.module.css",
+    "input_wrapper": "features/channel/components/textarea/InputWrapper.module.css",
+    "lexical_composer": "features/lexical/composer/LexicalMessageComposer.module.css",
 }
 
 INHERITED_SELECTORS = {
@@ -51,6 +56,8 @@ INHERITED_SELECTORS = {
     "form_combobox": ".listScroller",
     "context_menu": ".contextMenu",
     "menu_item": ".sliderItem",
+    "channel_header": ".headerContainer",
+    "input_wrapper": ".composerRoot",
 }
 
 # CSS custom properties mapped to `fluxer_client_theme::Theme` fields.
@@ -82,6 +89,7 @@ THEME_COLOR_MAP: dict[str, str] = {
     "--text-tertiary": "theme.text_tertiary",
     "--text-tertiary-muted": "theme.text_tertiary_muted",
     "--text-chat": "theme.text_chat",
+    "--text-code": "theme.text_code",
     "--text-link": "theme.text_link",
     "--alert-warning-color": "theme.alert_warning",
     "--user-area-divider-color": "theme.user_area_divider",
@@ -137,6 +145,7 @@ WEB_ONLY_PROPS = {
     "list-style",
     "scrollbar-width",
     "scrollbar-color",
+    "-webkit-app-region",
 }
 
 NUMBER = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
@@ -207,7 +216,7 @@ def substitute(value: str, tokens: dict[str, str], active: tuple[str, ...] = ())
         name, fallback = match.groups()
         if name in tokens and name not in active:
             resolved = substitute(tokens[name], tokens, (*active, name))
-            if "var(" not in resolved:
+            if "var(" not in resolved or fallback is None or color_expr(resolved) is not None:
                 return resolved
         return substitute(fallback, tokens, active) if fallback is not None else match[0]
 
@@ -435,19 +444,19 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
         return [], f"unsupported justify-content:{val}"
 
     if prop == "flex":
-        if val in ("1", "1 1 0%", "1 1 0px"):
+        if val in ("1", "1 1 0", "1 1 0%", "1 1 0px"):
             return [".flex_1()"], None
         if val in ("0 0 auto", "none"):
             return [".flex_none()"], None
-        if val == "auto":
+        if val in ("auto", "1 1 auto"):
             return [".flex_auto()"], None
         return [], f"unsupported flex:{val}"
 
     if prop == "flex-shrink":
         if val == "0":
             return [".flex_shrink_0()"], None
-        if val == "1":
-            return [".flex_shrink()"], None
+        if re.fullmatch(NUMBER, val):
+            return [f".flex_shrink({format_f32(Decimal(val))})"], None
         return [], f"unsupported flex-shrink:{val}"
 
     if prop == "flex-grow":
@@ -584,7 +593,14 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
                 return [f".rounded({expr})"], None
         return [], f"unsupported border-radius:{val}"
 
-    if prop == "border":
+    border_side_methods = {
+        "border": ".border",
+        "border-top": ".border_t",
+        "border-right": ".border_r",
+        "border-bottom": ".border_b",
+        "border-left": ".border_l",
+    }
+    if prop in border_side_methods:
         raw_clean = re.sub(r"\s*!important$", "", raw_value.strip())
         parts = list(split(val, " "))
         raw_parts = list(split(raw_clean, " "))
@@ -604,12 +620,12 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             elif col_expr is None and (ce := color_expr(part)):
                 col_expr = ce
         if width_expr:
-            calls.append(f".border({width_expr})")
+            calls.append(f"{border_side_methods[prop]}({width_expr})")
         if col_expr:
             calls.append(f".border_color({col_expr})")
         if calls:
             return calls, None
-        return [], f"unsupported border:{raw_value}"
+        return [], f"unsupported {prop}:{raw_value}"
 
     # Padding / margin shorthands & logical edges
     edge_map = {
@@ -617,18 +633,39 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
         "padding-right": ".pr",
         "padding-bottom": ".pb",
         "padding-left": ".pl",
+        "padding-block-start": ".pt",
+        "padding-block-end": ".pb",
         "padding-inline-start": ".pl",
         "padding-inline-end": ".pr",
         "margin-top": ".mt",
         "margin-right": ".mr",
         "margin-bottom": ".mb",
         "margin-left": ".ml",
+        "margin-block-start": ".mt",
+        "margin-block-end": ".mb",
         "margin-inline-start": ".ml",
         "margin-inline-end": ".mr",
     }
     if prop in edge_map:
         if (expr := length_expr(val)):
             return [f"{edge_map[prop]}({expr})"], None
+        return [], f"unsupported {prop}:{val}"
+
+    logical_shorthand = {
+        "padding-inline": (".px", ".pl", ".pr"),
+        "padding-block": (".py", ".pt", ".pb"),
+        "margin-inline": (".mx", ".ml", ".mr"),
+        "margin-block": (".my", ".mt", ".mb"),
+    }
+    if prop in logical_shorthand:
+        both_fn, start_fn, end_fn = logical_shorthand[prop]
+        parts = list(split(val, " "))
+        exprs = [length_expr(p) for p in parts]
+        if all(e is not None for e in exprs):
+            if len(exprs) == 1:
+                return [f"{both_fn}({exprs[0]})"], None
+            if len(exprs) == 2:
+                return [f"{start_fn}({exprs[0]})", f"{end_fn}({exprs[1]})"], None
         return [], f"unsupported {prop}:{val}"
 
     if prop in ("padding", "margin"):
@@ -671,12 +708,17 @@ def load_global_dimension_tokens() -> dict[str, str]:
     globals_css = APP / "app/globals.css"
     if not globals_css.is_file():
         return {}
-    out: dict[str, str] = {}
+    raw: dict[str, str] = {}
     for context, selector, decls in rules(globals_css.read_text(encoding="utf-8")):
         if not context and ":root" in list(split(selector, ",")):
             for k, v in decls.items():
-                if k.startswith("--") and re.fullmatch(rf"{NUMBER}(?:px|rem)?", v.strip()):
-                    out[k] = v.strip()
+                if k.startswith("--"):
+                    raw[k] = v.strip()
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        resolved = substitute(v, raw).strip()
+        if re.fullmatch(rf"{NUMBER}(?:px|rem)?", resolved):
+            out[k] = resolved
     return out
 
 

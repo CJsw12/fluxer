@@ -3,6 +3,7 @@
 //! + optional topic; right toolbar displays `[Bell]`, `[Threads]`, `[Pins]`, `[Favorites (Star)]`,
 //! `[Member List (Users)]`, `[Search messages pill]`, and `[Inbox (Tray)]`.
 
+use fluxer_client_theme::css_generated::channel_header as header_css;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{AnyElement, Context, FontWeight, MouseButton, Role, div, prelude::*, px, rgb};
@@ -40,19 +41,13 @@ fn render_header_icon_button(
     } else {
         theme.muted_foreground
     };
-    div()
+    header_css::apply_icon_button(div(), theme)
         .id(id)
         .role(Role::Button)
         .aria_label(aria_label)
         .aria_selected(selected)
         .debug_selector(move || id.to_owned())
         .relative()
-        .size(px(32.))
-        .rounded(px(16.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
         .on_hover(on_hover)
         .on_click(on_click)
         .when_some(on_right_click, |d, handler| d.on_mouse_down(MouseButton::Right, handler))
@@ -62,8 +57,7 @@ fn render_header_icon_button(
         })
         .child(crate::ui::channel_popouts::track_trigger(id))
         .child(
-            div()
-                .size(px(24.))
+            header_css::apply_button_icon(div(), theme)
                 .flex()
                 .items_center()
                 .justify_center()
@@ -72,7 +66,7 @@ fn render_header_icon_button(
                 } else {
                     "channel.channel-header-components.channel-header-icon.button-icon"
                 })
-                .child(hdr_icon(icon, color)),
+                .child(hdr_icon(icon, color, theme)),
         )
         .when(hovered, |d| {
             let tt = rail_tooltip::below(tooltip_label, tooltip_keys, align_right, theme);
@@ -119,38 +113,21 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     let is_mobile = false;
     let favorites_visible = view.favorites_visible();
 
-    div()
-        .h(px(theme.sizes.header_height))
+    header_css::apply_header_container(div(), theme)
         .mr(px(-1.))
         .flex_none()
         .flex()
         .flex_row()
-        .items_center()
         .justify_between()
-        .gap_4()
-        .px_4()
-        .bg(theme.background_secondary_lighter)
-        .border_b_1()
-        .border_color(theme.user_area_divider)
         .flx("channel.channel-header.header-wrapper")
         .child(
-            div()
+            header_css::apply_header_left_section(div(), theme)
                 .flex_1()
-                .min_w_0()
-                .flex()
                 .flex_row()
-                .items_center()
-                .overflow_hidden()
                 .flx("channel.channel-header.header-left-section")
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
+                    header_css::apply_left_content_container(div(), theme)
                         .flex_row()
-                        .items_center()
-                        .gap(px(8.))
-                        .overflow_hidden()
                         .flx("channel.channel-header.left-content-container")
                         .when_some(view.selected_channel.filter(|_| !is_personal_notes), |d, channel_id| {
                             d.on_mouse_down(
@@ -168,12 +145,9 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         .when_some(dm_peer, |d, peer| {
                             let dm_uid = peer.dm_user_id.unwrap_or(peer.id);
                             d.child(
-                                div()
+                                header_css::apply_desktop_button(header_css::apply_mobile_button(div(), theme), theme)
                                     .id("header-dm-user-btn")
-                                    .flex()
                                     .flex_row()
-                                    .items_center()
-                                    .cursor_pointer()
                                     .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                                         this.open_profile(dm_uid, None, ev.position(), window, cx);
                                     }))
@@ -191,21 +165,22 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                         &["ui.status-aware-avatar.avatar"],
                                     ))
                                     .child(
-                                        div()
+                                        header_css::apply_dm_name_wrapper(div(), theme)
                                             .id("header-dm-name-wrapper")
-                                            .pl(px(12.))
+                                            .pl(theme.rem(0.75))
                                             .flx("channel.channel-header.dm-name-wrapper--2")
                                             .tooltip({
                                                 let tip = view.channel_title.clone();
                                                 move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
                                             })
                                             .child(
-                                                div()
+                                                header_css::apply_group_dm_channel_name(
+                                                    header_css::apply_channel_name(div(), theme),
+                                                    theme,
+                                                )
                                                     .id("header-dm-name")
                                                     .flex_none()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_size(px(16.))
-                                                    .line_height(px(24.))
+                                                    .text_size(theme.rem(1.0))
                                                     .text_color(theme.foreground)
                                                     .flx_text(
                                                         "channel.channel-header.channel-name--4",
@@ -222,13 +197,10 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         })
                         .when_some(view.group_dm.as_ref(), |d, gdm| {
                             d.child(
-                                div()
+                                header_css::apply_group_dm_header_trigger(div(), theme)
                                     .id("header-group-dm-trigger")
-                                    .flex()
                                     .flex_row()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .cursor_pointer()
+                                    .gap(theme.rem(0.5))
                                     .on_click(cx.listener(|this, _, _, cx| this.toggle_member_list(cx)))
                                     .flx("channel.channel-header.group-dm-header-trigger.open-edit-group")
                                     .child(
@@ -239,12 +211,13 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                             .child("@"),
                                     )
                                     .child(
-                                        div()
+                                        header_css::apply_group_dm_channel_name(
+                                            header_css::apply_channel_name(div(), theme),
+                                            theme,
+                                        )
                                             .id("header-group-dm-name")
                                             .flex_none()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_size(px(16.))
-                                            .line_height(px(24.))
+                                            .text_size(theme.rem(1.0))
                                             .text_color(theme.foreground)
                                             .flx("channel.channel-header.dm-name-wrapper--3")
                                             .flx("channel.channel-header.tooltip--6")
@@ -263,13 +236,11 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         .when(dm_peer.is_none() && !is_group_dm && !glyph.is_empty(), |d| {
                             if glyph == "#" {
                                 d.child(
-                                    div()
-                                        .flex_none()
-                                        .size(px(24.))
+                                    header_css::apply_channel_icon(div(), theme)
                                         .flx("channel.channel-utils.get-icon.text-channel-icon")
                                         .child(
                                             Icon::new(AppIcon::TextChannel)
-                                                .with_size(px(24.))
+                                                .with_size(theme.rem(1.5))
                                                 .text_color(theme.muted_foreground),
                                         ),
                                 )
@@ -286,13 +257,11 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         .when(is_personal_notes, |d| {
                             let pn_id = view.selected_channel;
                             d.child(
-                                div()
+                                header_css::apply_channel_name(div(), theme)
                                     .id("header-personal-notes-name")
                                     .flex_none()
-                                    .ml(px(4.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(px(16.))
-                                    .line_height(px(24.))
+                                    .ml(theme.rem(0.25))
+                                    .text_size(theme.rem(1.0))
                                     .text_color(theme.foreground)
                                     .flx("channel.channel-header.tooltip--7")
                                     .flx_text(
@@ -317,14 +286,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         })
                         .when(is_guild_channel, |d| {
                             d.child(
-                                div()
+                                header_css::apply_channel_name(div(), theme)
                                     .id("header-channel-name")
                                     .debug_selector(|| "header-channel-name".to_owned())
                                     .flex_none()
-                                    .ml(px(4.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(px(16.))
-                                    .line_height(px(24.))
+                                    .ml(theme.rem(0.25))
+                                    .text_size(theme.rem(1.0))
                                     .text_color(theme.foreground)
                                     .flx_text("channel.channel-header.channel-name--8", view.channel_title.to_string())
                                     .flx("channel.channel-header.tooltip--8")
@@ -366,27 +333,26 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             )
                         })
                         .when_some(view.channel_topic.clone(), |d, topic| {
-                            d.child(div().w(px(1.)).h(px(16.)).mx_1().bg(theme.border)).child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_weight(FontWeight::NORMAL)
-                                    .text_color(theme.muted_foreground)
-                                    .child(topic),
+                            d.child(
+                                header_css::apply_topic_divider(div(), theme)
+                                    .w(theme.rem(0.0625))
+                                    .h(theme.rem(1.0))
+                                    .bg(theme.border),
+                            )
+                            .child(
+                                header_css::apply_topic_container(div(), theme).child(
+                                    header_css::apply_topic_button(div(), theme)
+                                        .truncate()
+                                        .font_weight(FontWeight::NORMAL)
+                                        .child(topic),
+                                ),
                             )
                         }),
                 ),
         )
         .child(
-            div()
-                .flex_none()
-                .flex()
+            header_css::apply_header_right_section(div(), theme)
                 .flex_row()
-                .items_center()
-                .gap(px(8.))
-                .relative()
                 .flx("channel.channel-header.header-right-section")
                 .when(view.selected_channel.is_some() && is_dm, |d| {
                     // Official `CallButtons`: voice and video call come first in a DM; the
@@ -581,7 +547,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         };
                         s.scope != default_scope
                     });
-                    div()
+                    header_css::apply_message_search_focus_wrapper(div(), theme)
                         .flx("channel.channel-header.message-search-focus-wrapper")
                         .child(
                             div()
@@ -713,32 +679,23 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         let hovered = view.hovered_header_item == Some(HeaderHoverTarget::Update);
                         let green: gpui_kit::Hsla = rgb(0x22c55e).into();
                         d.child(
-                            div()
+                            header_css::apply_update_icon_button(header_css::apply_icon_button(div(), theme), theme)
                                 .id("header-update-btn")
                                 .role(Role::Button)
                                 .aria_label(label.clone())
                                 .debug_selector(|| "header-update-btn".to_owned())
-                                .relative()
-                                .size(px(32.))
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .text_color(green)
                                 .on_hover(cx.listener(|this, h: &bool, _, cx| {
                                     this.set_header_hover(HeaderHoverTarget::Update, *h, cx);
                                 }))
                                 .on_click(cx.listener(|this, _, window, cx| this.on_header_update_click(window, cx)))
                                 .flx("channel.channel-header-components.updater-icon.button.click")
                                 .child(
-                                    div()
-                                        .size(px(20.))
+                                    header_css::apply_update_icon(div(), theme)
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .flx("channel.channel-header-components.updater-icon.update-icon")
-                                        .child(hdr_icon(AppIcon::ArrowClockwise, green)),
+                                        .child(hdr_icon(AppIcon::ArrowClockwise, green, theme)),
                                 )
                                 .when(hovered, |d| d.child(rail_tooltip::below(label, &[], true, theme))),
                         )
@@ -766,6 +723,6 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         )
 }
 
-fn hdr_icon(icon: AppIcon, color: gpui_kit::Hsla) -> Icon {
-    Icon::new(icon).with_size(px(24.)).text_color(color)
+fn hdr_icon(icon: AppIcon, color: gpui_kit::Hsla, theme: &Theme) -> Icon {
+    Icon::new(icon).with_size(theme.rem(1.5)).text_color(color)
 }

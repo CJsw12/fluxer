@@ -47,7 +47,9 @@ pub mod tooltip {
             .relative()
             .max_w(theme.rem(11.875))
             .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
             .rounded(theme.rem(0.5))
+            .bg(theme.form_surface_background)
             .text_color(theme.foreground)
             .text_size(theme.rem(0.8125))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -81,6 +83,7 @@ pub mod tooltip {
             .w(theme.rem(0.625))
             .h(theme.rem(0.625))
             .border(gpui_kit::px(0.0))
+            .bg(theme.background_modifier_accent)
     }
 
     pub fn apply_tooltips<E: Styled>(el: E, theme: &Theme) -> E {
@@ -93,13 +96,12 @@ pub mod tooltip {
             .flex()
     }
 
-    // Unsupported GPUI style declarations (21):
+    // Unsupported GPUI style declarations (19):
     //   .hoverFloatingTooltipSurface -> unsupported left:var(--hover-floating-tooltip-left)
     //   .hoverFloatingTooltipSurface -> unsupported position:fixed
     //   .hoverFloatingTooltipSurface -> unsupported top:var(--hover-floating-tooltip-top)
     //   .hoverFloatingTooltipSurface -> unsupported visibility:var(--hover-floating-tooltip-visibility)
     //   .hoverFloatingTooltipSurface -> unsupported z-index:var(--z-index-tooltip)
-    //   .tooltip -> unsupported background:var(--tooltip-active-surface)
     //   .tooltip -> unsupported box-shadow:var(--tooltip-shadow)
     //   .tooltip -> unsupported word-wrap:break-word
     //   .tooltip -> unsupported z-index:var(--z-index-tooltip)
@@ -107,7 +109,6 @@ pub mod tooltip {
     //   .tooltipContent -> unsupported word-break:break-word
     //   .tooltipContentLarge -> unsupported composes:tooltipContent
     //   .tooltipLeft -> unsupported transform-origin:100% 50%
-    //   .tooltipPointer.tooltipPointerBg -> unsupported background:var(--tooltip-pointer-border)
     //   .tooltipPointer.tooltipPointerBg -> unsupported transform:rotate(45deg)
     //   .tooltipRed -> unmapped color color:var(--tooltip-danger-text)
     //   .tooltipRight -> unsupported transform-origin:0% 50%
@@ -528,6 +529,7 @@ pub mod modal {
 
     pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .flex_auto()
             .h_full()
             .pt(gpui_kit::px(0.0))
             .px(theme.rem(1.0))
@@ -710,6 +712,7 @@ pub mod modal {
     pub fn apply_root_fullscreen<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .flex_auto()
             .min_h(gpui_kit::px(0.0))
             .border(theme.rem(0.0625))
             .border_color(theme.background_header_secondary)
@@ -795,17 +798,15 @@ pub mod modal {
     // Unresolved dim: :global(html.mobile-layout) .layout.footer > * { width: 100% !important; }
     // Unresolved dim: :global(html.mobile-layout) .layout.footer button { width: 100% !important; }
     // Unresolved dim: :global(html.platform-native.platform-macos) .root { max-height: calc(100svh - 3rem - var(--native-titlebar-height, 2rem)); }
-    // Unsupported GPUI style declarations (46):
+    // Unsupported GPUI style declarations (43):
     //   .backdropCentered -> unsupported -webkit-backdrop-filter:blur(0.5rem)
     //   .backdropCentered -> unsupported backdrop-filter:blur(0.5rem)
     //   .backdropSlot -> unsupported inset:0
     //   .content -> unsupported -webkit-overflow-scrolling:touch
-    //   .content -> unsupported flex:1 1 auto
     //   .content -> unsupported overflow-y:auto
     //   .content -> unsupported overscroll-behavior:contain
     //   .description -> unsupported line-height:1.4
     //   .formFooter.stretchButtons -> unsupported align-items:stretch
-    //   .insetCloseButton -> unsupported -webkit-app-region:no-drag
     //   .insetCloseButton -> unsupported -webkit-tap-highlight-color:transparent
     //   .insetCloseButton -> unsupported backdrop-filter:blur(0.625rem)
     //   .insetCloseButtonContainer -> unsupported inset-inline-end:calc(0.75rem + var(--safe-area-inset-inline-end))
@@ -817,7 +818,7 @@ pub mod modal {
     //   .layer.layerFullscreen -> unsupported align-items:stretch
     //   .layer.layerFullscreen -> unsupported inset:0 var(--quick-css-dock-right, 0px) 0 var(--quick-css-dock-left, 0px)
     //   .layer.layerFullscreen -> unsupported justify-content:stretch
-    //   .layer.layerFullscreen -> unsupported padding:clamp(0.5rem, 1.5vh, 1rem) var(--fullscreen-pad-x)
+    //   .layer.layerFullscreen -> unsupported padding:clamp(0.5rem, 1.5vh, 1rem) clamp(0.75rem, calc(var(--modal-layer-width) * 0.02), 1.5rem)
     //   .layout -> unsupported overflow-x:hidden
     //   .layout -> unsupported z-index:1
     //   .layout.footer.stretchButtons -> unsupported align-items:stretch
@@ -831,7 +832,6 @@ pub mod modal {
     //   .root.centeredOnMobile -> unsupported max-width:min(25rem, calc(100vw - 2rem))
     //   .root.fullscreen -> unsupported border-radius:clamp(0.5rem, 1vw, 0.75rem)
     //   .root.fullscreen -> unsupported box-shadow:0 0 0 0.0625rem hsla(223, 7%, 20%, 0.08), 0 0.5rem 1.5rem -0.25rem rgba(0, 0, 0, 0.25), 0 1.25rem 3rem -0.5rem rgba(0, 0, 0, 0.2)
-    //   .root.fullscreen -> unsupported flex:1 1 auto
     //   .root.fullscreen -> unsupported height:calc(100% - 0.125rem)
     //   .root.fullscreen -> unsupported margin:auto
     //   .root.fullscreen -> unsupported max-height:calc(var(--fullscreen-available-height) - 0.125rem)
@@ -1027,6 +1027,7 @@ pub mod checkbox {
             .w(theme.rem(1.5))
             .h(theme.rem(1.5))
             .border(theme.rem(0.0625))
+            .border_color(crate::mix_srgb(theme.border, 0.7, gpui_kit::white()))
             .cursor_pointer()
     }
 
@@ -1435,6 +1436,16 @@ pub mod slider {
             .w_full()
     }
 
+    pub fn apply_slider_has_marks_marks_above<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(theme.rem(1.5))
+    }
+
+    pub fn apply_slider_has_marks_marks_below<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pb(theme.rem(1.5))
+    }
+
     pub fn apply_slider_reset_slot<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex()
@@ -1486,7 +1497,7 @@ pub mod slider {
     // Unresolved dim: .vertical .sliderControl { height: 100%; }
     // Unresolved dim: .vertical .sliderControl { width: 100%; }
     // Unresolved dim: .vertical .track { height: 100%; }
-    // Unsupported GPUI style declarations (21):
+    // Unsupported GPUI style declarations (19):
     //   .barFill -> unsupported background:linear-gradient( 90deg, var(--brand-primary-foreground, #5865f2), color-mix(in srgb, var(--brand-primary-light, #7983f5) 84%, #fff 16%) )
     //   .barFill -> unsupported border-radius:inherit
     //   .barFill -> unsupported box-shadow:inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.12)
@@ -1502,9 +1513,7 @@ pub mod slider {
     //   .marks -> unsupported z-index:0
     //   .resetAccessory -> unmapped color color:var(--text-muted)
     //   .resetAccessory -> unsupported margin-inline-start:auto
-    //   .slider.hasMarks.marksAbove -> unsupported padding-block-start:var(--slider-mark-space)
-    //   .slider.hasMarks.marksBelow -> unsupported padding-block-end:var(--slider-mark-space)
-    //   .sliderControl -> unsupported padding-inline:calc(var(--slider-thumb-size) / 2)
+    //   .sliderControl -> unsupported padding-inline:calc(1rem / 2)
     //   .sliderControl -> unsupported z-index:1
     //   .sliderResetSlot -> unsupported flex:0 0 1.5rem
     //   .track -> unsupported box-shadow:inset 0 0 0 0.0625rem color-mix(in srgb, var(--background-primary, #000) 20%, transparent)
@@ -2243,6 +2252,11 @@ pub mod context_menu {
             .w_full()
     }
 
+    pub fn apply_item_danger<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(crate::mix_srgb(theme.danger, 0.78, theme.foreground))
+    }
+
     pub fn apply_item_disabled<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .cursor_not_allowed()
@@ -2433,14 +2447,13 @@ pub mod context_menu {
     // Unresolved dim: .submenuPopover { max-width: min(21.5rem, var(--available-width, 21.5rem)); }
     // Unresolved dim: .submenuPopover { width: max-content; }
     // Unresolved dim: .submenuScroller { max-height: inherit; }
-    // Unsupported GPUI style declarations (42):
+    // Unsupported GPUI style declarations (39):
     //   .backdrop -> unsupported inset:0
     //   .backdrop -> unsupported position:fixed
     //   .backdrop -> unsupported z-index:calc(var(--z-index-contextmenu) - 1)
     //   .checkboxIndicator -> unsupported grid-column:2
     //   .checkboxItem -> unsupported display:grid
     //   .checkboxItem -> unsupported grid-template-columns:1fr auto !important
-    //   .contextMenu -> unsupported -webkit-app-region:no-drag
     //   .contextMenu -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
     //   .contextMenu -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
     //   .contextMenu -> unsupported max-width:min(21.5rem, calc(100vw - 1.5rem), 21.5rem)
@@ -2451,7 +2464,6 @@ pub mod context_menu {
     //   .item -> unsupported all:unset
     //   .item -> unsupported display:grid
     //   .item -> unsupported grid-template-columns:1fr auto
-    //   .item.danger -> unmapped color color:var(--context-menu-danger-text)
     //   .item.disabled -> unmapped color color:var(--interactive-muted)
     //   .itemHint -> unsupported overflow-wrap:anywhere
     //   .itemIcon -> unsupported grid-column:2
@@ -2470,7 +2482,6 @@ pub mod context_menu {
     //   .quickReactionShortcut -> unsupported top:0.25rem
     //   .selectableSection -> unsupported display:contents
     //   .submenuCaret -> unsupported grid-column:2
-    //   .submenuPopover -> unsupported -webkit-app-region:no-drag
     //   .submenuPopover -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
     //   .submenuPopover -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
     //   .submenuPopover -> unsupported max-width:min(21.5rem, 21.5rem)
@@ -2562,7 +2573,7 @@ pub mod menu_item {
     // Unresolved dim: .sliderContainer { width: calc(100% + var(--menu-slider-track-padding) * 2); }
     // Unresolved dim: .sliderHeader { width: 100%; }
     // Unsupported GPUI style declarations (4):
-    //   .sliderContainer -> unsupported margin-inline:calc(var(--menu-slider-track-padding) * -1)
+    //   .sliderContainer -> unsupported margin-inline:calc(0.5rem * -1)
     //   .sliderContainer -> unsupported width:calc(100% + 0.5rem * 2)
     //   .sliderItem.disabled -> unmapped color color:var(--interactive-muted)
     //   .sliderLabel -> unmapped color color:currentColor
@@ -2585,6 +2596,8 @@ pub mod tabs {
         el
             .flex()
             .flex_nowrap()
+            .border_b(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
             .w_full()
     }
 
@@ -2592,6 +2605,8 @@ pub mod tabs {
         el
             .mb(theme.rem(-0.0625))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .border_b(theme.rem(0.125))
+            .border_color(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
             .bg(gpui_kit::transparent_black())
             .cursor_pointer()
@@ -2609,10 +2624,8 @@ pub mod tabs {
     // Unresolved dim: .tab { border-top: none; }
     // Unresolved dim: .tab { font-size: calc(0.875rem * var(--tabs-scale, 1)); }
     // Unresolved dim: .tab { padding: 0.5rem calc(1rem * var(--tabs-scale, 1)); }
-    // Unsupported GPUI style declarations (10):
-    //   .container -> unsupported border-bottom:0.0625rem solid var(--background-modifier-accent)
+    // Unsupported GPUI style declarations (8):
     //   .container -> unsupported min-width:max-content
-    //   .tab -> unsupported border-bottom:0.125rem solid transparent
     //   .tab -> unsupported border-inline-end:none
     //   .tab -> unsupported border-inline-start:none
     //   .tab -> unsupported border-radius:0.25rem 0.25rem 0 0
@@ -2739,4 +2752,1088 @@ pub mod mention_badge {
     // Unsupported GPUI style declarations (2):
     //   .animatedWrapper -> unsupported isolation:isolate
     //   .badge -> unsupported box-shadow:0 0.25rem 0.375rem -0.0625rem rgb(0 0 0 / 0.1), 0 0.125rem 0.25rem -0.125rem rgb(0 0 0 / 0.1)
+}
+
+// features/channel/components/ChannelHeader.module.css
+pub mod channel_header {
+    use super::{Styled, Theme};
+
+    pub const AVATAR_WRAPPER_MIN_WIDTH: f32 = 0.0;
+    pub const BACK_BUTTON_BORDER_RADIUS: f32 = 9999.0;
+    pub const BACK_BUTTON_HEIGHT: f32 = 32.0;
+    pub const BACK_BUTTON_MARGIN_INLINE_END: f32 = 12.0;
+    pub const BACK_BUTTON_WIDTH: f32 = 32.0;
+    pub const BACK_ICON_HEIGHT: f32 = 24.0;
+    pub const BACK_ICON_WIDTH: f32 = 24.0;
+    pub const BUTTON_ICON_HEIGHT: f32 = 24.0;
+    pub const BUTTON_ICON_MOBILE_HEIGHT: f32 = 20.0;
+    pub const BUTTON_ICON_MOBILE_WIDTH: f32 = 20.0;
+    pub const BUTTON_ICON_WIDTH: f32 = 24.0;
+    pub const CARET_RIGHT_HEIGHT: f32 = 16.0;
+    pub const CARET_RIGHT_MARGIN_INLINE_START: f32 = 4.0;
+    pub const CARET_RIGHT_WIDTH: f32 = 16.0;
+    pub const CHANNEL_ICON_HEIGHT: f32 = 24.0;
+    pub const CHANNEL_ICON_WIDTH: f32 = 24.0;
+    pub const CHANNEL_INFO_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_NAME_FONT_WEIGHT: f32 = 500.0;
+    pub const CHANNEL_NAME_LINE_HEIGHT: f32 = 24.0;
+    pub const CHANNEL_NAME_MARGIN_INLINE_START: f32 = 12.0;
+    pub const CHANNEL_NAME_MAX_HEIGHT: f32 = 24.0;
+    pub const CHANNEL_NAME_MIN_WIDTH: f32 = 0.0;
+    pub const DM_NAME_WRAPPER_GAP: f32 = 2.4;
+    pub const DM_NAME_WRAPPER_MAX_WIDTH: f32 = 240.0;
+    pub const DM_NAME_WRAPPER_MIN_WIDTH: f32 = 0.0;
+    pub const FOLLOW_BUTTON_MARGIN_INLINE_START: f32 = 12.0;
+    pub const GROUP_DM_CHANNEL_NAME_MARGIN_INLINE_START: f32 = 0.0;
+    pub const GROUP_DM_EDIT_ICON_MARGIN_INLINE_START: f32 = 8.0;
+    pub const GROUP_DM_HEADER_INNER_GAP: f32 = 8.0;
+    pub const GROUP_DM_HEADER_INNER_MIN_WIDTH: f32 = 0.0;
+    pub const GROUP_DM_HEADER_TRIGGER_MIN_WIDTH: f32 = 0.0;
+    pub const HEADER_CONTAINER_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const HEADER_CONTAINER_GAP: f32 = 16.0;
+    pub const HEADER_CONTAINER_HEIGHT: f32 = 56.0;
+    pub const HEADER_CONTAINER_MIN_HEIGHT: f32 = 56.0;
+    pub const HEADER_CONTAINER_PADDING_BOTTOM: f32 = 0.0;
+    pub const HEADER_CONTAINER_PADDING_LEFT: f32 = 16.0;
+    pub const HEADER_CONTAINER_PADDING_RIGHT: f32 = 16.0;
+    pub const HEADER_CONTAINER_PADDING_TOP: f32 = 0.0;
+    pub const HEADER_CONTAINER_THREAD_PANEL_OPEN_MESSAGE_SEARCH_FOCUS_WRAPPER_FIRST_CHILD_MIN_WIDTH: f32 = 0.0;
+    pub const HEADER_CONTAINER_THREAD_PANEL_OPEN_MESSAGE_SEARCH_FOCUS_WRAPPER_MIN_WIDTH: f32 = 144.0;
+    pub const HEADER_CONTAINER_THREAD_PANEL_OPEN_MESSAGE_SEARCH_FOCUS_WRAPPER_WIDTH: f32 = 144.0;
+    pub const HEADER_LEFT_SECTION_MIN_WIDTH: f32 = 0.0;
+    pub const HEADER_RIGHT_SECTION_GAP: f32 = 8.0;
+    pub const HEADER_RIGHT_SECTION_MIN_WIDTH: f32 = 0.0;
+    pub const ICON_BUTTON_BORDER_RADIUS: f32 = 9999.0;
+    pub const ICON_BUTTON_HEIGHT: f32 = 32.0;
+    pub const ICON_BUTTON_MOBILE_BORDER_RADIUS: f32 = 9999.0;
+    pub const ICON_BUTTON_MOBILE_HEIGHT: f32 = 40.0;
+    pub const ICON_BUTTON_MOBILE_WIDTH: f32 = 40.0;
+    pub const ICON_BUTTON_WIDTH: f32 = 32.0;
+    pub const LEFT_CONTENT_CONTAINER_GAP: f32 = 8.0;
+    pub const LEFT_CONTENT_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const MESSAGE_SEARCH_FOCUS_WRAPPER_FIRST_CHILD_MAX_WIDTH: f32 = 244.0;
+    pub const MESSAGE_SEARCH_FOCUS_WRAPPER_FIRST_CHILD_MIN_WIDTH: f32 = 244.0;
+    pub const MESSAGE_SEARCH_FOCUS_WRAPPER_FIRST_CHILD_WIDTH: f32 = 244.0;
+    pub const MESSAGE_SEARCH_FOCUS_WRAPPER_MAX_WIDTH: f32 = 244.0;
+    pub const MESSAGE_SEARCH_FOCUS_WRAPPER_MIN_WIDTH: f32 = 244.0;
+    pub const MESSAGE_SEARCH_FOCUS_WRAPPER_WIDTH: f32 = 244.0;
+    pub const MOBILE_BUTTON_PADDING: f32 = 0.0;
+    pub const TOPIC_BUTTON_MARGIN: f32 = 0.0;
+    pub const TOPIC_BUTTON_MAX_HEIGHT: f32 = 18.0;
+    pub const TOPIC_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const TOPIC_BUTTON_PADDING: f32 = 0.0;
+    pub const TOPIC_BUTTON_PADDING_INLINE_END: f32 = 20.0;
+    pub const TOPIC_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const TOPIC_DIVIDER_MARGIN_BOTTOM: f32 = 0.0;
+    pub const TOPIC_DIVIDER_MARGIN_LEFT: f32 = 8.0;
+    pub const TOPIC_DIVIDER_MARGIN_RIGHT: f32 = 8.0;
+    pub const TOPIC_DIVIDER_MARGIN_TOP: f32 = 0.0;
+    pub const UPDATE_ICON_HEIGHT: f32 = 24.0;
+    pub const UPDATE_ICON_WIDTH: f32 = 24.0;
+    pub const USER_TAG_MARGIN_INLINE_START: f32 = 4.0;
+    pub const VOICE_CALL_HEADER_SUPPLEMENT_HEIGHT: f32 = 32.0;
+    pub const VOICE_CALL_HEADER_SUPPLEMENT_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_avatar_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .overflow_hidden()
+    }
+
+    pub fn apply_back_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.75))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .rounded_full()
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_back_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+    }
+
+    pub fn apply_button_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+    }
+
+    pub fn apply_button_icon_mobile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+    }
+
+    pub fn apply_caret_right<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.25))
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+            .flex_shrink_0()
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_channel_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+            .flex_shrink_0()
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_channel_info_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .flex_auto()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .overflow_hidden()
+    }
+
+    pub fn apply_channel_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.75))
+            .min_w(gpui_kit::px(0.0))
+            .flex_shrink(1.0)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .overflow_hidden()
+            .line_height(theme.rem(1.5))
+            .max_h(theme.rem(1.5))
+    }
+
+    pub fn apply_desktop_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_pointer()
+    }
+
+    pub fn apply_dm_name_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.15))
+            .min_w(gpui_kit::px(0.0))
+            .max_w(theme.rem(15.0))
+            .flex_shrink(1.0)
+    }
+
+    pub fn apply_follow_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.75))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_group_dm_channel_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_group_dm_edit_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.0)
+            .text_color(theme.muted_foreground)
+            .flex_shrink_0()
+            .relative()
+            .ml(theme.rem(0.5))
+    }
+
+    pub fn apply_group_dm_header_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .gap(theme.rem(0.5))
+            .relative()
+    }
+
+    pub fn apply_group_dm_header_trigger<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .cursor_pointer()
+    }
+
+    pub fn apply_header_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_center()
+            .gap(theme.rem(1.0))
+            .h(theme.rem(3.5))
+            .min_h(theme.rem(3.5))
+            .border_b(theme.rem(0.0625))
+            .border_color(theme.user_area_divider)
+            .bg(theme.background_secondary_lighter)
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(1.0))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_header_container_call_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .text_color(gpui_kit::white())
+            .relative()
+    }
+
+    pub fn apply_header_left_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+    }
+
+    pub fn apply_header_right_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(theme.rem(0.5))
+            .flex_shrink_0()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_header_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.background_secondary_lighter)
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_header_wrapper_call_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_icon_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .rounded_full()
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_icon_button_default<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .cursor_pointer()
+    }
+
+    pub fn apply_icon_button_mobile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.5))
+            .w(theme.rem(2.5))
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(theme.background_tertiary)
+            .text_color(theme.foreground)
+            .cursor_pointer()
+    }
+
+    pub fn apply_icon_button_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_icon_button_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+    }
+
+    pub fn apply_left_content_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_message_search_focus_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w(theme.rem(15.25))
+            .min_w(theme.rem(15.25))
+            .max_w(theme.rem(15.25))
+    }
+
+    pub fn apply_mobile_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .text_left()
+            .cursor_pointer()
+    }
+
+    pub fn apply_topic_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .pr(theme.rem(1.25))
+            .cursor_pointer()
+            .bg(gpui_kit::transparent_black())
+            .text_left()
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.125))
+            .max_h(theme.rem(1.125))
+            .text_color(theme.text_tertiary)
+            .overflow_hidden()
+    }
+
+    pub fn apply_topic_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .overflow_hidden()
+            .max_w_full()
+    }
+
+    pub fn apply_topic_divider<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .my(gpui_kit::px(0.0))
+            .mx(theme.rem(0.5))
+            .flex_shrink_0()
+            .text_color(theme.hover_bg)
+    }
+
+    pub fn apply_unread_pin_indicator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+    }
+
+    pub fn apply_update_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+    }
+
+    pub fn apply_update_icon_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(crate::rgba_u32(0x22C55EFF))
+            .bg(gpui_kit::transparent_black())
+            .relative()
+    }
+
+    pub fn apply_user_tag<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.25))
+    }
+
+    pub fn apply_voice_call_header_supplement<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .h(theme.rem(2.0))
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .flex_shrink(1.0)
+    }
+
+    pub fn apply_voice_call_header_supplement_empty<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    // Unresolved dim: .avatarWrapper { max-width: 100%; }
+    // Unresolved dim: .backIconBold { font-weight: bold; }
+    // Unresolved dim: .channelInfoContainer { max-width: 100%; }
+    // Unresolved dim: .groupDmHeaderInner { max-width: 100%; }
+    // Unresolved dim: .groupDmHeaderTrigger { max-width: 100%; }
+    // Unresolved dim: .headerContainerThreadPanelOpen .messageSearchFocusWrapper > :first-child { width: 100%; }
+    // Unresolved dim: .iconButton { border: none; }
+    // Unresolved dim: .mobileButton { border: none; }
+    // Unresolved dim: .topicButton * { font-size: inherit !important; }
+    // Unresolved dim: .topicButton * { line-height: inherit !important; }
+    // Unresolved dim: .topicButton { border: none; }
+    // Unresolved dim: .topicButton { font-size: 0.8125rem !important; }
+    // Unresolved dim: .topicButton { line-height: 1.125rem !important; }
+    // Unresolved dim: .topicButton { max-width: 100%; }
+    // Unresolved dim: .topicButton { width: auto; }
+    // Unresolved dim: .topicContainer { max-width: 100%; }
+    // Unresolved dim: .voiceCallHeaderSupplement { max-width: min(50%, 26rem); }
+    // Unsupported GPUI style declarations (36):
+    //   .backButtonDesktop -> unsupported composes:backButton
+    //   .backIconBold -> unsupported composes:backIcon
+    //   .backIconBold -> unsupported font-weight:bold
+    //   .channelName -> unsupported text-overflow:ellipsis
+    //   .desktopButton -> unsupported composes:mobileButton
+    //   .groupDmHeaderInner -> unsupported z-index:1
+    //   .headerContainer -> unsupported display:grid
+    //   .headerContainer -> unsupported grid-template-columns:minmax(0, 1fr) minmax(0, auto)
+    //   .headerContainer -> unsupported z-index:3
+    //   .headerContainerCallActive -> unsupported border-bottom-color:transparent
+    //   .headerContainerCallActive -> unsupported isolation:isolate
+    //   .headerContainerThreadPanelOpen -> unsupported container-type:inline-size
+    //   .headerContainerThreadPanelOpen -> unsupported grid-template-columns:minmax(0, max-content) minmax(min-content, 1fr)
+    //   .iconButton -> unsupported border:none
+    //   .iconButtonDefault -> unsupported composes:iconButton
+    //   .iconButtonSelected -> unsupported composes:iconButton
+    //   .messageSearchFocusWrapper -> unsupported flex:0 0 15.25rem
+    //   .mobileButton -> unsupported border:none
+    //   .topicButton -> unsupported border:none
+    //   .topicButton -> unsupported display:inline-block
+    //   .topicButton -> unsupported overflow-wrap:normal !important
+    //   .topicButton -> unsupported text-overflow:ellipsis
+    //   .topicButton -> unsupported width:auto
+    //   .topicButton -> unsupported word-break:normal !important
+    //   .topicButtonOverflow -> unsupported -webkit-mask-image:linear-gradient(90deg, #000 0%, #000 calc(100% - 2.5rem), transparent 100%)
+    //   .topicButtonOverflow -> unsupported -webkit-mask-repeat:no-repeat
+    //   .topicButtonOverflow -> unsupported mask-image:linear-gradient(90deg, #000 0%, #000 calc(100% - 2.5rem), transparent 100%)
+    //   .topicButtonOverflow -> unsupported mask-repeat:no-repeat
+    //   .topicContainer -> unsupported isolation:isolate
+    //   .unreadPinIndicator -> unsupported bottom:0.3rem
+    //   .unreadPinIndicator -> unsupported box-shadow:0 0 0 0.08rem var(--channel-header-background)
+    //   .unreadPinIndicator -> unsupported inset-inline-end:0.35rem
+    //   .updateIconButton -> unsupported composes:iconButton
+    //   .updateIconSpinning -> unsupported animation:updateIconSpin 1s linear infinite
+    //   .updateIconSpinning -> unsupported composes:updateIcon
+    //   .voiceCallHeaderSupplement -> unsupported max-width:min(50%, 26rem)
+}
+
+// features/channel/components/textarea/TextareaInput.module.css
+pub mod textarea_input {
+    use super::{Styled, Theme};
+
+    pub const BUTTON_CONTAINER_DENSE_GAP: f32 = 4.0;
+    pub const BUTTON_CONTAINER_DENSE_MIN_HEIGHT: f32 = 32.0;
+    pub const BUTTON_CONTAINER_DENSE_MIN_WIDTH: f32 = 0.0;
+    pub const COLLAPSIBLE_SECTION_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTENT_AREA_DENSE_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTENT_AREA_DENSE_MIN_WIDTH: f32 = 0.0;
+    pub const CONTENT_AREA_EDITING_MIN_WIDTH: f32 = 0.0;
+    pub const DIVIDER_HEIGHT: f32 = 24.0;
+    pub const DIVIDER_MARGIN_INLINE: f32 = 4.0;
+    pub const DIVIDER_WIDTH: f32 = 1.0;
+    pub const MAIN_WRAPPER_BARE_COLUMN_GAP: f32 = 0.0;
+    pub const MAIN_WRAPPER_BARE_CONTENT_AREA_DENSE_PADDING_TOP: f32 = 0.0;
+    pub const MAIN_WRAPPER_DENSE_COLUMN_GAP: f32 = 16.0;
+    pub const MAIN_WRAPPER_DENSE_MIN_HEIGHT: f32 = 58.0;
+    pub const MAIN_WRAPPER_DENSE_MIN_WIDTH: f32 = 0.0;
+    pub const MAIN_WRAPPER_EDITING_BORDER_RADIUS: f32 = 6.0;
+    pub const MAIN_WRAPPER_EDITING_BORDER_WIDTH: f32 = 1.0;
+    pub const MAIN_WRAPPER_EDITING_GAP: f32 = 12.0;
+    pub const MAIN_WRAPPER_EDITING_PADDING_BLOCK: f32 = 8.0;
+    pub const MAIN_WRAPPER_EDITING_PADDING_INLINE_START: f32 = 16.0;
+    pub const TEXTAREA_CONTAINER_BORDER_RADIUS: f32 = 12.0;
+    pub const TEXTAREA_CONTAINER_FONT_SIZE: f32 = 16.0;
+    pub const TEXTAREA_CONTAINER_MARGIN_TOP: f32 = 8.0;
+    pub const TEXTAREA_OUTER_BARE_PADDING_INLINE: f32 = 0.0;
+    pub const TEXTAREA_OUTER_MIN_WIDTH: f32 = 0.0;
+    pub const TEXTAREA_OUTER_MOBILE_MIN_HEIGHT: f32 = 0.0;
+    pub const TEXTAREA_OUTER_MOBILE_PADDING: f32 = 0.0;
+    pub const TEXTAREA_OUTER_ROW_MARGIN_BLOCK_START: f32 = 0.0;
+    pub const TEXTAREA_OUTER_ROW_MIN_HEIGHT: f32 = 58.0;
+    pub const UPLOAD_BUTTON_COLUMN_MIN_HEIGHT: f32 = 32.0;
+    pub const UPLOAD_BUTTON_COLUMN_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_button_container_dense<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .min_h(theme.rem(2.0))
+            .min_w(gpui_kit::px(0.0))
+            .flex_shrink(1.0)
+    }
+
+    pub fn apply_button_container_editing<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_start()
+            .justify_center()
+    }
+
+    pub fn apply_collapsible_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h(gpui_kit::px(0.0))
+            .overflow_hidden()
+    }
+
+    pub fn apply_content_area_dense<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .min_h(theme.rem(2.0))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_content_area_editing<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_divider<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(0.0625))
+            .h(theme.rem(1.5))
+            .bg(theme.hover_bg)
+            .mx(theme.rem(0.25))
+    }
+
+    pub fn apply_input_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink(1000.0)
+    }
+
+    pub fn apply_main_wrapper_bare<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap_x(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_main_wrapper_dense<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_start()
+            .relative()
+            .min_h(theme.rem(3.625))
+            .gap_x(theme.rem(1.0))
+            .min_w(gpui_kit::px(0.0))
+            .w_full()
+            .max_w_full()
+    }
+
+    pub fn apply_main_wrapper_editing<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_start()
+            .gap(theme.rem(0.75))
+            .py(theme.rem(0.5))
+            .pl(theme.rem(1.0))
+            .bg(theme.background_textarea)
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.375))
+    }
+
+    pub fn apply_plus_button_above_backdrop<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+    }
+
+    pub fn apply_textarea_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .mt(theme.rem(0.5))
+            .bg(theme.background_textarea)
+            .rounded(theme.rem(0.75))
+            .text_size(theme.rem(1.0))
+    }
+
+    pub fn apply_textarea_outer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .max_w_full()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_textarea_outer_bare<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .px(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_textarea_outer_mobile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_textarea_outer_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h(theme.rem(3.625))
+            .mt(gpui_kit::px(0.0))
+            .bg(theme.background_textarea)
+    }
+
+    pub fn apply_upload_button_column<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_h(theme.rem(2.0))
+            .min_w(gpui_kit::px(0.0))
+            .flex_shrink(1.0)
+    }
+
+    // Unresolved dim: .contentAreaDense { padding-top: var(--textarea-content-offset); }
+    // Unresolved dim: .contentAreaEditing { padding-top: var(--textarea-content-offset); }
+    // Unresolved dim: .mainWrapperDense { max-width: 100%; }
+    // Unresolved dim: .mainWrapperDense { padding: var(--textarea-padding-y) 0; }
+    // Unresolved dim: .mainWrapperDense { width: 100%; }
+    // Unresolved dim: .mainWrapperEditing { padding-inline-end: max( 0rem, calc(var(--spacing-4) - (var(--textarea-button-height) - var(--textarea-button-icon-size)) / 2) ); }
+    // Unresolved dim: .sideButtonPadding { padding-inline: var(--textarea-side-button-padding); }
+    // Unresolved dim: .textareaOuter { max-width: 100%; }
+    // Unresolved dim: .textareaOuter { padding-inline: var(--composer-box-padding-inline); }
+    // Unresolved dim: .textareaOuterRow { margin-block-end: var(--composer-box-inset); }
+    // Unresolved dim: .textareaOuterRow { margin-inline: var(--composer-box-inset-inline); }
+    // Unresolved dim: .textareaOuterRow::after { border-radius: inherit; }
+    // Unsupported GPUI style declarations (21):
+    //   .buttonContainerDense -> unsupported grid-column:3
+    //   .collapsibleSection -> unsupported flex:0 1 auto
+    //   .contentAreaDense -> unsupported grid-column:2
+    //   .contentAreaDense -> unsupported padding-top:var(--textarea-content-offset)
+    //   .contentAreaEditing -> unsupported padding-top:var(--textarea-content-offset)
+    //   .divider -> unsupported align-self:center
+    //   .mainWrapperBare -> unsupported grid-template-columns:minmax(0, 1fr)
+    //   .mainWrapperDense -> unsupported display:grid
+    //   .mainWrapperDense -> unsupported grid-template-columns:minmax(0, auto) minmax(0, 1fr) minmax(0, auto)
+    //   .mainWrapperDense -> unsupported padding:var(--textarea-padding-y) 0
+    //   .mainWrapperEditing -> unsupported padding-inline-end:max( 0rem, calc(1rem - (2rem - 1.375rem) / 2) )
+    //   .mainWrapperEditing:focus-within -> unmapped color border-color:var(--background-modifier-accent-focus)
+    //   .plusButtonAboveBackdrop -> unsupported z-index:calc(var(--z-index-contextmenu) + 1)
+    //   .sideButtonPadding -> unsupported padding-inline:var(--textarea-side-button-padding)
+    //   .textareaOuter -> unsupported contain:inline-size
+    //   .textareaOuter -> unsupported flex:0 1 auto
+    //   .textareaOuter -> unsupported overflow:visible
+    //   .textareaOuter -> unsupported padding-inline:var(--composer-box-padding-inline)
+    //   .textareaOuterRow -> unsupported margin-block-end:var(--composer-box-inset)
+    //   .textareaOuterRow -> unsupported margin-inline:var(--composer-box-inset-inline)
+    //   .uploadButtonColumn -> unsupported grid-column:1
+}
+
+// features/channel/components/textarea/TextareaButton.module.css
+pub mod textarea_button {
+    use super::{Styled, Theme};
+
+    pub const BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const BUTTON_COMPACT_HEIGHT: f32 = 32.0;
+    pub const BUTTON_COMPACT_ICON_HEIGHT: f32 = 20.0;
+    pub const BUTTON_COMPACT_ICON_WIDTH: f32 = 20.0;
+    pub const BUTTON_COMPACT_MIN_WIDTH: f32 = 32.0;
+    pub const BUTTON_HEIGHT: f32 = 32.0;
+    pub const BUTTON_MIN_WIDTH: f32 = 32.0;
+    pub const BUTTON_PADDING: f32 = 0.0;
+    pub const ICON_HEIGHT: f32 = 22.0;
+    pub const ICON_WIDTH: f32 = 22.0;
+
+    pub fn apply_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(theme.rem(2.0))
+            .h(theme.rem(2.0))
+            .p(gpui_kit::px(0.0))
+            .text_color(theme.muted_foreground)
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+            .bg(gpui_kit::transparent_black())
+            .flex_shrink_0()
+    }
+
+    pub fn apply_button_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(2.0))
+            .min_w(theme.rem(2.0))
+    }
+
+    pub fn apply_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.7)
+    }
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.375))
+            .h(theme.rem(1.375))
+            .flex_shrink_0()
+    }
+
+    // Unresolved dim: .button { border: none; }
+    // Unsupported GPUI style declarations (3):
+    //   .button -> unsupported align-self:flex-start
+    //   .button -> unsupported border:none
+    //   .buttonCompact -> unsupported composes:button
+}
+
+// features/channel/components/textarea/InputWrapper.module.css
+pub mod input_wrapper {
+    use super::{Styled, Theme};
+
+    pub const BAR_INNER_PADDING_INLINE_END: f32 = 16.0;
+    pub const BAR_INNER_PADDING_INLINE_START: f32 = 16.0;
+    pub const COMPOSER_ACTION_ROW_BAR_INNER_MIN_HEIGHT: f32 = 36.0;
+    pub const COMPOSER_ACTION_ROW_BAR_INNER_PADDING_INLINE_END: f32 = 6.0;
+    pub const COMPOSER_ACTION_ROW_BAR_INNER_PADDING_INLINE_START: f32 = 12.0;
+    pub const COMPOSER_ACTION_ROW_COMPOSER_ACTION_ROW_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const COMPOSER_ACTION_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const COMPOSER_ACTION_STACK_BORDER_BOTTOM_LEFT_RADIUS: f32 = 0.0;
+    pub const COMPOSER_ACTION_STACK_BORDER_BOTTOM_RIGHT_RADIUS: f32 = 0.0;
+    pub const COMPOSER_ACTION_STACK_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const COMPOSER_ACTION_STACK_BORDER_TOP_LEFT_RADIUS: f32 = 0.0;
+    pub const COMPOSER_ACTION_STACK_BORDER_TOP_RIGHT_RADIUS: f32 = 0.0;
+    pub const COMPOSER_ACTION_STACK_MARGIN_INLINE: f32 = -0.0;
+    pub const COMPOSER_ACTION_STACK_MIN_WIDTH: f32 = 0.0;
+    pub const NO_BOTTOM_BORDER_BORDER_BOTTOM_WIDTH: f32 = 0.0;
+    pub const ROUNDED_ALL_BORDER_RADIUS: f32 = 0.0;
+    pub const ROUNDED_TOP_BORDER_START_END_RADIUS: f32 = 0.0;
+    pub const ROUNDED_TOP_BORDER_START_START_RADIUS: f32 = 0.0;
+    pub const SEPARATOR_HEIGHT: f32 = 1.0;
+    pub const STACK_SECTION_MIN_WIDTH: f32 = 0.0;
+    pub const STACK_SECTION_STACK_SECTION_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const STATUS_RAIL_GAP: f32 = 8.0;
+    pub const STATUS_RAIL_HEIGHT: f32 = 24.0;
+    pub const STATUS_RAIL_LEFT_MIN_WIDTH: f32 = 0.0;
+    pub const STATUS_RAIL_MIN_WIDTH: f32 = 0.0;
+    pub const STATUS_SLOWMODE_SLOT_MIN_WIDTH: f32 = 0.0;
+    pub const STATUS_TYPING_SLOT_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_bar_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_center()
+            .pl(theme.rem(1.0))
+            .pr(theme.rem(1.0))
+            .w_full()
+            .max_w_full()
+    }
+
+    pub fn apply_box<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .max_w_full()
+    }
+
+    pub fn apply_composer_action_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .w_full()
+            .max_w_full()
+    }
+
+    pub fn apply_composer_action_stack<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_none()
+            .flex_col()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .border_b(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(crate::mix_srgb(theme.background_textarea, 0.84, theme.background_tertiary))
+    }
+
+    pub fn apply_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.6)
+            .cursor_not_allowed()
+    }
+
+    pub fn apply_rounded_all<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_separator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.0625))
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_stack_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_status_rail<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .h(theme.rem(1.5))
+    }
+
+    pub fn apply_status_rail_left<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .overflow_hidden()
+    }
+
+    pub fn apply_status_slowmode_slot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_status_typing_slot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_wrapper_sides<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w_full()
+    }
+
+    // Unresolved dim: .barInner { max-width: 100%; }
+    // Unresolved dim: .barInner { width: 100%; }
+    // Unresolved dim: .box { max-width: 100%; }
+    // Unresolved dim: .composerActionRow > * { max-width: 100%; }
+    // Unresolved dim: .composerActionRow > * { width: 100%; }
+    // Unresolved dim: .composerActionRow { max-width: 100%; }
+    // Unresolved dim: .composerActionRow { width: 100%; }
+    // Unresolved dim: .composerActionStack { width: auto; }
+    // Unresolved dim: .stackSection { max-width: 100%; }
+    // Unresolved dim: .stackSection { width: 100%; }
+    // Unresolved dim: .statusRail { max-width: 100%; }
+    // Unresolved dim: .statusRailLeft { max-width: 100%; }
+    // Unresolved dim: .statusSlowmodeSlot { max-width: min(14rem, 35vw); }
+    // Unresolved dim: .statusSlowmodeSlot { padding-inline-end: max(0px, calc(1rem - var(--composer-box-padding-inline, 0px))); }
+    // Unresolved dim: .statusTypingSlot > * { max-width: 100%; }
+    // Unresolved dim: .statusTypingSlot { max-width: min(24rem, 100%); }
+    // Unresolved dim: .wrapperSides { max-width: 100%; }
+    // Unsupported GPUI style declarations (18):
+    //   .barInner -> unsupported display:grid
+    //   .barInner -> unsupported grid-template-columns:minmax(0, 1fr) auto
+    //   .composerActionStack -> unsupported border-radius:0px 0px 0 0
+    //   .composerActionStack -> unsupported margin-inline:calc(-1 * 0px)
+    //   .composerActionStack -> unsupported width:auto
+    //   .noBottomBorder -> unsupported border-bottom-width:0
+    //   .roundedTop -> unsupported border-start-end-radius:0
+    //   .roundedTop -> unsupported border-start-start-radius:0
+    //   .statusRail -> unsupported bottom:100%
+    //   .statusRail -> unsupported display:grid
+    //   .statusRail -> unsupported grid-template-columns:minmax(0, 1fr) minmax(0, auto)
+    //   .statusRail -> unsupported inset-inline:var(--composer-box-padding-inline, 0px)
+    //   .statusRail -> unsupported z-index:3
+    //   .statusSlowmodeSlot -> unsupported justify-self:end
+    //   .statusSlowmodeSlot -> unsupported max-width:min(14rem, 35vw)
+    //   .statusSlowmodeSlot -> unsupported padding-inline-end:max(0px, calc(1rem - 0px))
+    //   .statusTypingSlot -> unsupported flex:0 1 auto
+    //   .statusTypingSlot -> unsupported max-width:min(24rem, 100%)
+}
+
+// features/lexical/composer/LexicalMessageComposer.module.css
+pub mod lexical_composer {
+    use super::{Styled, Theme};
+
+    pub const BLOCKQUOTE_LINE_BEFORE_BORDER_RADIUS: f32 = 4.0;
+    pub const BLOCKQUOTE_LINE_BEFORE_WIDTH: f32 = 4.0;
+    pub const BLOCKQUOTE_LINE_MIN_HEIGHT: f32 = 22.0;
+    pub const BLOCKQUOTE_LINE_PADDING_INLINE_START: f32 = 16.0;
+    pub const BOLD_FONT_WEIGHT: f32 = 700.0;
+    pub const COMMAND_FONT_WEIGHT: f32 = 700.0;
+    pub const EDITABLE_CODE_BORDER_RADIUS: f32 = 0.0;
+    pub const EDITABLE_CODE_BORDER_WIDTH: f32 = 0.0;
+    pub const EDITABLE_CODE_MARGIN: f32 = 0.0;
+    pub const EDITABLE_CODE_PADDING: f32 = 0.0;
+    pub const EDITABLE_FONT_SIZE: f32 = 16.0;
+    pub const EDITABLE_LINE_HEIGHT: f32 = 22.0;
+    pub const EDITABLE_MARGIN: f32 = 0.0;
+    pub const EDITABLE_MIN_HEIGHT: f32 = 22.0;
+    pub const EDITABLE_PADDING: f32 = 0.0;
+    pub const OPTIONAL_HINT_FONT_WEIGHT: f32 = 500.0;
+    pub const OPTIONAL_HINT_MARGIN_INLINE_START: f32 = 1.0;
+    pub const OPTIONAL_HINT_PADDING_BOTTOM: f32 = 0.0;
+    pub const OPTIONAL_HINT_PADDING_LEFT: f32 = 2.0;
+    pub const OPTIONAL_HINT_PADDING_RIGHT: f32 = 2.0;
+    pub const OPTIONAL_HINT_PADDING_TOP: f32 = 0.0;
+    pub const PARAGRAPH_MARGIN: f32 = 0.0;
+    pub const PLACEHOLDER_FONT_SIZE: f32 = 16.0;
+    pub const PLACEHOLDER_LINE_HEIGHT: f32 = 22.0;
+    pub const RICH_INPUT_HOST_MIN_WIDTH: f32 = 0.0;
+    pub const SLASH_SLOT_BEFORE_BORDER_INLINE_END_WIDTH: f32 = 1.0;
+    pub const SLASH_SLOT_BEFORE_FONT_WEIGHT: f32 = 600.0;
+    pub const SLASH_SLOT_BEFORE_MARGIN_INLINE_END: f32 = 7.0;
+    pub const SLASH_SLOT_BEFORE_PADDING_BOTTOM: f32 = 0.0;
+    pub const SLASH_SLOT_BEFORE_PADDING_LEFT: f32 = 7.0;
+    pub const SLASH_SLOT_BEFORE_PADDING_RIGHT: f32 = 7.0;
+    pub const SLASH_SLOT_BEFORE_PADDING_TOP: f32 = 0.0;
+    pub const SLASH_SLOT_BORDER_RADIUS: f32 = 6.0;
+    pub const SLASH_SLOT_BORDER_WIDTH: f32 = 1.0;
+    pub const SLASH_SLOT_LINE_HEIGHT: f32 = 22.0;
+    pub const SLASH_SLOT_MARGIN_BOTTOM: f32 = 0.0;
+    pub const SLASH_SLOT_MARGIN_LEFT: f32 = 1.0;
+    pub const SLASH_SLOT_MARGIN_RIGHT: f32 = 1.0;
+    pub const SLASH_SLOT_MARGIN_TOP: f32 = 0.0;
+    pub const SLASH_SLOT_PADDING_BLOCK: f32 = 0.0;
+    pub const SLASH_SLOT_PADDING_INLINE_END: f32 = 7.0;
+    pub const SLASH_SLOT_PADDING_INLINE_START: f32 = 0.0;
+    pub const SLASH_SLOT_PLACEHOLDER_MIN_WIDTH: f32 = 10.0;
+
+    pub fn apply_blockquote_line<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_full()
+            .min_h(theme.rem(1.375))
+            .pl(theme.rem(1.0))
+    }
+
+    pub fn apply_bold<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::BOLD)
+    }
+
+    pub fn apply_code<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_code)
+    }
+
+    pub fn apply_command<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .text_color(theme.text_chat)
+    }
+
+    pub fn apply_editable<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h(theme.rem(1.375))
+            .p(gpui_kit::px(0.0))
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.text_chat)
+            .text_size(theme.rem(1.0))
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_marker<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.45)
+    }
+
+    pub fn apply_marker_blockquote_marker<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .text_color(gpui_kit::transparent_black())
+            .opacity(1.0)
+    }
+
+    pub fn apply_optional_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.0625))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.125))
+            .text_color((theme.muted_foreground).opacity(0.7))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+    }
+
+    pub fn apply_paragraph<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_placeholder<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .text_size(theme.rem(1.0))
+            .line_height(theme.rem(1.375))
+            .overflow_hidden()
+    }
+
+    pub fn apply_rich_input_host<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_slash_slot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .max_w_full()
+            .overflow_hidden()
+            .my(gpui_kit::px(0.0))
+            .mx(theme.rem(0.0625))
+            .py(gpui_kit::px(0.0))
+            .pl(gpui_kit::px(0.0))
+            .pr(theme.rem(0.4375))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.375))
+            .bg(theme.background_tertiary)
+            .text_color(theme.text_chat)
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_slash_slot_placeholder<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(theme.rem(0.625))
+    }
+
+    // Unresolved dim: .blockquoteLine { width: 100%; }
+    // Unresolved dim: .editable code { font-size: 0.85em; }
+    // Unresolved dim: .editable code { line-height: inherit; }
+    // Unresolved dim: .editable { max-height: 50svh; }
+    // Unresolved dim: .optionalHint { font-size: 0.8125em; }
+    // Unresolved dim: .placeholder { max-width: none; }
+    // Unresolved dim: .slashSlot { font-size: 0.8125em; }
+    // Unresolved dim: .slashSlot { max-width: 100%; }
+    // Unresolved dim: .slashSlot::before { font-size: 1em; }
+    // Unsupported GPUI style declarations (30):
+    //   .blockquoteLine -> unmapped color color:var(--text-chat-muted)
+    //   .blockquoteLine -> unsupported display:inline-block
+    //   .code -> unsupported font-family:var(--font-mono, ui-monospace, monospace)
+    //   .editable -> unsupported caret-color:var(--text-chat)
+    //   .editable -> unsupported max-height:50svh
+    //   .editable -> unsupported overflow-wrap:anywhere
+    //   .editable -> unsupported overflow-x:hidden
+    //   .editable -> unsupported overflow-y:auto
+    //   .editable -> unsupported scrollbar-gutter:stable
+    //   .editable -> unsupported word-break:break-word
+    //   .emojiHost -> unsupported display:inline-block
+    //   .italic -> unsupported font-style:italic
+    //   .marker.blockquoteMarker -> unsupported inset-block-start:0
+    //   .marker.blockquoteMarker -> unsupported inset-inline-end:calc(100% - 1rem)
+    //   .mentionHost -> unsupported display:inline
+    //   .optionalHint -> unsupported display:inline
+    //   .optionalHint -> unsupported font-size:0.8125em
+    //   .placeholder -> unmapped color color:var(--text-tertiary-secondary)
+    //   .placeholder -> unsupported inset-inline-end:var(--composer-placeholder-right, 0)
+    //   .placeholder -> unsupported inset-inline-start:var(--composer-placeholder-left, 0)
+    //   .placeholder -> unsupported max-width:none
+    //   .placeholder -> unsupported overflow-wrap:anywhere
+    //   .placeholder -> unsupported text-overflow:ellipsis
+    //   .placeholder -> unsupported top:var(--composer-placeholder-top, 0)
+    //   .slashSlot -> unsupported caret-color:var(--text-chat)
+    //   .slashSlot -> unsupported font-size:0.8125em
+    //   .slashSlot -> unsupported overflow-wrap:normal
+    //   .slashSlot -> unsupported word-break:normal
+    //   .slashSlotPlaceholder -> unsupported align-self:center
+    //   .slashSlotPlaceholder -> unsupported display:inline-block
 }

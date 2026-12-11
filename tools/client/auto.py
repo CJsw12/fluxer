@@ -302,15 +302,10 @@ def build_task_prompt(item: dict[str, Any], *, scout_notes: str | None = None, r
         "3. Prefer `fluxer_client_theme::css_generated` apply_* functions and `ui::primitives` over raw px() literals.",
         "4. Run `python -I tools/client/dev.py check` and targeted `dev.py test` until all pass.",
         "5. Update `PROGRESS.md` (strictly <= 45 lines) with the completed commit and current Next Steps.",
-    ]
-    if tier == "T3":
-        lines.append("6. T3 task: do NOT commit yet; leave clean diff for independent cross-model review.")
-    else:
-        lines.append("6. Commit your verified changes on `desktop-rs` with a concise message (do NOT push; runner handles push).")
-    lines.extend([
+        "6. Do NOT run `git commit` or `git push` (sandboxed workers cannot write `.git/`; the runner verifies and commits).",
         f"7. Write a small JSON report to `{RESULT_PATH.relative_to(REPO).as_posix()}` with keys:",
-        '   {"ok": true/false, "summary": "<1-2 Korean sentences>", "commit": "<sha or empty>", "friction": "<1 short friction or empty>", "improvement_idea": "<1 short idea or empty>"}',
-    ])
+        '   {"ok": true/false, "summary": "<1-2 Korean sentences>", "friction": "<1 short friction or empty>", "improvement_idea": "<1 short idea or empty>"}',
+    ]
     if scout_notes:
         lines.append("\n## T0 Scout Notes (opencode/DeepSeek)\n" + scout_notes[:1800])
     if retry_error:
@@ -470,7 +465,7 @@ def run_selftest() -> int:
 
     # 4. Prompt builder + auth detection + backlog validity
     p_t3 = build_task_prompt({"id": "x", "title": "Auth", "tier": "T3", "scope": []})
-    assert "do NOT commit yet" in p_t3
+    assert "Do NOT run `git commit`" in p_t3
     assert is_auth_or_quota_error("Failed to authenticate: OAuth session expired")
     real_bl = load_json(BACKLOG_PATH, {})
     assert isinstance(real_bl.get("items"), list) and len(real_bl["items"]) > 0
@@ -624,14 +619,13 @@ def main(argv: list[str] | None = None) -> int:
                         if attempt >= MAX_TASK_RETRIES:
                             break
                         continue
-                    run_cmd(["git", "add", "-A"], timeout=30)
-                    run_cmd(["git", "commit", "-m", f"feat(client): {item['title']} ({item['id']})"], timeout=30)
 
                 task_passed = True
                 break
 
             elapsed = round(time.time() - started, 1)
             result = load_json(RESULT_PATH, {})
+            commit_sha = ""
             if task_passed:
                 if tier == "META":
                     state["completed_since_meta"] = 0
@@ -643,6 +637,21 @@ def main(argv: list[str] | None = None) -> int:
                     state["completed_since_meta"] = int(state.get("completed_since_meta", 0)) + 1
                 state["total_completed"] = int(state.get("total_completed", 0)) + 1
                 state["consecutive_failures"] = 0
+
+                # Runner owns git commit (sandboxed workers cannot write .git/index.lock)
+                rc_st, st_out, _ = run_cmd(["git", "status", "--porcelain"], timeout=15)
+                if rc_st == 0 and st_out.strip():
+                    prefix = "chore(client)" if tier == "META" else "feat(client)"
+                    run_cmd(["git", "add", "-A"], timeout=30)
+                    c_rc, _, c_err = run_cmd(
+                        ["git", "commit", "-m", f"{prefix}: {item['title']} ({item['id']})"],
+                        timeout=30,
+                    )
+                    if c_rc == 0:
+                        _, commit_sha, _ = run_cmd(["git", "rev-parse", "--short", "HEAD"], timeout=15)
+                        commit_sha = commit_sha.strip()
+                    else:
+                        print(f"WARN: git commit failed: {c_err}", file=sys.stderr)
                 if args.push:
                     run_cmd(["git", "push", "origin", "desktop-rs"], timeout=60)
             else:
@@ -661,6 +670,7 @@ def main(argv: list[str] | None = None) -> int:
                 "provider": used_provider,
                 "scout": bool(scout_notes),
                 "ok": task_passed,
+                "commit": commit_sha,
                 "duration_s": elapsed,
                 "summary": result.get("summary", ""),
                 "friction": result.get("friction", "") if task_passed else (retry_err or "failed")[:120],

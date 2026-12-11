@@ -159,11 +159,13 @@ pub(super) fn render_messages_media_tab(
             )
             .child(
                 div()
-                    .pt(px(8.))
                     .flex()
                     .flex_col()
                     .flx("app.settings-tab-layout.settings-tab-section.div--2")
-                    .child(div().flex().flex_col().flx(body_flx).child(body)),
+                    .child(
+                        crate::css_generated::chat_display_tab::apply_section_content(div(), theme)
+                            .flex().flex_col().flx(body_flx).child(body),
+                    ),
             )
     };
     let display = div()

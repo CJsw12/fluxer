@@ -361,7 +361,7 @@
       "id": "audit-settings-appearance-chat",
       "title": "Re-audit and align settings/appearance.rs and settings/chat.rs against AppearanceTab and ChatSettingsTab blueprints",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/tabs/AppearanceTab.tsx",
         "fluxer_app/src/features/user/components/modals/tabs/ChatSettingsTab.tsx"

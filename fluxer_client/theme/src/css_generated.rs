@@ -12838,6 +12838,322 @@ pub mod tab_inline {
 
 }
 
+// features/user/components/modals/tabs/AppearanceTab.module.css
+pub mod appearance_tab {
+    use super::{Styled, Theme};
+
+    pub const PREVIEW_CONTAINER_BORDER_RADIUS: f32 = 8.0;
+    pub const PREVIEW_CONTAINER_BORDER_WIDTH: f32 = 1.0;
+    pub const PREVIEW_CONTAINER_HEIGHT: f32 = 176.0;
+    pub const PREVIEW_CONTAINER_PADDING_BOTTOM: f32 = 0.0;
+    pub const PREVIEW_CONTAINER_PADDING_LEFT: f32 = 12.0;
+    pub const PREVIEW_CONTAINER_PADDING_RIGHT: f32 = 12.0;
+    pub const PREVIEW_CONTAINER_PADDING_TOP: f32 = 2.0;
+    pub const PREVIEW_MESSAGES_CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const PREVIEW_MESSAGES_CONTAINER_PADDING: f32 = 0.0;
+    pub const PREVIEW_OVERLAY_HEIGHT: f32 = 32.0;
+
+    pub fn apply_preview_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .h(theme.rem(11.0))
+            .overflow_hidden()
+            .relative()
+            .pt(theme.rem(0.125))
+            .px(theme.rem(0.75))
+            .pb(theme.rem(0.375))
+            .pb(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_preview_messages_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_h(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+    }
+
+    pub fn apply_preview_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .cursor_default()
+            .h(theme.rem(2.0))
+    }
+
+    pub fn apply_preview_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.background_secondary_lighter)
+    }
+
+    // Unresolved dim: .previewMessagesContainer :global(.message) { margin-inline-end: 0 !important; }
+    // Unresolved dim: .previewMessagesContainer :global(.message) { margin-inline-start: 0 !important; }
+    // Unresolved dim: .previewMessagesContainer :global(.message) { padding-inline-end: var(--chat-horizontal-padding, 1rem) !important; }
+    // Unresolved dim: .previewMessagesContainer :global(.messageCompact) { margin-inline-end: 0 !important; }
+    // Unresolved dim: .previewMessagesContainer :global(.messageCompact) { margin-inline-start: 0 !important; }
+    // Unresolved dim: .previewMessagesContainer :global(.messageCompact) { padding-inline-end: var(--chat-horizontal-padding, 1rem) !important; }
+    // Unresolved dim: .previewMessagesContainer > :first-child { margin-top: 0 !important; }
+    // Unsupported GPUI style declarations (2):
+    //   .previewOverlay -> unsupported background:linear-gradient(transparent, var(--background-secondary-lighter))
+    //   .previewOverlay -> unsupported content:''
+}
+
+// features/user/components/modals/tabs/appearance_tab/MessagesTab.module.css
+pub mod appearance_messages_tab {
+    use super::{Styled, Theme};
+
+    pub const SWITCH_WRAPPER_MARGIN_TOP: f32 = 8.0;
+
+    pub fn apply_switch_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.5))
+    }
+
+}
+
+// features/user/components/modals/tabs/appearance_tab/StepSliderRow.module.css
+pub mod appearance_step_slider_row {
+    use super::{Styled, Theme};
+
+    pub const HEADER_GAP: f32 = 8.0;
+    pub const HEADER_MIN_HEIGHT: f32 = 24.0;
+    pub const LABEL_FONT_SIZE: f32 = 14.0;
+    pub const LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const LABEL_LINE_HEIGHT: f32 = 20.0;
+    pub const LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const ROW_GAP: f32 = 8.0;
+    pub const ROW_PADDING_BOTTOM: f32 = 4.0;
+    pub const ROW_PADDING_LEFT: f32 = 0.0;
+    pub const ROW_PADDING_RIGHT: f32 = 0.0;
+    pub const ROW_PADDING_TOP: f32 = 4.0;
+    pub const TITLE_ROW_GAP: f32 = 8.0;
+    pub const TITLE_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const VALUE_FONT_SIZE: f32 = 14.0;
+    pub const VALUE_FONT_WEIGHT: f32 = 500.0;
+    pub const VALUE_LINE_HEIGHT: f32 = 20.0;
+
+    pub fn apply_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_h(theme.rem(1.5))
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+            .py(theme.rem(0.25))
+            .px(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_title_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_auto()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_value<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.muted_foreground)
+    }
+
+    // Unsupported GPUI style declarations (1):
+    //   .value -> unsupported font-variant-numeric:tabular-nums
+}
+
+// features/user/components/modals/tabs/appearance_tab/StreamerModeTab.module.css
+pub mod appearance_streamer_mode_tab {
+    use super::{Styled, Theme};
+
+    pub const BEHAVIOR_GROUP_BORDER_WIDTH: f32 = 0.0;
+    pub const BEHAVIOR_GROUP_MARGIN: f32 = 0.0;
+    pub const BEHAVIOR_GROUP_PADDING: f32 = 0.0;
+    pub const BEHAVIOR_LEGEND_FONT_SIZE: f32 = 16.0;
+    pub const BEHAVIOR_LEGEND_FONT_WEIGHT: f32 = 600.0;
+    pub const BEHAVIOR_LEGEND_MARGIN: f32 = 0.0;
+    pub const BEHAVIOR_LEGEND_PADDING_BOTTOM: f32 = 12.0;
+    pub const BEHAVIOR_LEGEND_PADDING_LEFT: f32 = 0.0;
+    pub const BEHAVIOR_LEGEND_PADDING_RIGHT: f32 = 0.0;
+    pub const BEHAVIOR_LEGEND_PADDING_TOP: f32 = 16.0;
+    pub const BEHAVIOR_STACK_GAP: f32 = 12.0;
+    pub const CONTAINER_GAP: f32 = 12.0;
+
+    pub fn apply_behavior_group<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border(gpui_kit::px(0.0))
+            .m(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_behavior_legend<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .text_size(theme.rem(1.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(gpui_kit::relative(1.3))
+            .m(gpui_kit::px(0.0))
+            .pt(theme.rem(1.0))
+            .px(gpui_kit::px(0.0))
+            .pb(theme.rem(0.75))
+    }
+
+    pub fn apply_behavior_stack<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    // Unresolved dim: .behaviorLegend { line-height: 1.3; }
+    // Unsupported GPUI style declarations (1):
+    //   .behaviorGroup -> unsupported min-inline-size:0
+}
+
+// features/user/components/modals/tabs/appearance_tab/ThemesLinkContent.module.css
+pub mod appearance_themes_link {
+    use super::{Styled, Theme};
+
+    pub const LINK_PADDING: f32 = 0.0;
+    pub const TEXT_FONT_SIZE: f32 = 14.0;
+    pub const TEXT_LINE_HEIGHT: f32 = 20.0;
+    pub const TEXT_MARGIN: f32 = 0.0;
+
+    pub fn apply_link<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(gpui_kit::px(0.0))
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.text_link)
+            .cursor_pointer()
+    }
+
+    pub fn apply_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.muted_foreground)
+    }
+
+    // Unresolved dim: .link { border: none; }
+    // Unsupported GPUI style declarations (1):
+    //   .link -> unsupported font:inherit
+}
+
+// features/user/components/modals/tabs/appearance_tab/InterfaceTab.module.css
+pub mod appearance_interface_tab {
+    use super::{Styled, Theme};
+
+    pub const PREVIEW_CONTAINER_MARGIN_BOTTOM: f32 = 24.0;
+    pub const PREVIEW_CONTENT_MAX_WIDTH: f32 = 264.0;
+    pub const TOOLTIP_CONTENT_MAX_WIDTH: f32 = 512.0;
+    pub const TYPING_ANIMATION_WRAPPER_HEIGHT: f32 = 20.0;
+    pub const TYPING_ANIMATION_WRAPPER_MARGIN_INLINE_END: f32 = 0.0;
+    pub const TYPING_ANIMATION_WRAPPER_WIDTH: f32 = 20.0;
+    pub const TYPING_AVATARS_HEIGHT: f32 = 20.0;
+    pub const TYPING_CONTAINER_GAP: f32 = 2.0;
+    pub const TYPING_CONTAINER_HEIGHT: f32 = 20.0;
+    pub const TYPING_CONTAINER_LINE_HEIGHT: f32 = 20.0;
+
+    pub fn apply_preview_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(1.5))
+            .flex()
+            .justify_center()
+    }
+
+    pub fn apply_preview_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .max_w(theme.rem(16.5))
+    }
+
+    pub fn apply_tooltip_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(32.0))
+    }
+
+    pub fn apply_typing_animation_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.25))
+            .h(theme.rem(1.25))
+            .mr(gpui_kit::px(0.0))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_typing_avatars<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+    }
+
+    pub fn apply_typing_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.125))
+            .h(theme.rem(1.25))
+            .line_height(theme.rem(1.25))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
+    }
+
+    // Unresolved dim: .previewContent { width: 100%; }
+    // Unsupported GPUI style declarations (1):
+    //   .tooltipContent -> unsupported overflow-wrap:break-word
+}
+
+// features/user/components/modals/tabs/chat_settings_tab/DisplayTab.module.css
+pub mod chat_display_tab {
+    use super::{Styled, Theme};
+
+    pub const RADIO_SECTION_MARGIN_TOP: f32 = 8.0;
+    pub const SECTION_CONTENT_MARGIN_TOP: f32 = 8.0;
+
+    pub fn apply_radio_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.5))
+    }
+
+    pub fn apply_section_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.5))
+    }
+
+}
+
 // features/user/components/modals/tabs/privacy_safety_tab/ActiveNowTab.module.css
 pub mod active_now_tab {
     use super::{Styled, Theme};

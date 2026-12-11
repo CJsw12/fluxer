@@ -18,7 +18,8 @@
   - 구조 재감사 진행: `screen_share_modal` (`fb19e58d5`), `voice_stage.rs`·`stream_popout.rs` (`4b9fb03a0`, 6모듈), `settings/mod.rs`·`sidebar.rs`·`overlay.rs` (`e47ca9f23`, 5모듈), `settings/account.rs`·`profile.rs` (`f7d9627d3`, 13모듈), `settings/privacy.rs`·`common.rs` (`audit-settings-privacy`, 7모듈 등록·통신 Custom 옵션/스위치 추가·경고/선택/데이터 요청 CSS 정렬 완료)
 - **전수 회귀 검증 통과:** 총 **1,286건 통과, 0건 실패** (`app` 751, `core` 364, `voice_worker` 63, `markdown` 38, `update` 36, `theme` 14, `i18n` 10, `codegen_css` 7, `devserver e2e` 3)
 
-- **음성·영상 설정 재감사:** CSS 모듈과 장치 선택·슬라이더·마이크 테스트·카메라 배치를 정렬하고 정적 검사 및 설정 테스트 52건 통과 (커밋 대기).
+- **음성·영상 설정 재감사:** CSS 모듈과 장치 선택·슬라이더·마이크 테스트·카메라 배치를 정렬하고 정적 검사 및 설정 테스트 52건 통과 (`f80ba1fde`).
+- **모양·채팅 설정 재감사 진행:** CSS 모듈과 미리보기·스위치 간격을 정렬하고 정적 검사 및 설정 테스트 52건 통과. 메시지 그룹 간격 슬라이더와 테마 카드 정렬은 미완료이며 커밋하지 않음.
 
 ## Decisions
 - 픽셀 전수 1:1·Electron CDP 폐기 → 원본 `fluxer_app` 소스 기반 규칙 자동화 + `ui::primitives` 점진 이행
@@ -28,9 +29,10 @@
 - `t3-notify-overrides` 1건 보류(패치 `Logs/auto/parked_t3-notify-overrides.patch` 보존, `agy` 교차 검토 사유 확인 후 재시도 필요)
 - `claude` CLI 로컬 OAuth 세션 만료(`claude login` 재인증 시 T2/T3 자동 합류)
 - 미검증: 실기 GUI 스모크(`dev.py smoke`) 및 `v0.1.4` 릴리스 패키징
+- 모양·채팅 설정 변경은 WIP이며 메시지 그룹 간격 상태·핸들러와 테마 카드의 원본 정렬이 남음.
 
 ## Next Steps
-1. 러너가 음성·영상 설정 변경을 검증하고 커밋한다.
+1. 모양·채팅 설정의 메시지 그룹 간격 슬라이더와 테마 카드를 완성하고 재검증한다.
 1. `core95`·`core98`·밤샘 CSS/프리미티브 전환분 실기 스모크(`dev.py smoke`) 확인 후 `v0.1.4` 릴리스 게시 검토.
 2. `Logs/auto/parked_t3-notify-overrides.patch` 검토 후 `t3-notify-overrides` 마무리.
 3. `message_row.rs`·`emoji_picker`·나머지 화면 구조 재감사 및 CSS 적용 확대.

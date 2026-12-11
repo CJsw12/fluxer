@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::css_generated::radio_group as radio_group_css;
+use crate::css_generated::{appearance_messages_tab, appearance_streamer_mode_tab, appearance_tab, appearance_themes_link};
 
 pub(super) fn render_appearance_preview(view: &ClientView, theme: &Theme) -> AnyElement {
     let display = view.prefs.data.display();
@@ -139,47 +140,24 @@ pub(super) fn render_appearance_preview(view: &ClientView, theme: &Theme) -> Any
             .into_any_element()
     };
 
-    div()
+    appearance_tab::apply_preview_wrapper(div(), theme)
         .w_full()
-        .h(px(176.))
         .flex_none()
-        .bg(settings_card_bg(theme))
         .flx("user.appearance-tab.messages-tab.messages-preview.div")
         .child(
-            div()
+            appearance_tab::apply_preview_container(div(), theme)
                 .w_full()
-                .h(px(176.))
-                .relative()
-                .overflow_hidden()
-                .pt(px(2.))
-                .px(px(12.))
-                .pb(px(0.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(settings_border(theme))
-                .flex()
-                .flex_col()
                 .debug_selector(|| "settings-appearance-preview".to_owned())
                 .flx("user.appearance-tab.messages-tab.messages-preview.div--2")
                 .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
+                    appearance_tab::apply_preview_messages_container(div(), theme)
                         .w_full()
-                        .overflow_hidden()
-                        .flex()
-                        .flex_col()
                         .flx("user.appearance-tab.messages-tab.messages-preview.div--3")
                         .child(preview_body),
                 )
                 .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(32.))
-                        .bg(settings_card_bg(theme).opacity(0.65))
+                    appearance_tab::apply_preview_overlay(div(), theme)
+                        .bg(theme.background_secondary_lighter.opacity(0.65))
                         .flx("user.appearance-tab.messages-tab.messages-preview.div--4"),
                 ),
         )
@@ -464,15 +442,11 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
     let display = view.prefs.data.display();
     let hover_bg = theme.hover_bg;
 
-    let themes_link_content = div()
+    let themes_link_content = appearance_themes_link::apply_text(div(), theme)
         .w_full()
-        .h(px(20.))
         .flex()
         .flex_row()
         .items_center()
-        .text_size(px(14.))
-        .line_height(px(20.))
-        .text_color(theme.text_secondary)
         .flx("user.appearance-tab.themes-link-content.text")
         .child(l10n::tr("You can pick a dark or light theme and change colors and quick CSS in "))
         .child(
@@ -702,8 +676,7 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
         );
 
     let compact_avatar_toggle = display.compact.then(|| {
-        div()
-            .pt_1()
+        appearance_messages_tab::apply_switch_wrapper(div(), theme)
             .flx("user.appearance-tab.messages-tab.messages-tab-content.switch-wrapper")
             .child(appearance_switch_row(
                 "settings-hide-compact-avatars",
@@ -720,7 +693,6 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
 
     let messages_content = div()
         .w_full()
-        .when(!display.compact, |d| d.h(px(331.19)))
         .flex()
         .flex_col()
         .gap_4()
@@ -756,7 +728,6 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
 
     let interface_content = div()
         .w_full()
-        .h(px(267.78))
         .flex()
         .flex_col()
         .gap_3()
@@ -798,7 +769,6 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
 
     let channel_list_content = div()
         .w_full()
-        .h(px(44.))
         .flex()
         .flex_col()
         .justify_center()
@@ -829,7 +799,6 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
 
     let active_now_content = div()
         .w_full()
-        .h(px(72.))
         .flex()
         .flex_col()
         .justify_center()
@@ -847,12 +816,8 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
         .into_any_element();
 
     let streamer = view.prefs.data.streamer_mode.clone();
-    let streamer_mode_content = div()
+    let streamer_mode_content = appearance_streamer_mode_tab::apply_container(div(), theme)
         .w_full()
-        .h(px(380.8))
-        .flex()
-        .flex_col()
-        .gap_3()
         .child(appearance_switch_row(
             "appearance-streamer-manual",
             "Turn on streaming privacy",
@@ -884,11 +849,7 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             cx,
         ))
         .child(
-            div()
-                .pt_2()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted_foreground)
+            appearance_streamer_mode_tab::apply_behavior_legend(div(), theme)
                 .child(l10n::tr("When streaming privacy is on")),
         )
         .child(appearance_switch_row(

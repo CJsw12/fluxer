@@ -2,9 +2,10 @@
 """Simple single-entry developer CLI for fluxer_client (GPUI).
 
 Usage:
+  python -I tools/client/dev.py status              # compact session boot / handoff snapshot (<2KB)
   python -I tools/client/dev.py codegen [--check]
   python -I tools/client/dev.py check
-  python -I tools/client/dev.py test [crate] [-- <filter...>]
+  python -I tools/client/dev.py test [-p <crate>] [filter...]
   python -I tools/client/dev.py test-worker
   python -I tools/client/dev.py upstream-diff [base_ref]
   python -I tools/client/dev.py smoke
@@ -39,6 +40,45 @@ def cargo_env(target: Path) -> dict[str, str]:
         "CARGO_TARGET_DIR": str(target),
         "RUST_MIN_STACK": "16777216",
     }
+
+
+def _capture(cmd: list[str], *, cwd: Path = REPO) -> tuple[int, str]:
+    res = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
+    return res.returncode, res.stdout.strip()
+
+
+def cmd_status(_args: argparse.Namespace) -> int:
+    """Print a compact (<2KB) session start/handoff snapshot."""
+    _, branch_line = _capture(["git", "status", "--short", "--branch"])
+    status_lines = branch_line.splitlines()
+    head_line = status_lines[0] if status_lines else "(unknown branch)"
+    dirty = status_lines[1:]
+
+    _, log_out = _capture(["git", "log", "-n", "5", "--oneline"])
+    _, wt_out = _capture(["git", "worktree", "list"])
+
+    tok_rc, _ = _capture([PY, "-I", str(REPO / "tools/client/codegen_tokens.py"), "--check", "--no-refresh"])
+    css_rc, _ = _capture([PY, "-I", str(REPO / "tools/client/codegen_css.py"), "--check"])
+
+    print("# Fluxer Session Status")
+    print(f"- Git: `{head_line}` | dirty={len(dirty)}")
+    for line in dirty[:10]:
+        print(f"  {line}")
+    if len(dirty) > 10:
+        print(f"  ... (+{len(dirty) - 10} more)")
+    print(f"- Codegen: tokens={'ok' if tok_rc == 0 else 'STALE'}, css={'ok' if css_rc == 0 else 'STALE'}")
+    print("- Worktrees:")
+    for line in wt_out.splitlines():
+        print(f"  {line}")
+    print("- Recent commits:")
+    for line in log_out.splitlines():
+        print(f"  {line}")
+
+    progress = REPO / "PROGRESS.md"
+    if progress.is_file():
+        print()
+        print(progress.read_text(encoding="utf-8").strip())
+    return 0
 
 
 def cmd_codegen(args: argparse.Namespace) -> int:
@@ -109,6 +149,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Fluxer GPUI client dev CLI")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_st = sub.add_parser("status", help="Print compact session boot/handoff snapshot")
+    p_st.set_defaults(func=cmd_status)
 
     p_cg = sub.add_parser("codegen", help="Generate Rust tokens and GPUI styles from fluxer_app source")
     p_cg.add_argument("--check", action="store_true", help="Fail if generated files are out of date")

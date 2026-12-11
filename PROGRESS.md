@@ -1,16 +1,29 @@
 # PROGRESS
 
-현재 상태와 다음 작업 순서를 관리한다. 상세 아키텍처·로드맵은 `docs/UI_PARITY_ROADMAP.md`, 비공개 시험 환경·릴리스 키 정보는 `Logs/handoff/OPERATIONS.md`(로컬 전용)에 있다.
+> 새 세션 시작 명령: `python -I tools/client/dev.py status` (상세 로드맵: `docs/UI_PARITY_ROADMAP.md`, 비공개 운영: `Logs/handoff/OPERATIONS.md`)  
+> 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
-## 현재 상태 (2026-12-12)
-- **Baseline:** 브랜치 `desktop-rs`, 최신 릴리스 `v0.1.3`(`efcf1ec57`).
-- **개발 방향 전환 완료(2026-12-12):**
-  - `core95`(오프라인 composer 가드·관계 알림)와 `core98`(화면 공유 `capture_pacing`·`libyuv`·simulcast)을 메인 `desktop-rs`에 통합·테스트·커밋했다.
-  - 개발 환경을 단순화했다: 구 WebView2 셸(`fluxer_desktop_rs`), 다중 에이전트 관료제(`tools/agents`, `FluxerEnvBroker.cmd`), 픽셀 래칫·전수 크롤링 도구 48개, 불필요 워크트리 3개(`lane1`, `lane2`, `fluxer-f2`)와 유휴 `target/` 캐시(~35GB)를 제거했다.
-  - 소스 기반 프론트엔드 자동화 파이프라인(`tools/client/`)을 도입했다: Electron/CDP 없이 `fluxer_app` 원본 소스에서 4개 테마 토큰(`theme_tokens_generated.rs`)과 GPUI 스타일 함수(`css_generated.rs`)를 직접 생성하고, `ui::primitives`(`Button`·`Switch` 시범) 및 `upstream_diff.py` 드리프트 리포트를 구축했다.
+## Baseline (2026-12-12)
+- **브랜치:** `desktop-rs` (로컬 4커밋 앞섬, push 대기) · **최신 릴리스:** `v0.1.3` (`efcf1ec57`)
+- **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
+
+## Done (최근 핵심)
+- `747a9c4f8` (`core95`): 오프라인 composer 전송 가드·관계 알림 통합 및 테스트 통과
+- `ab6ff2af1` (`core98`): 화면 공유 `capture_pacing`·`libyuv`·simulcast 개선 통합(63 passed)
+- `87ad7bcad`: `fluxer_desktop_rs`·`tools/agents`·픽셀 래칫 48개·여분 워크트리·`target/` ~35GB·`FluxerEnvBroker.cmd` 제거
+- `910bf4d3b`: 소스 기반 4개 테마 토큰 생성(`codegen_tokens.py`), CSS→GPUI 스타일 생성(`codegen_css.py`, 179함수), `ui::primitives`(`Button`·`FormSwitch` 시범), `upstream_diff.py`, 단일 CLI(`dev.py`) 구축
+
+## Decisions
+- 픽셀 전수 1:1·Electron CDP 의존을 폐기하고 원본 `fluxer_app` 소스 기반 규칙 자동화로 전환
+- 647개 CSS 일괄 변환이나 TSX 트랜스파일러는 만들지 않고, 수정하는 화면부터 공용 프리미티브로 점진 이행
+- 검증 기본값: `dev.py check` + 관련 `dev.py test`, 릴리스는 `fluxer-release-wt` + `smoke` 스위트 통과
+
+## Blockers / WIP
+- 미커밋 WIP 없음 (깨끗한 상태)
+- 미검증: 전체 워크스페이스 748건 전수 테스트, 실기 스모크(`dev.py smoke`), `origin/desktop-rs` push
 
 ## Next Steps
-1. **v0.1.4 배포 검토:** 통합된 `core95`·`core98` 변경분을 `fluxer-release-wt`에서 빌드하고 스모크 통과 시 릴리스 게시.
-2. **공용 프리미티브 확대:** `Button`·`Switch` 시범 패턴을 검증한 뒤 수정하는 화면부터 `Checkbox`·`RadioGroup`·`Slider`·`Modal`·`Tooltip`·`ContextMenu`로 점진 확대.
-3. **일상 사용 P0·P1 기능 및 실기 제보 대응:** `docs/UI_PARITY_ROADMAP.md` 우선순위에 따라 기능 보강 및 실기 검증 진행.
-4. **T3 고위험 경로:** 알림 설정 덮어쓰기, 화면 공유 설정 영속화, 개인정보 설정은 교차 검토와 함께 진행.
+1. `origin/desktop-rs` push 및 `core95`·`core98` 포함 `v0.1.4` 릴리스 검토(스모크 통과 후 게시).
+2. 수정하는 화면부터 공용 프리미티브 확대(`Checkbox`·`RadioGroup`·`Slider`·`Modal`·`Tooltip`·`ContextMenu`).
+3. P0·P1 일상 기능 및 사용자 제보 대응(`docs/UI_PARITY_ROADMAP.md`).
+4. T3 고위험 경로(알림 덮어쓰기·화면 공유 설정 영속화·개인정보 설정)는 다른 계열 독립 검토와 함께 진행.

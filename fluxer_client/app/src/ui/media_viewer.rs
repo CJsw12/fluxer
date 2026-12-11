@@ -3,6 +3,7 @@
 //! wheel & drag panning, 90-degree CCW/CW rotation with dimension swap, copy link,
 //! and open externally through the trusted-domain check.
 
+use fluxer_client_theme::css_generated::media_modal as media_css;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -926,22 +927,19 @@ fn viewer_icon_button(
 /// Official `.bottomInfoBar`: `[file name, dimensions, file size, zoom %]`, bottom right, gap 1.125rem, .8125rem white text.
 #[inline(never)]
 fn viewer_info_bar(
+    theme: &Theme,
     name: Option<String>,
     dims: Option<(f32, f32)>,
     size: Option<String>,
     zoom: Option<String>,
 ) -> AnyElement {
-    let mut bar = div()
-        .absolute()
+    let mut bar = media_css::apply_bottom_info_bar(div(), theme)
         .right(px(10.))
         .bottom(px(12.))
         .h(px(20.))
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(18.))
-        .text_size(px(13.))
-        .text_color(gpui_kit::white())
         .flx("messaging.media-modal.bottom-info-bar");
     if let Some(name) = name {
         bar = bar.child(div().max_w(px(360.)).truncate().flx("messaging.media-modal.bottom-info-item").child(name));
@@ -1193,14 +1191,12 @@ pub fn render(
 
     // Official `MediaControls.tsx` `.overlayActionBar`: close / open / link / copy / favorite /
     // download / delete, a 0.375rem gap, then rotate / reset / zoom controls (icon-only, 38px).
-    let mut toolbar = div()
-        .absolute()
+    let mut toolbar = media_css::apply_overlay_action_bar(div(), theme)
         .left(px(10.))
         .bottom(px(12.))
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(2.))
         .flx("messaging.media-modal.media-overlay-actions.action-bar")
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(viewer_icon_button(
@@ -1213,7 +1209,7 @@ pub fn render(
             None,
             cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
         ))
-        .child(div().w(px(6.)).h(px(1.)))
+        .child(media_css::apply_overlay_action_gap(div(), theme))
         .child(viewer_icon_button(
             theme,
             "media-viewer-open",
@@ -1299,7 +1295,7 @@ pub fn render(
     }
     if !is_file {
         toolbar = toolbar
-            .child(div().w(px(6.)).h(px(1.)))
+            .child(media_css::apply_overlay_action_gap(div(), theme))
             .child(viewer_icon_button(
                 theme,
                 "media-viewer-rotate-ccw",
@@ -1361,6 +1357,7 @@ pub fn render(
     let zoom_text = if rot_deg > 0 { format!("{zoom_pct}% · {rot_deg}°") } else { format!("{zoom_pct}%") };
     let size_text = viewer_item_size_bytes(&item, client).map(format_file_size_narrow);
     let info_bar = viewer_info_bar(
+        theme,
         info_name,
         (!is_file && item.natural_w > 0.).then_some((item.natural_w, item.natural_h)),
         size_text,
@@ -1615,7 +1612,7 @@ pub fn render(
                 _ => {}
             }
         }))
-        .child(stage)
+        .child(media_css::apply_media_area(div(), theme).child(stage))
         .child(toolbar)
         .child(info_bar)
         .children(extras)

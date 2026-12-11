@@ -427,7 +427,7 @@
       "id": "audit-media-viewer-emoji",
       "title": "Re-audit and align media_viewer.rs and emoji_picker against MediaModal and ExpressionPickerPopout blueprints",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/messaging/components/modals/MediaModal.tsx",
         "fluxer_app/src/features/expressions/components/popouts/ExpressionPickerPopout.tsx"

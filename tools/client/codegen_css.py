@@ -123,6 +123,9 @@ MODULES: dict[str, str] = {
     "audio_level_meter": "features/user/components/modals/tabs/components/AudioLevelMeter.module.css",
     "entrance_sound_section": "features/user/components/modals/tabs/components/EntranceSoundSection.module.css",
     "camera_preview_modal": "features/voice/components/modals/CameraPreviewModal.module.css",
+    "media_modal": "features/messaging/components/modals/MediaModal.module.css",
+    "expression_picker_popout": "features/expressions/components/popouts/ExpressionPickerPopout.module.css",
+    "emoji_picker": "features/channel/components/EmojiPicker.module.css",
 }
 
 INHERITED_SELECTORS = {

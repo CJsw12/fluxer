@@ -2,6 +2,7 @@
 //! resizable `uniform_list` grid, and hovered-emoji inspector.
 
 use fluxer_client_core::search::emoji::{EmojiCategory, EmojiChoice};
+use fluxer_client_theme::css_generated::{emoji_picker as emoji_css, expression_picker_popout as picker_css};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Enter, Escape, Input, MoveDown, MoveLeft, MoveRight, MoveUp};
 use gpui_kit::component::tooltip::Tooltip;
@@ -258,7 +259,7 @@ pub fn render(
                             ));
                         }
                     }
-                    div()
+                    emoji_css::apply_emoji_grid(div(), &theme_copy)
                         .h(px(ROW_HEIGHT))
                         .w_full()
                         .flex()
@@ -289,16 +290,12 @@ pub fn render(
             .child(title.to_owned())
     });
 
-    let inspector = div()
+    let inspector = emoji_css::apply_inspector(div(), theme)
         .flex_none()
         .flex()
         .flex_row()
         .items_center()
         .gap_2()
-        .px_3()
-        .py_2()
-        .border_t_1()
-        .border_color(theme.border)
         .text_sm()
         .child(match picker.inspected() {
             Some(choice) => {
@@ -389,36 +386,23 @@ pub fn render(
             (ExpressionTab::Stickers, "Stickers"),
             (ExpressionTab::Emojis, "Emojis"),
         ]);
-        let tab_list = div()
-            .flex()
+        let tab_list = picker_css::apply_tab_list(div(), theme)
             .flex_row()
             .items_start()
-            .gap(px(8.))
-            // Official tab-list measures 193.56px; GPUI text is ~1.4px wider in total,
-            // so pin the list width and keep the tabs from shrinking or wrapping.
-            .when(!gif_enabled, |d| d.w(px(193.56)))
             .flex_none()
             .flx("expressions.expression-picker-popout.tab-list")
             .children(tabs.into_iter().map(|(tab, label)| {
                 let active = picker.active_tab == tab;
                 let text = l10n::tr(label);
-                div()
+                picker_css::apply_tab(div(), theme)
                     .id(SharedString::from(format!("expression-tab-{label}")))
                     .debug_selector(move || format!("expression-tab-{label}"))
                     .role(Role::Button)
                     .aria_selected(active)
                     .flex_none()
                     .whitespace_nowrap()
-                    .px_2()
-                    .py_1()
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .text_sm()
-                    .line_height(px(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if active { theme.foreground } else { theme.muted_foreground })
-                    .when(active, |d| d.bg(tab_active_bg))
-                    .when(!active, |d| d.hover(move |s| s.bg(tab_hover_bg)))
+                    .when(active, |d| picker_css::apply_tab_active(d, theme))
+                    .when(!active, |d| picker_css::apply_tab_inactive(d, theme).hover(move |s| s.bg(tab_hover_bg)))
                     .flx_text("expressions.expression-picker-popout.tab.button", text.clone())
                     .child(text)
                     .on_click(cx.listener(move |this, _, window, cx| this.expression_picker_select_tab(tab, window, cx)))
@@ -434,21 +418,14 @@ pub fn render(
             .flx("expressions.expression-picker-popout.header-portal")
             .child(div().flex_1().child(Input::new(&picker.input)))
             .when(picker.active_tab == ExpressionTab::Emojis, |d| d.child(tone_button));
-        let header = div()
+        let header = picker_css::apply_header_has_nav(picker_css::apply_header(div(), theme), theme)
             .flex_none()
             .w_full()
-            .h(px(109.))
-            .p(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(12.))
             .flx("expressions.expression-picker-popout.header")
             .child(
-                div()
+                picker_css::apply_nav(div(), theme)
                     .w_full()
-                    .h(px(28.))
                     .flex_none()
-                    .flex()
                     .flex_row()
                     .flx("expressions.expression-picker-popout.nav")
                     .child(tab_list),
@@ -553,7 +530,7 @@ pub fn render(
         }))
         .children(tab_bar)
         .child(
-            div()
+            picker_css::apply_content(div(), theme)
                 .flex_1()
                 .min_h_0()
                 .flex()

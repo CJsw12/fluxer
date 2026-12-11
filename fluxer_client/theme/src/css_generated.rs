@@ -16266,3 +16266,1182 @@ pub mod camera_preview_modal {
     //   .video -> unsupported object-fit:contain
     //   .videoContainer -> unsupported aspect-ratio:16 / 9
 }
+
+// features/messaging/components/modals/MediaModal.module.css
+pub mod media_modal {
+    use super::{Styled, Theme};
+
+    pub const BOTTOM_INFO_BAR_FONT_SIZE: f32 = 13.0;
+    pub const BOTTOM_INFO_BAR_FONT_WEIGHT: f32 = 400.0;
+    pub const BOTTOM_INFO_BAR_GAP: f32 = 18.0;
+    pub const BOTTOM_INFO_BAR_LINE_HEIGHT: f32 = 20.0;
+    pub const BOTTOM_INFO_BAR_MIN_WIDTH: f32 = 0.0;
+    pub const BOTTOM_INFO_ITEM_MIN_WIDTH: f32 = 0.0;
+    pub const CONTROL_BUTTON_BORDER_RADIUS: f32 = 12.0;
+    pub const CONTROL_BUTTON_HEIGHT: f32 = 38.0;
+    pub const CONTROL_BUTTON_PADDING: f32 = 0.0;
+    pub const CONTROL_BUTTON_WIDTH: f32 = 38.0;
+    pub const DESKTOP_VIEWER_CONTAINER_BORDER_WIDTH: f32 = 0.0;
+    pub const DESKTOP_VIEWER_CONTAINER_PADDING: f32 = 0.0;
+    pub const DESKTOP_VIEWER_CONTENT_MIN_HEIGHT: f32 = 0.0;
+    pub const DESKTOP_VIEWER_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const FLOATING_NAV_BUTTON_BORDER_RADIUS: f32 = 18.0;
+    pub const FLOATING_NAV_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const FLOATING_NAV_BUTTON_HEIGHT: f32 = 48.0;
+    pub const FLOATING_NAV_BUTTON_WIDTH: f32 = 48.0;
+    pub const MEDIA_AREA_MIN_HEIGHT: f32 = 0.0;
+    pub const MEDIA_AREA_MIN_WIDTH: f32 = 0.0;
+    pub const MEDIA_AREA_PADDING: f32 = 0.0;
+    pub const MEDIA_CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const MEDIA_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const MOBILE_OVERLAY_ACTION_BAR_CONTROL_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const MOBILE_OVERLAY_ACTION_BAR_GAP: f32 = 12.0;
+    pub const MOBILE_VIEWER_CONTENT_MIN_HEIGHT: f32 = 0.0;
+    pub const MOBILE_VIEWER_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const MODAL_CONTENT_INNER_GAP: f32 = 12.0;
+    pub const MODAL_CONTENT_INNER_PADDING: f32 = 0.0;
+    pub const NON_ZOOM_CONTENT_INNER_MIN_HEIGHT: f32 = 0.0;
+    pub const NON_ZOOM_CONTENT_INNER_MIN_WIDTH: f32 = 0.0;
+    pub const NON_ZOOM_CONTENT_PADDING: f32 = 0.0;
+    pub const OVERLAY_ACTION_BAR_GAP: f32 = 2.0;
+    pub const OVERLAY_ACTION_GAP_WIDTH: f32 = 6.0;
+    pub const OVERLAY_ACTION_LARGE_GAP_WIDTH: f32 = 16.0;
+    pub const THUMBNAIL_BUTTON_BORDER_RADIUS: f32 = 0.0;
+    pub const THUMBNAIL_BUTTON_PADDING: f32 = 0.0;
+    pub const THUMBNAIL_CAROUSEL_BORDER_RADIUS: f32 = 8.0;
+    pub const THUMBNAIL_CAROUSEL_GAP: f32 = 1.0;
+    pub const THUMBNAIL_CAROUSEL_MARGIN: f32 = 0.0;
+    pub const THUMBNAIL_CAROUSEL_PADDING: f32 = 2.0;
+    pub const THUMBNAIL_CAROUSEL_WRAPPER_PADDING_BOTTOM: f32 = 5.6;
+    pub const THUMBNAIL_CAROUSEL_WRAPPER_PADDING_LEFT: f32 = 6.4;
+    pub const THUMBNAIL_CAROUSEL_WRAPPER_PADDING_RIGHT: f32 = 6.4;
+    pub const THUMBNAIL_CAROUSEL_WRAPPER_PADDING_TOP: f32 = 5.6;
+    pub const THUMBNAIL_IMAGE_WRAPPER_BORDER_RADIUS: f32 = 0.0;
+    pub const THUMBNAIL_IMAGE_WRAPPER_FIRST_BORDER_END_START_RADIUS: f32 = 6.0;
+    pub const THUMBNAIL_IMAGE_WRAPPER_FIRST_BORDER_START_START_RADIUS: f32 = 6.0;
+    pub const THUMBNAIL_IMAGE_WRAPPER_HEIGHT: f32 = 44.0;
+    pub const THUMBNAIL_IMAGE_WRAPPER_LAST_BORDER_END_END_RADIUS: f32 = 6.0;
+    pub const THUMBNAIL_IMAGE_WRAPPER_LAST_BORDER_START_END_RADIUS: f32 = 6.0;
+    pub const THUMBNAIL_IMAGE_WRAPPER_WIDTH: f32 = 44.0;
+    pub const THUMBNAIL_PLACEHOLDER_FONT_SIZE: f32 = 12.0;
+    pub const THUMBNAIL_PLACEHOLDER_FONT_WEIGHT: f32 = 600.0;
+
+    pub fn apply_bottom_info_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .justify_end()
+            .gap(theme.rem(1.125))
+            .text_color(gpui_kit::white())
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::NORMAL)
+            .line_height(theme.rem(1.25))
+            .text_right()
+    }
+
+    pub fn apply_bottom_info_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_control_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.375))
+            .h(theme.rem(2.375))
+            .rounded(theme.rem(0.75))
+            .p(gpui_kit::px(0.0))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_danger<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_danger_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF29))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_danger_active_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF38))
+    }
+
+    pub fn apply_control_button_danger_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF24))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_default<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_default_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF24))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_default_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF24))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.38)
+            .cursor_not_allowed()
+    }
+
+    pub fn apply_control_button_primary<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_primary_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF29))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_control_button_primary_active_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF38))
+    }
+
+    pub fn apply_control_button_primary_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF21))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_desktop_viewer_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h_full()
+            .w_full()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_desktop_viewer_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .h_full()
+            .max_w_full()
+            .max_h_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_floating_nav_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(3.0))
+            .h(theme.rem(3.0))
+            .rounded(theme.rem(1.125))
+            .border(theme.rem(0.0625))
+            .text_color(crate::rgba_u32(0xFFFFFFB8))
+            .cursor_pointer()
+    }
+
+    pub fn apply_floating_nav_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF21))
+            .text_color(crate::rgba_u32(0xFFFFFFEB))
+    }
+
+    pub fn apply_floating_nav_button_left<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::relative(0.5))
+    }
+
+    pub fn apply_floating_nav_button_right<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::relative(0.5))
+    }
+
+    pub fn apply_media_area<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(gpui_kit::px(0.0))
+            .w_full()
+            .h_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_media_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .h_full()
+            .max_w_full()
+            .max_h_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+            .overflow_hidden()
+    }
+
+    pub fn apply_mobile_overlay_action_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(0.75))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_mobile_viewer_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h_full()
+            .w_full()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+    }
+
+    pub fn apply_mobile_viewer_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .h_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_modal_backdrop<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .bg(crate::rgba_u32(0x000000C7))
+    }
+
+    pub fn apply_modal_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_modal_content_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .h_full()
+            .gap(theme.rem(0.75))
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_modal_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_non_zoom_backdrop<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .cursor_pointer()
+    }
+
+    pub fn apply_non_zoom_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .h_full()
+            .w_full()
+            .items_center()
+            .justify_center()
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_non_zoom_content_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h_full()
+            .max_w_full()
+            .max_h_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_non_zoom_media_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .h_full()
+            .w_full()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_overlay_action_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.125))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_overlay_action_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+    }
+
+    pub fn apply_overlay_action_gap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(0.375))
+            .flex_none()
+    }
+
+    pub fn apply_overlay_action_large_gap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.0))
+            .flex_none()
+    }
+
+    pub fn apply_thumbnail_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .cursor_pointer()
+            .rounded(gpui_kit::px(0.0))
+            .flex_none()
+    }
+
+    pub fn apply_thumbnail_carousel<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_auto()
+            .gap(theme.rem(0.0625))
+            .p(theme.rem(0.125))
+            .m(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.5))
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_thumbnail_carousel_scroller<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w_full()
+    }
+
+    pub fn apply_thumbnail_carousel_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::relative(0.5))
+            .py(theme.rem(0.35))
+            .px(theme.rem(0.4))
+            .w_auto()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_thumbnail_image<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h_full()
+            .block()
+    }
+
+    pub fn apply_thumbnail_image_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w(theme.rem(2.75))
+            .h(theme.rem(2.75))
+            .rounded(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .bg(theme.background_secondary)
+            .opacity(0.55)
+    }
+
+    pub fn apply_thumbnail_placeholder<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(theme.muted_foreground)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.75))
+    }
+
+    pub fn apply_thumbnail_video<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h_full()
+            .block()
+            .bg(theme.background_secondary)
+    }
+
+    // Unresolved dim: .bottomInfoBar { max-width: min(52vw, 47.5rem); }
+    // Unresolved dim: .bottomInfoItem:first-child { max-width: min(26vw, 22.5rem); }
+    // Unresolved dim: .controlButton { border: none; }
+    // Unresolved dim: .desktopViewerContainer { height: 100%; }
+    // Unresolved dim: .desktopViewerContainer { width: 100%; }
+    // Unresolved dim: .desktopViewerContent { height: 100%; }
+    // Unresolved dim: .desktopViewerContent { max-height: 100%; }
+    // Unresolved dim: .desktopViewerContent { max-width: 100%; }
+    // Unresolved dim: .desktopViewerContent { width: 100%; }
+    // Unresolved dim: .mediaArea { height: 100%; }
+    // Unresolved dim: .mediaArea { width: 100%; }
+    // Unresolved dim: .mediaContainer canvas { height: auto; }
+    // Unresolved dim: .mediaContainer canvas { max-height: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer canvas { max-width: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer canvas { width: auto; }
+    // Unresolved dim: .mediaContainer img { height: auto; }
+    // Unresolved dim: .mediaContainer img { max-height: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer img { max-width: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer img { width: auto; }
+    // Unresolved dim: .mediaContainer picture { height: auto; }
+    // Unresolved dim: .mediaContainer picture { max-height: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer picture { max-width: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer picture { width: auto; }
+    // Unresolved dim: .mediaContainer svg { height: auto; }
+    // Unresolved dim: .mediaContainer svg { max-height: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer svg { max-width: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer svg { width: auto; }
+    // Unresolved dim: .mediaContainer video { max-height: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer video { max-width: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer { height: 100%; }
+    // Unresolved dim: .mediaContainer { max-height: 100%; }
+    // Unresolved dim: .mediaContainer { max-width: 100%; }
+    // Unresolved dim: .mediaContainer { width: 100%; }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] canvas { max-height: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] canvas { max-width: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] img { max-height: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] img { max-width: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] picture { max-height: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] picture { max-width: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] svg { max-height: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] svg { max-width: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] video { max-height: var(--media-fit-max-width, 100%); }
+    // Unresolved dim: .mediaContainer[data-rotation-swapped='true'] video { max-width: var(--media-fit-max-height, 100%); }
+    // Unresolved dim: .mobileViewerContainer { height: 100%; }
+    // Unresolved dim: .mobileViewerContainer { width: 100%; }
+    // Unresolved dim: .mobileViewerContent { height: 100%; }
+    // Unresolved dim: .mobileViewerContent { width: 100%; }
+    // Unresolved dim: .modalContentInner { height: 100%; }
+    // Unresolved dim: .modalContentInner { width: 100%; }
+    // Unresolved dim: .nonZoomContent { height: 100%; }
+    // Unresolved dim: .nonZoomContent { width: 100%; }
+    // Unresolved dim: .nonZoomContentInner { height: 100%; }
+    // Unresolved dim: .nonZoomContentInner { max-height: 100%; }
+    // Unresolved dim: .nonZoomContentInner { max-width: 100%; }
+    // Unresolved dim: .nonZoomContentInner { width: 100%; }
+    // Unresolved dim: .nonZoomMediaContainer { height: 100%; }
+    // Unresolved dim: .nonZoomMediaContainer { width: 100%; }
+    // Unresolved dim: .thumbnailButton { border: none; }
+    // Unresolved dim: .thumbnailCarousel { min-width: max-content; }
+    // Unresolved dim: .thumbnailCarousel { width: auto; }
+    // Unresolved dim: .thumbnailCarouselScroller { max-width: 100%; }
+    // Unresolved dim: .thumbnailCarouselWrapper { max-width: min(47.5rem, calc(100vw - var(--media-hud-safe-left) - var(--media-hud-safe-right))); }
+    // Unresolved dim: .thumbnailCarouselWrapper { width: auto; }
+    // Unresolved dim: .thumbnailImage { height: 100%; }
+    // Unresolved dim: .thumbnailImage { width: 100%; }
+    // Unresolved dim: .thumbnailPlaceholder { height: 100%; }
+    // Unresolved dim: .thumbnailPlaceholder { width: 100%; }
+    // Unresolved dim: .thumbnailVideo { height: 100%; }
+    // Unresolved dim: .thumbnailVideo { width: 100%; }
+    // Unsupported GPUI style declarations (52):
+    //   .bottomInfoBar -> unsupported bottom:var(--media-hud-safe-bottom)
+    //   .bottomInfoBar -> unsupported contain:layout paint
+    //   .bottomInfoBar -> unsupported max-width:min(52vw, 47.5rem)
+    //   .bottomInfoBar -> unsupported right:var(--media-hud-safe-right)
+    //   .bottomInfoBar -> unsupported text-shadow:0 0.0625rem 0.75rem rgb(0 0 0 / 0.68)
+    //   .bottomInfoBar -> unsupported z-index:110
+    //   .bottomInfoItem:first-child -> unsupported max-width:min(26vw, 22.5rem)
+    //   .controlButton -> unsupported box-shadow:none
+    //   .controlButton:active -> unsupported transform:translateY(0.0625rem)
+    //   .floatingNavButton -> unsupported -webkit-backdrop-filter:blur(2.25rem)
+    //   .floatingNavButton -> unsupported backdrop-filter:blur(2.25rem)
+    //   .floatingNavButton -> unmapped color background-color:var(--media-hud-surface-bg)
+    //   .floatingNavButton -> unsupported box-shadow:var(--media-hud-shadow)
+    //   .floatingNavButton:active -> unsupported transform:translateY(0.0625rem)
+    //   .floatingNavButtonLeft -> unsupported left:max(0.375rem, env(safe-area-inset-left, 0px))
+    //   .floatingNavButtonLeft -> unsupported transform:translateY(-50%)
+    //   .floatingNavButtonLeft -> unsupported z-index:100
+    //   .floatingNavButtonRight -> unsupported right:max(0.375rem, env(safe-area-inset-right, 0px))
+    //   .floatingNavButtonRight -> unsupported transform:translateY(-50%)
+    //   .floatingNavButtonRight -> unsupported z-index:100
+    //   .mediaArea -> unsupported contain:layout
+    //   .mediaContainer -> unsupported contain:layout paint
+    //   .mediaContainer -> unsupported transform:rotate(var(--media-rotation, 0deg))
+    //   .mobileOverlayActionBar -> unsupported contain:layout paint
+    //   .mobileOverlayActionBar -> unsupported left:var(--media-hud-safe-left)
+    //   .mobileOverlayActionBar -> unsupported right:var(--media-hud-safe-right)
+    //   .mobileOverlayActionBar -> unsupported text-shadow:0 0.0625rem 0.75rem rgb(0 0 0 / 0.68)
+    //   .mobileOverlayActionBar -> unsupported top:var(--media-hud-safe-top)
+    //   .mobileOverlayActionBar -> unsupported z-index:120
+    //   .modalBackdrop -> unsupported backdrop-filter:blur(0.3125rem)
+    //   .modalOverlay -> unsupported position:fixed
+    //   .modalOverlay -> unsupported z-index:var(--z-index-modal)
+    //   .nonZoomContent -> unsupported z-index:10
+    //   .overlayActionBar -> unsupported bottom:var(--media-hud-safe-bottom)
+    //   .overlayActionBar -> unsupported contain:layout paint
+    //   .overlayActionBar -> unsupported left:var(--media-hud-safe-left)
+    //   .overlayActionBar -> unsupported text-shadow:0 0.0625rem 0.75rem rgb(0 0 0 / 0.68)
+    //   .overlayActionBar -> unsupported z-index:120
+    //   .thumbnailCarousel -> unsupported min-width:max-content
+    //   .thumbnailCarouselWrapper -> unsupported background-clip:padding-box
+    //   .thumbnailCarouselWrapper -> unsupported max-width:min(47.5rem, calc(100vw - var(--media-hud-safe-left) - var(--media-hud-safe-right)))
+    //   .thumbnailCarouselWrapper -> unsupported top:var(--media-hud-safe-top)
+    //   .thumbnailCarouselWrapper -> unsupported transform:translateX(-50%)
+    //   .thumbnailCarouselWrapper -> unsupported z-index:100
+    //   .thumbnailImage -> unsupported object-fit:cover
+    //   .thumbnailImageWrapper -> unsupported filter:grayscale(0.25) brightness(0.7)
+    //   .thumbnailImageWrapperFirst -> unsupported border-end-start-radius:0.375rem
+    //   .thumbnailImageWrapperFirst -> unsupported border-start-start-radius:0.375rem
+    //   .thumbnailImageWrapperLast -> unsupported border-end-end-radius:0.375rem
+    //   .thumbnailImageWrapperLast -> unsupported border-start-end-radius:0.375rem
+    //   .thumbnailPlaceholder -> unsupported background:linear-gradient(135deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.02))
+    //   .thumbnailVideo -> unsupported object-fit:cover
+}
+
+// features/expressions/components/popouts/ExpressionPickerPopout.module.css
+pub mod expression_picker_popout {
+    use super::{Styled, Theme};
+
+    pub const CONTAINER_BORDER_RADIUS: f32 = 8.0;
+    pub const CONTAINER_BORDER_WIDTH: f32 = 1.0;
+    pub const CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const HEADER_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const HEADER_GAP: f32 = 12.0;
+    pub const HEADER_HAS_HEADER_PORTAL_NOT_EMPTY_PADDING: f32 = 12.0;
+    pub const HEADER_HAS_NAV_PADDING: f32 = 12.0;
+    pub const NAV_GAP: f32 = 8.0;
+    pub const TAB_BORDER_RADIUS: f32 = 6.0;
+    pub const TAB_FONT_SIZE: f32 = 14.0;
+    pub const TAB_FONT_WEIGHT: f32 = 600.0;
+    pub const TAB_LINE_HEIGHT: f32 = 20.0;
+    pub const TAB_LIST_GAP: f32 = 8.0;
+    pub const TAB_PADDING_BOTTOM: f32 = 4.0;
+    pub const TAB_PADDING_LEFT: f32 = 8.0;
+    pub const TAB_PADDING_RIGHT: f32 = 8.0;
+    pub const TAB_PADDING_TOP: f32 = 4.0;
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.form_surface_background)
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .overflow_hidden()
+            .bg(theme.background)
+    }
+
+    pub fn apply_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .border_b(theme.rem(0.0625))
+            .border_color(theme.hover_bg)
+    }
+
+    pub fn apply_header_has_nav<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(theme.rem(0.75))
+    }
+
+    pub fn apply_header_portal_empty<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_nav<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_tab<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .rounded(theme.rem(0.375))
+            .py(theme.rem(0.25))
+            .px(theme.rem(0.5))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .cursor_pointer()
+    }
+
+    pub fn apply_tab_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.accent)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_tab_inactive<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_tab_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .gap(theme.rem(0.5))
+    }
+
+    // Unresolved dim: .container { max-height: calc(100dvh - 1rem); }
+    // Unresolved dim: .container { max-width: calc(100dvw - 1rem); }
+    // Unsupported GPUI style declarations (8):
+    //   .container -> unsupported display:grid
+    //   .container -> unsupported max-height:calc(100dvh - 1rem)
+    //   .container -> unsupported max-width:calc(100dvw - 1rem)
+    //   .containerNoTabs -> unsupported grid-template-rows:auto 1fr
+    //   .containerWithTabs -> unsupported grid-template-rows:auto 1fr
+    //   .content -> unsupported display:grid
+    //   .content -> unsupported grid-template-rows:1fr auto
+    //   .tabInactive -> unsupported box-shadow:none
+}
+
+// features/channel/components/EmojiPicker.module.css
+pub mod emoji_picker {
+    use super::{Styled, Theme};
+
+    pub const CARET_ICON_HEIGHT: f32 = 12.0;
+    pub const CARET_ICON_WIDTH: f32 = 12.0;
+    pub const CATEGORY_LIST_BORDER_BOTTOM_LEFT_RADIUS: f32 = 8.0;
+    pub const CATEGORY_LIST_BORDER_BOTTOM_RIGHT_RADIUS: f32 = 0.0;
+    pub const CATEGORY_LIST_BORDER_TOP_LEFT_RADIUS: f32 = 0.0;
+    pub const CATEGORY_LIST_BORDER_TOP_RIGHT_RADIUS: f32 = 0.0;
+    pub const CATEGORY_LIST_ICON_BORDER_RADIUS: f32 = 6.0;
+    pub const CATEGORY_LIST_ICON_HEIGHT: f32 = 26.0;
+    pub const CATEGORY_LIST_ICON_MARGIN_BOTTOM: f32 = 0.0;
+    pub const CATEGORY_LIST_ICON_WIDTH: f32 = 26.0;
+    pub const CATEGORY_LIST_PADDING_BOTTOM: f32 = 8.0;
+    pub const CATEGORY_LIST_PADDING_LEFT: f32 = 0.0;
+    pub const CATEGORY_LIST_PADDING_RIGHT: f32 = 0.0;
+    pub const CATEGORY_LIST_PADDING_TOP: f32 = 8.0;
+    pub const CATEGORY_LIST_SCROLL_MIN_HEIGHT: f32 = 0.0;
+    pub const CATEGORY_LIST_SCROLL_PADDING_BOTTOM: f32 = 0.0;
+    pub const CATEGORY_LIST_SCROLL_PADDING_LEFT: f32 = 8.0;
+    pub const CATEGORY_LIST_SCROLL_PADDING_RIGHT: f32 = 8.0;
+    pub const CATEGORY_LIST_SCROLL_PADDING_TOP: f32 = 0.0;
+    pub const CATEGORY_LIST_WIDTH: f32 = 46.0;
+    pub const CATEGORY_TITLE_FONT_SIZE: f32 = 14.0;
+    pub const CATEGORY_TITLE_MARGIN: f32 = 0.0;
+    pub const CATEGORY_TITLE_MAX_HEIGHT: f32 = 16.8;
+    pub const EMOJI_GRID_MIN_WIDTH: f32 = 0.0;
+    pub const EMOJI_IMAGE_LOADING_BORDER_RADIUS: f32 = 2.0;
+    pub const EMOJI_IMAGE_MAX_HEIGHT: f32 = 40.0;
+    pub const EMOJI_IMAGE_MAX_WIDTH: f32 = 40.0;
+    pub const EMOJI_PICKER_LIST_WRAPPER_MIN_HEIGHT: f32 = 0.0;
+    pub const EMOJI_RENDERER_BORDER_RADIUS: f32 = 6.0;
+    pub const EMOJI_RENDERER_MAX_WIDTH: f32 = 48.0;
+    pub const EMOJI_RENDERER_MIN_HEIGHT: f32 = 0.0;
+    pub const EMOJI_RENDERER_MIN_WIDTH: f32 = 0.0;
+    pub const EMOJI_RENDERER_PADDING: f32 = 0.0;
+    pub const EMPTY_ICON_FONT_SIZE: f32 = 42.0;
+    pub const EMPTY_LABEL_FONT_SIZE: f32 = 14.0;
+    pub const EMPTY_STATE_INNER_GAP: f32 = 8.0;
+    pub const HEADER_ICON_HEIGHT: f32 = 16.0;
+    pub const HEADER_ICON_WIDTH: f32 = 16.0;
+    pub const HORIZONTAL_CATEGORIES_GAP: f32 = 8.0;
+    pub const ICON_SIZE_HEIGHT: f32 = 24.0;
+    pub const ICON_SIZE_WIDTH: f32 = 24.0;
+    pub const INSPECTOR_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const INSPECTOR_EMOJI_HEIGHT: f32 = 32.0;
+    pub const INSPECTOR_EMOJI_SPRITE_HEIGHT: f32 = 32.0;
+    pub const INSPECTOR_EMOJI_SPRITE_WIDTH: f32 = 32.0;
+    pub const INSPECTOR_EMOJI_WIDTH: f32 = 32.0;
+    pub const INSPECTOR_HEIGHT: f32 = 48.0;
+    pub const INSPECTOR_PADDING_BOTTOM: f32 = 0.0;
+    pub const INSPECTOR_PADDING_LEFT: f32 = 16.0;
+    pub const INSPECTOR_PADDING_RIGHT: f32 = 16.0;
+    pub const INSPECTOR_PADDING_TOP: f32 = 0.0;
+    pub const INSPECTOR_SOURCE_TEXT_FONT_SIZE: f32 = 12.0;
+    pub const INSPECTOR_SOURCE_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const INSPECTOR_SOURCE_TEXT_STRONG_FONT_WEIGHT: f32 = 600.0;
+    pub const INSPECTOR_TEXT_CONTAINER_GAP: f32 = 2.0;
+    pub const INSPECTOR_TEXT_CONTAINER_MARGIN_INLINE_START: f32 = 8.0;
+    pub const INSPECTOR_TEXT_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const INSPECTOR_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const LIST_ITEMS_GAP: f32 = 8.0;
+    pub const LIST_PADDING_BOTTOM: f32 = 0.0;
+    pub const LIST_PADDING_LEFT: f32 = 8.0;
+    pub const LIST_PADDING_RIGHT: f32 = 8.0;
+    pub const LIST_PADDING_TOP: f32 = 12.0;
+    pub const SKIN_TONE_PICKER_BUTTON_HEIGHT: f32 = 24.0;
+    pub const SKIN_TONE_PICKER_BUTTON_WIDTH: f32 = 24.0;
+    pub const SKIN_TONE_PICKER_ITEM_HEIGHT: f32 = 32.0;
+    pub const SKIN_TONE_PICKER_ITEM_IMAGE_HEIGHT: f32 = 24.0;
+    pub const SKIN_TONE_PICKER_ITEM_IMAGE_WIDTH: f32 = 24.0;
+    pub const SKIN_TONE_PICKER_ITEM_PADDING: f32 = 4.0;
+    pub const SKIN_TONE_PICKER_ITEM_WIDTH: f32 = 32.0;
+    pub const SKIN_TONE_PICKER_OPTIONS_BORDER_RADIUS: f32 = 4.0;
+    pub const SKIN_TONE_PICKER_OPTIONS_BORDER_WIDTH: f32 = 1.0;
+    pub const SKIN_TONE_PICKER_OPTIONS_HEIGHT: f32 = 192.0;
+    pub const SPRITE_EMOJI_HEIGHT: f32 = 32.0;
+    pub const SPRITE_EMOJI_MIN_HEIGHT: f32 = 32.0;
+    pub const SPRITE_EMOJI_MIN_WIDTH: f32 = 32.0;
+    pub const SPRITE_EMOJI_WIDTH: f32 = 32.0;
+
+    pub fn apply_body_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+    }
+
+    pub fn apply_caret_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.75))
+            .w(theme.rem(0.75))
+            .flex_shrink_0()
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_category_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w(theme.rem(2.875))
+            .py(theme.rem(0.5))
+            .px(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .bg(theme.background)
+            .rounded_tl(gpui_kit::px(0.0))
+            .rounded_tr(gpui_kit::px(0.0))
+            .rounded_br(gpui_kit::px(0.0))
+            .rounded_bl(theme.rem(0.5))
+    }
+
+    pub fn apply_category_list_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(1.625))
+            .h(theme.rem(1.625))
+            .mb(gpui_kit::px(0.0))
+            .cursor_pointer()
+            .rounded(theme.rem(0.375))
+    }
+
+    pub fn apply_category_list_icon_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_category_list_scroll<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .w_full()
+            .min_h(gpui_kit::px(0.0))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.5))
+    }
+
+    pub fn apply_category_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.875))
+            .text_color(theme.muted_foreground)
+            .line_height(gpui_kit::relative(1.2))
+            .max_h(theme.rem(1.05))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .h_full()
+    }
+
+    pub fn apply_emoji_grid<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .w_full()
+    }
+
+    pub fn apply_emoji_grid_fixed_track<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .justify_start()
+    }
+
+    pub fn apply_emoji_image<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(2.5))
+            .max_h(theme.rem(2.5))
+    }
+
+    pub fn apply_emoji_image_loading<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::transparent_black())
+            .bg(theme.background_modifier_accent)
+            .rounded(theme.rem(0.125))
+    }
+
+    pub fn apply_emoji_picker<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_auto()
+            .h_full()
+            .overflow_hidden()
+    }
+
+    pub fn apply_emoji_picker_list_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .flex_col()
+            .min_h(gpui_kit::px(0.0))
+            .bg(theme.background_tertiary)
+    }
+
+    pub fn apply_emoji_renderer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_h(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
+            .w_full()
+            .max_w(theme.rem(3.0))
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_emoji_renderer_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.accent)
+    }
+
+    pub fn apply_emoji_renderer_selected_emoji_renderer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.accent)
+    }
+
+    pub fn apply_empty_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(2.625))
+            .line_height(gpui_kit::relative(1.0))
+    }
+
+    pub fn apply_empty_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+    }
+
+    pub fn apply_empty_state<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_empty_state_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .text_color((theme.muted_foreground).opacity(0.7))
+    }
+
+    pub fn apply_header_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_horizontal_categories<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_icon_size<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.5))
+            .h(theme.rem(1.5))
+    }
+
+    pub fn apply_inspector<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .relative()
+            .h(theme.rem(3.0))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(1.0))
+            .bg(theme.background)
+            .overflow_hidden()
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_inspector_emoji<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.0))
+            .h(theme.rem(2.0))
+    }
+
+    pub fn apply_inspector_emoji_sprite<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.0))
+            .h(theme.rem(2.0))
+    }
+
+    pub fn apply_inspector_source_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.75))
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_inspector_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_inspector_text_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .flex()
+            .flex_auto()
+            .flex_col()
+            .justify_center()
+            .gap(theme.rem(0.125))
+    }
+
+    pub fn apply_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h_full()
+            .pt(theme.rem(0.75))
+            .px(theme.rem(0.5))
+            .pb(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_list_items<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_start()
+            .w_full()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_list_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_skin_tone_picker_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.5))
+            .h(theme.rem(1.5))
+            .cursor_pointer()
+    }
+
+    pub fn apply_skin_tone_picker_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.0))
+            .h(theme.rem(2.0))
+            .p(theme.rem(0.25))
+            .cursor_pointer()
+    }
+
+    pub fn apply_skin_tone_picker_item_image<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.5))
+            .h(theme.rem(1.5))
+    }
+
+    pub fn apply_skin_tone_picker_options<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(-0.25))
+            .right(theme.rem(-0.25))
+            .flex()
+            .flex_col()
+            .w_auto()
+            .h(theme.rem(12.0))
+            .bg(theme.background_secondary)
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.25))
+    }
+
+    pub fn apply_skin_tone_selector_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+    }
+
+    pub fn apply_sprite_emoji<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.0))
+            .h(theme.rem(2.0))
+            .min_w(theme.rem(2.0))
+            .min_h(theme.rem(2.0))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_text_primary_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+    }
+
+    // Unresolved dim: .categoryListScroll { width: 100%; }
+    // Unresolved dim: .categoryTitle { font-weight: bold; }
+    // Unresolved dim: .categoryTitle { line-height: 1.2; }
+    // Unresolved dim: .container { height: 100%; }
+    // Unresolved dim: .emojiGrid { width: 100%; }
+    // Unresolved dim: .emojiImage { height: 83.33%; }
+    // Unresolved dim: .emojiImage { width: 83.33%; }
+    // Unresolved dim: .emojiPicker { height: 100%; }
+    // Unresolved dim: .emojiPicker { width: auto; }
+    // Unresolved dim: .emojiRenderer { border: none; }
+    // Unresolved dim: .emojiRenderer { width: 100%; }
+    // Unresolved dim: .emptyIcon { line-height: 1; }
+    // Unresolved dim: .horizontalCategories { min-width: max-content; }
+    // Unresolved dim: .inspectorSourceText { line-height: 1.2; }
+    // Unresolved dim: .inspectorText { line-height: 1.2; }
+    // Unresolved dim: .inspectorText { max-height: 1.2em; }
+    // Unresolved dim: .list { height: 100%; }
+    // Unresolved dim: .listItems { width: 100%; }
+    // Unresolved dim: .skinTonePickerOptions { width: auto; }
+    // Unsupported GPUI style declarations (33):
+    //   .bodyWrapper -> unsupported display:grid
+    //   .bodyWrapper -> unsupported grid-column:2 / 3
+    //   .bodyWrapper -> unsupported grid-row:1 / 2
+    //   .bodyWrapper -> unsupported grid-template-rows:1fr
+    //   .categoryList -> unsupported box-shadow:inset -0.0625rem 0 0 var(--background-modifier-accent)
+    //   .categoryTitle -> unsupported font-weight:bold
+    //   .emojiGrid -> unsupported display:grid
+    //   .emojiGrid -> unsupported grid-template-columns:repeat(9, minmax(0, 1fr))
+    //   .emojiGrid -> unsupported justify-items:center
+    //   .emojiGridFixedTrack -> unsupported grid-auto-flow:column
+    //   .emojiImage -> unsupported height:83.33%
+    //   .emojiImage -> unsupported object-fit:contain
+    //   .emojiImage -> unsupported width:83.33%
+    //   .emojiImageLoading -> unsupported background-repeat:no-repeat
+    //   .emojiImageLoading -> unsupported background-size:100% 100%
+    //   .emojiImageLoading -> unsupported object-position:6.25rem
+    //   .emojiPicker -> unsupported display:grid
+    //   .emojiPicker -> unsupported grid-template-columns:2.875rem auto
+    //   .emojiPicker -> unsupported grid-template-rows:1fr auto
+    //   .emojiPickerListWrapper -> unsupported grid-row:1 / 2
+    //   .emojiPickerListWrapper -> unsupported overflow:visible
+    //   .emojiRenderer -> unsupported aspect-ratio:1
+    //   .horizontalCategories -> unsupported min-width:max-content
+    //   .inspector -> unsupported grid-column:2 / 3
+    //   .inspector -> unsupported grid-row:3 / 4
+    //   .inspectorEmojiSprite -> unsupported background-repeat:no-repeat
+    //   .inspectorText -> unsupported max-height:1.2em
+    //   .listItems -> unsupported contain:layout
+    //   .skinTonePickerItem -> unsupported background-position:center center
+    //   .skinTonePickerItem -> unsupported background-repeat:no-repeat
+    //   .skinTonePickerItem -> unsupported background-size:contain
+    //   .skinTonePickerOptions -> unsupported z-index:10
+    //   .spriteEmoji -> unsupported background-repeat:no-repeat
+}

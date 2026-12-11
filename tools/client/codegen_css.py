@@ -591,6 +591,13 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
                 return [".rounded_full()"], None
             if (expr := length_expr(parts[0])):
                 return [f".rounded({expr})"], None
+        if 2 <= len(parts) <= 4 and all(length_expr(part) for part in parts):
+            if len(parts) == 2:
+                parts *= 2
+            elif len(parts) == 3:
+                parts.append(parts[1])
+            return [f".rounded_{corner}({length_expr(part)})" for corner, part in
+                    zip(("tl", "tr", "br", "bl"), parts)], None
         return [], f"unsupported border-radius:{val}"
 
     border_side_methods = {
@@ -605,6 +612,8 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
         parts = list(split(val, " "))
         raw_parts = list(split(raw_clean, " "))
         calls: list[str] = []
+        if val in ("none", "hidden", "0"):
+            return [f"{border_side_methods[prop]}(gpui_kit::px(0.0))"], None
         width_expr = None
         col_expr = None
         for part in raw_parts:
@@ -735,6 +744,7 @@ def process_module(
     constants: dict[str, Decimal] = {}
     unresolved_dims: list[str] = []
     style_fns: dict[str, list[str]] = {}
+    compositions: dict[str, list[tuple[str, str]]] = {}
     unsupported: list[tuple[str, str, str]] = []
 
     for context, selector_list, decls in parsed:
@@ -763,6 +773,9 @@ def process_module(
                 continue
             calls = style_fns.setdefault(fn_name, [])
             for prop, raw_value in decls.items():
+                if prop == "composes":
+                    compositions.setdefault(fn_name, []).append((selector, raw_value.strip()))
+                    continue
                 resolved = substitute(raw_value, tokens)
                 emitted, reason = translate_declaration(prop, raw_value, resolved)
                 for call in emitted:
@@ -771,6 +784,22 @@ def process_module(
                 if reason:
                     unsupported.append((selector, prop, reason))
 
+    def expand(fn_name: str, active: tuple[str, ...] = ()) -> list[str]:
+        calls: list[str] = []
+        for selector, value in compositions.get(fn_name, []):
+            names = value.split()
+            targets = [selector_to_fn_name(f".{item}") for item in names]
+            if not names or any(not re.fullmatch(r"[\w-]+", item) for item in names) or any(
+                target not in style_fns or target in (*active, fn_name) for target in targets
+            ):
+                unsupported.append((selector, "composes", f"unsupported composes:{value}"))
+                continue
+            for target in targets:
+                calls.extend(expand(target, (*active, fn_name)))  # type: ignore[arg-type]
+        calls.extend(style_fns[fn_name])
+        return calls
+
+    style_fns = {name: expand(name) for name in style_fns}
     # Drop empty style functions
     style_fns = {k: v for k, v in style_fns.items() if v}
     return constants, unresolved_dims, style_fns, unsupported

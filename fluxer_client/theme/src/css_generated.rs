@@ -66,6 +66,10 @@ pub mod tooltip {
 
     pub fn apply_tooltip_content_large<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .py(theme.rem(0.4375))
+            .px(theme.rem(0.625))
+            .overflow_hidden()
+            .text_center()
             .py(theme.rem(0.625))
             .px(theme.rem(0.875))
             .text_size(theme.rem(0.9375))
@@ -96,7 +100,7 @@ pub mod tooltip {
             .flex()
     }
 
-    // Unsupported GPUI style declarations (19):
+    // Unsupported GPUI style declarations (18):
     //   .hoverFloatingTooltipSurface -> unsupported left:var(--hover-floating-tooltip-left)
     //   .hoverFloatingTooltipSurface -> unsupported position:fixed
     //   .hoverFloatingTooltipSurface -> unsupported top:var(--hover-floating-tooltip-top)
@@ -107,7 +111,6 @@ pub mod tooltip {
     //   .tooltip -> unsupported z-index:var(--z-index-tooltip)
     //   .tooltipBottom -> unsupported transform-origin:50% 0%
     //   .tooltipContent -> unsupported word-break:break-word
-    //   .tooltipContentLarge -> unsupported composes:tooltipContent
     //   .tooltipLeft -> unsupported transform-origin:100% 50%
     //   .tooltipPointer.tooltipPointerBg -> unsupported transform:rotate(45deg)
     //   .tooltipRed -> unmapped color color:var(--tooltip-danger-text)
@@ -2609,7 +2612,12 @@ pub mod tabs {
             .border_color(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
             .bg(gpui_kit::transparent_black())
+            .border_t(gpui_kit::px(0.0))
             .cursor_pointer()
+            .rounded_tl(theme.rem(0.25))
+            .rounded_tr(theme.rem(0.25))
+            .rounded_br(gpui_kit::px(0.0))
+            .rounded_bl(gpui_kit::px(0.0))
     }
 
     pub fn apply_tab_selected<E: Styled>(el: E, theme: &Theme) -> E {
@@ -2624,12 +2632,10 @@ pub mod tabs {
     // Unresolved dim: .tab { border-top: none; }
     // Unresolved dim: .tab { font-size: calc(0.875rem * var(--tabs-scale, 1)); }
     // Unresolved dim: .tab { padding: 0.5rem calc(1rem * var(--tabs-scale, 1)); }
-    // Unsupported GPUI style declarations (8):
+    // Unsupported GPUI style declarations (6):
     //   .container -> unsupported min-width:max-content
     //   .tab -> unsupported border-inline-end:none
     //   .tab -> unsupported border-inline-start:none
-    //   .tab -> unsupported border-radius:0.25rem 0.25rem 0 0
-    //   .tab -> unsupported border-top:none
     //   .tab -> unsupported font-size:calc(0.875rem * 1)
     //   .tab -> unsupported padding:0.5rem calc(1rem * 1)
     //   .tab.selected -> unsupported border-bottom-color:var(--brand-primary-light)
@@ -2858,7 +2864,28 @@ pub mod channel_header {
             .text_color(theme.muted_foreground)
     }
 
+    pub fn apply_back_button_desktop<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.75))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .rounded_full()
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.muted_foreground)
+    }
+
     pub fn apply_back_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+    }
+
+    pub fn apply_back_icon_bold<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .h(theme.rem(1.5))
             .w(theme.rem(1.5))
@@ -2916,6 +2943,13 @@ pub mod channel_header {
 
     pub fn apply_desktop_button<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .flex()
+            .items_center()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .text_left()
+            .cursor_pointer()
             .cursor_pointer()
     }
 
@@ -3032,11 +3066,22 @@ pub mod channel_header {
             .flex_shrink_0()
             .cursor_pointer()
             .rounded_full()
+            .border(gpui_kit::px(0.0))
             .bg(gpui_kit::transparent_black())
     }
 
     pub fn apply_icon_button_default<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .rounded_full()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
             .cursor_pointer()
     }
@@ -3057,6 +3102,16 @@ pub mod channel_header {
 
     pub fn apply_icon_button_selected<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .rounded_full()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
             .text_color(theme.foreground)
             .bg(gpui_kit::transparent_black())
     }
@@ -3090,6 +3145,7 @@ pub mod channel_header {
         el
             .flex()
             .items_center()
+            .border(gpui_kit::px(0.0))
             .bg(gpui_kit::transparent_black())
             .p(gpui_kit::px(0.0))
             .text_left()
@@ -3102,6 +3158,7 @@ pub mod channel_header {
             .max_w_full()
             .pr(theme.rem(1.25))
             .cursor_pointer()
+            .border(gpui_kit::px(0.0))
             .bg(gpui_kit::transparent_black())
             .text_left()
             .text_size(theme.rem(0.8125))
@@ -3143,9 +3200,25 @@ pub mod channel_header {
 
     pub fn apply_update_icon_button<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .rounded_full()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
             .text_color(crate::rgba_u32(0x22C55EFF))
             .bg(gpui_kit::transparent_black())
             .relative()
+    }
+
+    pub fn apply_update_icon_spinning<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
     }
 
     pub fn apply_user_tag<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3185,12 +3258,9 @@ pub mod channel_header {
     // Unresolved dim: .topicButton { width: auto; }
     // Unresolved dim: .topicContainer { max-width: 100%; }
     // Unresolved dim: .voiceCallHeaderSupplement { max-width: min(50%, 26rem); }
-    // Unsupported GPUI style declarations (36):
-    //   .backButtonDesktop -> unsupported composes:backButton
-    //   .backIconBold -> unsupported composes:backIcon
+    // Unsupported GPUI style declarations (26):
     //   .backIconBold -> unsupported font-weight:bold
     //   .channelName -> unsupported text-overflow:ellipsis
-    //   .desktopButton -> unsupported composes:mobileButton
     //   .groupDmHeaderInner -> unsupported z-index:1
     //   .headerContainer -> unsupported display:grid
     //   .headerContainer -> unsupported grid-template-columns:minmax(0, 1fr) minmax(0, auto)
@@ -3199,12 +3269,7 @@ pub mod channel_header {
     //   .headerContainerCallActive -> unsupported isolation:isolate
     //   .headerContainerThreadPanelOpen -> unsupported container-type:inline-size
     //   .headerContainerThreadPanelOpen -> unsupported grid-template-columns:minmax(0, max-content) minmax(min-content, 1fr)
-    //   .iconButton -> unsupported border:none
-    //   .iconButtonDefault -> unsupported composes:iconButton
-    //   .iconButtonSelected -> unsupported composes:iconButton
     //   .messageSearchFocusWrapper -> unsupported flex:0 0 15.25rem
-    //   .mobileButton -> unsupported border:none
-    //   .topicButton -> unsupported border:none
     //   .topicButton -> unsupported display:inline-block
     //   .topicButton -> unsupported overflow-wrap:normal !important
     //   .topicButton -> unsupported text-overflow:ellipsis
@@ -3218,9 +3283,7 @@ pub mod channel_header {
     //   .unreadPinIndicator -> unsupported bottom:0.3rem
     //   .unreadPinIndicator -> unsupported box-shadow:0 0 0 0.08rem var(--channel-header-background)
     //   .unreadPinIndicator -> unsupported inset-inline-end:0.35rem
-    //   .updateIconButton -> unsupported composes:iconButton
     //   .updateIconSpinning -> unsupported animation:updateIconSpin 1s linear infinite
-    //   .updateIconSpinning -> unsupported composes:updateIcon
     //   .voiceCallHeaderSupplement -> unsupported max-width:min(50%, 26rem)
 }
 
@@ -3455,11 +3518,24 @@ pub mod textarea_button {
             .rounded(theme.rem(0.375))
             .cursor_pointer()
             .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
             .flex_shrink_0()
     }
 
     pub fn apply_button_compact<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(theme.rem(2.0))
+            .h(theme.rem(2.0))
+            .p(gpui_kit::px(0.0))
+            .text_color(theme.muted_foreground)
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .flex_shrink_0()
             .h(theme.rem(2.0))
             .min_w(theme.rem(2.0))
     }
@@ -3478,10 +3554,8 @@ pub mod textarea_button {
     }
 
     // Unresolved dim: .button { border: none; }
-    // Unsupported GPUI style declarations (3):
+    // Unsupported GPUI style declarations (1):
     //   .button -> unsupported align-self:flex-start
-    //   .button -> unsupported border:none
-    //   .buttonCompact -> unsupported composes:button
 }
 
 // features/channel/components/textarea/InputWrapper.module.css
@@ -3548,6 +3622,10 @@ pub mod input_wrapper {
             .overflow_hidden()
             .border_b(theme.rem(0.0625))
             .border_color(theme.background_modifier_accent)
+            .rounded_tl(gpui_kit::px(0.0))
+            .rounded_tr(gpui_kit::px(0.0))
+            .rounded_br(gpui_kit::px(0.0))
+            .rounded_bl(gpui_kit::px(0.0))
             .bg(crate::mix_srgb(theme.background_textarea, 0.84, theme.background_tertiary))
     }
 
@@ -3629,10 +3707,9 @@ pub mod input_wrapper {
     // Unresolved dim: .statusTypingSlot > * { max-width: 100%; }
     // Unresolved dim: .statusTypingSlot { max-width: min(24rem, 100%); }
     // Unresolved dim: .wrapperSides { max-width: 100%; }
-    // Unsupported GPUI style declarations (18):
+    // Unsupported GPUI style declarations (17):
     //   .barInner -> unsupported display:grid
     //   .barInner -> unsupported grid-template-columns:minmax(0, 1fr) auto
-    //   .composerActionStack -> unsupported border-radius:0px 0px 0 0
     //   .composerActionStack -> unsupported margin-inline:calc(-1 * 0px)
     //   .composerActionStack -> unsupported width:auto
     //   .noBottomBorder -> unsupported border-bottom-width:0

@@ -115,7 +115,7 @@
       "id": "css-borders-and-composes",
       "title": "Extend codegen_css.py with directional border-*, 4-corner border-radius, and composes expansion",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "tools/client/codegen_css.py",
         "fluxer_client/theme/src/css_generated.rs"

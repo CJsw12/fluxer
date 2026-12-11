@@ -16,6 +16,7 @@ use livekit::prelude::*;
 use livekit::webrtc::desktop_capturer::{
     CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
 };
+use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::video_frame::{I420Buffer, VideoFormatType, VideoFrame, VideoRotation};
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use livekit::webrtc::video_source::{RtcVideoSource, VideoResolution};
@@ -28,6 +29,7 @@ use url::Url;
 #[cfg(windows)]
 mod audio_engine;
 mod camera;
+mod capture_pacing;
 #[cfg(windows)]
 mod process_loopback;
 mod screen_audio;
@@ -42,6 +44,9 @@ const MAX_VIDEO_WIDTH: u32 = 960;
 const MAX_VIDEO_HEIGHT: u32 = 540;
 const VIDEO_FRAME_MIN_INTERVAL: Duration = Duration::from_millis(66);
 const LOCAL_PREVIEW_INTERVAL: Duration = Duration::from_millis(80);
+/// The self screen preview is RGBA over the stdout pipe (about 1.2 MB base64 per frame) and the app
+/// repaints for each one, so it runs at 5 fps; the encoded stream itself is not affected.
+const SCREEN_PREVIEW_INTERVAL: Duration = Duration::from_millis(200);
 const MAX_WORKER_COMMAND_LINE_BYTES: usize = 128 * 1024;
 
 fn default_vad_threshold() -> u8 {
@@ -444,12 +449,18 @@ fn scaled_preview_rgba(
     if stride < row_bytes || bgra.len() < end {
         return None;
     }
-    let mut rgba = Vec::with_capacity((dst_width * dst_height * 4) as usize);
-    for y in 0..dst_height {
-        let row = (u64::from(y) * u64::from(height) / u64::from(dst_height)) as usize * stride;
-        for x in 0..dst_width {
-            let at = row + (u64::from(x) * u64::from(width) / u64::from(dst_width)) as usize * 4;
-            rgba.extend_from_slice(&[bgra[at + 2], bgra[at + 1], bgra[at], 255]);
+    // Source column offsets are computed once per call instead of once per pixel.
+    let columns: Vec<usize> = (0..dst_width)
+        .map(|x| (u64::from(x) * u64::from(width) / u64::from(dst_width)) as usize * 4)
+        .collect();
+    let mut rgba = vec![255_u8; (dst_width as usize) * (dst_height as usize) * 4];
+    for (y, out_row) in rgba.chunks_exact_mut(dst_width as usize * 4).enumerate() {
+        let row = (y as u64 * u64::from(height) / u64::from(dst_height)) as usize * stride;
+        for (out, &col) in out_row.chunks_exact_mut(4).zip(&columns) {
+            let at = row + col;
+            out[0] = bgra[at + 2];
+            out[1] = bgra[at + 1];
+            out[2] = bgra[at];
         }
     }
     Some((dst_width, dst_height, rgba))
@@ -457,6 +468,7 @@ fn scaled_preview_rgba(
 
 async fn stop_screen_share(active_screen_share: &mut Option<ActiveScreenShare>, room: &Room) {
     if let Some(mut share) = active_screen_share.take() {
+        capture_pacing::set_share_process_priority(false);
         share.stop_flag.store(true, Ordering::Release);
         drop(share.capture_thread.take());
         #[cfg(windows)]
@@ -720,6 +732,34 @@ fn bgra_to_i420_scaled(
     }
 
     true
+}
+
+/// BGRA (libyuv `ARGB`) to I420 through libyuv's SIMD converter, then a libyuv box-filter scale to
+/// the target size. The scalar path above stays as the fallback for buffers libyuv would reject.
+fn bgra_to_i420_libyuv(
+    bgra: &[u8],
+    stride: usize,
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> Option<I420Buffer> {
+    let min_row = (src_w as usize).checked_mul(4)?;
+    let required = stride.checked_mul(src_h as usize)?;
+    if stride < min_row || bgra.len() < required || u32::try_from(stride).is_err() {
+        return None;
+    }
+    let (w, h) = (i32::try_from(src_w).ok()?, i32::try_from(src_h).ok()?);
+    let mut i420 = I420Buffer::new(src_w, src_h);
+    let (y_stride, u_stride, v_stride) = i420.strides();
+    let (y_plane, u_plane, v_plane) = i420.data_mut();
+    yuv_helper::argb_to_i420(
+        bgra, stride as u32, y_plane, y_stride, u_plane, u_stride, v_plane, v_stride, w, h,
+    );
+    if (src_w, src_h) == (dst_w, dst_h) {
+        return Some(i420);
+    }
+    Some(i420.scale(i32::try_from(dst_w).ok()?, i32::try_from(dst_h).ok()?))
 }
 
 fn parse_video_codec(raw: Option<&str>) -> VideoCodec {
@@ -1734,6 +1774,9 @@ async fn run_worker() -> i32 {
                                         video_encoder: parse_video_encoder(video_encoder.as_deref()),
                                         scalability_mode: scalability_mode.clone().filter(|m| !m.is_empty()),
                                         degradation_preference: parse_content_hint(content_hint.as_deref()),
+                                        // The official app never simulcasts a screen share. LiveKit's extra
+                                        // layer is half size at 3 fps and viewers were handed that layer.
+                                        simulcast: false,
                                         ..Default::default()
                                     };
                                     let pub_handle = match room
@@ -1769,12 +1812,14 @@ async fn run_worker() -> i32 {
                                     let thread_stop_flag = Arc::clone(&stop_flag);
                                     let callback_stop_flag = Arc::clone(&stop_flag);
                                     let start_instant = Instant::now();
+                                    let mut stats = capture_pacing::CaptureStats::new();
                                     capturer.start_capture(selected_source, move |result| {
                                         match result {
                                             Ok(frame) => {
                                                 if callback_stop_flag.load(Ordering::Acquire) {
                                                     return;
                                                 }
+                                                let convert_start = Instant::now();
                                                 let raw_w = frame.width();
                                                 let raw_h = frame.height();
                                                 if raw_w <= 0 || raw_h <= 0 {
@@ -1800,25 +1845,33 @@ async fn run_worker() -> i32 {
                                                 };
                                                 let src_stride = frame.stride() as usize;
                                                 let src_data = frame.data();
-                                                let mut i420 = I420Buffer::new(dst_w, dst_h);
-                                                let (y_stride, u_stride, v_stride) = i420.strides();
-                                                let (y_plane, u_plane, v_plane) = i420.data_mut();
-                                                if !bgra_to_i420_scaled(
-                                                    src_data,
-                                                    src_stride,
-                                                    src_w,
-                                                    src_h,
-                                                    dst_w,
-                                                    dst_h,
-                                                    y_plane,
-                                                    y_stride as usize,
-                                                    u_plane,
-                                                    u_stride as usize,
-                                                    v_plane,
-                                                    v_stride as usize,
+                                                let i420 = if let Some(buffer) = bgra_to_i420_libyuv(
+                                                    src_data, src_stride, src_w, src_h, dst_w, dst_h,
                                                 ) {
-                                                    return;
-                                                }
+                                                    buffer
+                                                } else {
+                                                    let mut buffer = I420Buffer::new(dst_w, dst_h);
+                                                    let (y_stride, u_stride, v_stride) = buffer.strides();
+                                                    let (y_plane, u_plane, v_plane) = buffer.data_mut();
+                                                    if !bgra_to_i420_scaled(
+                                                        src_data,
+                                                        src_stride,
+                                                        src_w,
+                                                        src_h,
+                                                        dst_w,
+                                                        dst_h,
+                                                        y_plane,
+                                                        y_stride as usize,
+                                                        u_plane,
+                                                        u_stride as usize,
+                                                        v_plane,
+                                                        v_stride as usize,
+                                                    ) {
+                                                        return;
+                                                    }
+                                                    buffer
+                                                };
+                                                let convert_took = convert_start.elapsed();
                                                 let timestamp_us = i64::try_from(
                                                     start_instant.elapsed().as_micros(),
                                                 )
@@ -1829,9 +1882,14 @@ async fn run_worker() -> i32 {
                                                     frame_metadata: None,
                                                     buffer: i420,
                                                 };
+                                                let push_start = Instant::now();
                                                 let _ = source.capture_frame(&video_frame);
+                                                if stats.enabled() {
+                                                    stats.record_frame(convert_took, push_start.elapsed());
+                                                    stats.flush_if_due();
+                                                }
                                                 let now = Instant::now();
-                                                if last_preview.is_none_or(|last| now.duration_since(last) >= LOCAL_PREVIEW_INTERVAL)
+                                                if last_preview.is_none_or(|last| now.duration_since(last) >= SCREEN_PREVIEW_INTERVAL)
                                                     && let Ok(slot) = preview_tx.try_reserve()
                                                     && let Some((width, height, rgba)) = scaled_preview_rgba(
                                                         src_data, src_stride, src_w, src_h, 640, 360,
@@ -1841,7 +1899,9 @@ async fn run_worker() -> i32 {
                                                     slot.send((callback_preview_request.load(Ordering::Acquire), width, height, rgba));
                                                 }
                                             }
-                                            Err(CaptureError::Temporary) => {}
+                                            Err(CaptureError::Temporary) => {
+                                                stats.record_skip();
+                                            }
                                             Err(CaptureError::Permanent) => {
                                                 callback_stop_flag.store(true, Ordering::Release);
                                             }
@@ -1849,18 +1909,16 @@ async fn run_worker() -> i32 {
                                     });
                                     let stopped = Arc::new(tokio::sync::Notify::new());
                                     let thread_stopped = stopped.clone();
+                                    capture_pacing::set_share_process_priority(true);
                                     let capture_thread = std::thread::spawn(move || {
+                                        capture_pacing::raise_capture_thread_priority();
+                                        let mut clock = capture_pacing::FrameClock::new(capture_interval);
                                         while !thread_stop_flag.load(Ordering::Acquire) {
-                                            let tick = Instant::now();
                                             capturer.capture_frame();
                                             if thread_stop_flag.load(Ordering::Acquire) {
                                                 break;
                                             }
-                                            if let Some(remaining) =
-                                                capture_interval.checked_sub(tick.elapsed())
-                                            {
-                                                std::thread::sleep(remaining);
-                                            }
+                                            clock.wait_next();
                                         }
                                         thread_stopped.notify_one();
                                     });
@@ -2738,6 +2796,38 @@ mod tests {
         let px = &out[0..4];
         assert!(px[0] > 230 && px[1] < 30 && px[2] < 30, "expected red first in memory, got {px:?}");
         assert_eq!(px[3], 255, "alpha must be the last byte, got {px:?}");
+    }
+
+    #[test]
+    fn libyuv_conversion_matches_scalar_within_rounding_and_scales() {
+        use livekit::webrtc::video_frame::VideoBuffer;
+        let (w, h) = (16_u32, 8_u32);
+        let stride = 16 * 4 + 8; // padded rows
+        let mut bgra = vec![0u8; stride * h as usize];
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let at = y * stride + x * 4;
+                bgra[at] = (x * 16) as u8;
+                bgra[at + 1] = (y * 30) as u8;
+                bgra[at + 2] = 200;
+                bgra[at + 3] = 255;
+            }
+        }
+        let fast = bgra_to_i420_libyuv(&bgra, stride, w, h, w, h).expect("libyuv path");
+        let mut slow = I420Buffer::new(w, h);
+        {
+            let (ys, us, vs) = slow.strides();
+            let (yp, up, vp) = slow.data_mut();
+            assert!(bgra_to_i420(&bgra, stride, w, h, yp, ys as usize, up, us as usize, vp, vs as usize));
+        }
+        let (fy, fu, fv) = fast.data();
+        let (sy, su, sv) = slow.data();
+        let close = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(x, y)| x.abs_diff(*y) <= 3);
+        assert!(close(&fy[..(w * h) as usize], &sy[..(w * h) as usize]), "luma differs");
+        assert!(close(&fu[..32], &su[..32]) && close(&fv[..32], &sv[..32]), "chroma differs");
+        let scaled = bgra_to_i420_libyuv(&bgra, stride, w, h, 8, 4).expect("scaled");
+        assert_eq!((scaled.width(), scaled.height()), (8, 4));
+        assert!(bgra_to_i420_libyuv(&bgra[..stride], stride, w, h, w, h).is_none(), "short buffer must fall back");
     }
 
     #[test]

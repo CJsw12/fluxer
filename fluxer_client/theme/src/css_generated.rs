@@ -626,6 +626,11 @@ pub mod modal {
             .m(gpui_kit::px(0.0))
     }
 
+    pub fn apply_layer_layer_fullscreen_mobile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(gpui_kit::px(0.0))
+    }
+
     pub fn apply_layout<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex_none()
@@ -778,7 +783,7 @@ pub mod modal {
     // Unresolved dim: :global(html.mobile-layout) .layout.footer > * { width: 100% !important; }
     // Unresolved dim: :global(html.mobile-layout) .layout.footer button { width: 100% !important; }
     // Unresolved dim: :global(html.platform-native.platform-macos) .root { max-height: calc(100svh - 3rem - var(--native-titlebar-height, 2rem)); }
-    // Unsupported GPUI style declarations (50):
+    // Unsupported GPUI style declarations (49):
     //   .backdropCentered -> unsupported -webkit-backdrop-filter:blur(0.5rem)
     //   .backdropCentered -> unsupported backdrop-filter:blur(0.5rem)
     //   .backdropCentered -> unsupported background:rgba(0, 0, 0, 0.35)
@@ -803,7 +808,6 @@ pub mod modal {
     //   .layer.layerFullscreen -> unsupported inset:0 var(--quick-css-dock-right, 0px) 0 var(--quick-css-dock-left, 0px)
     //   .layer.layerFullscreen -> unsupported justify-content:stretch
     //   .layer.layerFullscreen -> unsupported padding:clamp(0.5rem, 1.5vh, 1rem) var(--fullscreen-pad-x)
-    //   .layer.layerFullscreenMobile -> unsupported padding:0 !important
     //   .layout -> unsupported overflow-x:hidden
     //   .layout -> unsupported z-index:1
     //   .layout.footer.stretchButtons -> unsupported align-items:stretch
@@ -2025,4 +2029,526 @@ pub mod form_combobox {
     //   .valueOverlayCompactOverlay -> unsupported inset-inline-end:0
     //   .valueOverlayCompactOverlay -> unsupported inset-inline-start:0
     //   .valueOverlayWithClear -> unsupported inset-inline-end:4rem
+}
+
+// features/ui/action_menu/ContextMenu.module.css
+pub mod context_menu {
+    use super::{Styled, Theme};
+
+    pub const CHECKBOX_BORDER_RADIUS: f32 = 4.0;
+    pub const CHECKBOX_BORDER_WIDTH: f32 = 1.0;
+    pub const CHECKBOX_CHECKED_AFTER_BORDER_BOTTOM_WIDTH: f32 = 2.5;
+    pub const CHECKBOX_CHECKED_AFTER_BORDER_LEFT_WIDTH: f32 = 0.0;
+    pub const CHECKBOX_CHECKED_AFTER_BORDER_RIGHT_WIDTH: f32 = 2.5;
+    pub const CHECKBOX_CHECKED_AFTER_BORDER_TOP_WIDTH: f32 = 0.0;
+    pub const CHECKBOX_CHECKED_AFTER_HEIGHT: f32 = 9.0;
+    pub const CHECKBOX_CHECKED_AFTER_WIDTH: f32 = 4.0;
+    pub const CHECKBOX_HEIGHT: f32 = 16.0;
+    pub const CHECKBOX_INDICATOR_HEIGHT: f32 = 18.0;
+    pub const CHECKBOX_INDICATOR_WIDTH: f32 = 18.0;
+    pub const CHECKBOX_ITEM_GAP: f32 = 8.0;
+    pub const CHECKBOX_WIDTH: f32 = 16.0;
+    pub const CONTEXT_MENU_BORDER_RADIUS: f32 = 8.0;
+    pub const CONTEXT_MENU_BORDER_WIDTH: f32 = 1.0;
+    pub const CONTEXT_MENU_PADDING: f32 = 6.0;
+    pub const EMOJI_SUBMENU_ICON_HEIGHT: f32 = 22.0;
+    pub const EMOJI_SUBMENU_ICON_WIDTH: f32 = 22.0;
+    pub const EMOJI_SUBMENU_IMG_HEIGHT: f32 = 22.0;
+    pub const EMOJI_SUBMENU_IMG_WIDTH: f32 = 22.0;
+    pub const GROUP_LABEL_FONT_SIZE: f32 = 12.0;
+    pub const GROUP_LABEL_FONT_WEIGHT: f32 = 600.0;
+    pub const GROUP_LABEL_LINE_HEIGHT: f32 = 16.0;
+    pub const GROUP_LABEL_MARGIN_TOP: f32 = 2.0;
+    pub const GROUP_LABEL_PADDING_BOTTOM: f32 = 2.0;
+    pub const GROUP_LABEL_PADDING_LEFT: f32 = 8.0;
+    pub const GROUP_LABEL_PADDING_RIGHT: f32 = 8.0;
+    pub const GROUP_LABEL_PADDING_TOP: f32 = 4.0;
+    pub const ITEM_BORDER_RADIUS: f32 = 6.0;
+    pub const ITEM_BORDER_WIDTH: f32 = 1.0;
+    pub const ITEM_FONT_SIZE: f32 = 13.0;
+    pub const ITEM_FONT_WEIGHT: f32 = 500.0;
+    pub const ITEM_GAP: f32 = 8.0;
+    pub const ITEM_HINT_FONT_SIZE: f32 = 12.0;
+    pub const ITEM_HINT_LINE_HEIGHT: f32 = 16.0;
+    pub const ITEM_HINT_MARGIN_TOP: f32 = 1.0;
+    pub const ITEM_HINT_MAX_WIDTH: f32 = 320.0;
+    pub const ITEM_ICON_HEIGHT: f32 = 18.0;
+    pub const ITEM_ICON_SVG_HEIGHT: f32 = 18.0;
+    pub const ITEM_ICON_SVG_WIDTH: f32 = 18.0;
+    pub const ITEM_ICON_WIDTH: f32 = 18.0;
+    pub const ITEM_LABEL_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const ITEM_LABEL_GAP: f32 = 16.0;
+    pub const ITEM_LABEL_MIN_HEIGHT: f32 = 18.0;
+    pub const ITEM_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const ITEM_LABEL_TEXT_MIN_HEIGHT: f32 = 18.0;
+    pub const ITEM_LINE_HEIGHT: f32 = 18.0;
+    pub const ITEM_MARGIN: f32 = 0.0;
+    pub const ITEM_MIN_HEIGHT: f32 = 32.0;
+    pub const ITEM_PADDING_BOTTOM: f32 = 5.0;
+    pub const ITEM_PADDING_LEFT: f32 = 8.0;
+    pub const ITEM_PADDING_RIGHT: f32 = 8.0;
+    pub const ITEM_PADDING_TOP: f32 = 5.0;
+    pub const ITEM_SHORTCUT_FONT_SIZE: f32 = 12.0;
+    pub const ITEM_SHORTCUT_HIDDEN_BORDER_WIDTH: f32 = 0.0;
+    pub const ITEM_SHORTCUT_HIDDEN_HEIGHT: f32 = 1.0;
+    pub const ITEM_SHORTCUT_HIDDEN_MARGIN: f32 = -1.0;
+    pub const ITEM_SHORTCUT_HIDDEN_PADDING: f32 = 0.0;
+    pub const ITEM_SHORTCUT_HIDDEN_WIDTH: f32 = 1.0;
+    pub const ITEM_WITH_SHORTCUT_GAP: f32 = 0.0;
+    pub const MENU_SCROLLER_CONTENT_DATA_SCROLLER_HAS_TRACK_TRUE_PADDING_INLINE_END: f32 = 8.0;
+    pub const MENU_SCROLLER_MIN_HEIGHT: f32 = 0.0;
+    pub const QUICK_REACTIONS_GROUP_GAP: f32 = 4.0;
+    pub const QUICK_REACTIONS_GROUP_PADDING_BOTTOM: f32 = 6.0;
+    pub const QUICK_REACTIONS_GROUP_PADDING_LEFT: f32 = 6.0;
+    pub const QUICK_REACTIONS_GROUP_PADDING_RIGHT: f32 = 6.0;
+    pub const QUICK_REACTIONS_GROUP_PADDING_TOP: f32 = 4.0;
+    pub const QUICK_REACTION_ITEM_BORDER_RADIUS: f32 = 6.0;
+    pub const QUICK_REACTION_SHORTCUT_FONT_SIZE: f32 = 10.0;
+    pub const QUICK_REACTION_TOOLTIP_CONTENT_GAP: f32 = 2.0;
+    pub const QUICK_REACTION_TOOLTIP_HINT_FONT_SIZE: f32 = 12.0;
+    pub const QUICK_REACTION_TOOLTIP_HINT_LINE_HEIGHT: f32 = 16.0;
+    pub const SEPARATOR_HEIGHT: f32 = 1.0;
+    pub const SEPARATOR_MARGIN_BOTTOM: f32 = 4.0;
+    pub const SEPARATOR_MARGIN_LEFT: f32 = 2.0;
+    pub const SEPARATOR_MARGIN_RIGHT: f32 = 2.0;
+    pub const SEPARATOR_MARGIN_TOP: f32 = 4.0;
+    pub const SUBMENU_CARET_HEIGHT: f32 = 14.0;
+    pub const SUBMENU_CARET_WIDTH: f32 = 14.0;
+    pub const SUBMENU_POPOVER_BORDER_RADIUS: f32 = 8.0;
+    pub const SUBMENU_POPOVER_BORDER_WIDTH: f32 = 1.0;
+    pub const SUBMENU_POPOVER_MIN_WIDTH: f32 = 208.0;
+    pub const SUBMENU_POPOVER_PADDING: f32 = 6.0;
+    pub const SUBMENU_SCROLLER_MIN_HEIGHT: f32 = 0.0;
+
+    pub fn apply_checkbox<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.0))
+            .h(theme.rem(1.0))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.25))
+            .bg(theme.form_surface_background)
+            .flex()
+            .items_center()
+            .justify_center()
+            .relative()
+    }
+
+    pub fn apply_checkbox_checked<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.brand)
+    }
+
+    pub fn apply_checkbox_indicator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.125))
+            .h(theme.rem(1.125))
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_checkbox_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_context_menu<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(theme.rem(0.375))
+            .bg(theme.form_surface_background)
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.5))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+    }
+
+    pub fn apply_emoji_submenu_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.375))
+            .h(theme.rem(1.375))
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_emoji_submenu_img<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.375))
+            .h(theme.rem(1.375))
+    }
+
+    pub fn apply_group<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_group_empty<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_group_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(theme.rem(0.25))
+            .px(theme.rem(0.5))
+            .pb(theme.rem(0.125))
+            .mt(theme.rem(0.125))
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.0))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_center()
+            .gap(theme.rem(0.5))
+            .py(theme.rem(0.3125))
+            .px(theme.rem(0.5))
+            .m(gpui_kit::px(0.0))
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .rounded(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(theme.rem(1.125))
+            .text_color(theme.foreground)
+            .cursor_pointer()
+            .min_h(theme.rem(2.0))
+            .w_full()
+    }
+
+    pub fn apply_item_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_item_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary_muted)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+            .mt(theme.rem(0.0625))
+            .max_w(theme.rem(20.0))
+    }
+
+    pub fn apply_item_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.125))
+            .h(theme.rem(1.125))
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_item_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(1.0))
+            .min_h(theme.rem(1.125))
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+    }
+
+    pub fn apply_item_label_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_item_label_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_h(theme.rem(1.125))
+            .overflow_hidden()
+    }
+
+    pub fn apply_item_shortcut<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.75))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_item_shortcut_hidden<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .w(theme.rem(0.0625))
+            .h(theme.rem(0.0625))
+            .p(gpui_kit::px(0.0))
+            .m(theme.rem(-0.0625))
+            .overflow_hidden()
+            .border(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_item_with_shortcut<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_menu_scroller<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_menu_scroller_content_data_scroller_has_track_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pr(theme.rem(0.5))
+    }
+
+    pub fn apply_quick_reaction_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_1()
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+            .bg(theme.accent)
+    }
+
+    pub fn apply_quick_reaction_shortcut<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.625))
+    }
+
+    pub fn apply_quick_reaction_tooltip_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(theme.rem(0.125))
+    }
+
+    pub fn apply_quick_reaction_tooltip_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_secondary)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_quick_reactions_group<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .pt(theme.rem(0.25))
+            .px(theme.rem(0.375))
+            .pb(theme.rem(0.375))
+    }
+
+    pub fn apply_separator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.0625))
+            .my(theme.rem(0.25))
+            .mx(theme.rem(0.125))
+            .bg(theme.background_modifier_accent)
+            .opacity(0.55)
+            .flex_none()
+    }
+
+    pub fn apply_separator_first_child<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_separator_last_child<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_submenu_caret<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(0.875))
+            .h(theme.rem(0.875))
+            .flex_shrink_0()
+            .text_color(theme.text_tertiary)
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_submenu_popover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(theme.rem(13.0))
+            .p(theme.rem(0.375))
+            .bg(theme.form_surface_background)
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.5))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+    }
+
+    pub fn apply_submenu_scroller<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    // Unresolved dim: .checkboxChecked::after { border: solid var(--brand-primary-fill); }
+    // Unresolved dim: .contextMenu { max-height: min(calc(100vh - 1.5rem), var(--available-height, calc(100vh - 1.5rem))); }
+    // Unresolved dim: .contextMenu { max-width: min(21.5rem, var(--context-menu-viewport-max-width), var(--available-width, 21.5rem)); }
+    // Unresolved dim: .contextMenu { min-width: min(13rem, var(--context-menu-viewport-max-width)); }
+    // Unresolved dim: .contextMenu { width: max-content; }
+    // Unresolved dim: .item { width: 100%; }
+    // Unresolved dim: .menuScroller { max-height: inherit; }
+    // Unresolved dim: .quickReactionShortcut { line-height: 1; }
+    // Unresolved dim: .submenuPopover { max-height: min(calc(100vh - 1.5rem), var(--available-height, calc(100vh - 1.5rem))); }
+    // Unresolved dim: .submenuPopover { max-width: min(21.5rem, var(--available-width, 21.5rem)); }
+    // Unresolved dim: .submenuPopover { width: max-content; }
+    // Unresolved dim: .submenuScroller { max-height: inherit; }
+    // Unsupported GPUI style declarations (44):
+    //   .backdrop -> unsupported background:transparent
+    //   .backdrop -> unsupported inset:0
+    //   .backdrop -> unsupported position:fixed
+    //   .backdrop -> unsupported z-index:calc(var(--z-index-contextmenu) - 1)
+    //   .checkboxChecked -> unmapped color border-color:var(--brand-primary-foreground)
+    //   .checkboxIndicator -> unsupported grid-column:2
+    //   .checkboxItem -> unsupported display:grid
+    //   .checkboxItem -> unsupported grid-template-columns:1fr auto !important
+    //   .contextMenu -> unsupported -webkit-app-region:no-drag
+    //   .contextMenu -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
+    //   .contextMenu -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
+    //   .contextMenu -> unsupported max-width:min(21.5rem, calc(100vw - 1.5rem), 21.5rem)
+    //   .contextMenu -> unsupported min-width:min(13rem, calc(100vw - 1.5rem))
+    //   .contextMenu -> unsupported width:max-content
+    //   .contextMenuPositioner -> unsupported z-index:var(--z-index-contextmenu)
+    //   .emojiSubmenuImg -> unsupported object-fit:contain
+    //   .item -> unsupported all:unset
+    //   .item -> unsupported display:grid
+    //   .item -> unsupported grid-template-columns:1fr auto
+    //   .item.danger -> unmapped color color:var(--context-menu-danger-text)
+    //   .item.disabled -> unmapped color color:var(--interactive-muted)
+    //   .itemHint -> unsupported overflow-wrap:anywhere
+    //   .itemIcon -> unsupported grid-column:2
+    //   .itemLabel -> unsupported grid-column:1
+    //   .itemLabelContainer -> unsupported grid-column:1
+    //   .itemLabelText -> unsupported text-overflow:ellipsis
+    //   .itemShortcut -> unsupported font-family:var(--font-keybind)
+    //   .itemShortcutHidden -> unsupported clip:rect(0, 0, 0, 0)
+    //   .itemWithShortcut -> unsupported grid-template-columns:1fr
+    //   .menuScroller -> unsupported max-height:inherit
+    //   .quickReactionItem -> unsupported all:unset
+    //   .quickReactionItem -> unsupported aspect-ratio:1
+    //   .quickReactionShortcut -> unsupported font-family:var(--font-keybind)
+    //   .quickReactionShortcut -> unsupported inset-inline-end:0.3125rem
+    //   .quickReactionShortcut -> unsupported line-height:1
+    //   .quickReactionShortcut -> unsupported top:0.25rem
+    //   .selectableSection -> unsupported display:contents
+    //   .submenuCaret -> unsupported grid-column:2
+    //   .submenuPopover -> unsupported -webkit-app-region:no-drag
+    //   .submenuPopover -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
+    //   .submenuPopover -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
+    //   .submenuPopover -> unsupported max-width:min(21.5rem, 21.5rem)
+    //   .submenuPopover -> unsupported width:max-content
+    //   .submenuScroller -> unsupported max-height:inherit
+}
+
+// features/ui/action_menu/MenuItem.module.css
+pub mod menu_item {
+    use super::{Styled, Theme};
+
+    pub const SLIDER_ITEM_BORDER_RADIUS: f32 = 6.0;
+    pub const SLIDER_ITEM_BORDER_WIDTH: f32 = 1.0;
+    pub const SLIDER_ITEM_FONT_SIZE: f32 = 13.0;
+    pub const SLIDER_ITEM_FONT_WEIGHT: f32 = 500.0;
+    pub const SLIDER_ITEM_GAP: f32 = 4.0;
+    pub const SLIDER_ITEM_LINE_HEIGHT: f32 = 18.0;
+    pub const SLIDER_ITEM_MARGIN: f32 = 0.0;
+    pub const SLIDER_ITEM_PADDING_BOTTOM: f32 = 6.0;
+    pub const SLIDER_ITEM_PADDING_LEFT: f32 = 8.0;
+    pub const SLIDER_ITEM_PADDING_RIGHT: f32 = 8.0;
+    pub const SLIDER_ITEM_PADDING_TOP: f32 = 6.0;
+    pub const SLIDER_LABEL_FONT_SIZE: f32 = 13.0;
+    pub const SLIDER_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const SLIDER_VALUE_FONT_SIZE: f32 = 12.0;
+    pub const SLIDER_VALUE_FONT_WEIGHT: f32 = 400.0;
+    pub const SUBTEXT_FONT_SIZE: f32 = 12.0;
+    pub const SUBTEXT_FONT_WEIGHT: f32 = 400.0;
+    pub const SUBTEXT_LINE_HEIGHT: f32 = 16.0;
+    pub const SUBTEXT_MARGIN_TOP: f32 = 1.0;
+
+    pub fn apply_slider_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+    }
+
+    pub fn apply_slider_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(theme.rem(0.25))
+            .py(theme.rem(0.375))
+            .px(theme.rem(0.5))
+            .m(gpui_kit::px(0.0))
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .rounded(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(theme.rem(1.125))
+            .cursor_default()
+    }
+
+    pub fn apply_slider_item_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_slider_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+    }
+
+    pub fn apply_slider_value<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::NORMAL)
+            .text_color(theme.text_tertiary_muted)
+    }
+
+    pub fn apply_subtext<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary_muted)
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::NORMAL)
+            .line_height(theme.rem(1.0))
+            .mt(theme.rem(0.0625))
+    }
+
+    // Unresolved dim: .sliderContainer { margin-inline: calc(var(--menu-slider-track-padding) * -1); }
+    // Unresolved dim: .sliderContainer { width: calc(100% + var(--menu-slider-track-padding) * 2); }
+    // Unresolved dim: .sliderHeader { width: 100%; }
+    // Unsupported GPUI style declarations (4):
+    //   .sliderContainer -> unsupported margin-inline:calc(var(--menu-slider-track-padding) * -1)
+    //   .sliderContainer -> unsupported width:calc(100% + 0.5rem * 2)
+    //   .sliderItem.disabled -> unmapped color color:var(--interactive-muted)
+    //   .sliderLabel -> unmapped color color:currentColor
 }

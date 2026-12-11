@@ -37,6 +37,8 @@ MODULES: dict[str, str] = {
     "radio_group": "features/ui/radio_group/RadioGroup.module.css",
     "slider": "features/ui/components/Slider.module.css",
     "form_combobox": "features/ui/components/form/FormCombobox.module.css",
+    "context_menu": "features/ui/action_menu/ContextMenu.module.css",
+    "menu_item": "features/ui/action_menu/MenuItem.module.css",
 }
 
 INHERITED_SELECTORS = {
@@ -44,6 +46,8 @@ INHERITED_SELECTORS = {
     "radio_group": ".group",
     "slider": ".slider",
     "form_combobox": ".listScroller",
+    "context_menu": ".contextMenu",
+    "menu_item": ".sliderItem",
 }
 
 # CSS custom properties mapped to `fluxer_client_theme::Theme` fields.
@@ -56,6 +60,7 @@ THEME_COLOR_MAP: dict[str, str] = {
     "--background-header-secondary": "theme.background_header_secondary",
     "--background-textarea": "theme.background_textarea",
     "--background-modifier-hover": "theme.hover_bg",
+    "--surface-interactive-hover-bg": "theme.hover_bg",
     "--background-modifier-selected": "theme.accent",
     "--background-modifier-accent": "theme.background_modifier_accent",
     "--border-color": "theme.border",
@@ -297,7 +302,7 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
     if prop.startswith("--") or prop in WEB_ONLY_PROPS:
         return [], None
 
-    val = resolved_value.strip()
+    val = re.sub(r"\s*!important$", "", resolved_value.strip())
     if prop == "display":
         if val in ("flex", "inline-flex"):
             return [".flex()"], None

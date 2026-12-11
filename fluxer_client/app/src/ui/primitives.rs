@@ -6,7 +6,11 @@
 //! `ContextMenu`) as screens are touched.
 
 use crate::parity_probe::FlxExt as _;
-use fluxer_client_theme::css_generated::{button as button_css, checkbox as checkbox_css, form_switch as form_switch_css, modal as modal_css, slider as slider_css, tooltip as tooltip_css};
+use fluxer_client_theme::css_generated::{
+    button as button_css, checkbox as checkbox_css, context_menu as context_menu_css,
+    form_switch as form_switch_css, menu_item as menu_item_css, modal as modal_css,
+    slider as slider_css, tooltip as tooltip_css,
+};
 use fluxer_client_theme::{CssStyleExt as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful, Styled as _, div};
@@ -184,6 +188,101 @@ pub fn checkbox_row(label: impl Into<SharedString>, control: impl IntoElement, t
     )
 }
 
+/// Context menu surface container (`ContextMenu.module.css` `.contextMenu`).
+#[allow(dead_code)]
+pub fn context_menu_shell(theme: &Theme) -> Div {
+    div().css(context_menu_css::apply_context_menu, theme)
+}
+
+/// Submenu popover surface container (`ContextMenu.module.css` `.submenuPopover`).
+#[allow(dead_code)]
+pub fn context_menu_submenu_shell(theme: &Theme) -> Div {
+    div().css(context_menu_css::apply_submenu_popover, theme)
+}
+
+/// Context menu item group (`ContextMenu.module.css` `.group`).
+#[allow(dead_code)]
+pub fn context_menu_group(theme: &Theme) -> Div {
+    div().css(context_menu_css::apply_group, theme)
+}
+
+/// Context menu group header (`ContextMenu.module.css` `.groupLabel`).
+#[allow(dead_code)]
+pub fn context_menu_group_label(label: impl Into<SharedString>, theme: &Theme) -> Div {
+    div().css(context_menu_css::apply_group_label, theme).child(label.into())
+}
+
+/// Horizontal divider between context menu groups (`ContextMenu.module.css` `.separator`).
+#[allow(dead_code)]
+pub fn context_menu_separator(theme: &Theme) -> Div {
+    div().css(context_menu_css::apply_separator, theme)
+}
+
+/// Interactive context menu row (`ContextMenu.module.css` `.item`).
+///
+/// Callers attach `.on_click(...)`, `.flx(...)`, labels, and trailing icons or carets.
+#[allow(dead_code)]
+pub fn context_menu_item_shell(
+    id: impl Into<ElementId>,
+    danger: bool,
+    disabled: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let hover_bg = theme.hover_bg;
+    div()
+        .id(id)
+        .css(context_menu_css::apply_item, theme)
+        .flex()
+        .flex_row()
+        .justify_between()
+        .css_when(disabled, context_menu_css::apply_item_disabled, theme)
+        .when(danger, |d| d.text_color(theme.danger))
+        .when(!disabled, |d| d.hover(move |s| s.bg(hover_bg)))
+}
+
+/// Context menu item label column with optional secondary subtext (`MenuItem.module.css` `.subtext`).
+#[allow(dead_code)]
+pub fn context_menu_item_label(
+    label: impl Into<SharedString>,
+    subtext: Option<SharedString>,
+    theme: &Theme,
+) -> Div {
+    div()
+        .css(context_menu_css::apply_item_label_container, theme)
+        .flex_1()
+        .child(div().css(context_menu_css::apply_item_label_text, theme).child(label.into()))
+        .when_some(subtext, |d, sub| {
+            d.child(div().css(menu_item_css::apply_subtext, theme).child(sub))
+        })
+}
+
+/// Trailing icon slot for a context menu item (`ContextMenu.module.css` `.itemIcon`).
+#[allow(dead_code)]
+pub fn context_menu_item_icon(theme: &Theme, icon: impl IntoElement) -> Div {
+    div().css(context_menu_css::apply_item_icon, theme).child(icon)
+}
+
+/// Slider menu item container with header and value (`MenuItem.module.css` `.sliderItem`).
+#[allow(dead_code)]
+pub fn menu_slider_item(
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    disabled: bool,
+    control: impl IntoElement,
+    theme: &Theme,
+) -> Div {
+    div()
+        .css(menu_item_css::apply_slider_item, theme)
+        .css_when(disabled, menu_item_css::apply_slider_item_disabled, theme)
+        .child(
+            div()
+                .css(menu_item_css::apply_slider_header, theme)
+                .child(div().css(menu_item_css::apply_slider_label, theme).child(label.into()))
+                .child(div().css(menu_item_css::apply_slider_value, theme).child(value.into())),
+        )
+        .child(control)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +314,35 @@ mod tests {
                     let _checkbox = checkbox_row("Option", checkbox_box(checked, disabled, &theme, div()), &theme);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn context_menu_and_menu_item_primitives_build_for_all_themes() {
+        for kind in [ThemeKind::Dark, ThemeKind::Light, ThemeKind::Darker, ThemeKind::Black] {
+            let theme = Theme::from_kind(kind);
+            let mut group = context_menu_group(&theme)
+                .child(context_menu_group_label("Actions", &theme));
+            for danger in [false, true] {
+                for disabled in [false, true] {
+                    let subtext = if danger { Some(SharedString::from("Cannot be undone")) } else { None };
+                    let item = context_menu_item_shell(
+                        SharedString::from(format!("menu-item-{danger}-{disabled}")),
+                        danger,
+                        disabled,
+                        &theme,
+                    )
+                    .child(context_menu_item_label("Action", subtext, &theme))
+                    .child(context_menu_item_icon(&theme, div()));
+                    group = group.child(item);
+                }
+            }
+            let _menu = context_menu_shell(&theme)
+                .child(group)
+                .child(context_menu_separator(&theme))
+                .child(menu_slider_item("User Volume", "100%", false, div(), &theme))
+                .child(menu_slider_item("Muted Volume", "0%", true, div(), &theme));
+            let _submenu = context_menu_submenu_shell(&theme);
         }
     }
 }

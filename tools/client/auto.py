@@ -319,12 +319,20 @@ def build_task_prompt(item: dict[str, Any], *, scout_notes: str | None = None, r
     return "\n".join(lines)
 
 
-def build_review_prompt(item: dict[str, Any]) -> str:
+def build_review_prompt(item: dict[str, Any], diff_text: str) -> str:
+    clipped = diff_text[:18000]
+    if len(diff_text) > 18000:
+        clipped += f"\n... (truncated {len(diff_text) - 18000} chars)"
     return "\n".join([
         "Read-only T3 independent cross-model review for E:\\orca\\projects\\fluxer.",
         f"Task: {item['id']} — {item['title']}",
-        "Inspect `git diff` (do not modify any files). Check data safety, auth/permission invariants, persistence format, rollback safety, and error handling.",
+        "Do NOT run shell commands or modify any files. Review the git diff provided inline below.",
+        "Check data safety, auth/permission invariants, persistence format/backwards-compat, rollback safety, and error handling.",
         "End your reply with a single line starting with either `VERDICT: PASS` or `VERDICT: BLOCK - <reason>`.",
+        "",
+        "```diff",
+        clipped or "(empty diff)",
+        "```",
     ])
 
 
@@ -528,6 +536,7 @@ def main(argv: list[str] | None = None) -> int:
 
     limit = 1 if args.once else max(1, args.max_tasks)
     ran = 0
+    dead_providers: set[str] = set()
     try:
         while ran < limit:
             ok, msg = preflight_check()
@@ -566,13 +575,14 @@ def main(argv: list[str] | None = None) -> int:
                     except Exception as exc:
                         print(f"WARN: T0 scout skipped ({exc})", file=sys.stderr)
 
-            excluded: set[str] = set()
+            excluded: set[str] = set(dead_providers)
             retry_err: str | None = None
             task_passed = False
             used_provider = ""
             started = time.time()
+            work_attempts = 0
 
-            for attempt in range(1, MAX_TASK_RETRIES + 2):
+            while work_attempts < MAX_TASK_RETRIES:
                 choice = choose_provider(tier, args.provider, exclude=excluded, quotas=quotas)
                 if not choice:
                     print("PAUSE: no available/authenticated CLI provider remaining.", file=sys.stderr)
@@ -581,15 +591,17 @@ def main(argv: list[str] | None = None) -> int:
                 used_provider = f"{prov}:{mdl or 'default'}"
                 if RESULT_PATH.is_file():
                     RESULT_PATH.unlink()
-                print(f"=== [{ran + 1}/{limit}] {item['id']} ({tier}) via {used_provider} (attempt {attempt}) ===", flush=True)
+                print(f"=== [{ran + 1}/{limit}] {item['id']} ({tier}) via {used_provider} (attempt {work_attempts + 1}) ===", flush=True)
                 rc, output = invoke_worker(
                     prov, mdl, build_task_prompt(item, scout_notes=scout_notes, retry_error=retry_err),
                     title=item["id"], timeout=args.timeout,
                 )
                 if rc != 0 and is_auth_or_quota_error(output):
-                    print(f"WARN: {prov} auth/quota error; falling back to next provider.", file=sys.stderr)
+                    print(f"WARN: {prov} auth/quota error; disabling for this run and falling back.", file=sys.stderr)
+                    dead_providers.add(prov)
                     excluded.add(prov)
                     continue
+                work_attempts += 1
                 if rc != 0:
                     retry_err = f"{prov} exited with code {rc}:\n{output[-800:]}"
                     print(f"WARN: {prov} exited {rc}; falling back / retrying.", file=sys.stderr)
@@ -601,21 +613,18 @@ def main(argv: list[str] | None = None) -> int:
                 res_obj = load_json(RESULT_PATH, {})
                 if rc_dirty == 0 and not dirty_out.strip() and res_obj.get("ok") is not True:
                     retry_err = f"{prov} made no edits and did not write ok=true in last_result.json:\n{output[-600:]}"
-                    print(f"FAIL: {prov} produced no changes on attempt {attempt}", file=sys.stderr)
-                    if attempt >= MAX_TASK_RETRIES:
-                        break
+                    print(f"FAIL: {prov} produced no changes on attempt {work_attempts}", file=sys.stderr)
                     continue
 
                 chk_rc, chk_out, chk_err = run_cmd([PY, "-I", str(REPO / "tools/client/dev.py"), "check"], timeout=300)
                 if chk_rc != 0:
                     retry_err = (chk_out + "\n" + chk_err)[-1200:]
-                    print(f"FAIL: dev.py check failed on attempt {attempt}", file=sys.stderr)
-                    if attempt >= MAX_TASK_RETRIES:
-                        break
+                    print(f"FAIL: dev.py check failed on attempt {work_attempts}", file=sys.stderr)
                     continue
 
                 if tier == "T3":
-                    rev_excluded = {prov}
+                    _, diff_text, _ = run_cmd(["git", "diff"], timeout=30)
+                    rev_excluded = set(dead_providers) | {prov}
                     reviewed = False
                     while True:
                         rev_choice = choose_provider("T3_REVIEW", exclude=rev_excluded, quotas=quotas)
@@ -625,10 +634,11 @@ def main(argv: list[str] | None = None) -> int:
                         r_prov, r_mdl = rev_choice
                         print(f"=== T3 cross-review via {r_prov}:{r_mdl or 'default'} ===", flush=True)
                         r_rc, r_out = invoke_worker(
-                            r_prov, r_mdl, build_review_prompt(item),
+                            r_prov, r_mdl, build_review_prompt(item, diff_text),
                             read_only=True, title=f"review-{item['id']}", timeout=600,
                         )
                         if r_rc != 0 and is_auth_or_quota_error(r_out):
+                            dead_providers.add(r_prov)
                             rev_excluded.add(r_prov)
                             continue
                         if r_rc != 0 or "VERDICT: PASS" not in r_out:
@@ -638,8 +648,6 @@ def main(argv: list[str] | None = None) -> int:
                         reviewed = True
                         break
                     if not reviewed:
-                        if attempt >= MAX_TASK_RETRIES:
-                            break
                         continue
 
                 task_passed = True

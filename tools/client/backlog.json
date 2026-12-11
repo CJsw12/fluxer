@@ -112,28 +112,85 @@
       "acceptance": "Header CSS module generates apply_* functions and is applied cleanly to channel header shell without regressions; dev.py check and tests pass."
     },
     {
+      "id": "css-borders-and-composes",
+      "title": "Extend codegen_css.py with directional border-*, 4-corner border-radius, and composes expansion",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs"
+      ],
+      "acceptance": "Support border-{top,right,bottom,left}, 4-value border-radius, and same-module `composes:` in codegen_css.py; reduce unsupported count; dev.py check and fluxer_client_theme tests pass."
+    },
+    {
+      "id": "prim-composer-adopt",
+      "title": "Adopt generated composer/textarea CSS functions in ui/composer.rs",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/ui/composer.rs",
+        "fluxer_client/app/src/ui/primitives.rs"
+      ],
+      "acceptance": "Replace repeated manual px() sizing/layout in composer container and action buttons with css_generated apply_* helpers; dev.py check and composer tests pass."
+    },
+    {
+      "id": "prim-context-menu-adopt",
+      "title": "Adopt primitives menu shell and item styles in media_context_menu.rs and sidebar_menus.rs",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/ui/primitives.rs",
+        "fluxer_client/app/src/ui/media_context_menu.rs",
+        "fluxer_client/app/src/ui/sidebar_menus.rs"
+      ],
+      "acceptance": "Replace manual menu container/item styling with primitives backed by css_generated::context_menu and menu_item; dev.py check and menu tests pass."
+    },
+    {
+      "id": "css-user-area-and-member-list",
+      "title": "Add UserArea and MemberList CSS modules to codegen_css.py and adopt in user_panel.rs/member_list.rs",
+      "tier": "T2",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/user_panel.rs",
+        "fluxer_client/app/src/ui/member_list.rs"
+      ],
+      "acceptance": "Register upstream UserArea and MemberList CSS modules in codegen_css.py and apply generated styles to panel/row shells; dev.py check and tests pass."
+    },
+    {
+      "id": "prim-tabs-badges-adopt",
+      "title": "Adopt generated Tabs, LiveBadge, and MentionBadge primitives in voice_stage, guild_rail, and settings",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/ui/primitives.rs",
+        "fluxer_client/app/src/ui/guild_rail.rs",
+        "fluxer_client/app/src/ui/voice_stage.rs"
+      ],
+      "acceptance": "Adopt live_badge and mention_badge primitives in rail/voice UI without visual or test regressions; dev.py check and related tests pass."
+    },
+    {
       "id": "t3-notify-overrides",
       "title": "Review and verify notification override persistence (T3)",
       "tier": "T3",
-      "status": "parked",
+      "status": "pending",
       "scope": [
         "fluxer_client/core/src/state/notify.rs",
         "fluxer_client/app/src/ui/settings/notifications.rs"
       ],
-      "acceptance": "Independent cross-family review PASS before commit; core and app notify tests pass; dev.py check passes.",
-      "park_reason": "Cross-model review (agy) did not pass:\njetski: no output produced — a tool required the \"command\" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permis"
+      "acceptance": "Independent cross-family review PASS before commit; core and app notify tests pass; dev.py check passes."
     },
     {
       "id": "t3-screen-share-prefs",
       "title": "Verify screen-share audio/quality preference persistence and schema safety (T3)",
       "tier": "T3",
-      "status": "parked",
+      "status": "pending",
       "scope": [
         "fluxer_client/app/src/prefs.rs",
         "fluxer_client/app/src/ui/screen_share_modal.rs"
       ],
-      "acceptance": "Independent cross-family review PASS before commit; prefs and voice share tests pass; dev.py check passes.",
-      "park_reason": "Cross-model review (agy) did not pass:\njetski: no output produced — a tool required the \"command\" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permis"
+      "acceptance": "Independent cross-family review PASS before commit; prefs and voice share tests pass; dev.py check passes."
     }
   ]
 }

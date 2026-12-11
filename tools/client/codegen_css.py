@@ -1,0 +1,702 @@
+#!/usr/bin/env python3
+"""Generate Rust dimensions AND composable GPUI style functions from official CSS modules.
+
+Reads selected `.module.css` files from `fluxer_app/src/` and emits
+`fluxer_client/theme/src/css_generated.rs` containing:
+  1. Backwards-compatible `f32` dimension constants (at default 16px root).
+  2. Composable, zoom-aware GPUI style functions:
+       `pub fn apply_<selector><E: Styled>(el: E, theme: &Theme) -> E`
+     mapping CSS layout, spacing (`rem` -> `theme.rem(...)`), typography, borders,
+     radii, opacity, cursor, and `var(--...)` colors directly to `Theme` fields.
+  3. Explicit reporting of unsupported CSS declarations (never silently dropped).
+
+Usage:
+  python -I tools/client/codegen_css.py                      # generate css_generated.rs
+  python -I tools/client/codegen_css.py --check              # fail if out of date
+  python -I tools/client/codegen_css.py --report-unsupported # print unsupported CSS table
+"""
+
+from __future__ import annotations
+
+import argparse
+from decimal import Decimal
+from pathlib import Path
+import re
+import sys
+
+REPO = Path(__file__).resolve().parents[2]
+APP = REPO / "fluxer_app/src"
+OUTPUT = REPO / "fluxer_client/theme/src/css_generated.rs"
+
+MODULES: dict[str, str] = {
+    "tooltip": "features/ui/tooltip/Tooltip.module.css",
+    "button": "features/ui/button/Button.module.css",
+    "modal": "features/app/components/dialogs/Modal.module.css",
+    "form_switch": "features/ui/components/form/FormSwitch.module.css",
+    "checkbox": "features/ui/checkbox/Checkbox.module.css",
+    "radio_group": "features/ui/radio_group/RadioGroup.module.css",
+    "slider": "features/ui/components/Slider.module.css",
+    "form_combobox": "features/ui/components/form/FormCombobox.module.css",
+}
+
+INHERITED_SELECTORS = {
+    "tooltip": ".tooltip",
+    "radio_group": ".group",
+    "slider": ".slider",
+    "form_combobox": ".listScroller",
+}
+
+# CSS custom properties mapped to `fluxer_client_theme::Theme` fields.
+THEME_COLOR_MAP: dict[str, str] = {
+    "--background-primary": "theme.background",
+    "--background-secondary": "theme.background_secondary",
+    "--background-secondary-alt": "theme.background_secondary_alt",
+    "--background-secondary-lighter": "theme.background_secondary_lighter",
+    "--background-tertiary": "theme.background_tertiary",
+    "--background-header-secondary": "theme.background_header_secondary",
+    "--background-textarea": "theme.background_textarea",
+    "--background-modifier-hover": "theme.hover_bg",
+    "--background-modifier-selected": "theme.accent",
+    "--background-modifier-accent": "theme.background_modifier_accent",
+    "--border-color": "theme.border",
+    "--brand-primary": "theme.brand",
+    "--brand-primary-fill": "theme.on_fill",
+    "--focus-primary": "theme.focus_primary",
+    "--form-surface-background": "theme.form_surface_background",
+    "--status-danger": "theme.danger",
+    "--status-online": "theme.status_online",
+    "--status-idle": "theme.status_idle",
+    "--status-dnd": "theme.status_dnd",
+    "--status-offline": "theme.status_offline",
+    "--text-primary": "theme.foreground",
+    "--text-primary-muted": "theme.muted_foreground",
+    "--text-secondary": "theme.text_secondary",
+    "--text-tertiary": "theme.text_tertiary",
+    "--text-tertiary-muted": "theme.text_tertiary_muted",
+    "--text-chat": "theme.text_chat",
+    "--text-link": "theme.text_link",
+    "--alert-warning-color": "theme.alert_warning",
+    "--user-area-divider-color": "theme.user_area_divider",
+}
+
+# Exact compound color expressions mapped to Theme fields.
+EXACT_COLOR_EXPR_MAP: dict[str, str] = {
+    "color-mix(in srgb, var(--brand-primary) 82%, white 18%)": "theme.brand_button_border",
+    "rgb(107 114 128)": "theme.switch_off",
+    "white": "gpui_kit::white()",
+    "#fff": "gpui_kit::white()",
+    "#ffffff": "gpui_kit::white()",
+    "black": "gpui_kit::black()",
+    "#000": "gpui_kit::black()",
+    "#000000": "gpui_kit::black()",
+    "transparent": "gpui_kit::transparent_black()",
+}
+
+# Web-only properties that are intentionally no-ops in GPUI (not reported as gaps).
+WEB_ONLY_PROPS = {
+    "appearance",
+    "box-sizing",
+    "outline",
+    "outline-offset",
+    "text-decoration",
+    "transition",
+    "transition-property",
+    "transition-duration",
+    "transition-timing-function",
+    "user-select",
+    "-webkit-user-select",
+    "will-change",
+    "touch-action",
+    "pointer-events",
+    "white-space",
+    "vertical-align",
+    "list-style",
+    "scrollbar-width",
+    "scrollbar-color",
+}
+
+NUMBER = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+PROPERTY = re.compile(
+    r"(?:(?:(?:min|max)-)?(?:width|height)|(?:padding|margin)(?:-[a-z-]+)?|"
+    r"(?:row-|column-)?gap|border(?:-[a-z-]+)?-(?:width|radius)|"
+    r"font-size|font-weight|line-height|letter-spacing)"
+)
+BORDER = re.compile(r"border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?")
+TOKEN = re.compile(r""" "(?:\\.|[^"\\])*" | '(?:\\.|[^'\\])*' | [()[\]{};,]|\s+ """, re.X)
+
+
+def separators(source: str, delimiters: str):
+    depth = 0
+    for match in TOKEN.finditer(source):
+        token = match[0]
+        if token in ("(", "["):
+            depth += 1
+        elif token in (")", "]"):
+            depth -= 1
+        elif depth == 0 and (token in delimiters or (token.isspace() and " " in delimiters)):
+            yield match
+
+
+def split(source: str, delimiters: str):
+    start = 0
+    for match in separators(source, delimiters):
+        yield source[start:match.start()].strip()
+        start = match.end()
+    yield source[start:].strip()
+
+
+def rules(source: str):
+    """Read flat class rules and grouping at-rules."""
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
+    stack: list[tuple[str, int]] = []
+    start = 0
+    for match in separators(source, "{};"):
+        token = match[0]
+        if token == "{" or (token == ";" and not stack):
+            if token == "{":
+                stack.append((" ".join(source[start:match.start()].split()), match.end()))
+            start = match.end()
+        elif token == "}":
+            selector, body = stack.pop()
+            if not selector.startswith("@"):
+                context = tuple(header for header, _ in stack)
+                decls = dict(
+                    (key.strip(), " ".join(value.split()))
+                    for item in split(source[body:match.start()], ";")
+                    for key, colon, value in [item.partition(":")]
+                    if colon
+                )
+                yield context, selector, decls
+            start = match.end()
+    if stack:
+        raise ValueError("unclosed CSS rule")
+
+
+def custom_properties(declarations: dict[str, str]) -> dict[str, str]:
+    return {prop: value for prop, value in declarations.items() if prop.startswith("--")}
+
+
+def substitute(value: str, tokens: dict[str, str], active: tuple[str, ...] = ()) -> str:
+    pattern = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)")
+
+    def replace(match: re.Match[str]) -> str:
+        name, fallback = match.groups()
+        if name in tokens and name not in active:
+            resolved = substitute(tokens[name], tokens, (*active, name))
+            if "var(" not in resolved:
+                return resolved
+        return substitute(fallback, tokens, active) if fallback is not None else match[0]
+
+    return pattern.sub(replace, value)
+
+
+def scalar(value: str, prop: str) -> Decimal | None:
+    match = re.fullmatch(rf"({NUMBER})(px|rem)?", value)
+    if match:
+        number, unit = match.groups()
+        result = Decimal(number)
+        if unit == "rem":
+            return result * 16
+        if unit == "px" or result == 0 or prop == "font-weight":
+            return result
+    calc = re.fullmatch(rf"calc\(\s*({NUMBER})\s*\*\s*(.*?)\s*\)", value)
+    if calc and (length := scalar(calc[2], prop)) is not None:
+        return Decimal(calc[1]) * length
+    calc = re.fullmatch(rf"calc\(\s*(.*?)\s*/\s*({NUMBER})\s*\)", value)
+    if calc and Decimal(calc[2]) and (length := scalar(calc[1], prop)) is not None:
+        return length / Decimal(calc[2])
+    return None
+
+
+def dimensions(prop: str, value: str) -> dict[str, Decimal]:
+    parts = list(split(value, " "))
+    if BORDER.fullmatch(prop):
+        for part in parts:
+            if (width := scalar(part, prop)) is not None:
+                return {f"{prop}-width": width}
+        return {}
+    values = [scalar(part, prop) for part in parts]
+    if any(n is None for n in values):
+        return {}
+    if len(values) == 1:
+        return {prop: values[0]}  # type: ignore[dict-item]
+    if prop in ("padding", "margin", "border-width", "border-radius") and 2 <= len(values) <= 4:
+        if len(values) == 2:
+            values *= 2
+        if len(values) == 3:
+            values.append(values[1])
+        names = {
+            "border-radius": [
+                f"border-{corner}-radius"
+                for corner in ("top-left", "top-right", "bottom-right", "bottom-left")
+            ],
+            "border-width": [f"border-{side}-width" for side in ("top", "right", "bottom", "left")],
+        }
+        sides = names.get(prop, [f"{prop}-{side}" for side in ("top", "right", "bottom", "left")])
+        return dict(zip(sides, values))  # type: ignore[arg-type]
+    if len(values) == 2 and prop.endswith(("-block", "-inline")):
+        return dict(zip((f"{prop}-start", f"{prop}-end"), values))  # type: ignore[arg-type]
+    if prop == "gap" and len(values) == 2:
+        return dict(zip(("row-gap", "column-gap"), values))  # type: ignore[arg-type]
+    return {}
+
+
+def identifier(text: str) -> str:
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", text)
+    return re.sub(r"[^a-zA-Z0-9]+", "_", text).strip("_").upper()
+
+
+def format_f32(value: Decimal) -> str:
+    text = format(value.normalize(), "f")
+    return f"{text}.0" if "." not in text else text
+
+
+def length_expr(token: str) -> str | None:
+    """Convert a CSS length token to a zoom-aware GPUI Pixels expression."""
+    t = token.strip()
+    m = re.fullmatch(rf"({NUMBER})(px|rem)?", t)
+    if not m:
+        return None
+    num, unit = Decimal(m.group(1)), m.group(2)
+    if num == 0:
+        return "gpui_kit::px(0.0)"
+    if unit == "rem":
+        return f"theme.rem({format_f32(num)})"
+    if unit == "px":
+        return f"theme.scaled_px({format_f32(num)})"
+    return None
+
+
+def color_expr(raw_value: str) -> str | None:
+    """Map CSS color value or var(--...) to a Theme field or GPUI color expression."""
+    v = " ".join(raw_value.strip().split())
+    low = v.lower()
+    if low in EXACT_COLOR_EXPR_MAP:
+        return EXACT_COLOR_EXPR_MAP[low]
+    if v in EXACT_COLOR_EXPR_MAP:
+        return EXACT_COLOR_EXPR_MAP[v]
+    m_var = re.fullmatch(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)", v)
+    if m_var:
+        var_name, fallback = m_var.group(1), m_var.group(2)
+        if var_name in THEME_COLOR_MAP:
+            return THEME_COLOR_MAP[var_name]
+        if fallback is not None:
+            return color_expr(fallback)
+    return None
+
+
+def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tuple[list[str], str | None]:
+    """Translate one CSS declaration to GPUI Styled builder calls, or return an unsupported reason."""
+    if prop.startswith("--") or prop in WEB_ONLY_PROPS:
+        return [], None
+
+    val = resolved_value.strip()
+    if prop == "display":
+        if val in ("flex", "inline-flex"):
+            return [".flex()"], None
+        if val == "none":
+            return [".hidden()"], None
+        if val == "block":
+            return [".block()"], None
+        return [], f"unsupported display:{val}"
+
+    if prop == "flex-direction":
+        mapping = {
+            "row": ".flex_row()",
+            "column": ".flex_col()",
+            "row-reverse": ".flex_row_reverse()",
+            "column-reverse": ".flex_col_reverse()",
+        }
+        if val in mapping:
+            return [mapping[val]], None
+        return [], f"unsupported flex-direction:{val}"
+
+    if prop == "align-items":
+        mapping = {
+            "center": ".items_center()",
+            "flex-start": ".items_start()",
+            "start": ".items_start()",
+            "flex-end": ".items_end()",
+            "end": ".items_end()",
+            "baseline": ".items_baseline()",
+        }
+        if val in mapping:
+            return [mapping[val]], None
+        return [], f"unsupported align-items:{val}"
+
+    if prop == "justify-content":
+        mapping = {
+            "center": ".justify_center()",
+            "flex-start": ".justify_start()",
+            "start": ".justify_start()",
+            "flex-end": ".justify_end()",
+            "end": ".justify_end()",
+            "space-between": ".justify_between()",
+            "space-around": ".justify_around()",
+        }
+        if val in mapping:
+            return [mapping[val]], None
+        return [], f"unsupported justify-content:{val}"
+
+    if prop == "flex":
+        if val in ("1", "1 1 0%", "1 1 0px"):
+            return [".flex_1()"], None
+        if val in ("0 0 auto", "none"):
+            return [".flex_none()"], None
+        if val == "auto":
+            return [".flex_auto()"], None
+        return [], f"unsupported flex:{val}"
+
+    if prop == "flex-shrink":
+        if val == "0":
+            return [".flex_shrink_0()"], None
+        if val == "1":
+            return [".flex_shrink()"], None
+        return [], f"unsupported flex-shrink:{val}"
+
+    if prop == "flex-grow":
+        if re.fullmatch(NUMBER, val):
+            return [f".flex_grow({format_f32(Decimal(val))})"], None
+        return [], f"unsupported flex-grow:{val}"
+
+    if prop == "flex-wrap":
+        if val == "wrap":
+            return [".flex_wrap()"], None
+        if val == "nowrap":
+            return [".flex_nowrap()"], None
+        return [], f"unsupported flex-wrap:{val}"
+
+    if prop == "position":
+        if val == "relative":
+            return [".relative()"], None
+        if val == "absolute":
+            return [".absolute()"], None
+        return [], f"unsupported position:{val}"
+
+    if prop == "overflow":
+        if val == "hidden":
+            return [".overflow_hidden()"], None
+        return [], f"unsupported overflow:{val}"
+
+    if prop == "cursor":
+        mapping = {
+            "pointer": ".cursor_pointer()",
+            "not-allowed": ".cursor_not_allowed()",
+            "default": ".cursor_default()",
+            "text": ".cursor_text()",
+        }
+        if val in mapping:
+            return [mapping[val]], None
+        return [], f"unsupported cursor:{val}"
+
+    if prop == "opacity":
+        if re.fullmatch(NUMBER, val):
+            return [f".opacity({format_f32(Decimal(val))})"], None
+        return [], f"unsupported opacity:{val}"
+
+    if prop == "text-align":
+        mapping = {
+            "left": ".text_left()",
+            "start": ".text_left()",
+            "center": ".text_center()",
+            "right": ".text_right()",
+            "end": ".text_right()",
+        }
+        if val in mapping:
+            return [mapping[val]], None
+        return [], f"unsupported text-align:{val}"
+
+    if prop in ("color", "background-color", "border-color"):
+        c = color_expr(raw_value) or color_expr(val)
+        if c:
+            fn = {"color": ".text_color", "background-color": ".bg", "border-color": ".border_color"}[prop]
+            return [f"{fn}({c})"], None
+        return [], f"unmapped color {prop}:{raw_value}"
+
+    if prop == "font-weight":
+        weights = {
+            "400": "gpui_kit::FontWeight::NORMAL",
+            "500": "gpui_kit::FontWeight::MEDIUM",
+            "600": "gpui_kit::FontWeight::SEMIBOLD",
+            "700": "gpui_kit::FontWeight::BOLD",
+        }
+        if val in weights:
+            return [f".font_weight({weights[val]})"], None
+        return [], f"unsupported font-weight:{val}"
+
+    if prop == "font-size":
+        expr = length_expr(val)
+        if expr:
+            return [f".text_size({expr})"], None
+        return [], f"unsupported font-size:{val}"
+
+    if prop == "line-height":
+        expr = length_expr(val)
+        if expr:
+            return [f".line_height({expr})"], None
+        return [], f"unsupported line-height:{val}"
+
+    # Size properties with % / length support
+    size_methods = {
+        "width": (".w", ".w_full()"),
+        "height": (".h", ".h_full()"),
+        "min-width": (".min_w", ".min_w_full()"),
+        "min-height": (".min_h", ".min_h_full()"),
+        "max-width": (".max_w", ".max_w_full()"),
+        "max-height": (".max_h", ".max_h_full()"),
+    }
+    if prop in size_methods:
+        fn, full = size_methods[prop]
+        if val == "100%":
+            return [full], None
+        if val == "unset" and prop == "min-height":
+            return [".min_h(gpui_kit::px(0.0))"], None
+        expr = length_expr(val)
+        if expr:
+            return [f"{fn}({expr})"], None
+        return [], f"unsupported {prop}:{val}"
+
+    if prop == "gap":
+        parts = list(split(val, " "))
+        if len(parts) == 1 and (expr := length_expr(parts[0])):
+            return [f".gap({expr})"], None
+        if len(parts) == 2 and (r := length_expr(parts[0])) and (c := length_expr(parts[1])):
+            return [f".gap_y({r})", f".gap_x({c})"], None
+        return [], f"unsupported gap:{val}"
+
+    if prop == "row-gap" and (expr := length_expr(val)):
+        return [f".gap_y({expr})"], None
+    if prop == "column-gap" and (expr := length_expr(val)):
+        return [f".gap_x({expr})"], None
+
+    if prop == "border-radius":
+        parts = list(split(val, " "))
+        if len(parts) == 1:
+            if parts[0] == "50%":
+                return [".rounded_full()"], None
+            if (px_val := scalar(parts[0], prop)) is not None and px_val >= Decimal(999):
+                return [".rounded_full()"], None
+            if (expr := length_expr(parts[0])):
+                return [f".rounded({expr})"], None
+        return [], f"unsupported border-radius:{val}"
+
+    if prop == "border":
+        parts = list(split(val, " "))
+        calls: list[str] = []
+        width_expr = None
+        col_expr = None
+        for part in parts:
+            if part in ("solid", "dashed", "dotted", "none"):
+                continue
+            if width_expr is None and (le := length_expr(part)):
+                width_expr = le
+            elif col_expr is None and (ce := color_expr(part)):
+                col_expr = ce
+        if width_expr:
+            calls.append(f".border({width_expr})")
+        if col_expr:
+            calls.append(f".border_color({col_expr})")
+        if calls:
+            return calls, None
+        return [], f"unsupported border:{raw_value}"
+
+    # Padding / margin shorthands & logical edges
+    edge_map = {
+        "padding-top": ".pt",
+        "padding-right": ".pr",
+        "padding-bottom": ".pb",
+        "padding-left": ".pl",
+        "padding-inline-start": ".pl",
+        "padding-inline-end": ".pr",
+        "margin-top": ".mt",
+        "margin-right": ".mr",
+        "margin-bottom": ".mb",
+        "margin-left": ".ml",
+        "margin-inline-start": ".ml",
+        "margin-inline-end": ".mr",
+    }
+    if prop in edge_map:
+        if (expr := length_expr(val)):
+            return [f"{edge_map[prop]}({expr})"], None
+        return [], f"unsupported {prop}:{val}"
+
+    if prop in ("padding", "margin"):
+        prefix = "p" if prop == "padding" else "m"
+        parts = list(split(val, " "))
+        exprs = [length_expr(p) for p in parts]
+        if all(e is not None for e in exprs):
+            if len(exprs) == 1:
+                return [f".{prefix}({exprs[0]})"], None
+            if len(exprs) == 2:
+                return [f".{prefix}y({exprs[0]})", f".{prefix}x({exprs[1]})"], None
+            if len(exprs) == 3:
+                return [f".{prefix}t({exprs[0]})", f".{prefix}x({exprs[1]})", f".{prefix}b({exprs[2]})"], None
+            if len(exprs) == 4:
+                return [
+                    f".{prefix}t({exprs[0]})",
+                    f".{prefix}r({exprs[1]})",
+                    f".{prefix}b({exprs[2]})",
+                    f".{prefix}l({exprs[3]})",
+                ], None
+        return [], f"unsupported {prop}:{val}"
+
+    return [], f"unsupported {prop}:{raw_value}"
+
+
+def selector_to_fn_name(selector: str) -> str | None:
+    """Convert a simple component selector into a deterministic Rust helper name."""
+    s = selector.strip()
+    if any(bad in s for bad in (":global(", ":not(", ">", "+", "~", "::", " ")):
+        return None
+    # Strip attribute quotes cleanly: `[data-state='checked']` -> `_data_state_checked`
+    name = identifier(s).lower()
+    if not name or name[0].isdigit():
+        return None
+    return f"apply_{name}"
+
+
+def load_global_dimension_tokens() -> dict[str, str]:
+    """Load `:root` dimension custom properties (spacing, radius, etc.) from globals.css."""
+    globals_css = APP / "app/globals.css"
+    if not globals_css.is_file():
+        return {}
+    out: dict[str, str] = {}
+    for context, selector, decls in rules(globals_css.read_text(encoding="utf-8")):
+        if not context and ":root" in list(split(selector, ",")):
+            for k, v in decls.items():
+                if k.startswith("--") and re.fullmatch(rf"{NUMBER}(?:px|rem)?", v.strip()):
+                    out[k] = v.strip()
+    return out
+
+
+def process_module(
+    name: str, rel_path: str, global_tokens: dict[str, str]
+) -> tuple[dict[str, Decimal], list[str], dict[str, list[str]], list[tuple[str, str, str]]]:
+    source = (APP / rel_path).read_text(encoding="utf-8")
+    parsed = list(rules(source))
+    inherited: dict[str, str] = dict(global_tokens)
+    for context, selector, decls in parsed:
+        if not context and INHERITED_SELECTORS.get(name) in list(split(selector, ",")):
+            inherited.update(custom_properties(decls))
+
+    constants: dict[str, Decimal] = {}
+    unresolved_dims: list[str] = []
+    style_fns: dict[str, list[str]] = {}
+    unsupported: list[tuple[str, str, str]] = []
+
+    for context, selector_list, decls in parsed:
+        if context:
+            continue
+        tokens = {**inherited, **custom_properties(decls)}
+        for selector in split(selector_list, ","):
+            if not selector:
+                continue
+            prefix = identifier(selector)
+            # 1. Legacy f32 dimension constants
+            for prop, raw_value in decls.items():
+                if not PROPERTY.fullmatch(prop) and not BORDER.fullmatch(prop):
+                    continue
+                resolved = substitute(raw_value, tokens)
+                extracted = dimensions(prop, resolved)
+                if extracted:
+                    for dim_prop, value in extracted.items():
+                        constants[f"{prefix}_{identifier(dim_prop)}"] = value
+                else:
+                    unresolved_dims.append(f"{selector} {{ {prop}: {raw_value}; }}")
+
+            # 2. Composable GPUI style functions for clean class/state selectors
+            fn_name = selector_to_fn_name(selector)
+            if fn_name is None:
+                continue
+            calls = style_fns.setdefault(fn_name, [])
+            for prop, raw_value in decls.items():
+                resolved = substitute(raw_value, tokens)
+                emitted, reason = translate_declaration(prop, raw_value, resolved)
+                for call in emitted:
+                    if call not in calls:
+                        calls.append(call)
+                if reason:
+                    unsupported.append((selector, prop, reason))
+
+    # Drop empty style functions
+    style_fns = {k: v for k, v in style_fns.items() if v}
+    return constants, unresolved_dims, style_fns, unsupported
+
+
+def generate() -> tuple[str, dict[str, list[tuple[str, str, str]]]]:
+    lines = [
+        "// @generated by tools/client/codegen_css.py. Do not edit.",
+        "// Absolute dimension constants use CSS pixels at the default 16px root font size.",
+        "// `apply_*` functions map CSS rules to zoom-aware GPUI Styled builders + Theme colors.",
+        "#![allow(dead_code, unused_variables)]",
+        "",
+        "use gpui_kit::Styled;",
+        "use crate::Theme;",
+        "",
+    ]
+    all_unsupported: dict[str, list[tuple[str, str, str]]] = {}
+    global_tokens = load_global_dimension_tokens()
+
+    for name, rel_path in MODULES.items():
+        constants, unresolved_dims, style_fns, unsupported = process_module(name, rel_path, global_tokens)
+        all_unsupported[name] = unsupported
+        lines.append(f"// {rel_path}")
+        lines.append(f"pub mod {name} {{")
+        lines.append("    use super::{Styled, Theme};")
+        lines.append("")
+        for const_name, value in sorted(constants.items()):
+            lines.append(f"    pub const {const_name}: f32 = {format_f32(value)};")
+        if style_fns:
+            lines.append("")
+        for fn_name, calls in sorted(style_fns.items()):
+            lines.append(f"    pub fn {fn_name}<E: Styled>(el: E, theme: &Theme) -> E {{")
+            lines.append("        el")
+            for call in calls:
+                lines.append(f"            {call}")
+            lines.append("    }")
+            lines.append("")
+        for note in sorted(set(unresolved_dims)):
+            lines.append(f"    // Unresolved dim: {note}")
+        if unsupported:
+            lines.append(f"    // Unsupported GPUI style declarations ({len(unsupported)}):")
+            for sel, prop, reason in sorted(set(unsupported)):
+                lines.append(f"    //   {sel} -> {reason}")
+        lines.append("}")
+        lines.append("")
+
+    return "\n".join(lines), all_unsupported
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Exit non-zero if css_generated.rs is out of date")
+    parser.add_argument("--report-unsupported", action="store_true", help="Print unsupported CSS declarations")
+    args = parser.parse_args(argv)
+
+    rendered, unsupported = generate()
+    if args.report_unsupported:
+        total = sum(len(v) for v in unsupported.values())
+        print(f"Unsupported GPUI declarations across {len(MODULES)} managed CSS modules: {total}")
+        for mod, items in unsupported.items():
+            print(f"  [{mod}] ({len(items)})")
+            for sel, _prop, reason in sorted(set(items))[:15]:
+                print(f"    {sel}: {reason}")
+        return 0
+
+    if args.check:
+        if not OUTPUT.is_file() or OUTPUT.read_text(encoding="utf-8") != rendered:
+            print(f"{OUTPUT.relative_to(REPO).as_posix()} is out of date. Run: python -I tools/client/codegen_css.py", file=sys.stderr)
+            return 1
+        print(f"css ok: {OUTPUT.relative_to(REPO).as_posix()}")
+        return 0
+
+    OUTPUT.write_text(rendered, encoding="utf-8", newline="\n")
+    fn_count = rendered.count("    pub fn apply_")
+    print(f"wrote {OUTPUT.relative_to(REPO).as_posix()} ({len(MODULES)} modules, {fn_count} style functions)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -406,6 +406,8 @@ pub struct ThemeSizes {
     /// `--user-area-content-height: 2rem` (32px).
     pub user_panel_avatar: f32,
     pub status_dot: f32,
+    /// Active UI zoom factor (`DisplayPrefs::ui_zoom as f32 / 100.0`, default `1.0`).
+    pub zoom: f32,
     pub compact: bool,
 }
 
@@ -436,6 +438,7 @@ impl ThemeSizes {
         channel_start_icon: 68.,
         user_panel_avatar: 32.,
         status_dot: 10.,
+        zoom: 1.0,
         compact: false,
     };
 
@@ -477,6 +480,7 @@ impl ThemeSizes {
             channel_start_icon: scale(Self::DEFAULT.channel_start_icon),
             user_panel_avatar: scale(Self::DEFAULT.user_panel_avatar),
             status_dot: scale(Self::DEFAULT.status_dot),
+            zoom,
             compact: display.compact,
         }
     }
@@ -688,7 +692,7 @@ impl Theme {
     }
 
     /// Builds the palette of an already resolved kind (`System` acts as Dark).
-    fn from_kind(kind: ThemeKind) -> Self {
+    pub fn from_kind(kind: ThemeKind) -> Self {
         let p = Palette::for_kind(kind);
         let light = !kind.is_dark();
         let primary = p.surface(p.stops.0);
@@ -869,7 +873,14 @@ impl Theme {
                 theme.channel_welcome_icon_bg =
                     mix_srgb(theme.guild_list_foreground, 0.55, theme.background);
             }
-            ThemeKind::Darker | ThemeKind::Black => {}
+            ThemeKind::Darker => {
+                apply_generated_tokens!(dark_legacy);
+                theme.channel_welcome_icon_bg = theme.guild_list_foreground;
+            }
+            ThemeKind::Black => {
+                apply_generated_tokens!(coal);
+                theme.channel_welcome_icon_bg = theme.guild_list_foreground;
+            }
         }
         theme.settings_danger_text = mix_srgb(theme.danger, 0.78, theme.foreground);
         theme.entrance_sound_panel = mix_srgb(theme.form_surface_background, 0.88, theme.background);
@@ -878,7 +889,36 @@ impl Theme {
 
         theme
     }
+
+    /// Converts CSS `rem` units to GPUI [`gpui_kit::Pixels`] scaled by the active UI zoom
+    /// (`1rem = 16px * zoom`).
+    #[inline]
+    pub fn rem(&self, value: f32) -> gpui_kit::Pixels {
+        gpui_kit::px(value * 16.0 * self.sizes.zoom)
+    }
+
+    /// Converts CSS `px` units to GPUI [`gpui_kit::Pixels`] scaled by the active UI zoom.
+    #[inline]
+    pub fn scaled_px(&self, value: f32) -> gpui_kit::Pixels {
+        gpui_kit::px(value * self.sizes.zoom)
+    }
 }
+
+/// Extension trait for applying generated CSS-module style functions ergonomically:
+/// `div().css(css_generated::button::apply_button, theme)`.
+pub trait CssStyleExt: gpui_kit::Styled + Sized {
+    #[inline]
+    fn css(self, style_fn: fn(Self, &Theme) -> Self, theme: &Theme) -> Self {
+        style_fn(self, theme)
+    }
+
+    #[inline]
+    fn css_when(self, condition: bool, style_fn: fn(Self, &Theme) -> Self, theme: &Theme) -> Self {
+        if condition { style_fn(self, theme) } else { self }
+    }
+}
+
+impl<E: gpui_kit::Styled + Sized> CssStyleExt for E {}
 
 /// Makes the gpui-kit global theme (inputs, buttons, scrollbars) follow
 /// `kind` and Fluxer's official brand primary palette (`#5865F2`).
@@ -1136,14 +1176,26 @@ mod tests {
     fn coal_aliases_secondary_to_primary() {
         let theme = Theme::from_kind(ThemeKind::Black);
         assert_eq!(theme.background, theme.background_secondary);
-        assert_eq!(theme.background, hsla(258. / 360., 0.10, 0.01, 1.));
+        assert_eq!(theme.background, rgba_u32(generated_tokens::coal::BACKGROUND_PRIMARY_RGBA));
+        assert_srgb_near(theme.background, hsla(258. / 360., 0.10, 0.01, 1.), 1);
     }
 
     #[test]
     fn legacy_uses_the_gray_family_and_link() {
         let theme = Theme::from_kind(ThemeKind::Darker);
-        assert_eq!(theme.background, hsla(220. / 360., 0.13, 0.05, 1.));
-        assert_eq!(theme.text_link, hsla(210. / 360., 1.0, 0.70, 1.));
+        assert_eq!(theme.background, rgba_u32(generated_tokens::dark_legacy::BACKGROUND_PRIMARY_RGBA));
+        assert_srgb_near(theme.background, hsla(220. / 360., 0.13, 0.05, 1.), 1);
+        assert_srgb_near(theme.text_link, hsla(210. / 360., 1.0, 0.70, 1.), 1);
+    }
+
+    #[test]
+    fn rem_and_scaled_px_follow_ui_zoom() {
+        let mut theme = Theme::from_kind(ThemeKind::Dark);
+        assert_eq!(theme.rem(1.0), gpui_kit::px(16.0));
+        assert_eq!(theme.rem(2.25), gpui_kit::px(36.0));
+        theme.sizes = Sizes::for_display(DisplayPrefs { font_size: 14, ui_zoom: 125, compact: false });
+        assert_eq!(theme.rem(1.0), gpui_kit::px(20.0));
+        assert_eq!(theme.scaled_px(8.0), gpui_kit::px(10.0));
     }
 
     #[test]

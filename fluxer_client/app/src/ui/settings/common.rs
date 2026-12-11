@@ -217,24 +217,14 @@ pub(super) fn official_switch(
                 .disabled(disabled)
                 .on_change(cx.listener(on_change)),
         )
-        .child(
-            div()
-                .absolute()
-                .left(if checked { px(22.) } else { px(2.) })
-                .top(px(2.))
-                .w(px(form_switch_css::SWITCH_THUMB_WIDTH))
-                .h(px(form_switch_css::SWITCH_THUMB_HEIGHT))
-                .rounded(px(form_switch_css::SWITCH_THUMB_BORDER_RADIUS))
-                .bg(thumb_bg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(if checked { AppIcon::Check } else { AppIcon::X })
-                        .size(if checked { px(12.) } else { px(10.) })
-                        .text_color(icon_color),
-                ),
-        )
+        .child(crate::ui::primitives::form_switch_thumb(
+            checked,
+            Some(thumb_bg),
+            theme,
+            Icon::new(if checked { AppIcon::Check } else { AppIcon::X })
+                .size(if checked { px(12.) } else { px(10.) })
+                .text_color(icon_color),
+        ))
         .into_any_element()
 }
 

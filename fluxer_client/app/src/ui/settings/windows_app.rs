@@ -1,7 +1,7 @@
 use super::*;
 
-use crate::css_generated::form_switch as form_switch_css;
 use crate::tray::TrayTone;
+use crate::ui::primitives;
 use crate::ui::radio_group::{RadioOption, radio_group, radio_option};
 
 fn windows_switch_row(
@@ -15,44 +15,17 @@ fn windows_switch_row(
     on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    div()
-        .w_full()
-        .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
-        .pt(px(form_switch_css::CONTAINER_PADDING_TOP))
-        .pb(px(form_switch_css::CONTAINER_PADDING_BOTTOM))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(form_switch_css::CONTAINER_GAP))
-        .debug_selector(move || selector.to_owned())
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(form_switch_css::LABEL_CONTAINER_GAP))
-                .child(
-                    div()
-                        .text_size(px(form_switch_css::LABEL_FONT_SIZE))
-                        .line_height(px(form_switch_css::LABEL_LINE_HEIGHT))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
-                        .child(l10n::tr(label)),
-                )
-                .when_some(description, |d, text| {
-                    d.child(
-                        div()
-                            .pr(px(form_switch_css::DESCRIPTION_PADDING_INLINE_END))
-                            .text_size(px(form_switch_css::DESCRIPTION_FONT_SIZE))
-                            .line_height(px(form_switch_css::DESCRIPTION_LINE_HEIGHT))
-                            .text_color(theme.muted_foreground)
-                            .child(l10n::tr(text)),
-                    )
-                }),
-        )
-        .child(div().flx(id).child(official_switch(id, l10n::tr(label), checked, disabled, theme, on_change, cx)))
-        .into_any_element()
+    primitives::form_switch_row(
+        selector,
+        l10n::tr(label),
+        description.map(l10n::tr).map(SharedString::from),
+        disabled,
+        div()
+            .flx(id)
+            .child(official_switch(id, l10n::tr(label), checked, disabled, theme, on_change, cx))
+            .into_any_element(),
+        theme,
+    )
 }
 
 pub(super) fn render_windows_app_tab(

@@ -3812,7 +3812,7 @@
   {
    "rust_icon": "Check",
    "file": "fluxer_client/app/src/ui/settings/common.rs",
-   "line": 233,
+   "line": 224,
    "rust_asset": "fluxer_client/app/assets/icons/check.svg",
    "kind": "phosphor",
    "phosphor": "bold/check-bold.svg",
@@ -3827,7 +3827,7 @@
   {
    "rust_icon": "X",
    "file": "fluxer_client/app/src/ui/settings/common.rs",
-   "line": 233,
+   "line": 224,
    "rust_asset": "fluxer_client/app/assets/icons/x.svg",
    "kind": "phosphor",
    "phosphor": "bold/x-bold.svg",
@@ -3857,7 +3857,7 @@
   {
    "rust_icon": "CaretDown",
    "file": "fluxer_client/app/src/ui/settings/common.rs",
-   "line": 742,
+   "line": 732,
    "rust_asset": "fluxer_client/app/assets/icons/caret-down.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-down-bold.svg",
@@ -3872,7 +3872,7 @@
   {
    "rust_icon": "WarningFill",
    "file": "fluxer_client/app/src/ui/settings/common.rs",
-   "line": 994,
+   "line": 984,
    "rust_asset": "fluxer_client/app/assets/icons/warning-fill.svg",
    "kind": "phosphor",
    "phosphor": "fill/warning-fill.svg",

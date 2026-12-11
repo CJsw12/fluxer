@@ -1,0 +1,156 @@
+//! Shared UI primitives backed by generated upstream CSS-module style functions
+//! (`fluxer_client_theme::css_generated`).
+//!
+//! Pilot scope: `FormSwitch` row layout and `Button` shell. Expand incrementally
+//! to additional primitives (`Checkbox`, `RadioGroup`, `Slider`, `Modal`, `Tooltip`,
+//! `ContextMenu`) as screens are touched.
+
+use fluxer_client_theme::css_generated::{button as button_css, form_switch as form_switch_css};
+use fluxer_client_theme::{CssStyleExt as _, Theme};
+use gpui_kit::{AnyElement, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful, Styled as _, div};
+
+/// Visual tone matching `Button.module.css` variant classes.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FluxerButtonVariant {
+    Primary,
+    Secondary,
+    Ghost,
+    Danger,
+}
+
+/// Size tier matching `Button.module.css` size modifier classes.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FluxerButtonSize {
+    Default,
+    Small,
+    Compact,
+    SuperCompact,
+}
+
+/// Builds a GPUI button container styled strictly from `Button.module.css` via `css_generated`.
+///
+/// Callers attach `.on_click(...)`, `.flx(...)`, icons, or custom hover polish as needed.
+#[allow(dead_code)]
+pub fn button_shell(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    variant: FluxerButtonVariant,
+    size: FluxerButtonSize,
+    disabled: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let base = div()
+        .id(id)
+        .css(button_css::apply_button, theme)
+        .css_when(size == FluxerButtonSize::Small, button_css::apply_button_small, theme)
+        .css_when(size == FluxerButtonSize::Compact, button_css::apply_button_compact, theme)
+        .css_when(
+            size == FluxerButtonSize::SuperCompact,
+            button_css::apply_button_super_compact,
+            theme,
+        )
+        .css_when(disabled, button_css::apply_button_disabled, theme);
+
+    let styled = match variant {
+        FluxerButtonVariant::Primary => base.css(button_css::apply_button_primary, theme).text_color(theme.on_fill),
+        FluxerButtonVariant::Secondary => base
+            .css(button_css::apply_button_secondary, theme)
+            .bg(theme.background_secondary_alt)
+            .border_color(theme.background_modifier_accent)
+            .text_color(theme.foreground),
+        FluxerButtonVariant::Ghost => base.css(button_css::apply_button_ghost, theme).text_color(theme.foreground),
+        FluxerButtonVariant::Danger => base
+            .bg(theme.danger)
+            .border_color(theme.danger)
+            .text_color(theme.on_fill),
+    };
+
+    styled.child(label.into())
+}
+
+/// Official `FormSwitch` row layout (`FormSwitch.module.css`):
+/// `.container` + `.labelContainer` (`.label` + optional `.description`) + right-hand control.
+pub fn form_switch_row(
+    debug_selector: &'static str,
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
+    disabled: bool,
+    control: AnyElement,
+    theme: &Theme,
+) -> AnyElement {
+    let mut label_col = div()
+        .css(form_switch_css::apply_label_container, theme)
+        .child(
+            div()
+                .css(form_switch_css::apply_label, theme)
+                .css_when(disabled, form_switch_css::apply_label_disabled, theme)
+                .child(label.into()),
+        );
+    if let Some(desc) = description {
+        label_col = label_col.child(
+            div()
+                .css(form_switch_css::apply_description, theme)
+                .child(desc),
+        );
+    }
+
+    div()
+        .w_full()
+        .css(form_switch_css::apply_container, theme)
+        .debug_selector(move || debug_selector.to_owned())
+        .child(label_col)
+        .child(control)
+        .into_any_element()
+}
+
+/// Official `FormSwitch` thumb circle (`FormSwitch.module.css` `.switchThumb`),
+/// positioned over the track according to `checked`.
+pub fn form_switch_thumb(
+    checked: bool,
+    bg_override: Option<gpui_kit::Hsla>,
+    theme: &Theme,
+    child: impl IntoElement,
+) -> Div {
+    let mut thumb = div()
+        .css(form_switch_css::apply_switch_thumb, theme)
+        .css_when(checked, form_switch_css::apply_switch_thumb_data_state_checked, theme)
+        .absolute()
+        .left(if checked { theme.rem(1.375) } else { theme.rem(0.125) })
+        .top(theme.rem(0.125));
+    if let Some(bg) = bg_override {
+        thumb = thumb.bg(bg);
+    }
+    thumb.child(child)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fluxer_client_theme::ThemeKind;
+
+    #[test]
+    fn button_and_switch_primitives_build_for_all_themes() {
+        for kind in [ThemeKind::Dark, ThemeKind::Light, ThemeKind::Darker, ThemeKind::Black] {
+            let theme = Theme::from_kind(kind);
+            let _btn = button_shell(
+                "test-btn",
+                "Save",
+                FluxerButtonVariant::Primary,
+                FluxerButtonSize::Compact,
+                false,
+                &theme,
+            );
+            let _row = form_switch_row(
+                "test-switch",
+                "Enable option",
+                Some(SharedString::from("Helper text")),
+                false,
+                div().into_any_element(),
+                &theme,
+            );
+            let _thumb = form_switch_thumb(true, None, &theme, div());
+        }
+    }
+}

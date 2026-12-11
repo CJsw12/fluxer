@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Simple single-entry developer CLI for fluxer_client (GPUI).
+
+Usage:
+  python -I tools/client/dev.py codegen [--check]
+  python -I tools/client/dev.py check
+  python -I tools/client/dev.py test [crate] [-- <filter...>]
+  python -I tools/client/dev.py test-worker
+  python -I tools/client/dev.py upstream-diff [base_ref]
+  python -I tools/client/dev.py smoke
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+CLIENT_DIR = REPO / "fluxer_client"
+WORKER_DIR = CLIENT_DIR / "voice_worker"
+TARGET_ROOT = REPO / "target" / "fc-root"
+TARGET_WORKER = REPO / "target" / "vw"
+PY = sys.executable
+
+
+def run(cmd: list[str], *, cwd: Path = REPO, env: dict[str, str] | None = None) -> int:
+    merged = dict(os.environ)
+    if env:
+        merged.update(env)
+    print("+", " ".join(cmd), flush=True)
+    return subprocess.run(cmd, cwd=str(cwd), env=merged).returncode
+
+
+def cargo_env(target: Path) -> dict[str, str]:
+    return {
+        "CARGO_TARGET_DIR": str(target),
+        "RUST_MIN_STACK": "16777216",
+    }
+
+
+def cmd_codegen(args: argparse.Namespace) -> int:
+    extra = ["--check"] if args.check else []
+    for script in ("codegen_tokens.py", "codegen_css.py"):
+        rc = run([PY, "-I", str(REPO / "tools" / "client" / script), *extra])
+        if rc != 0:
+            return rc
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    steps = [
+        ("tokens --check", [PY, "-I", str(REPO / "tools/client/codegen_tokens.py"), "--check"], REPO, None),
+        ("css --check", [PY, "-I", str(REPO / "tools/client/codegen_css.py"), "--check"], REPO, None),
+        ("colors", [PY, "-I", str(REPO / "tools/parity_lab/check_colors.py")], REPO, None),
+        ("icons", [PY, "-I", str(REPO / "tools/parity_lab/check_icons.py")], REPO, None),
+        (
+            "cargo check",
+            ["cargo", "check", "--workspace", "-j", "4"],
+            CLIENT_DIR,
+            cargo_env(TARGET_ROOT),
+        ),
+    ]
+    for label, cmd, cwd, env in steps:
+        print(f"=== {label} ===", flush=True)
+        rc = run(cmd, cwd=cwd, env=env)
+        if rc != 0:
+            print(f"FAIL: {label} (exit {rc})", file=sys.stderr)
+            return rc
+    print("PASS: all checks passed")
+    return 0
+
+
+def cmd_test(args: argparse.Namespace) -> int:
+    cmd = ["cargo", "test", "-j", "4"]
+    if args.package:
+        cmd += ["-p", args.package]
+    else:
+        cmd += ["--workspace"]
+    cmd += ["--", "--test-threads=2", "-q"]
+    if args.filter:
+        cmd += args.filter
+    return run(cmd, cwd=CLIENT_DIR, env=cargo_env(TARGET_ROOT))
+
+
+def cmd_test_worker(_args: argparse.Namespace) -> int:
+    return run(
+        ["cargo", "test", "-j", "4", "--", "--test-threads=2", "-q"],
+        cwd=WORKER_DIR,
+        env=cargo_env(TARGET_WORKER),
+    )
+
+
+def cmd_upstream_diff(args: argparse.Namespace) -> int:
+    cmd = [PY, "-I", str(REPO / "tools/client/upstream_diff.py")]
+    if args.base_ref:
+        cmd += ["--base", args.base_ref]
+    return run(cmd)
+
+
+def cmd_smoke(_args: argparse.Namespace) -> int:
+    return run([PY, "-I", str(REPO / "tools/parity_lab/scenario.py"), "run", "--suite", "smoke"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="Fluxer GPUI client dev CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_cg = sub.add_parser("codegen", help="Generate Rust tokens and GPUI styles from fluxer_app source")
+    p_cg.add_argument("--check", action="store_true", help="Fail if generated files are out of date")
+    p_cg.set_defaults(func=cmd_codegen)
+
+    p_chk = sub.add_parser("check", help="Run codegen --check, color/icon linters, and cargo check")
+    p_chk.set_defaults(func=cmd_check)
+
+    p_t = sub.add_parser("test", help="Run fluxer_client workspace or package tests")
+    p_t.add_argument("-p", "--package", help="Cargo package name (e.g. fluxer_client_theme, fluxer_client_app)")
+    p_t.add_argument("filter", nargs="*", help="Optional test name filter")
+    p_t.set_defaults(func=cmd_test)
+
+    p_tw = sub.add_parser("test-worker", help="Run fluxer_voice_worker tests")
+    p_tw.set_defaults(func=cmd_test_worker)
+
+    p_ud = sub.add_parser("upstream-diff", help="Summarize upstream fluxer_app CSS/token/component changes")
+    p_ud.add_argument("base_ref", nargs="?", default=None, help="Git ref to diff from (default: upstream/main)")
+    p_ud.set_defaults(func=cmd_upstream_diff)
+
+    p_sm = sub.add_parser("smoke", help="Run live smoke suite (voice, message, screen-share)")
+    p_sm.set_defaults(func=cmd_smoke)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

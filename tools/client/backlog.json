@@ -257,7 +257,7 @@
       "id": "css-friends-and-dm-list",
       "title": "Add FriendsList, FriendsListSection, and DirectMessageList CSS modules to codegen and adopt in friends.rs",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "tools/client/codegen_css.py",
         "fluxer_client/theme/src/css_generated.rs",

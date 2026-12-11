@@ -3,6 +3,7 @@
 
 use crate::ui::alert_center::alert_margin_top;
 use fluxer_client_core::state::{ChannelKind, ClientState, RelationshipKind, Snowflake, Status, User};
+use fluxer_client_theme::css_generated::{friends_list, friends_list_section};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _};
@@ -960,33 +961,31 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             };
             render_empty_state(title, subtitle, theme)
         } else {
-            div()
+            friends_list::apply_friends_list_container(div(), theme)
                 .id("friends-list")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .px_3()
-                .py_2()
                 .flex()
                 .flex_col()
-                .gap_1()
                 .flx("channel.friends.views.friends-list.friends-list-container")
                 // Official `ListSection` title: "Online — N" / "All friends — N" (Pending and Blocked have none).
                 .when(matches!(tab, FriendsTab::Online | FriendsTab::All), |d| {
                     let title = if tab == FriendsTab::Online { l10n::tr("Online") } else { l10n::tr("All friends") };
                     d.child(
-                        div()
-                            .pl(px(4.))
-                            .pt(px(8.))
-                            .pb(px(12.))
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted_foreground)
+                        friends_list_section::apply_section_title(div(), theme)
                             .child(format!("{title} — {}", filtered_rows.len())),
                     )
                 })
-                .children(filtered_rows.into_iter().map(|row| render_row(row, theme, cx)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .when(matches!(tab, FriendsTab::Online | FriendsTab::All), |d| {
+                            friends_list_section::apply_section_content(d, theme)
+                        })
+                        .children(filtered_rows.into_iter().map(|row| render_row(row, theme, cx))),
+                )
                 .into_any_element()
         };
         div()

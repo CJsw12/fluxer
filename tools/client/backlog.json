@@ -444,7 +444,7 @@
       "id": "audit-message-row",
       "title": "Re-audit and align message_row.rs against UserMessage.tsx blueprint",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/channel/components/UserMessage.tsx"
       ],

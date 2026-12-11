@@ -3369,7 +3369,7 @@ pub mod textarea_input {
     pub const DIVIDER_WIDTH: f32 = 1.0;
     pub const MAIN_WRAPPER_BARE_COLUMN_GAP: f32 = 0.0;
     pub const MAIN_WRAPPER_BARE_CONTENT_AREA_DENSE_PADDING_TOP: f32 = 0.0;
-    pub const MAIN_WRAPPER_DENSE_COLUMN_GAP: f32 = 16.0;
+    pub const MAIN_WRAPPER_DENSE_COLUMN_GAP: f32 = 12.0;
     pub const MAIN_WRAPPER_DENSE_MIN_HEIGHT: f32 = 58.0;
     pub const MAIN_WRAPPER_DENSE_MIN_WIDTH: f32 = 0.0;
     pub const MAIN_WRAPPER_DENSE_PADDING_BOTTOM: f32 = 13.0;
@@ -3466,7 +3466,7 @@ pub mod textarea_input {
             .min_h(theme.rem(3.625))
             .py(theme.rem(0.8125))
             .px(gpui_kit::px(0.0))
-            .gap_x(theme.rem(1.0))
+            .gap_x(theme.rem(0.75))
             .min_w(gpui_kit::px(0.0))
             .w_full()
             .max_w_full()
@@ -9463,6 +9463,7 @@ pub mod compact_voice_call_view {
     pub const LAYOUT_HOST_FULL_HEIGHT_FOCUS_PADDING_INLINE_START: f32 = 0.0;
     pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_INLINE_END: f32 = 0.0;
     pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_INLINE_START: f32 = 0.0;
+    pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_TOP: f32 = 14.4;
     pub const LAYOUT_HOST_FULL_HEIGHT_MIN_WIDTH: f32 = 0.0;
     pub const LAYOUT_HOST_MIN_HEIGHT: f32 = 0.0;
     pub const RESIZE_HANDLE_HEIGHT: f32 = 16.0;
@@ -9659,6 +9660,7 @@ pub mod compact_voice_call_view {
         el
             .pl(gpui_kit::px(0.0))
             .pr(gpui_kit::px(0.0))
+            .pt(theme.scaled_px(14.4))
     }
 
     pub fn apply_resize_handle<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9695,8 +9697,7 @@ pub mod compact_voice_call_view {
     // Unresolved dim: .layoutHostFullHeight { padding-inline-start: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { width: 100%; }
     // Unresolved dim: .layoutHostFullHeightGrid { padding-bottom: var(--compact-call-content-safe-bottom); }
-    // Unresolved dim: .layoutHostFullHeightGrid { padding-top: var(--compact-call-content-safe-top); }
-    // Unsupported GPUI style declarations (29):
+    // Unsupported GPUI style declarations (28):
     //   .audioAvatarLayout -> unsupported padding:max( max( clamp(12px, calc(320px * 0.045), 24px), min(0px, calc(320px * 0.3)) ), min( clamp(18px, calc(320px * 0.065), 28px), calc(calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) * 0.34) ) ) max(clamp(12px, calc(320px * 0.045), 24px), env(safe-area-inset-right, 0px)) max( clamp(12px, calc(320px * 0.045), 24px), min(calc( calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) + clamp(14px, calc(320px * 0.052), 22px) ), calc(320px * 0.34)) ) max(clamp(12px, calc(320px * 0.045), 24px), env(safe-area-inset-left, 0px))
     //   .audioAvatarLayoutFullBleed -> unsupported justify-content:stretch
     //   .audioAvatarLayoutInner -> unsupported width:min(100%, 48rem)
@@ -9723,7 +9724,6 @@ pub mod compact_voice_call_view {
     //   .layoutHostFullHeight -> unsupported padding-inline-end:clamp(1rem, 8vw, 14rem)
     //   .layoutHostFullHeight -> unsupported padding-inline-start:clamp(1rem, 8vw, 14rem)
     //   .layoutHostFullHeightGrid -> unsupported padding-bottom:max( clamp(12px, calc(320px * 0.045), 24px), min(calc( calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) + clamp(14px, calc(320px * 0.052), 22px) ), calc(320px * 0.34)) )
-    //   .layoutHostFullHeightGrid -> unsupported padding-top:max( clamp(12px, calc(320px * 0.045), 24px), min(0px, calc(320px * 0.3)) )
     //   .resizeHandle -> unsupported cursor:ns-resize
     //   .resizeHandle -> unsupported z-index:14
 }
@@ -12540,6 +12540,7 @@ pub mod user_profile_popout {
     pub const PROFILE_CUSTOM_STATUS_TEXT_FONT_SIZE: f32 = 12.0;
     pub const PROFILE_CUSTOM_STATUS_TEXT_LINE_HEIGHT: f32 = 16.0;
     pub const PROFILE_DATA_WARNING_MARGIN_BOTTOM: f32 = 8.0;
+    pub const PROFILE_DISPLAY_NAME_FONT_SIZE: f32 = 20.0;
     pub const ROLE_FIRST_CHILD_MARGIN_INLINE_START: f32 = 1.0;
 
     pub fn apply_icon_small<E: Styled>(el: E, theme: &Theme) -> E {
@@ -12567,9 +12568,11 @@ pub mod user_profile_popout {
             .mb(theme.rem(0.5))
     }
 
-    // Unresolved dim: .profileDisplayName { font-size: clamp(1.0625rem, calc(30rem / var(--profile-display-name-length, 1)), 1.25rem); }
-    // Unsupported GPUI style declarations (1):
-    //   .profileDisplayName -> unsupported font-size:clamp(1.0625rem, calc(30rem / 1), 1.25rem)
+    pub fn apply_profile_display_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(1.25))
+    }
+
 }
 
 // features/user/components/profile/profile_card/ProfileCardLayout.module.css
@@ -17444,4 +17447,1429 @@ pub mod emoji_picker {
     //   .skinTonePickerItem -> unsupported background-size:contain
     //   .skinTonePickerOptions -> unsupported z-index:10
     //   .spriteEmoji -> unsupported background-repeat:no-repeat
+}
+
+// features/theme/styles/Message.module.css
+pub mod message {
+    use super::{Styled, Theme};
+
+    pub const AUTHOR_DASH_SEPARATOR_FONT_SIZE: f32 = 0.0;
+    pub const AUTHOR_DASH_SEPARATOR_LINE_HEIGHT: f32 = 0.0;
+    pub const AUTHOR_DASH_SEPARATOR_MARGIN_BOTTOM: f32 = 0.0;
+    pub const AUTHOR_DASH_SEPARATOR_MARGIN_LEFT: f32 = 2.4;
+    pub const AUTHOR_DASH_SEPARATOR_MARGIN_RIGHT: f32 = 2.4;
+    pub const AUTHOR_DASH_SEPARATOR_MARGIN_TOP: f32 = 0.0;
+    pub const AUTHOR_DASH_SEPARATOR_PADDING: f32 = 0.0;
+    pub const COMPACT_AUTHOR_PREFIX_MARGIN_INLINE_END: f32 = 7.2;
+    pub const COMPACT_CONTENT_WRAPPER_LINE_HEIGHT: f32 = 22.0;
+    pub const COMPACT_CONTENT_WRAPPER_MESSAGE_TIMESTAMP_COMPACT_HOVER_MARGIN_INLINE_END: f32 = 0.0;
+    pub const COMPACT_CONTENT_WRAPPER_MESSAGE_TIMESTAMP_COMPACT_MARGIN_INLINE_END: f32 = 0.0;
+    pub const COMPACT_INLINE_CONTENT_PADDING_INLINE_START: f32 = 32.0;
+    pub const CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const CONTAINER_PADDING_BLOCK: f32 = 2.0;
+    pub const CONTAINER_ROW_GAP: f32 = 4.0;
+    pub const COPY_ONLY_HEIGHT: f32 = 0.0;
+    pub const COPY_ONLY_WIDTH: f32 = 0.0;
+    pub const EDITED_LABEL_FONT_SIZE: f32 = 10.0;
+    pub const EDITED_TIMESTAMP_FONT_SIZE: f32 = 12.0;
+    pub const EDITED_TIMESTAMP_FONT_WEIGHT: f32 = 600.0;
+    pub const EDITED_TIMESTAMP_HEIGHT: f32 = 20.0;
+    pub const EDITED_TIMESTAMP_LINE_HEIGHT: f32 = 22.0;
+    pub const EDITED_TIMESTAMP_MARGIN_INLINE_START: f32 = 1.0;
+    pub const FAILED_FOOTER_FONT_SIZE: f32 = 12.0;
+    pub const FAILED_FOOTER_FONT_WEIGHT: f32 = 500.0;
+    pub const FAILED_FOOTER_GAP: f32 = 4.0;
+    pub const FAILED_FOOTER_ICON_HEIGHT: f32 = 16.0;
+    pub const FAILED_FOOTER_ICON_WIDTH: f32 = 16.0;
+    pub const FAILED_FOOTER_MESSAGE_GAP: f32 = 6.0;
+    pub const FAILED_RETRY_BUTTON_GAP: f32 = 5.6;
+    pub const FAILED_RETRY_BUTTON_PADDING: f32 = 0.0;
+    pub const FAILED_RETRY_ICON_HEIGHT: f32 = 16.0;
+    pub const FAILED_RETRY_ICON_WIDTH: f32 = 16.0;
+    pub const JUMP_HEADING_BORDER_WIDTH: f32 = 0.0;
+    pub const JUMP_HEADING_BUTTON_BORDER_WIDTH: f32 = 0.0;
+    pub const JUMP_HEADING_BUTTON_MARGIN: f32 = 0.0;
+    pub const JUMP_HEADING_BUTTON_PADDING: f32 = 0.0;
+    pub const JUMP_HEADING_HEIGHT: f32 = 1.0;
+    pub const JUMP_HEADING_MARGIN: f32 = -1.0;
+    pub const JUMP_HEADING_PADDING: f32 = 0.0;
+    pub const JUMP_HEADING_WIDTH: f32 = 1.0;
+    pub const MESSAGE_AUTHOR_INFO_FONT_SIZE: f32 = 16.0;
+    pub const MESSAGE_AUTHOR_INFO_LINE_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_AUTHOR_INFO_MARGIN: f32 = 0.0;
+    pub const MESSAGE_AUTHOR_INFO_MIN_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_AUTHOR_PART_LINE_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_AUTHOR_ROW_LINE_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_AUTHOR_ROW_ROW_GAP: f32 = 0.0;
+    pub const MESSAGE_AVATAR_COMPACT_MARGIN_INLINE_END: f32 = 4.0;
+    pub const MESSAGE_AVATAR_MARGIN_BLOCK_START: f32 = 4.0;
+    pub const MESSAGE_BEFORE_WIDTH: f32 = 2.0;
+    pub const MESSAGE_COMPACT_BEFORE_WIDTH: f32 = 2.0;
+    pub const MESSAGE_COMPACT_COMPACT_CONTENT_WRAPPER_NOT_HAS_COMPACT_BODY_CONTAINER_PADDING_BLOCK_START: f32 = 0.0;
+    pub const MESSAGE_COMPACT_CONTAINER_GLOBAL_CLASS_REACTIONS_GRID_PADDING_TOP: f32 = 1.0;
+    pub const MESSAGE_COMPACT_CONTAINER_PADDING_BLOCK_START: f32 = 0.0;
+    pub const MESSAGE_COMPACT_CONTAINER_ROW_GAP: f32 = 2.0;
+    pub const MESSAGE_COMPACT_MARGIN_INLINE: f32 = -16.0;
+    pub const MESSAGE_COMPACT_PADDING_BLOCK: f32 = 2.0;
+    pub const MESSAGE_COMPACT_PADDING_INLINE_END: f32 = 16.0;
+    pub const MESSAGE_COMPACT_PADDING_INLINE_START: f32 = 0.0;
+    pub const MESSAGE_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const MESSAGE_MARGIN_INLINE: f32 = -12.0;
+    pub const MESSAGE_NO_TEXT_CONTAINER_GAP: f32 = 2.0;
+    pub const MESSAGE_NO_TEXT_CONTAINER_PADDING_BLOCK_START: f32 = 0.0;
+    pub const MESSAGE_NO_TEXT_MESSAGE_AVATAR_MARGIN_BLOCK_START: f32 = 2.0;
+    pub const MESSAGE_NO_TEXT_MESSAGE_GROUPED_MESSAGE_AVATAR_MARGIN_BLOCK_START: f32 = 2.0;
+    pub const MESSAGE_PADDING_BLOCK: f32 = 2.0;
+    pub const MESSAGE_PADDING_INLINE_END: f32 = 16.0;
+    pub const MESSAGE_PADDING_INLINE_START: f32 = 0.0;
+    pub const MESSAGE_PREVIEW_AUTHOR_DASH_SEPARATOR_MARGIN: f32 = 0.0;
+    pub const MESSAGE_PREVIEW_MESSAGE_AUTHOR_PART_LAST_CHILD_MARGIN_INLINE_END: f32 = 1.6;
+    pub const MESSAGE_PREVIEW_MESSAGE_AUTHOR_ROW_COLUMN_GAP: f32 = 5.6;
+    pub const MESSAGE_PREVIEW_MESSAGE_TIMESTAMP_MARGIN_INLINE_START: f32 = 0.0;
+    pub const MESSAGE_PREVIEW_SPACING_MARGIN_TOP: f32 = 16.0;
+    pub const MESSAGE_PREVIEW_USER_TAG_OFFSET_MARGIN_INLINE_START: f32 = 0.0;
+    pub const MESSAGE_ROLE_ICON_MARGIN_INLINE_START: f32 = 4.0;
+    pub const MESSAGE_TEXT_LINE_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_TEXT_PADDING_BLOCK_END: f32 = 1.0;
+    pub const MESSAGE_TIMEOUT_INDICATOR_MARGIN_INLINE_END: f32 = 4.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_FONT_SIZE: f32 = 11.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_FONT_WEIGHT: f32 = 400.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_HEIGHT: f32 = 20.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_HOVER_FONT_SIZE: f32 = 11.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_HOVER_FONT_WEIGHT: f32 = 500.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_HOVER_HEIGHT: f32 = 20.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_HOVER_LINE_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_HOVER_MARGIN_INLINE_END: f32 = 4.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_LINE_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_TIMESTAMP_COMPACT_MARGIN_INLINE_END: f32 = 4.0;
+    pub const MESSAGE_TIMESTAMP_FONT_SIZE: f32 = 12.0;
+    pub const MESSAGE_TIMESTAMP_FONT_WEIGHT: f32 = 400.0;
+    pub const MESSAGE_TIMESTAMP_HOVER_FONT_SIZE: f32 = 11.0;
+    pub const MESSAGE_TIMESTAMP_HOVER_FONT_WEIGHT: f32 = 500.0;
+    pub const MESSAGE_TIMESTAMP_HOVER_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_TIMESTAMP_HOVER_LINE_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_TIMESTAMP_HOVER_WIDTH: f32 = 40.0;
+    pub const MESSAGE_TIMESTAMP_LINE_HEIGHT: f32 = 22.0;
+    pub const MESSAGE_TIMESTAMP_MARGIN_INLINE_START: f32 = 2.4;
+    pub const MESSAGE_USERNAME_FONT_WEIGHT: f32 = 500.0;
+    pub const MESSAGE_USERNAME_LINE_HEIGHT: f32 = 22.0;
+    pub const REPLIED_AVATAR_MARGIN_INLINE_END: f32 = 4.0;
+    pub const REPLIED_ICON_CONTAINER_HEIGHT: f32 = 16.0;
+    pub const REPLIED_ICON_CONTAINER_MARGIN_INLINE_END: f32 = 4.0;
+    pub const REPLIED_ICON_CONTAINER_WIDTH: f32 = 16.0;
+    pub const REPLIED_ICON_HEIGHT: f32 = 7.2;
+    pub const REPLIED_ICON_WIDTH: f32 = 10.8;
+    pub const REPLIED_ITALIC_PADDING_INLINE_END: f32 = 2.0;
+    pub const REPLIED_MESSAGE_BEFORE_BORDER_BOTTOM_WIDTH: f32 = 0.0;
+    pub const REPLIED_MESSAGE_BEFORE_BORDER_LEFT_WIDTH: f32 = 2.0;
+    pub const REPLIED_MESSAGE_BEFORE_BORDER_RIGHT_WIDTH: f32 = 0.0;
+    pub const REPLIED_MESSAGE_BEFORE_BORDER_TOP_WIDTH: f32 = 2.0;
+    pub const REPLIED_MESSAGE_BEFORE_MARGIN_BLOCK_START: f32 = -1.0;
+    pub const REPLIED_MESSAGE_BEFORE_MARGIN_INLINE_START: f32 = 0.0;
+    pub const REPLIED_MESSAGE_COMPACT_BEFORE_BORDER_BOTTOM_WIDTH: f32 = 0.0;
+    pub const REPLIED_MESSAGE_COMPACT_BEFORE_BORDER_LEFT_WIDTH: f32 = 2.0;
+    pub const REPLIED_MESSAGE_COMPACT_BEFORE_BORDER_RIGHT_WIDTH: f32 = 0.0;
+    pub const REPLIED_MESSAGE_COMPACT_BEFORE_BORDER_TOP_WIDTH: f32 = 2.0;
+    pub const REPLIED_MESSAGE_COMPACT_BEFORE_MARGIN_BLOCK_START: f32 = -1.0;
+    pub const REPLIED_MESSAGE_COMPACT_BEFORE_MARGIN_INLINE_START: f32 = 0.0;
+    pub const REPLIED_MESSAGE_COMPACT_MARGIN_INLINE_START: f32 = 0.0;
+    pub const REPLIED_MESSAGE_FONT_SIZE: f32 = 14.0;
+    pub const REPLIED_MESSAGE_LINE_HEIGHT: f32 = 18.0;
+    pub const REPLIED_MESSAGE_MARGIN_BOTTOM: f32 = 4.0;
+    pub const REPLIED_MESSAGE_MIN_WIDTH: f32 = 0.0;
+    pub const REPLIED_TEXT_CONTENT_GLOBAL_EMOJI_MARGIN_BLOCK: f32 = 0.0;
+    pub const REPLIED_TEXT_CONTENT_GLOBAL_EMOJI_MIN_HEIGHT: f32 = 0.0;
+    pub const REPLIED_TEXT_PREVIEW_MIN_WIDTH: f32 = 0.0;
+    pub const REPLIED_TEXT_PREVIEW_PADDING_BLOCK: f32 = 0.0;
+    pub const REPLIED_USERNAME_FONT_WEIGHT: f32 = 500.0;
+    pub const REPLIED_USERNAME_MARGIN_INLINE_END: f32 = 5.2;
+    pub const SILENT_MESSAGE_ICON_HEIGHT: f32 = 14.0;
+    pub const SILENT_MESSAGE_ICON_MARGIN_INLINE_START: f32 = 4.0;
+    pub const SILENT_MESSAGE_ICON_WIDTH: f32 = 14.0;
+    pub const SYSTEM_MESSAGE_COMPACT_CONTENT_CONTAINER_MARGIN_INLINE_START: f32 = 0.0;
+    pub const SYSTEM_MESSAGE_COMPACT_CONTENT_LINE_HEIGHT: f32 = 22.0;
+    pub const SYSTEM_MESSAGE_CONTAINER_FONT_SIZE: f32 = 12.0;
+    pub const SYSTEM_MESSAGE_CONTAINER_GAP: f32 = 4.0;
+    pub const SYSTEM_MESSAGE_CONTAINER_PADDING_BLOCK: f32 = 4.0;
+    pub const SYSTEM_MESSAGE_CONTENT_CONTAINER_MARGIN_INLINE_START: f32 = 60.0;
+    pub const SYSTEM_MESSAGE_CONTENT_LINE_HEIGHT: f32 = 22.0;
+    pub const SYSTEM_MESSAGE_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const SYSTEM_MESSAGE_FOLLOWS_SYSTEM_MARGIN_BLOCK_START: f32 = 4.0;
+    pub const SYSTEM_MESSAGE_ICON_COMPACT_HEIGHT: f32 = 18.0;
+    pub const SYSTEM_MESSAGE_ICON_COMPACT_MARGIN_INLINE_END: f32 = 0.0;
+    pub const SYSTEM_MESSAGE_ICON_COMPACT_SYSTEM_MESSAGE_ICON_SVG_HEIGHT: f32 = 18.0;
+    pub const SYSTEM_MESSAGE_ICON_COMPACT_SYSTEM_MESSAGE_ICON_SVG_WIDTH: f32 = 18.0;
+    pub const SYSTEM_MESSAGE_ICON_COMPACT_WIDTH: f32 = 18.0;
+    pub const SYSTEM_MESSAGE_ICON_HEIGHT: f32 = 20.0;
+    pub const SYSTEM_MESSAGE_ICON_SVG_HEIGHT: f32 = 18.0;
+    pub const SYSTEM_MESSAGE_ICON_SVG_WIDTH: f32 = 18.0;
+    pub const SYSTEM_MESSAGE_ICON_WIDTH: f32 = 20.0;
+    pub const SYSTEM_MESSAGE_LINK_FONT_WEIGHT: f32 = 500.0;
+    pub const SYSTEM_MESSAGE_LINK_LINE_HEIGHT: f32 = 22.0;
+    pub const SYSTEM_MESSAGE_LINK_PADDING: f32 = 0.0;
+    pub const SYSTEM_MESSAGE_TIMESTAMP_MARGIN_INLINE_START: f32 = 4.0;
+    pub const TEXT_SEPARATOR_FONT_SIZE: f32 = 0.0;
+    pub const TEXT_SEPARATOR_LINE_HEIGHT: f32 = 0.0;
+    pub const TEXT_SEPARATOR_MARGIN_BOTTOM: f32 = 0.0;
+    pub const TEXT_SEPARATOR_MARGIN_LEFT: f32 = 3.2;
+    pub const TEXT_SEPARATOR_MARGIN_RIGHT: f32 = 3.2;
+    pub const TEXT_SEPARATOR_MARGIN_TOP: f32 = 0.0;
+    pub const TEXT_SEPARATOR_PADDING: f32 = 0.0;
+    pub const TYPING_AVATAR_CONTAINER_HEIGHT: f32 = 16.0;
+    pub const TYPING_AVATAR_CONTAINER_MARGIN_INLINE: f32 = 0.0;
+    pub const TYPING_AVATAR_CONTAINER_TYPING_TEXT_MARGIN_INLINE_START: f32 = 8.0;
+    pub const TYPING_CLUSTER_COLUMN_GAP: f32 = 12.0;
+    pub const TYPING_CLUSTER_COMPOSER_STATUS_COLUMN_GAP: f32 = 0.0;
+    pub const TYPING_CLUSTER_MIN_WIDTH: f32 = 0.0;
+    pub const TYPING_CONTAINER_GAP: f32 = 5.6;
+    pub const TYPING_INDICATOR_HEIGHT: f32 = 16.0;
+    pub const TYPING_INDICATOR_TYPING_AVATAR_CONTAINER_MARGIN_INLINE_START: f32 = 6.0;
+    pub const TYPING_INDICATOR_TYPING_TEXT_MARGIN_INLINE_START: f32 = 6.0;
+    pub const TYPING_TEXT_FONT_SIZE: f32 = 12.0;
+    pub const TYPING_TEXT_LINE_HEIGHT: f32 = 16.0;
+    pub const TYPING_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const UNKNOWN_MESSAGE_WARNING_GAP: f32 = 4.0;
+    pub const UNSTYLED_MIN_WIDTH: f32 = 0.0;
+    pub const UNSTYLED_PADDING_BLOCK: f32 = 0.0;
+    pub const USER_TAG_COMPACT_MARGIN_INLINE_END: f32 = 4.0;
+    pub const USER_TAG_OFFSET_MARGIN_INLINE_START: f32 = 5.6;
+
+    pub fn apply_author_dash_separator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::transparent_black())
+            .text_size(gpui_kit::px(0.0))
+            .line_height(gpui_kit::relative(0.0))
+            .my(gpui_kit::px(0.0))
+            .mx(theme.rem(0.15))
+            .p(gpui_kit::px(0.0))
+            .border(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_compact_author_prefix<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.45))
+    }
+
+    pub fn apply_compact_content_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_baseline()
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_compact_inline_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .pl(theme.rem(2.0))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap_y(theme.rem(0.25))
+            .min_h(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .py(theme.rem(0.125))
+            .relative()
+    }
+
+    pub fn apply_container_empty<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_copy_only<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(gpui_kit::px(0.0))
+            .h(gpui_kit::px(0.0))
+            .opacity(0.0)
+    }
+
+    pub fn apply_edited_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.625))
+    }
+
+    pub fn apply_edited_timestamp<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.0625))
+            .h(theme.rem(1.25))
+            .cursor_default()
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_failed_footer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_start()
+            .flex_wrap()
+            .gap(theme.rem(0.25))
+            .text_color(theme.danger)
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+    }
+
+    pub fn apply_failed_footer_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.0))
+            .h(theme.rem(1.0))
+            .text_color(theme.danger)
+            .flex_shrink_0()
+    }
+
+    pub fn apply_failed_footer_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .line_height(gpui_kit::relative(1.3))
+    }
+
+    pub fn apply_failed_footer_message<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(theme.rem(0.375))
+            .flex_initial()
+    }
+
+    pub fn apply_failed_retry_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.35))
+            .p(gpui_kit::px(0.0))
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .line_height(gpui_kit::relative(1.0))
+            .cursor_pointer()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_failed_retry_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.0))
+            .h(theme.rem(1.0))
+            .text_color(theme.danger)
+            .flex_shrink_0()
+    }
+
+    pub fn apply_focus_ring_anchor<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_jump_heading<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .w(theme.rem(0.0625))
+            .h(theme.rem(0.0625))
+            .p(gpui_kit::px(0.0))
+            .m(theme.rem(-0.0625))
+            .overflow_hidden()
+            .border(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_jump_heading_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+            .m(gpui_kit::px(0.0))
+            .cursor_pointer()
+    }
+
+    pub fn apply_message<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_left()
+            .relative()
+            .py(theme.rem(0.125))
+            .pr(theme.rem(1.0))
+            .pl(gpui_kit::px(0.0))
+            .mx(theme.rem(-0.75))
+    }
+
+    pub fn apply_message_author_info<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .min_h(theme.rem(1.375))
+            .line_height(theme.rem(1.375))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
+            .text_size(theme.rem(1.0))
+            .block()
+    }
+
+    pub fn apply_message_author_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+    }
+
+    pub fn apply_message_author_part<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_message_author_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .items_baseline()
+            .gap_y(gpui_kit::px(0.0))
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_message_avatar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .cursor_pointer()
+            .relative()
+            .self_start()
+            .mt(theme.rem(0.25))
+    }
+
+    pub fn apply_message_avatar_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.25))
+            .cursor_pointer()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_message_client_system<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x3B82F61A))
+    }
+
+    pub fn apply_message_client_system_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x3B82F61A))
+    }
+
+    pub fn apply_message_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_left()
+            .relative()
+            .py(theme.rem(0.125))
+            .pl(gpui_kit::px(0.0))
+            .pr(theme.rem(1.0))
+            .mx(theme.rem(-1.0))
+    }
+
+    pub fn apply_message_compact_message_replying_message_mentioned<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xEAC53224))
+    }
+
+    pub fn apply_message_compact_mobile_layout_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_message_compact_mobile_layout_message_long_press<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_message_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .self_start()
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_message_editing<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_message_failed<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.danger)
+            .opacity(1.0)
+    }
+
+    pub fn apply_message_long_press<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_message_mentioned<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xEAC5321A))
+    }
+
+    pub fn apply_message_message_replying_message_mentioned<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xEAC53224))
+    }
+
+    pub fn apply_message_mobile_layout_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_message_mobile_layout_message_long_press<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_message_preview_spacing<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(1.0))
+    }
+
+    pub fn apply_message_role_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.25))
+    }
+
+    pub fn apply_message_sending<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
+            .opacity(0.5)
+    }
+
+    pub fn apply_message_sent<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_chat)
+    }
+
+    pub fn apply_message_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .overflow_hidden()
+            .pb(theme.rem(0.0625))
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_message_timeout_indicator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.25))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::ACCENT_DANGER_RGBA, crate::generated_tokens::light::ACCENT_DANGER_RGBA, crate::generated_tokens::coal::ACCENT_DANGER_RGBA, crate::generated_tokens::dark_legacy::ACCENT_DANGER_RGBA))
+    }
+
+    pub fn apply_message_timestamp<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_default()
+            .font_weight(gpui_kit::FontWeight::NORMAL)
+            .text_color(theme.muted_foreground)
+            .line_height(theme.rem(1.375))
+            .text_size(theme.rem(0.75))
+            .text_color((theme.muted_foreground).opacity(0.6))
+            .ml(theme.rem(0.15))
+    }
+
+    pub fn apply_message_timestamp_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_default()
+            .font_weight(gpui_kit::FontWeight::NORMAL)
+            .text_color(theme.muted_foreground)
+            .line_height(theme.rem(1.375))
+            .mr(theme.rem(0.25))
+            .h(theme.rem(1.25))
+            .text_size(theme.rem(0.6875))
+            .text_left()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_message_timestamp_compact_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.6875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(theme.rem(1.375))
+            .mr(theme.rem(0.25))
+            .h(theme.rem(1.25))
+            .cursor_default()
+            .text_left()
+            .flex_shrink_0()
+            .opacity(0.0)
+    }
+
+    pub fn apply_message_timestamp_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.6875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(theme.rem(1.375))
+            .flex()
+            .items_center()
+            .justify_end()
+            .w(theme.rem(2.5))
+            .h(theme.rem(1.375))
+            .text_right()
+            .opacity(0.0)
+    }
+
+    pub fn apply_message_username<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .cursor_pointer()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_replied_avatar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.25))
+            .flex_shrink_0()
+            .cursor_pointer()
+    }
+
+    pub fn apply_replied_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.45))
+            .w(theme.rem(0.675))
+    }
+
+    pub fn apply_replied_icon_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.25))
+            .flex()
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_replied_italic<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pr(theme.rem(0.125))
+            .italic()
+    }
+
+    pub fn apply_replied_message<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(0.25))
+            .relative()
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .text_size(theme.rem(0.875))
+            .text_color(theme.muted_foreground)
+            .line_height(theme.rem(1.125))
+    }
+
+    pub fn apply_replied_message_before<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .absolute()
+            .top(gpui_kit::relative(0.5))
+            .left(theme.rem(-2.0))
+            .mt(theme.rem(-0.0625))
+            .ml(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_replied_message_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(gpui_kit::px(0.0))
+            .relative()
+    }
+
+    pub fn apply_replied_message_compact_before<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .absolute()
+            .top(gpui_kit::relative(0.5))
+            .mt(theme.rem(-0.0625))
+            .ml(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_replied_text_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_replied_text_preview<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .py(gpui_kit::px(0.0))
+            .overflow_x_hidden()
+            .overflow_y_hidden()
+    }
+
+    pub fn apply_replied_text_preview_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_chat)
+    }
+
+    pub fn apply_replied_username<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .mr(theme.rem(0.325))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .overflow_hidden()
+            .text_ellipsis()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+    }
+
+    pub fn apply_silent_message_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.25))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
+            .h(theme.rem(0.875))
+            .w(theme.rem(0.875))
+            .self_center()
+    }
+
+    pub fn apply_system_message_compact_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_baseline()
+            .text_color(theme.text_tertiary)
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_system_message_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .py(theme.rem(0.25))
+            .text_color(theme.text_tertiary)
+            .text_size(theme.rem(0.75))
+    }
+
+    pub fn apply_system_message_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .relative()
+            .overflow_hidden()
+            .text_color(theme.text_tertiary)
+            .line_height(theme.rem(1.375))
+    }
+
+    pub fn apply_system_message_dismiss_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_link)
+    }
+
+    pub fn apply_system_message_follows_system<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.25))
+    }
+
+    pub fn apply_system_message_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+    }
+
+    pub fn apply_system_message_icon_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(1.125))
+            .w(theme.rem(1.125))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_system_message_icon_svg<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.125))
+            .w(theme.rem(1.125))
+            .opacity(0.6)
+    }
+
+    pub fn apply_system_message_icon_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .self_start()
+            .items_start()
+            .justify_center()
+    }
+
+    pub fn apply_system_message_link<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .cursor_pointer()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+            .line_height(theme.rem(1.375))
+            .text_left()
+    }
+
+    pub fn apply_system_message_timestamp<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.25))
+            .relative()
+            .top(theme.rem(-0.125))
+            .text_color((theme.muted_foreground).opacity(0.6))
+    }
+
+    pub fn apply_text_separator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(gpui_kit::px(0.0))
+            .line_height(gpui_kit::relative(0.0))
+            .my(gpui_kit::px(0.0))
+            .mx(theme.rem(0.2))
+            .p(gpui_kit::px(0.0))
+            .border(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_typing_avatar_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .mx(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_typing_cluster<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap_x(theme.rem(0.75))
+            .items_center()
+            .flex_auto()
+            .min_w(gpui_kit::px(0.0))
+            .w_full()
+    }
+
+    pub fn apply_typing_cluster_composer_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .gap_x(gpui_kit::px(0.0))
+            .w_auto()
+            .max_w_full()
+            .flex_initial()
+    }
+
+    pub fn apply_typing_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.35))
+    }
+
+    pub fn apply_typing_indicator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .h(theme.rem(1.0))
+    }
+
+    pub fn apply_typing_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .flex_initial()
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_unknown_message_warning<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .text_color(crate::rgba_u32(0xFF9933FF))
+    }
+
+    pub fn apply_unstyled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .py(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_user_tag_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.25))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_user_tag_offset<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.35))
+    }
+
+    // Unresolved dim: .authorDashSeparator { border: none; }
+    // Unresolved dim: .container { height: fit-content; }
+    // Unresolved dim: .container { max-width: 100%; }
+    // Unresolved dim: .editedLabel { font-weight: normal; }
+    // Unresolved dim: .editedLabel { line-height: normal; }
+    // Unresolved dim: .failedFooterLabel { line-height: 1.3; }
+    // Unresolved dim: .failedRetryButton { border: none; }
+    // Unresolved dim: .failedRetryButton { line-height: 1; }
+    // Unresolved dim: .messageCompact > .container { margin-inline-start: var(--message-compact-text-start); }
+    // Unresolved dim: .messageCompact > .systemMessageCompactContent + .container { margin-inline-start: var(--message-compact-text-start); }
+    // Unresolved dim: .messageTimestampCompact { width: max-content; }
+    // Unresolved dim: .messageTimestampCompactHover { width: max-content; }
+    // Unresolved dim: .repliedIconContainer { border-radius: 50%; }
+    // Unresolved dim: .repliedMessage .repliedTextPreview .repliedTextContent { font-size: inherit; }
+    // Unresolved dim: .repliedMessage .repliedTextPreview .repliedTextContent { line-height: inherit; }
+    // Unresolved dim: .repliedMessage { max-width: 100%; }
+    // Unresolved dim: .repliedMessage:before { border-start-start-radius: var(--reply-spine-radius); }
+    // Unresolved dim: .repliedMessageCompact { padding-inline-start: var(--compact-reply-content-start); }
+    // Unresolved dim: .repliedMessageCompact:before { border-start-start-radius: var(--reply-spine-radius); }
+    // Unresolved dim: .repliedTextContent :global(.emoji) { height: var(--markup-restricted-inline-emoji-size); }
+    // Unresolved dim: .repliedTextContent :global(.emoji) { width: var(--markup-restricted-inline-emoji-size); }
+    // Unresolved dim: .repliedTextContent :global(.emoji:not(img)) { font-size: var(--markup-restricted-inline-emoji-size); }
+    // Unresolved dim: .repliedTextContent :global(.emoji:not(img)) { line-height: 1; }
+    // Unresolved dim: .repliedTextContent blockquote { border: none !important; }
+    // Unresolved dim: .repliedTextContent blockquote { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent blockquote { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent blockquote { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent blockquote { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent blockquote { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent code { border: none !important; }
+    // Unresolved dim: .repliedTextContent code { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent code { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent code { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent code { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent div:not([data-jump-link-guild-icon]) { border: none !important; }
+    // Unresolved dim: .repliedTextContent div:not([data-jump-link-guild-icon]) { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent div:not([data-jump-link-guild-icon]) { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent div:not([data-jump-link-guild-icon]) { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent div:not([data-jump-link-guild-icon]) { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent div:not([data-jump-link-guild-icon]) { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent h1 { border: none !important; }
+    // Unresolved dim: .repliedTextContent h1 { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent h1 { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent h1 { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent h1 { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent h1 { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent h2 { border: none !important; }
+    // Unresolved dim: .repliedTextContent h2 { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent h2 { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent h2 { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent h2 { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent h2 { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent h3 { border: none !important; }
+    // Unresolved dim: .repliedTextContent h3 { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent h3 { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent h3 { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent h3 { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent h3 { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent h4 { border: none !important; }
+    // Unresolved dim: .repliedTextContent h4 { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent h4 { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent h4 { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent h4 { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent h4 { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent h5 { border: none !important; }
+    // Unresolved dim: .repliedTextContent h5 { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent h5 { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent h5 { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent h5 { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent h5 { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent h6 { border: none !important; }
+    // Unresolved dim: .repliedTextContent h6 { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent h6 { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent h6 { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent h6 { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent h6 { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent li { border: none !important; }
+    // Unresolved dim: .repliedTextContent li { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent li { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent li { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent li { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent li { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent ol { border: none !important; }
+    // Unresolved dim: .repliedTextContent ol { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent ol { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent ol { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent ol { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent ol { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent p { border: none !important; }
+    // Unresolved dim: .repliedTextContent p { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent p { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent p { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent p { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent p { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent pre { border: none !important; }
+    // Unresolved dim: .repliedTextContent pre { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent pre { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent pre { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent pre { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent table { border: none !important; }
+    // Unresolved dim: .repliedTextContent table { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent table { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent table { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent table { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent table { padding: 0 !important; }
+    // Unresolved dim: .repliedTextContent ul { border: none !important; }
+    // Unresolved dim: .repliedTextContent ul { font-size: inherit !important; }
+    // Unresolved dim: .repliedTextContent ul { font-weight: inherit !important; }
+    // Unresolved dim: .repliedTextContent ul { line-height: inherit !important; }
+    // Unresolved dim: .repliedTextContent ul { margin: 0 !important; }
+    // Unresolved dim: .repliedTextContent ul { padding: 0 !important; }
+    // Unresolved dim: .repliedTextPreview { line-height: var(--reply-height); }
+    // Unresolved dim: .repliedUsername { line-height: inherit; }
+    // Unresolved dim: .repliedUsername { max-width: 30%; }
+    // Unresolved dim: .systemMessageCompactContent .messageTimestampCompact { width: max-content; }
+    // Unresolved dim: .systemMessageIconWrapper { padding-block-start: 0.15em; }
+    // Unresolved dim: .systemMessageLink { border: none; }
+    // Unresolved dim: .textSeparator { border: none; }
+    // Unresolved dim: .typingCluster { width: 100%; }
+    // Unresolved dim: .typingClusterComposerStatus { max-width: 100%; }
+    // Unresolved dim: .typingClusterComposerStatus { width: auto; }
+    // Unresolved dim: .typingContainer { max-height: none; }
+    // Unresolved dim: .unstyled { line-height: var(--reply-height); }
+    // Unsupported GPUI style declarations (143):
+    //   .authorDashSeparator -> unsupported display:inline
+    //   .compactAuthorPrefix -> unsupported display:inline
+    //   .compactBody -> unsupported grid-column:3
+    //   .compactBody -> unsupported min-inline-size:0
+    //   .compactBody -> unsupported overflow-wrap:break-word
+    //   .compactContentNoPrefix -> unsupported grid-template-columns:minmax(0, 1fr)
+    //   .compactContentWrapper -> unsupported display:grid
+    //   .compactContentWrapper -> unsupported grid-area:content
+    //   .compactContentWrapper -> unsupported grid-template-columns:var(--message-compact-timestamp-column-width) var(--message-compact-gap) minmax(0, 1fr)
+    //   .compactContentWrapper -> unsupported min-inline-size:0
+    //   .compactContentWrapper -> unsupported overflow:visible
+    //   .compactInlineContent -> unsupported max-inline-size:100%
+    //   .compactInlineContent -> unsupported min-inline-size:0
+    //   .compactInlineContent -> unsupported text-indent:calc(-1 * var(--message-compact-text-indent-from-username))
+    //   .container -> unsupported display:grid
+    //   .container -> unsupported grid-area:container
+    //   .container -> unsupported grid-auto-flow:row
+    //   .container -> unsupported grid-template-columns:repeat(auto-fill, minmax(100%, 1fr))
+    //   .container -> unsupported height:fit-content
+    //   .container -> unsupported text-indent:0
+    //   .copyOnly -> unsupported display:inline-block
+    //   .copyOnly -> unsupported overflow:visible
+    //   .editedLabel -> unsupported font-weight:normal
+    //   .editedLabel -> unsupported line-height:normal
+    //   .editedTimestamp -> unsupported display:inline-block
+    //   .failedFooter -> unsupported inline-size:100%
+    //   .failedFooter -> unsupported justify-self:stretch
+    //   .failedFooter -> unsupported min-inline-size:0
+    //   .failedFooterLabel -> unsupported min-inline-size:0
+    //   .failedFooterMessage -> unsupported min-inline-size:0
+    //   .failedRetryButton -> unmapped color color:inherit
+    //   .failedRetryButton -> unsupported font:inherit
+    //   .focusRingAnchor -> unsupported inset-block:0
+    //   .jumpHeading -> unsupported clip:rect(0, 0, 0, 0)
+    //   .jumpHeadingButton -> unmapped color color:inherit
+    //   .jumpHeadingButton -> unsupported font:inherit
+    //   .mediaFocusRing -> unsupported z-index:20
+    //   .message -> unsupported -webkit-tap-highlight-color:transparent
+    //   .message -> unsupported display:grid
+    //   .message -> unsupported grid-template-areas:'. . . reply' 'gutter-left avatar gutter-right content' '. . . container'
+    //   .message -> unsupported grid-template-columns:var(--chat-horizontal-padding, var(--chat-horizontal-padding-default)) var( --message-avatar-size ) var(--message-gutter) minmax(0, 1fr)
+    //   .message -> unsupported grid-template-rows:auto auto auto
+    //   .message -> unsupported word-break:break-word
+    //   .messageAuthorInfo -> unsupported min-inline-size:0
+    //   .messageAuthorName -> unsupported min-inline-size:0
+    //   .messageAuthorPart -> unsupported display:inline
+    //   .messageAuthorPart -> unsupported max-inline-size:100%
+    //   .messageAuthorPart -> unsupported min-inline-size:0
+    //   .messageAuthorRow -> unsupported max-inline-size:100%
+    //   .messageAuthorRow -> unsupported min-inline-size:0
+    //   .messageAvatar -> unsupported block-size:var(--message-avatar-size)
+    //   .messageAvatar -> unsupported grid-area:avatar
+    //   .messageAvatar -> unsupported inline-size:var(--message-avatar-size)
+    //   .messageAvatar -> unsupported transform:none
+    //   .messageAvatar -> unsupported z-index:1
+    //   .messageAvatarCompact -> unsupported display:inline-block
+    //   .messageCompact -> unsupported -webkit-tap-highlight-color:transparent
+    //   .messageCompact -> unsupported display:grid
+    //   .messageCompact -> unsupported grid-template-areas:'. reply' '. content' '. container'
+    //   .messageCompact -> unsupported grid-template-columns:var(--message-compact-horizontal-padding) minmax(0, 1fr)
+    //   .messageCompact -> unsupported grid-template-rows:auto auto auto
+    //   .messageCompact -> unsupported text-indent:0
+    //   .messageCompact -> unsupported word-break:break-word
+    //   .messageContent -> unsupported grid-area:content
+    //   .messageContent -> unsupported min-inline-size:0
+    //   .messageContent -> unsupported overflow-wrap:break-word
+    //   .messageGrouped -> unsupported grid-template-areas:'. . . reply' 'gutter-left timestamp gutter-right content' '. . . container'
+    //   .messageGrouped -> unsupported grid-template-columns:var(--chat-horizontal-padding, var(--chat-horizontal-padding-default)) var( --message-avatar-size ) var(--message-gutter) minmax(0, 1fr)
+    //   .messageGutterLeft -> unsupported grid-area:gutter-left
+    //   .messageGutterRight -> unsupported grid-area:gutter-right
+    //   .messageNoText -> unsupported grid-template-areas:'. . . reply' '. . . .' 'gutter-left avatar gutter-right container'
+    //   .messageNoText.messageGrouped -> unsupported grid-template-areas:'. . . reply' '. . . .' 'gutter-left timestamp gutter-right container'
+    //   .messageText -> unsupported min-inline-size:0
+    //   .messageText -> unsupported word-break:break-word
+    //   .messageTimeoutIndicator -> unsupported display:inline-block
+    //   .messageTimestamp -> unsupported display:inline
+    //   .messageTimestamp -> unsupported unicode-bidi:isolate
+    //   .messageTimestampCompact -> unsupported display:inline-block
+    //   .messageTimestampCompact -> unsupported unicode-bidi:isolate
+    //   .messageTimestampCompact -> unsupported width:max-content
+    //   .messageTimestampCompactHover -> unsupported display:inline-block
+    //   .messageTimestampCompactHover -> unsupported unicode-bidi:isolate
+    //   .messageTimestampCompactHover -> unsupported width:max-content
+    //   .messageTimestampHover -> unsupported grid-area:timestamp
+    //   .messageTimestampHover -> unsupported transform:translateX(0.5rem)
+    //   .messageTimestampHover -> unsupported unicode-bidi:isolate
+    //   .messageUsername -> unsupported display:inline
+    //   .messageUsername -> unsupported max-inline-size:none
+    //   .messageUsername -> unsupported min-inline-size:0
+    //   .messageUsername -> unsupported overflow:visible
+    //   .messageUsername -> unsupported unicode-bidi:plaintext
+    //   .repliedMessage -> unsupported grid-area:reply
+    //   .repliedMessage:before -> unmapped color border-color:var(--reply-spine-color)
+    //   .repliedMessage:before -> unsupported border-start-start-radius:var(--reply-spine-radius)
+    //   .repliedMessage:before -> unsupported border-style:solid
+    //   .repliedMessage:before -> unsupported border-width:var(--spine-width) 0 0 var(--spine-width)
+    //   .repliedMessage:before -> unsupported bottom:calc(-1 * (var(--reply-spacing) + var(--reply-spine-terminal-gap)))
+    //   .repliedMessage:before -> unsupported content:''
+    //   .repliedMessage:before -> unsupported inset-inline-end:calc(100% + var(--reply-spine-terminal-gap))
+    //   .repliedMessageCompact -> unsupported padding-inline-start:calc(var(--message-compact-timestamp-calc-width) + 0.25rem)
+    //   .repliedMessageCompact -> unsupported text-indent:0
+    //   .repliedMessageCompact:before -> unmapped color border-color:var(--reply-spine-color)
+    //   .repliedMessageCompact:before -> unsupported border-start-start-radius:var(--reply-spine-radius)
+    //   .repliedMessageCompact:before -> unsupported border-style:solid
+    //   .repliedMessageCompact:before -> unsupported border-width:var(--spine-width) 0 0 var(--spine-width)
+    //   .repliedMessageCompact:before -> unsupported bottom:calc(-1 * (var(--reply-spacing) + var(--compact-reply-spine-terminal-gap)))
+    //   .repliedMessageCompact:before -> unsupported content:''
+    //   .repliedMessageCompact:before -> unsupported inline-size:max(0px, var(--compact-reply-spine-run))
+    //   .repliedMessageCompact:before -> unsupported inset-inline-start:var(--compact-reply-spine-center)
+    //   .repliedTextContent -> unsupported display:inline
+    //   .repliedTextPreview -> unsupported block-size:var(--reply-height)
+    //   .repliedTextPreview -> unsupported line-height:var(--reply-height)
+    //   .repliedTextPreview -> unsupported max-block-size:var(--reply-height)
+    //   .repliedUsername -> unmapped color color:color-mix( in srgb, var(--replied-username-color, var(--text-primary)) clamp(0%, calc(var(--message-replied-username-opacity) * 100%), 100%), transparent )
+    //   .repliedUsername -> unsupported display:inline
+    //   .repliedUsername -> unsupported line-height:inherit
+    //   .repliedUsername -> unsupported max-width:30%
+    //   .repliedUsername -> unsupported unicode-bidi:plaintext
+    //   .silentMessageIcon -> unsupported display:inline-block
+    //   .systemMessageCompactContent -> unsupported display:grid
+    //   .systemMessageCompactContent -> unsupported grid-area:content
+    //   .systemMessageCompactContent -> unsupported grid-template-columns:max-content var(--message-compact-gap) var(--system-message-icon-size) var(--message-compact-gap) minmax(0, 1fr)
+    //   .systemMessageCompactContent -> unsupported min-inline-size:0
+    //   .systemMessageCompactContent -> unsupported text-indent:0
+    //   .systemMessageContent -> unsupported grid-area:content
+    //   .systemMessageContent -> unsupported overflow-wrap:break-word
+    //   .systemMessageContent -> unsupported word-break:break-word
+    //   .systemMessageContentWrapper -> unsupported grid-column:5
+    //   .systemMessageContentWrapper -> unsupported min-inline-size:0
+    //   .systemMessageIconCompact -> unsupported grid-column:3
+    //   .systemMessageIconWrapper -> unsupported grid-area:avatar
+    //   .systemMessageIconWrapper -> unsupported padding-block-start:0.15em
+    //   .systemMessageLink -> unsupported display:inline
+    //   .textSeparator -> unsupported display:inline
+    //   .typingCluster -> unsupported display:grid
+    //   .typingCluster -> unsupported grid-template-columns:calc(var(--textarea-button-height, 2rem) + var(--textarea-side-button-padding, 0.25rem) * 2) minmax( 0, 1fr )
+    //   .typingClusterComposerStatus -> unsupported grid-template-columns:none
+    //   .typingContainer -> unsupported max-height:none
+    //   .typingContainer -> unsupported overflow:visible
+    //   .unstyled -> unsupported all:unset
+    //   .unstyled -> unsupported block-size:var(--reply-height)
+    //   .unstyled -> unsupported line-height:var(--reply-height)
+    //   .unstyled -> unsupported max-block-size:var(--reply-height)
+}
+
+// features/channel/components/ChannelMessages.module.css
+pub mod channel_messages {
+    use super::{Styled, Theme};
+
+    pub const BOTTOM_FADE_STATUS_AT_BOTTOM_FULL_HEIGHT_HEIGHT: f32 = 80.0;
+    pub const BOTTOM_FADE_STATUS_AT_BOTTOM_HEIGHT: f32 = 16.0;
+    pub const BOTTOM_FADE_STATUS_SCROLLED_HEIGHT: f32 = 80.0;
+    pub const FILLER_BUFFER_HEIGHT: f32 = 16.0;
+    pub const GROUP_SPACER_HALF_HEIGHT: f32 = 8.0;
+    pub const GROUP_SPACER_HEIGHT: f32 = 16.0;
+    pub const MESSAGES_WRAPPER_FONT_SIZE: f32 = 16.0;
+    pub const MESSAGES_WRAPPER_MIN_HEIGHT: f32 = 0.0;
+    pub const MESSAGES_WRAPPER_MIN_WIDTH: f32 = 0.0;
+    pub const NEW_MESSAGES_BAR_BANNER_ACTION_FONT_SIZE: f32 = 14.0;
+    pub const NEW_MESSAGES_BAR_BANNER_ACTION_FONT_WEIGHT: f32 = 600.0;
+    pub const NEW_MESSAGES_BAR_BANNER_ACTION_GAP: f32 = 6.0;
+    pub const NEW_MESSAGES_BAR_BANNER_ACTION_PADDING_BOTTOM: f32 = 0.0;
+    pub const NEW_MESSAGES_BAR_BANNER_ACTION_PADDING_LEFT: f32 = 12.0;
+    pub const NEW_MESSAGES_BAR_BANNER_ACTION_PADDING_RIGHT: f32 = 12.0;
+    pub const NEW_MESSAGES_BAR_BANNER_ACTION_PADDING_TOP: f32 = 0.0;
+    pub const NEW_MESSAGES_BAR_BANNER_BORDER_BOTTOM_LEFT_RADIUS: f32 = 8.0;
+    pub const NEW_MESSAGES_BAR_BANNER_BORDER_BOTTOM_RIGHT_RADIUS: f32 = 8.0;
+    pub const NEW_MESSAGES_BAR_BANNER_BORDER_TOP_LEFT_RADIUS: f32 = 0.0;
+    pub const NEW_MESSAGES_BAR_BANNER_BORDER_TOP_RIGHT_RADIUS: f32 = 0.0;
+    pub const NEW_MESSAGES_BAR_BANNER_HEIGHT: f32 = 40.0;
+    pub const NEW_MESSAGES_BAR_BANNER_PADDING_TOP: f32 = 6.0;
+    pub const NEW_MESSAGES_BAR_BANNER_TEXT_FONT_SIZE: f32 = 14.0;
+    pub const NEW_MESSAGES_BAR_BANNER_TEXT_FONT_WEIGHT: f32 = 500.0;
+    pub const NEW_MESSAGES_BAR_BANNER_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const NEW_MESSAGES_BAR_BANNER_TEXT_PADDING_BOTTOM: f32 = 0.0;
+    pub const NEW_MESSAGES_BAR_BANNER_TEXT_PADDING_LEFT: f32 = 12.0;
+    pub const NEW_MESSAGES_BAR_BANNER_TEXT_PADDING_RIGHT: f32 = 12.0;
+    pub const NEW_MESSAGES_BAR_BANNER_TEXT_PADDING_TOP: f32 = 0.0;
+    pub const NEW_MESSAGES_BAR_BORDER_RADIUS: f32 = 9999.0;
+    pub const NEW_MESSAGES_BAR_BORDER_WIDTH: f32 = 1.0;
+    pub const NEW_MESSAGES_BAR_BUTTON_NEW_MESSAGES_BAR_ACTION_BORDER_RADIUS: f32 = 9999.0;
+    pub const NEW_MESSAGES_BAR_GAP: f32 = 8.0;
+    pub const NEW_MESSAGES_BAR_MIN_HEIGHT: f32 = 44.0;
+    pub const NEW_MESSAGES_BAR_PADDING_BLOCK: f32 = 6.0;
+    pub const NEW_MESSAGES_BAR_PADDING_INLINE_END: f32 = 8.0;
+    pub const NEW_MESSAGES_BAR_PADDING_INLINE_START: f32 = 14.0;
+    pub const NEW_MESSAGES_BAR_TEXT_FONT_SIZE: f32 = 14.0;
+    pub const NEW_MESSAGES_BAR_TEXT_FONT_WEIGHT: f32 = 500.0;
+    pub const NEW_MESSAGES_BAR_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const SCROLLER_CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const SCROLLER_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const SCROLLER_INNER_PADDING_INLINE_END: f32 = 12.0;
+    pub const SCROLLER_INNER_PADDING_INLINE_START: f32 = 12.0;
+    pub const SCROLLER_SPACER_AFTER_FILLER_HEIGHT: f32 = 12.0;
+    pub const SCROLLER_SPACER_HEIGHT: f32 = 24.0;
+
+    pub fn apply_bottom_fade<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::px(0.0))
+            .right(theme.rem(1.0))
+    }
+
+    pub fn apply_bottom_fade_status_at_bottom<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+    }
+
+    pub fn apply_bottom_fade_status_at_bottom_full_height<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(5.0))
+    }
+
+    pub fn apply_bottom_fade_status_scrolled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(5.0))
+    }
+
+    pub fn apply_filler_buffer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .h(theme.rem(1.0))
+    }
+
+    pub fn apply_group_spacer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .h(theme.rem(1.0))
+    }
+
+    pub fn apply_group_spacer_half<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .h(theme.rem(0.5))
+    }
+
+    pub fn apply_jump_to_present_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::mix_srgb(theme.background_textarea, 0.9, theme.background_tertiary))
+    }
+
+    pub fn apply_load_error_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(crate::mix_srgb(theme.danger, 0.48, theme.background_modifier_accent))
+            .bg(crate::mix_srgb(theme.danger, 0.12, theme.background_textarea))
+    }
+
+    pub fn apply_message_bottom_pill<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bottom(theme.rem(2.625))
+    }
+
+    pub fn apply_messages_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
+            .h_full()
+            .text_size(theme.rem(1.0))
+    }
+
+    pub fn apply_new_messages_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::relative(0.5))
+            .top(theme.rem(0.625))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(theme.rem(0.5))
+            .min_h(theme.rem(2.75))
+            .py(theme.rem(0.375))
+            .pl(theme.rem(0.875))
+            .pr(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color((theme.background_modifier_accent).opacity(0.8))
+            .rounded_full()
+            .bg(crate::mix_srgb(theme.background_textarea, 0.88, theme.background_tertiary))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_new_messages_bar_action<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+    }
+
+    pub fn apply_new_messages_bar_banner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(theme.rem(0.5))
+            .right(theme.rem(0.5))
+            .top(theme.rem(-0.5))
+            .flex()
+            .items_stretch()
+            .justify_between()
+            .h(theme.rem(2.5))
+            .pt(theme.rem(0.375))
+            .rounded_tl(gpui_kit::px(0.0))
+            .rounded_tr(gpui_kit::px(0.0))
+            .rounded_br(theme.rem(0.5))
+            .rounded_bl(theme.rem(0.5))
+            .bg(theme.brand)
+    }
+
+    pub fn apply_new_messages_bar_banner_action<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.75))
+            .text_color(theme.on_fill)
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .flex_shrink_0()
+            .cursor_pointer()
+    }
+
+    pub fn apply_new_messages_bar_banner_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.75))
+            .text_color(theme.on_fill)
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_left()
+            .cursor_pointer()
+    }
+
+    pub fn apply_new_messages_bar_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_w(gpui_kit::px(0.0))
+            .block()
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(gpui_kit::relative(1.25))
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_left()
+    }
+
+    pub fn apply_scroller_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .min_h(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
+            .h_full()
+            .w_full()
+    }
+
+    pub fn apply_scroller_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .min_h_full()
+    }
+
+    pub fn apply_scroller_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .justify_end()
+            .min_h_full()
+            .pl(theme.rem(0.75))
+            .pr(theme.rem(0.75))
+            .relative()
+    }
+
+    pub fn apply_scroller_spacer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .h(theme.rem(1.5))
+            .w_full()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_scroller_spacer_after_filler<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.75))
+    }
+
+    pub fn apply_unread_slot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_unread_slot_data_visible_1<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+    }
+
+    // Unresolved dim: .messagesWrapper { height: 100%; }
+    // Unresolved dim: .newMessagesBar { max-width: calc(100% - 2rem); }
+    // Unresolved dim: .newMessagesBar { width: max-content; }
+    // Unresolved dim: .newMessagesBarBannerAction { border: none; }
+    // Unresolved dim: .newMessagesBarBannerText { border: none; }
+    // Unresolved dim: .newMessagesBarText { line-height: 1.25; }
+    // Unresolved dim: .newMessagesBarText { max-width: min(34rem, calc(100vw - 14rem)); }
+    // Unresolved dim: .scrollerContainer { height: 100%; }
+    // Unresolved dim: .scrollerContainer { width: 100%; }
+    // Unresolved dim: .scrollerContent { min-height: 100%; }
+    // Unresolved dim: .scrollerInner { min-height: 100%; }
+    // Unresolved dim: .scrollerSpacer { width: 100%; }
+    // Unsupported GPUI style declarations (15):
+    //   .bottomFade -> unsupported inset-block-end:0
+    //   .bottomFade -> unsupported z-index:1
+    //   .bottomFadeStatusAtBottom -> unsupported background:linear-gradient( to bottom, transparent, var(--messages-bottom-fade-fill) var(--composer-status-safe-gap), var(--messages-bottom-fade-fill) 100% )
+    //   .bottomFadeStatusAtBottomFullHeight -> unsupported background:linear-gradient( to bottom, transparent 4rem, var(--messages-bottom-fade-fill) calc(4rem + var(--composer-status-safe-gap)), var(--messages-bottom-fade-fill) 100% )
+    //   .bottomFadeStatusScrolled -> unsupported background:linear-gradient( to bottom, transparent, var(--messages-bottom-fade-fill) calc(4rem + var(--composer-status-safe-gap)), var(--messages-bottom-fade-fill) 100% )
+    //   .messageBottomPill -> unsupported top:auto
+    //   .newMessagesBar -> unsupported box-shadow:0 0.5rem 1.5rem rgb(0 0 0 / 0.18)
+    //   .newMessagesBar -> unsupported max-width:calc(100% - 2rem)
+    //   .newMessagesBar -> unsupported transform:translateX(-50%)
+    //   .newMessagesBar -> unsupported width:max-content
+    //   .newMessagesBar -> unsupported z-index:var(--z-index-elevated-3)
+    //   .newMessagesBarBanner -> unsupported z-index:var(--z-index-elevated-3)
+    //   .newMessagesBarText -> unsupported max-width:min(34rem, calc(100vw - 14rem))
+    //   .scrollerContent -> unsupported flex:1 0 auto
+    //   .scrollerContent -> unsupported overflow-anchor:none
 }

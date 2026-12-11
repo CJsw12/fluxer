@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use fluxer_client_core::state::{MessageState, Snowflake};
 use fluxer_client_markdown::{MarkdownStyle, MessageMarkdown, SpoilerReveals};
+use fluxer_client_theme::css_generated::message as msg_css;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
@@ -719,41 +720,25 @@ pub fn render(
     scale: f32,
     cx: &mut App,
 ) -> AnyElement {
-    let (fg, muted_fg) = (theme.foreground, theme.muted_foreground);
+    let muted_fg = theme.muted_foreground;
     let sizes = theme.sizes;
-    let state_label: Option<(SharedString, Hsla)> = match (row.state, row.upload_percent) {
-        (MessageState::Sent, _) => None,
-        (MessageState::Sending, Some(percent)) => Some((format!("Uploading… {percent}%").into(), muted_fg)),
-        (MessageState::Sending, None) => Some(("sending…".into(), muted_fg)),
-        (MessageState::Failed, _) => Some((l10n::tr("Failed to send message.").into(), theme.danger)),
+    let is_hovered = !matches!(bar, RowBar::None);
+    let sending_label: Option<SharedString> = match (row.state, row.upload_percent) {
+        (MessageState::Sending, Some(percent)) => Some(format!("Uploading… {percent}%").into()),
+        (MessageState::Sending, None) => Some("sending…".into()),
+        _ => None,
     };
-    let (channel_id, message_id) = (row.actions.channel_id, row.id);
     let can_retry = row.actions.can_retry;
-    let render_state_label = |label: SharedString, color: Hsla, view: &WeakEntity<ClientView>| -> AnyElement {
-        let mut el = div()
+    let render_sending_label = |label: SharedString| -> AnyElement {
+        div()
             .flex()
             .flex_row()
             .items_baseline()
             .gap_1()
-            .text_color(color)
-            .text_xs()
-            .child(label);
-        if can_retry {
-            let view_retry = view.clone();
-            el = el.child(
-                div()
-                    .id(SharedString::from(format!("retry-msg-{}", message_id.0)))
-                    .debug_selector(move || format!("retry-msg-{}", message_id.0))
-                    .cursor_pointer()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .hover(|s| s.underline())
-                    .on_click(move |_, _, cx| {
-                        let _ = view_retry.update(cx, |v, cx| v.retry_failed_message(channel_id, message_id, cx));
-                    })
-                    .child(l10n::tr("Try again")),
-            );
-        }
-        el.into_any_element()
+            .text_color(muted_fg)
+            .text_size(theme.rem(0.75))
+            .child(label)
+            .into_any_element()
     };
     let author_id = row.author_id;
     let compact = sizes.compact;
@@ -769,122 +754,7 @@ pub fn render(
             )
         })
         .unwrap_or((false, false, true));
-    let mut content = div().flex().flex_col().flex_1().min_w_0();
-    // The official wrapper holds the author line and the body.
-    content = content
-        .flx("channel.user-message.message-content")
-        .flx("channel.user-message.message-content--2");
-    if compact || row.group_start {
-        let view_author = view.clone();
-        let author_display: SharedString = if mask_names {
-            crate::prefs::mask_streamer_name(row.author.as_ref()).into()
-        } else {
-            row.author.clone()
-        };
-        let author_btn = div()
-            .id(("msg-author", row.id.0))
-            .cursor_pointer()
-            .text_color(fg)
-            .text_size(px(16.))
-            .line_height(px(22.))
-            .font_weight(FontWeight::MEDIUM)
-            .on_click(move |ev, window, cx| {
-                if !ev.modifiers().shift {
-                    let pos = ev.position();
-                    let _ = view_author.update(cx, |v, cx| {
-                        v.open_profile(author_id, v.current_guild_id(), pos, window, cx);
-                    });
-                }
-            })
-            .flx_text("channel.user-message.message-author-name", author_display.to_string())
-            .flx("channel.user-message.message-author-part--2")
-            .flx("channel.message-username.context-menu-underline.key-down")
-            .child(author_display);
-        // Official `TimestampWithTooltip`: a 22px container holding a 16px `<time>`.
-        let time_el = |time: SharedString, full_time: SharedString, id: Snowflake| {
-            div()
-                .id(("msg-time", id.0))
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(full_time.clone()).build(window, cx))
-                .flex_none()
-                .h(px(22.))
-                .flx("channel.timestamp-with-tooltip.container")
-                .child(
-                    div()
-                        .mt(px(3.))
-                        .h(px(16.))
-                        .text_color(muted_fg)
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .flx("channel.timestamp-with-tooltip.render-time-element.time")
-                        .child(time),
-                )
-        };
-        let header = if compact {
-            let compact_avatar = (!hide_compact_avatars).then(|| {
-                let view_avatar = view.clone();
-                let avatar_sel = format!("msg-compact-avatar-{}", row.id.0);
-                div()
-                    .id(("msg-compact-avatar", row.id.0))
-                    .debug_selector(move || avatar_sel.clone())
-                    .flex_none()
-                    .cursor_pointer()
-                    .on_click(move |ev, window, cx| {
-                        if !ev.modifiers().shift {
-                            let pos = ev.position();
-                            let _ = view_avatar.update(cx, |v, cx| {
-                                v.open_profile(author_id, v.current_guild_id(), pos, window, cx);
-                            });
-                        }
-                    })
-                    .child(render_clickable_avatar_tagged(
-                        AvatarSpec {
-                            user_id: row.author_id,
-                            avatar_url: row.avatar_url.clone(),
-                            display_name: row.author.clone(),
-                            size: 16.,
-                            status: None,
-                            status_border_bg: None,
-                        },
-                        theme,
-                        &["channel.message-avatar.avatar", "ui.base-avatar.image"],
-                    ))
-            });
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(div().text_color(muted_fg).text_size(px(12.)).line_height(px(22.)).child(row.time.clone()))
-                .children(compact_avatar)
-                .child(author_btn)
-                .children(state_label.map(|(label, color)| render_state_label(label, color, view)))
-        } else {
-            div()
-                .flex()
-                .flex_row()
-                .items_baseline()
-                .gap_2()
-                .h(px(23.))
-                .flx("channel.user-message.message-author-info")
-                .flx("channel.user-message.message-author-info--2")
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_baseline()
-                        .gap_x(px(2.4)).gap_y(px(0.))
-                        .h(px(23.))
-                        .flx("channel.user-message.message-author-row--2")
-                        .child(author_btn)
-                        .child(time_el(row.time.clone(), row.full_time.clone(), row.id)),
-                )
-                .children(state_label.map(|(label, color)| render_state_label(label, color, view)))
-        };
-        content = content.child(header);
-    } else if let Some((label, color)) = state_label {
-        content = content.child(render_state_label(label, color, view));
-    }
-    if let Some(document) = &row.document {
+    let body_el = row.document.as_ref().map(|document| {
         let view_link = view.clone();
         let view_mention = view.clone();
         let mention_guild_id = row.actions.guild_id;
@@ -910,29 +780,176 @@ pub fn render(
         if document.spoiler_count > 0 {
             body = body.spoiler_state(spoiler_state(row.id, cx));
         }
-        content = content.child(
-            div()
-                .w_full()
-                .max_w(px(760.))
-                .text_size(px(16.))
-                .line_height(px(22.))
-                // `.messageText` bottom padding.
-                .pb(px(1.))
-                .text_color(theme.text_chat)
-                .flx("channel.user-message.message-text")
-                .flx("channel.user-message.message-text--2")
-                // Official `.markup` renders at 24px line height inside `.messageText` (22px).
-                .child(div().line_height(px(24.)).child(body)),
-        );
-    }
+        msg_css::apply_message_text(div(), theme)
+            .w_full()
+            .flex_1()
+            .min_w_0()
+            .max_w(px(760.))
+            .text_size(theme.rem(1.0))
+            .when(row.state == MessageState::Sent, |d| msg_css::apply_message_sent(d, theme))
+            .when(row.state == MessageState::Sending, |d| msg_css::apply_message_sending(d, theme))
+            .when(row.state == MessageState::Failed, |d| msg_css::apply_message_failed(d, theme))
+            .flx("channel.user-message.message-text")
+            .flx("channel.user-message.message-text--2")
+            // Official `.markup` renders at 1.5rem (24px) line height inside `.messageText` (1.375rem / 22px).
+            .child(div().line_height(theme.rem(1.5)).child(body))
+            .into_any_element()
+    });
+    let make_author_btn = || {
+        let view_author = view.clone();
+        let author_display: SharedString = if mask_names {
+            crate::prefs::mask_streamer_name(row.author.as_ref()).into()
+        } else {
+            row.author.clone()
+        };
+        msg_css::apply_message_username(div().id(("msg-author", row.id.0)), theme)
+            .text_size(theme.rem(1.0))
+            .hover(|s| s.underline())
+            .on_click(move |ev, window, cx| {
+                if !ev.modifiers().shift {
+                    let pos = ev.position();
+                    let _ = view_author.update(cx, |v, cx| {
+                        v.open_profile(author_id, v.current_guild_id(), pos, window, cx);
+                    });
+                }
+            })
+            .flx_text("channel.user-message.message-author-name", author_display.to_string())
+            .flx("channel.user-message.message-author-part--2")
+            .flx("channel.message-username.context-menu-underline.key-down")
+            .child(author_display)
+    };
+    let mut content = if compact {
+        let compact_time_text = if row.short_time.is_empty() {
+            row.time.clone()
+        } else {
+            row.short_time.clone()
+        };
+        let full_time = row.full_time.clone();
+        let compact_time = div()
+            .id(("msg-compact-time", row.id.0))
+            .when(row.group_start, |d| msg_css::apply_message_timestamp_compact(d, theme))
+            .when(!row.group_start, |d| {
+                msg_css::apply_message_timestamp_compact_hover(d, theme)
+                    .when(is_hovered, |d| d.opacity(1.0))
+            })
+            .min_w(theme.rem(3.5))
+            .whitespace_nowrap()
+            .when((row.group_start || is_hovered) && !full_time.is_empty(), move |d| {
+                d.tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(full_time.clone()).build(window, cx)
+                })
+            })
+            .flx("channel.compact-message-layout.compact-timestamp.timestamp-with-tooltip")
+            .child(compact_time_text);
+        let compact_avatar = (!hide_compact_avatars).then(|| {
+            let view_avatar = view.clone();
+            let avatar_sel = format!("msg-compact-avatar-{}", row.id.0);
+            msg_css::apply_message_avatar_compact(div().id(("msg-compact-avatar", row.id.0)), theme)
+                .debug_selector(move || avatar_sel.clone())
+                .on_click(move |ev, window, cx| {
+                    if !ev.modifiers().shift {
+                        let pos = ev.position();
+                        let _ = view_avatar.update(cx, |v, cx| {
+                            v.open_profile(author_id, v.current_guild_id(), pos, window, cx);
+                        });
+                    }
+                })
+                .child(render_clickable_avatar_tagged(
+                    AvatarSpec {
+                        user_id: row.author_id,
+                        avatar_url: row.avatar_url.clone(),
+                        display_name: row.author.clone(),
+                        size: f32::from(theme.rem(1.0)),
+                        status: None,
+                        status_border_bg: None,
+                    },
+                    theme,
+                    &["channel.message-avatar.avatar", "ui.base-avatar.image"],
+                ))
+        });
+        let compact_author_prefix = msg_css::apply_compact_author_prefix(div(), theme)
+            .flex()
+            .flex_row()
+            .items_center()
+            .flex_none()
+            .flx("channel.compact-message-layout.compact-author-prefix.compact-author-prefix")
+            .children(compact_avatar)
+            .child(make_author_btn());
+        let compact_body = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_baseline()
+            .flx("channel.compact-message-layout.compact-body")
+            .child(compact_author_prefix)
+            .children(body_el)
+            .children(sending_label.map(render_sending_label));
+        msg_css::apply_compact_content_wrapper(div(), theme)
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_w_0()
+            .flx("channel.compact-message-layout.compact-content")
+            .child(compact_time)
+            .child(compact_body)
+    } else {
+        // The official wrapper holds the author line and the body.
+        let mut cozy_content = msg_css::apply_message_content(div(), theme)
+            .flex_1()
+            .flx("channel.user-message.message-content")
+            .flx("channel.user-message.message-content--2");
+        if row.group_start {
+            // Official `TimestampWithTooltip`: `.messageTimestamp` inline in `.messageAuthorRow`.
+            let time_el = |time: SharedString, full_time: SharedString, id: Snowflake| {
+                msg_css::apply_message_timestamp(div().id(("msg-time", id.0)), theme)
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(full_time.clone()).build(window, cx)
+                    })
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .flx("channel.timestamp-with-tooltip.container")
+                    .flx("channel.user-message.message-timestamp--2")
+                    .child(
+                        div()
+                            .flx("channel.timestamp-with-tooltip.render-time-element.time")
+                            .child(time),
+                    )
+            };
+            let header = msg_css::apply_message_author_info(div(), theme)
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .gap_2()
+                .flx("channel.user-message.message-author-info")
+                .flx("channel.user-message.message-author-info--2")
+                .child(
+                    msg_css::apply_message_author_row(div(), theme)
+                        .flx("channel.user-message.message-author-row--2")
+                        .child(make_author_btn())
+                        .child(time_el(row.time.clone(), row.full_time.clone(), row.id)),
+                )
+                .children(sending_label.map(render_sending_label));
+            cozy_content = cozy_content.child(header);
+        } else if let Some(label) = sending_label {
+            cozy_content = cozy_content.child(render_sending_label(label));
+        }
+        cozy_content.children(body_el)
+    };
     if let (MessageState::Sending, Some(percent), true) = (row.state, row.upload_percent, row.file_attachments.is_empty()) {
         content = content.child(upload_bar(percent, theme));
     }
-    let mut accessories = div()
+    let mut accessories = msg_css::apply_container(div(), theme)
         .flex()
         .flex_col()
-        .py(px(2.))
-        .flx("channel.user-message.container--3");
+        .when(compact || row.document.is_none(), |d| {
+            d.pt(px(0.)).gap_y(theme.rem(0.125))
+        })
+        .flx(if compact {
+            "channel.user-message.container--2"
+        } else {
+            "channel.user-message.container--3"
+        });
     let mut has_accessories = false;
     let playback = super::attachments::Playback::get(cx);
     let placeholder = theme.image_placeholder;
@@ -1569,23 +1586,73 @@ pub fn render(
         has_accessories = true;
         accessories = accessories.child(render_thread_chip(chip, theme, view));
     }
+    if row.state == MessageState::Failed {
+        has_accessories = true;
+        let mut footer = msg_css::apply_failed_footer(div(), theme)
+            .w_full()
+            .min_w_0()
+            .flx("channel.user-message.render-failed-footer.failed-footer")
+            .child(
+                msg_css::apply_failed_footer_message(div(), theme)
+                    .min_w_0()
+                    .flx("channel.user-message.render-failed-footer.failed-footer-message")
+                    .child(
+                        Icon::new(AppIcon::WarningCircle)
+                            .with_size(theme.rem(1.0))
+                            .text_color(theme.danger)
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        msg_css::apply_failed_footer_label(div(), theme)
+                            .min_w_0()
+                            .flx("channel.user-message.render-failed-footer.failed-footer-label")
+                            .child(l10n::tr("Failed to send message.")),
+                    ),
+            );
+        if can_retry {
+            let view_retry = view.clone();
+            footer = footer.child(
+                msg_css::apply_failed_retry_button(
+                    div().id(SharedString::from(format!("retry-msg-{}", message_id.0))),
+                    theme,
+                )
+                .debug_selector(move || format!("retry-msg-{}", message_id.0))
+                .hover(|s| s.underline())
+                .on_click(move |_, _, cx| {
+                    let _ = view_retry.update(cx, |v, cx| v.retry_failed_message(channel_id, message_id, cx));
+                })
+                .flx("channel.user-message.render-failed-footer.failed-retry-button.retry-failed-message")
+                .child(
+                    Icon::new(AppIcon::ArrowClockwise)
+                        .with_size(theme.rem(1.0))
+                        .text_color(theme.danger)
+                        .flex_shrink_0(),
+                )
+                .child(l10n::tr("Try again")),
+            );
+        }
+        accessories = accessories.child(footer);
+    }
     let accessories_el = has_accessories.then(|| {
         div()
             .w_full()
-            .pl(px(if compact { 16. } else { 16. + sizes.gutter }))
-            .pr(px(64.))
+            .pl(if compact {
+                theme.rem(1.0) + theme.rem(3.75)
+            } else {
+                theme.rem(1.0) + px(sizes.gutter)
+            })
+            .pr(theme.rem(4.0))
             .child(accessories)
     });
-    let is_hovered = !matches!(bar, RowBar::None);
     let mut main = div()
         .flex()
         .flex_row()
         .w_full()
-        // Official `padding-inline-end` leaves 64px to the chat area edge.
-        .pr(px(64.))
+        // Official `padding-inline-end` leaves `--chat-horizontal-padding + --message-action-bar-offset` (4rem / 64px).
+        .pr(theme.rem(4.0))
         .child(
             div()
-                .w(px(16.))
+                .w(theme.rem(1.0))
                 .flex_none()
                 .when(compact || row.group_start, |d| {
                     d.flx("channel.user-message.message-gutter-left--2")
@@ -1594,15 +1661,12 @@ pub fn render(
                     d.flx("channel.message-author-info.message-gutter-left--2")
                 }),
         )
-        .when(row.state == MessageState::Sending, |d| d.opacity(0.6));
+        .when(row.state == MessageState::Sending, |d| d.opacity(0.5));
     if !compact {
         let gutter = if row.group_start {
             let view_avatar = view.clone();
-            div()
-                .id(("msg-avatar", row.id.0))
-                // Official `.messageAvatar` margin: spacing + avatar align offset (6px vs content 2px).
-                .mt(px(4.))
-                .cursor_pointer()
+            msg_css::apply_message_avatar(div().id(("msg-avatar", row.id.0)), theme)
+                .when(row.document.is_none(), |d| d.mt(theme.rem(0.125)))
                 .on_click(move |ev, window, cx| {
                     if !ev.modifiers().shift {
                         let pos = ev.position();
@@ -1626,39 +1690,28 @@ pub fn render(
                 .into_any_element()
         } else {
             let full_time = row.full_time.clone();
-            div()
-                .id(("msg-compact-time", row.id.0))
+            msg_css::apply_message_timestamp_hover(div().id(("msg-compact-time", row.id.0)), theme)
+                .ml(theme.rem(0.5))
+                .when(is_hovered, |d| d.opacity(1.0))
                 .when(is_hovered && !full_time.is_empty(), move |d| {
                     d.tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(full_time.clone()).build(window, cx)
                     })
                 })
-                .ml(px(8.))
-                .w(px(40.))
-                .h(px(22.))
                 .flx("channel.timestamp-with-tooltip.container")
                 .child(
                     div()
-                        // Right-aligned inside the 40px container: 40 - 50.78 = -10.78 (x = 406.22).
-                        .ml(px(-10.78))
-                        .w(px(50.78))
-                        .h(px(22.))
                         .flex_none()
                         .flx("channel.timestamp-with-tooltip.render-time-element.time")
                         .when(is_hovered && !row.short_time.is_empty(), |d| {
                             d.debug_selector(move || format!("msg-hover-time-{}", message_id.0))
-                                .flex()
-                                .items_center()
-                                .justify_end()
-                                .text_size(px(11.))
-                                .line_height(px(22.))
-                                .text_color(muted_fg)
                                 .whitespace_nowrap()
                                 .child(row.short_time.clone())
                         }),
                 )
                 .into_any_element()
         };
+        let gutter_right = (sizes.gutter - sizes.avatar).max(0.);
         main = main.child(
             div()
                 .w(px(sizes.gutter))
@@ -1668,7 +1721,7 @@ pub fn render(
                 .child(div().flex_1().min_w_0().child(gutter))
                 .child(
                     div()
-                        .w(px(12.))
+                        .w(px(gutter_right))
                         .flex_none()
                         .when(compact || row.group_start, |d| {
                             d.flx("channel.user-message.message-gutter-right--2")
@@ -1681,22 +1734,23 @@ pub fn render(
     }
     let main = main.child(content);
     // Official `--message-reply-spacing`: 0.25rem (4px) cozy, 0.0625rem (1px) compact.
-    let reply_spacing = if compact { 1. } else { 4. };
     let reply_line = row.reply.as_ref().map(|line| {
         let view = view.clone();
         let id = SharedString::from(format!("reply-{}", row.id.0));
         div()
-            .pl_4()
-            .pr(px(64.))
-            .mb(px(reply_spacing))
+            .pl(theme.rem(1.0))
+            .pr(theme.rem(4.0))
+            .mb(theme.rem(if compact { 0.0625 } else { 0.25 }))
+            .flx(if compact {
+                "channel.user-message.reply-preview"
+            } else {
+                "channel.user-message.reply-preview--2"
+            })
             .child(reply::reply_preview_line(id, line, theme, move |channel_id, message_id, _, cx| {
                 let _ = view.update(cx, |v, cx| v.jump_to_message(channel_id, message_id, cx));
             }))
     });
     let mentioned_sel = format!("msg-mentioned-{}", row.id.0);
-    let mut mention_bg: Hsla = rgb(0xfaa61a).into();
-    mention_bg.a = 0.10;
-    let mention_border: Hsla = rgb(0xfaa61a).into();
     let rclick_view = view.clone();
     let rclick_target = row.actions.clone();
     let dblclick_view = view.clone();
@@ -1707,10 +1761,14 @@ pub fn render(
         .w_full()
         .py(px(sizes.message_padding_y))
         .when(row.mentioned, |d| {
-            d.debug_selector(move || mentioned_sel.clone())
-                .bg(mention_bg)
+            msg_css::apply_message_mentioned(d, theme)
+                .debug_selector(move || mentioned_sel.clone())
                 .border_l_2()
-                .border_color(mention_border)
+                .border_color(theme.alert_warning)
+                .when(is_hovered, |d| {
+                    msg_css::apply_message_message_replying_message_mentioned(d, theme)
+                })
+                .hover(|s| msg_css::apply_message_message_replying_message_mentioned(s, theme))
         })
         .flx("channel.message.article.alt-click")
         .when(is_hovered && !row.mentioned, |d| d.bg(theme.hover_bg))
@@ -1745,8 +1803,8 @@ pub fn render(
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .left(px(16.))
-                .right(px(16.))
+                .left(theme.rem(1.0))
+                .right(theme.rem(1.0))
                 .flx("channel.message.focus-ring-anchor")
                 .flx("channel.message-group.rendered-messages.div")
                 .flx("channel.message-group.rendered-messages.div--2"),
@@ -2180,5 +2238,48 @@ mod tests {
         assert_eq!(second.origin.y, first.origin.y, "images in first row share y");
         assert!(cx.debug_bounds("attachment-gif-badge-4243-0").is_some(), "animated image shows GIF badge");
         assert!(cx.debug_bounds("attachment-gif-badge-4243-1").is_none(), "static image has no GIF badge");
+    }
+
+    #[gpui_kit::test]
+    fn failed_footer_renders_retry_control_in_accessories_container(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mut row = fixture_row();
+        row.id = Snowflake(4244);
+        row.state = MessageState::Failed;
+        row.actions.can_retry = true;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let host = cx.new(|_| Host { row });
+            gpui_kit::base::Root::new(host, window, cx)
+        });
+        draw(cx);
+        let retry = cx.debug_bounds("retry-msg-4244").expect("failed footer retry button");
+        let gutter = cx.update(|_, cx| Theme::current(cx).sizes.gutter);
+        assert!(
+            retry.origin.x >= px(16. + gutter),
+            "failed footer aligns inside content column (x={:?}, expected >= {})",
+            retry.origin.x,
+            16. + gutter
+        );
+    }
+
+    #[gpui_kit::test]
+    fn compact_mode_renders_inline_layout_without_cozy_gutter(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            let mut display = fluxer_client_theme::DisplayPrefs::default();
+            display.compact = true;
+            cx.set_global(fluxer_client_theme::DisplayGlobal(display));
+        });
+        let mut row = fixture_row();
+        row.id = Snowflake(4245);
+        row.short_time = "10:00".into();
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let host = cx.new(|_| Host { row });
+            gpui_kit::base::Root::new(host, window, cx)
+        });
+        draw(cx);
+        // Compact mode has no cozy avatar gutter; body text is selectable right after compact timestamp + author.
+        let (top, _) = selectable_rows(cx, px(160.));
+        assert!(top < px(40.), "compact body stays on first line (top={top:?})");
     }
 }

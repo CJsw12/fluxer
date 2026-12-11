@@ -126,6 +126,8 @@ MODULES: dict[str, str] = {
     "media_modal": "features/messaging/components/modals/MediaModal.module.css",
     "expression_picker_popout": "features/expressions/components/popouts/ExpressionPickerPopout.module.css",
     "emoji_picker": "features/channel/components/EmojiPicker.module.css",
+    "message": "features/theme/styles/Message.module.css",
+    "channel_messages": "features/channel/components/ChannelMessages.module.css",
 }
 
 INHERITED_SELECTORS = {
@@ -143,6 +145,7 @@ INHERITED_SELECTORS = {
     "voice_participant_avatar_list": ".wrapContainer",
     "screen_share_picker_modal": ".root[class]",
     "settings_modal_layout": ".container",
+    "message": ":root",
 }
 
 # CSS custom properties mapped to `fluxer_client_theme::Theme` fields.
@@ -377,7 +380,7 @@ def eval_length(expr: str) -> tuple[Decimal, str | None] | None:
             tokens.append(("num", m.group("num"), unit))
         elif m.group("ident") is not None:
             ident = m.group("ident").lower()
-            if ident not in ("calc", "min", "max"):
+            if ident not in ("calc", "min", "max", "clamp"):
                 return None
             tokens.append(("ident", ident, None))
         else:
@@ -470,6 +473,28 @@ def eval_length(expr: str) -> tuple[Decimal, str | None] | None:
                 return None
             if text == "calc":
                 return first if consume(")") is not None else None
+            if text == "clamp":
+                if consume(",") is None:
+                    return None
+                mid = parse_expr()
+                if mid is None or consume(",") is None:
+                    return None
+                high = parse_expr()
+                if high is None or consume(")") is None:
+                    return None
+                u1 = _unify_length_units(first, mid)
+                if u1 is None:
+                    return None
+                min_v, mid_v, unit = u1
+                u2 = _unify_length_units((mid_v, unit), high)
+                if u2 is None:
+                    return None
+                mid_v2, max_v, unit2 = u2
+                u3 = _unify_length_units((min_v, unit), (mid_v2, unit2))
+                if u3 is None:
+                    return None
+                min_v2, _, unit3 = u3
+                return (max(min_v2, min(mid_v2, max_v)), unit3)
             acc = first
             while (p := peek()) is not None and p[0] == "op" and p[1] == ",":
                 consume(",")
@@ -1057,6 +1082,23 @@ def load_global_dimension_tokens() -> dict[str, str]:
             for k, v in decls.items():
                 if k.startswith("--"):
                     raw[k] = v.strip()
+    manifest_ts = APP / "features/theme/variables/ThemeVariableManifest.ts"
+    if manifest_ts.is_file():
+        manifest_prefixes = (
+            "--message-",
+            "--system-message-",
+            "--chat-",
+            "--scroller-spacer-height",
+            "--typing-",
+        )
+        text = manifest_ts.read_text(encoding="utf-8")
+        marker = "THEME_DARK_DEFAULT_VARIABLE_VALUES"
+        idx = text.find(marker)
+        if idx != -1:
+            for m in re.finditer(r'"(--[\w-]+)"\s*:\s*"([^"]+)"', text[idx:]):
+                k, v = m.group(1), m.group(2).strip()
+                if k not in raw and k.startswith(manifest_prefixes):
+                    raw[k] = v
     out: dict[str, str] = {}
     for k, v in raw.items():
         resolved = substitute(v, raw).strip()

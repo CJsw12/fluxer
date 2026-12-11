@@ -303,7 +303,11 @@ def main(argv: list[str] | None = None) -> int:
             if not name:
                 errors.append(f"{site['rust_asset']} has no Phosphor original")
                 continue
-            ref = ROOT / "target/phosphor-core/assets" / name
+            if not PHOSPHOR_ROOT.is_dir():
+                if not got:
+                    errors.append(f"empty SVG path in {site['rust_asset']}")
+                continue
+            ref = PHOSPHOR_ROOT / name
             if not ref.is_file():
                 errors.append(f"missing Phosphor original {name}")
                 continue

@@ -15,17 +15,51 @@ Verdicts land in DIR/share_check.json.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_surface_parity as csp  # noqa: E402
 import rust_probe as rp  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+DEFAULT_RESTORE_CHANNEL = "1572284491404148743"
 STAGE = (405, 125, 1002, 508)  # fallback watched-stream area in the Rust voice stage at 1280x800
+
+
+def launch_rust_same_desktop(exe: Path) -> subprocess.Popen:
+    env = dict(os.environ)
+    env.pop("SSL_CERT_FILE", None)
+    env["FLUXER_PARITY_PROBE"] = "1"
+    env["LOCALAPPDATA"] = os.environ.get("PARITY_PROFILE", str(REPO.parent / "Logs" / "fluxer_test_profile"))
+    ipc = rp.DEFAULT_IPC
+    old_mtime = ipc.stat().st_mtime if ipc.exists() else 0.0
+    proc = subprocess.Popen([str(exe), "--no-os-integration"], cwd=str(exe.parent), env=env)
+    deadline = time.time() + 35.0
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f"Rust client exited early with code {proc.returncode}")
+        if ipc.exists() and ipc.stat().st_mtime > old_mtime:
+            try:
+                info = json.loads(ipc.read_text(encoding="utf-8"))
+                if int(info.get("pid", 0)) == proc.pid:
+                    r = rp.send("probe_inspect")
+                    if r.get("ok"):
+                        status = next(
+                            (e.get("text") for e in r.get("elements", []) if e.get("flx") == "app.user-area.user-area-inner.user-status"),
+                            None,
+                        )
+                        if status == "Online":
+                            print(f"rust launched pid={proc.pid} status=Online")
+                            return proc
+            except Exception:
+                pass
+        time.sleep(0.5)
+    proc.terminate()
+    raise RuntimeError("Rust client did not reach Status: Online within 35s")
 
 FLX_CONTROL_BAR_BTN = "voice.voice-control-bar.voice-control-bar-inner.button.undefined"
 FLX_PANEL_MEDIA_BTN = "voice.voice-connection-status.local-participant-controls.media-button.undefined"
@@ -139,7 +173,7 @@ def main(argv: list[str]) -> int:
     opts = parse_args(argv)
     guild, channel, out = opts["--guild"], opts["--channel"], Path(opts["--out"])
     attach = int(opts.get("--attach", "9334"))
-    restore_channel = opts.get("--restore-channel", csp.CHANNEL)
+    restore_channel = opts.get("--restore-channel", DEFAULT_RESTORE_CHANNEL)
     launch_rust = opts.get("--launch-rust")
     out.mkdir(parents=True, exist_ok=True)
     report: dict = {}
@@ -147,7 +181,7 @@ def main(argv: list[str]) -> int:
 
     try:
         if launch_rust:
-            rust_proc = csp.launch_rust_same_desktop(Path(launch_rust))
+            rust_proc = launch_rust_same_desktop(Path(launch_rust))
             report["rust_launched_pid"] = rust_proc.pid
 
         rp.send("probe_resize", w=1280.0, h=800.0)

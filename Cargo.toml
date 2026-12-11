@@ -60,7 +60,6 @@ default-members = [
 ]
 exclude = [
 	"packages/markdown_parser/rust/fuzz",
-	"fluxer_desktop_rs",
 ]
 resolver = "2"
 

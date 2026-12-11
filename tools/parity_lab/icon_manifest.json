@@ -108,7 +108,7 @@
   {
    "rust_icon": "Plus",
    "file": "fluxer_client/app/src/ui/composer.rs",
-   "line": 104,
+   "line": 105,
    "rust_asset": "fluxer_client/app/assets/icons/plus.svg",
    "kind": "phosphor",
    "phosphor": "bold/plus-bold.svg",
@@ -123,7 +123,7 @@
   {
    "rust_icon": "Image",
    "file": "fluxer_client/app/src/ui/composer.rs",
-   "line": 135,
+   "line": 136,
    "rust_asset": "fluxer_client/app/assets/icons/image.svg",
    "kind": "phosphor",
    "phosphor": "fill/image-square-fill.svg",
@@ -132,13 +132,13 @@
    "official_icon": null,
    "weight": "fill",
    "size": null,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
    "rust_icon": "Sticker",
    "file": "fluxer_client/app/src/ui/composer.rs",
-   "line": 164,
+   "line": 165,
    "rust_asset": "fluxer_client/app/assets/icons/sticker.svg",
    "kind": "phosphor",
    "phosphor": "fill/sticker-fill.svg",
@@ -147,13 +147,13 @@
    "official_icon": null,
    "weight": "fill",
    "size": null,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
    "rust_icon": "Smiley",
    "file": "fluxer_client/app/src/ui/composer.rs",
-   "line": 193,
+   "line": 194,
    "rust_asset": "fluxer_client/app/assets/icons/smiley.svg",
    "kind": "phosphor",
    "phosphor": "fill/smiley-fill.svg",
@@ -168,7 +168,7 @@
   {
    "rust_icon": "XCircle",
    "file": "fluxer_client/app/src/ui/composer.rs",
-   "line": 877,
+   "line": 883,
    "rust_asset": "fluxer_client/app/assets/icons/x-circle.svg",
    "kind": "phosphor",
    "phosphor": "fill/x-circle-fill.svg",
@@ -198,7 +198,7 @@
   {
    "rust_icon": "SlidersHorizontal",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1486,
+   "line": 1487,
    "rust_asset": "fluxer_client/app/assets/icons/sliders-horizontal.svg",
    "kind": "phosphor",
    "phosphor": "bold/sliders-horizontal-bold.svg",
@@ -227,7 +227,7 @@
   {
    "rust_icon": "Plus",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1631,
+   "line": 1632,
    "rust_asset": "fluxer_client/app/assets/icons/plus.svg",
    "kind": "phosphor",
    "phosphor": "bold/plus-bold.svg",
@@ -272,7 +272,7 @@
   {
    "rust_icon": "Gear",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1615,
+   "line": 1616,
    "rust_asset": "fluxer_client/app/assets/icons/gear.svg",
    "kind": "phosphor",
    "phosphor": "fill/gear-fill.svg",
@@ -287,7 +287,7 @@
   {
    "rust_icon": "CaretDown",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1649,
+   "line": 1650,
    "rust_asset": "fluxer_client/app/assets/icons/caret-down.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-down-bold.svg",
@@ -301,7 +301,7 @@
   {
    "rust_icon": "VoiceChannel",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1859,
+   "line": 1860,
    "rust_asset": "fluxer_client/app/assets/icons/voice-channel.svg",
    "kind": "custom",
    "custom_source": "fluxer_app/src/features/ui/components/icons/VoiceChannelIcon.tsx",
@@ -315,7 +315,7 @@
   {
    "rust_icon": "AnnouncementChannel",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1860,
+   "line": 1861,
    "rust_asset": "fluxer_client/app/assets/icons/announcement-channel.svg",
    "kind": "custom",
    "custom_source": "fluxer_app/src/features/ui/components/icons/AnnouncementChannelIcon.tsx",
@@ -329,7 +329,7 @@
   {
    "rust_icon": "ForumChannel",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1861,
+   "line": 1862,
    "rust_asset": "fluxer_client/app/assets/icons/forum-channel.svg",
    "kind": "custom",
    "custom_source": "fluxer_app/src/features/ui/components/icons/ForumChannelIcon.tsx",
@@ -343,7 +343,7 @@
   {
    "rust_icon": "Chats",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1862,
+   "line": 1863,
    "rust_asset": "fluxer_client/app/assets/icons/chats.svg",
    "kind": "phosphor",
    "phosphor": "fill/chats-fill.svg",
@@ -357,7 +357,7 @@
   {
    "rust_icon": "LinkChannel",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1863,
+   "line": 1864,
    "rust_asset": "fluxer_client/app/assets/icons/link-channel.svg",
    "kind": "custom",
    "custom_source": "fluxer_app/src/features/ui/components/icons/LinkChannelIcon.tsx",
@@ -371,7 +371,7 @@
   {
    "rust_icon": "TextChannel",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1864,
+   "line": 1865,
    "rust_asset": "fluxer_client/app/assets/icons/text-channel.svg",
    "kind": "custom",
    "custom_source": "fluxer_app/src/features/ui/components/icons/TextChannelIcon.tsx",
@@ -385,7 +385,7 @@
   {
    "rust_icon": "BellSlash",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 2024,
+   "line": 2025,
    "rust_asset": "fluxer_client/app/assets/icons/bell-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/bell-slash-fill.svg",
@@ -400,7 +400,7 @@
   {
    "rust_icon": "Gear",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 2093,
+   "line": 2094,
    "rust_asset": "fluxer_client/app/assets/icons/gear.svg",
    "kind": "phosphor",
    "phosphor": "fill/gear-fill.svg",
@@ -415,7 +415,7 @@
   {
    "rust_icon": "MicrophoneSlash",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 2318,
+   "line": 2319,
    "rust_asset": "fluxer_client/app/assets/icons/microphone-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/microphone-slash-fill.svg",
@@ -430,7 +430,7 @@
   {
    "rust_icon": "SpeakerSlash",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 2339,
+   "line": 2340,
    "rust_asset": "fluxer_client/app/assets/icons/speaker-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/speaker-slash-fill.svg",
@@ -570,7 +570,7 @@
    "official_icon": "BellSlashIcon",
    "weight": "fill",
    "size": 24,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
@@ -585,7 +585,7 @@
    "official_icon": "BellIcon",
    "weight": "fill",
    "size": 24,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
@@ -600,7 +600,7 @@
    "official_icon": "ChatsIcon",
    "weight": "fill",
    "size": 24,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
@@ -615,7 +615,7 @@
    "official_icon": "PushPinIcon",
    "weight": "fill",
    "size": 24,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
@@ -644,7 +644,7 @@
    "official_icon": "UsersIcon",
    "weight": "fill",
    "size": 24,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
@@ -733,7 +733,7 @@
    "official_icon": null,
    "weight": "fill",
    "size": null,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
@@ -1129,7 +1129,7 @@
   {
    "rust_icon": "CameraSlash",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 1549,
+   "line": 1550,
    "rust_asset": "fluxer_client/app/assets/icons/camera-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/camera-slash-fill.svg",
@@ -1144,7 +1144,7 @@
   {
    "rust_icon": "MonitorPlay",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 1598,
+   "line": 1599,
    "rust_asset": "fluxer_client/app/assets/icons/monitor-play.svg",
    "kind": "phosphor",
    "phosphor": "fill/monitor-play-fill.svg",
@@ -1159,7 +1159,7 @@
   {
    "rust_icon": "MicrophoneSlash",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 465,
+   "line": 496,
    "rust_asset": "fluxer_client/app/assets/icons/microphone-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/microphone-slash-fill.svg",
@@ -1173,7 +1173,7 @@
   {
    "rust_icon": "Microphone",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 467,
+   "line": 498,
    "rust_asset": "fluxer_client/app/assets/icons/microphone.svg",
    "kind": "phosphor",
    "phosphor": "fill/microphone-fill.svg",
@@ -1187,7 +1187,7 @@
   {
    "rust_icon": "SpeakerSlash",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 495,
+   "line": 526,
    "rust_asset": "fluxer_client/app/assets/icons/speaker-slash.svg",
    "kind": "phosphor",
    "phosphor": "fill/speaker-slash-fill.svg",
@@ -1196,13 +1196,13 @@
    "official_icon": "SpeakerSlashIcon",
    "weight": "fill",
    "size": 20,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
    "rust_icon": "SpeakerHigh",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 497,
+   "line": 528,
    "rust_asset": "fluxer_client/app/assets/icons/speaker-high.svg",
    "kind": "phosphor",
    "phosphor": "fill/speaker-high-fill.svg",
@@ -1211,13 +1211,13 @@
    "official_icon": "SpeakerHighIcon",
    "weight": "fill",
    "size": 20,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
    "rust_icon": "Gear",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 524,
+   "line": 555,
    "rust_asset": "fluxer_client/app/assets/icons/gear.svg",
    "kind": "phosphor",
    "phosphor": "fill/gear-fill.svg",
@@ -1226,13 +1226,13 @@
    "official_icon": "GearIcon",
    "weight": "fill",
    "size": 20,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
    "rust_icon": "Copy",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 814,
+   "line": 845,
    "rust_asset": "fluxer_client/app/assets/icons/copy.svg",
    "kind": "phosphor",
    "phosphor": "fill/copy-fill.svg",
@@ -1247,7 +1247,7 @@
   {
    "rust_icon": "CaretRight",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 865,
+   "line": 896,
    "rust_asset": "fluxer_client/app/assets/icons/caret-right.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-right-bold.svg",
@@ -1262,7 +1262,7 @@
   {
    "rust_icon": "UsersThree",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 911,
+   "line": 942,
    "rust_asset": "fluxer_client/app/assets/icons/users-three.svg",
    "kind": "phosphor",
    "phosphor": "bold/users-three-bold.svg",
@@ -1277,7 +1277,7 @@
   {
    "rust_icon": "IdentificationBadge",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 930,
+   "line": 961,
    "rust_asset": "fluxer_client/app/assets/icons/identification-badge.svg",
    "kind": "phosphor",
    "phosphor": "bold/identification-badge-bold.svg",
@@ -1292,7 +1292,7 @@
   {
    "rust_icon": "CaretRight",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 1115,
+   "line": 1146,
    "rust_asset": "fluxer_client/app/assets/icons/caret-right.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-right-bold.svg",
@@ -1307,7 +1307,7 @@
   {
    "rust_icon": "Check",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 1268,
+   "line": 1299,
    "rust_asset": "fluxer_client/app/assets/icons/check.svg",
    "kind": "phosphor",
    "phosphor": "bold/check-bold.svg",
@@ -1322,7 +1322,7 @@
   {
    "rust_icon": "Gear",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 1291,
+   "line": 1322,
    "rust_asset": "fluxer_client/app/assets/icons/gear.svg",
    "kind": "phosphor",
    "phosphor": "fill/gear-fill.svg",
@@ -1331,7 +1331,7 @@
    "official_icon": null,
    "weight": "fill",
    "size": null,
-   "source_file": "tools/parity_lab/harvest_icons.mjs",
+   "source_file": "tools/parity_lab/official_icons.json",
    "reason": "Verified against the live official app (harvest_icons.mjs, 2026-11-24)."
   },
   {
@@ -1862,7 +1862,7 @@
   {
    "rust_icon": "SmileyRegular",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 175,
+   "line": 176,
    "rust_asset": "fluxer_client/app/assets/icons/smiley-regular.svg",
    "kind": "phosphor",
    "phosphor": "regular/smiley.svg",
@@ -1877,7 +1877,7 @@
   {
    "rust_icon": "PencilBold",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 989,
+   "line": 1020,
    "rust_asset": "fluxer_client/app/assets/icons/pencil-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/pencil-bold.svg",
@@ -3662,7 +3662,7 @@
   {
    "rust_icon": "X",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 2013,
+   "line": 2014,
    "rust_asset": "fluxer_client/app/assets/icons/x.svg",
    "kind": "phosphor",
    "phosphor": "bold/x-bold.svg",
@@ -3737,7 +3737,7 @@
   {
    "rust_icon": "UserPlusFill",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 2129,
+   "line": 2130,
    "rust_asset": "fluxer_client/app/assets/icons/user-plus-fill.svg",
    "kind": "phosphor",
    "phosphor": "fill/user-plus-fill.svg",
@@ -4247,7 +4247,7 @@
   {
    "rust_icon": "CaretRight",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1649,
+   "line": 1650,
    "rust_asset": "fluxer_client/app/assets/icons/caret-right.svg",
    "kind": "phosphor",
    "phosphor": "bold/caret-right-bold.svg",
@@ -4277,7 +4277,7 @@
   {
    "rust_icon": "VideoCameraFill",
    "file": "fluxer_client/app/src/ui/voice_panel.rs",
-   "line": 1547,
+   "line": 1548,
    "rust_asset": "fluxer_client/app/assets/icons/video-camera.svg",
    "kind": "phosphor",
    "phosphor": "fill/video-camera-fill.svg",
@@ -4607,7 +4607,7 @@
   {
    "rust_icon": "PushPin",
    "file": "fluxer_client/app/src/ui/channel_list.rs",
-   "line": 1924,
+   "line": 1925,
    "rust_asset": "fluxer_client/app/assets/icons/push-pin.svg",
    "kind": "phosphor",
    "phosphor": "fill/push-pin-fill.svg",
@@ -5627,7 +5627,7 @@
   {
    "rust_icon": "PaperPlaneRight",
    "file": "fluxer_client/app/src/ui/composer.rs",
-   "line": 1231,
+   "line": 1237,
    "rust_asset": "fluxer_client/app/assets/icons/paper-plane-right.svg",
    "kind": "phosphor",
    "phosphor": "fill/paper-plane-right-fill.svg",
@@ -6782,7 +6782,7 @@
   {
    "rust_icon": "InfoBold",
    "file": "fluxer_client/app/src/ui/user_panel.rs",
-   "line": 950,
+   "line": 981,
    "rust_asset": "fluxer_client/app/assets/icons/info-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/info-bold.svg",

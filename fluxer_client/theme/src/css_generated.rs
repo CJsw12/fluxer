@@ -3914,3 +3914,555 @@ pub mod lexical_composer {
     //   .slashSlotPlaceholder -> unsupported align-self:center
     //   .slashSlotPlaceholder -> unsupported display:inline-block
 }
+
+// features/app/components/layout/UserArea.module.css
+pub mod user_area {
+    use super::{Styled, Theme};
+
+    pub const CONTROLS_CONTAINER_GAP: f32 = 4.0;
+    pub const CONTROLS_CONTAINER_PADDING_INLINE_START: f32 = 12.0;
+    pub const CONTROL_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const CONTROL_BUTTON_HEIGHT: f32 = 32.0;
+    pub const CONTROL_BUTTON_PADDING: f32 = 0.0;
+    pub const CONTROL_BUTTON_WIDTH: f32 = 32.0;
+    pub const CONTROL_ICON_HEIGHT: f32 = 20.0;
+    pub const CONTROL_ICON_WIDTH: f32 = 20.0;
+    pub const USER_AREA_CONTAINER_GAP: f32 = 12.0;
+    pub const USER_AREA_CONTAINER_MARGIN: f32 = 0.0;
+    pub const USER_AREA_CONTAINER_MIN_HEIGHT: f32 = 58.0;
+    pub const USER_AREA_INNER_WRAPPER_BORDER_RADIUS: f32 = 8.0;
+    pub const USER_AREA_INNER_WRAPPER_GAP: f32 = 0.0;
+    pub const USER_INFO_BORDER_RADIUS: f32 = 6.0;
+    pub const USER_INFO_GAP: f32 = 8.0;
+    pub const USER_INFO_HEIGHT: f32 = 32.0;
+    pub const USER_INFO_MARGIN: f32 = 0.0;
+    pub const USER_INFO_MIN_WIDTH: f32 = 0.0;
+    pub const USER_INFO_PADDING: f32 = 0.0;
+    pub const USER_INFO_TEXT_GAP: f32 = 1.0;
+    pub const USER_INFO_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const USER_NAME_FONT_SIZE: f32 = 14.0;
+    pub const USER_NAME_FONT_WEIGHT: f32 = 500.0;
+    pub const USER_NAME_LINE_HEIGHT: f32 = 18.0;
+    pub const USER_STATUS_FONT_SIZE: f32 = 11.0;
+    pub const USER_STATUS_FONT_WEIGHT: f32 = 500.0;
+    pub const USER_STATUS_LINE_HEIGHT: f32 = 14.0;
+    pub const USER_STATUS_MARGIN_TOP: f32 = -1.0;
+    pub const VOICE_CONNECTION_WRAPPER_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+
+    pub fn apply_control_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+            .relative()
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_control_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_control_dot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+    }
+
+    pub fn apply_control_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+    }
+
+    pub fn apply_controls_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .flex_shrink_0()
+            .pl(theme.rem(0.75))
+    }
+
+    pub fn apply_default_state<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .block()
+            .w_full()
+    }
+
+    pub fn apply_hover_roll<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_full()
+            .overflow_hidden()
+    }
+
+    pub fn apply_hovered<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .block()
+            .w_full()
+            .opacity(0.0)
+            .absolute()
+    }
+
+    pub fn apply_user_area_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.75))
+            .m(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .w_full()
+            .min_h(theme.rem(3.625))
+    }
+
+    pub fn apply_user_area_inner_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(gpui_kit::px(0.0))
+            .w_full()
+            .rounded(theme.rem(0.5))
+            .overflow_hidden()
+            .relative()
+    }
+
+    pub fn apply_user_custom_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.6875))
+            .line_height(theme.rem(0.875))
+            .text_color((theme.muted_foreground).opacity(0.85))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .overflow_hidden()
+            .max_w_full()
+            .mt(theme.rem(-0.0625))
+    }
+
+    pub fn apply_user_info<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .cursor_pointer()
+            .p(gpui_kit::px(0.0))
+            .m(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.375))
+            .h(theme.rem(2.0))
+            .relative()
+    }
+
+    pub fn apply_user_info_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .gap(theme.rem(0.0625))
+    }
+
+    pub fn apply_user_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.125))
+            .text_color(theme.foreground)
+            .overflow_hidden()
+            .max_w_full()
+    }
+
+    pub fn apply_user_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.6875))
+            .line_height(theme.rem(0.875))
+            .text_color((theme.muted_foreground).opacity(0.85))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .overflow_hidden()
+            .max_w_full()
+            .mt(theme.rem(-0.0625))
+    }
+
+    pub fn apply_user_status_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.6875))
+            .line_height(theme.rem(0.875))
+            .text_color((theme.muted_foreground).opacity(0.85))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .overflow_hidden()
+            .max_w_full()
+            .mt(theme.rem(-0.0625))
+    }
+
+    pub fn apply_voice_connection_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_b(theme.rem(0.0625))
+    }
+
+    // Unresolved dim: .controlButton { border: none; }
+    // Unresolved dim: .defaultState { width: 100%; }
+    // Unresolved dim: .hoverRoll { width: 100%; }
+    // Unresolved dim: .hovered { width: 100%; }
+    // Unresolved dim: .userAreaContainer { padding-block: var(--user-area-padding-y); }
+    // Unresolved dim: .userAreaContainer { padding-inline: var(--user-area-avatar-lead) var(--user-area-padding-x); }
+    // Unresolved dim: .userAreaContainer { width: 100%; }
+    // Unresolved dim: .userAreaInnerWrapper { width: 100%; }
+    // Unresolved dim: .userInfo::before { border-radius: calc(var(--radius-md) + var(--spacing-1)); }
+    // Unresolved dim: .userName { max-width: 100%; }
+    // Unresolved dim: .userStatus { max-width: 100%; }
+    // Unsupported GPUI style declarations (23):
+    //   .controlButton -> unmapped color color:var(--control-button-normal-text)
+    //   .controlButton.active -> unmapped color background-color:color-mix(in srgb, var(--control-button-danger-text) 10%, transparent)
+    //   .controlButton.active -> unmapped color color:var(--control-button-danger-text)
+    //   .controlDot -> unsupported inset-inline-end:0.3125rem
+    //   .controlDot -> unsupported top:0.3125rem
+    //   .controlIconWithDot -> unsupported mask-image:radial-gradient(circle at 85% 15%, transparent 0.34375rem, #000 calc(0.34375rem + 0.03125rem))
+    //   .defaultState -> unsupported text-overflow:ellipsis
+    //   .defaultState -> unsupported transform-style:preserve-3d
+    //   .hoverRoll -> unsupported contain:paint
+    //   .hoverRoll -> unsupported display:inline-block
+    //   .hovered -> unsupported inset-inline-end:0
+    //   .hovered -> unsupported inset-inline-start:0
+    //   .hovered -> unsupported text-overflow:ellipsis
+    //   .hovered -> unsupported top:0
+    //   .hovered -> unsupported transform:translate3d(0, 107%, 0)
+    //   .hovered -> unsupported transform-style:preserve-3d
+    //   .userAreaContainer -> unsupported padding-block:var(--user-area-padding-y)
+    //   .userAreaContainer -> unsupported padding-inline:var(--user-area-avatar-lead) 0.5rem
+    //   .userAreaInnerWrapper -> unmapped color background-color:var(--panel-control-bg)
+    //   .userAreaInnerWrapper -> unsupported box-shadow:inset 0 0 0 0.0625rem var(--floating-surface-ring-color)
+    //   .userInfo -> unsupported isolation:isolate
+    //   .userName -> unsupported text-overflow:ellipsis
+    //   .userStatus -> unsupported text-overflow:ellipsis
+}
+
+// features/channel/components/MemberListContainer.module.css
+pub mod member_list_container {
+    use super::{Styled, Theme};
+
+    pub const MEMBER_LIST_CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const MEMBER_LIST_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const MEMBER_LIST_SCROLLER_MIN_HEIGHT: f32 = 0.0;
+    pub const MEMBER_LIST_SCROLLER_PADDING_BOTTOM: f32 = 16.0;
+    pub const MEMBER_LIST_SCROLLER_PADDING_INLINE_END: f32 = 8.0;
+    pub const MEMBER_LIST_SCROLLER_PADDING_INLINE_START: f32 = 8.0;
+    pub const MEMBER_LIST_SCROLLER_PADDING_TOP: f32 = 4.0;
+
+    pub fn apply_member_list_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .h_full()
+            .min_h(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .bg(theme.background_secondary_lighter)
+    }
+
+    pub fn apply_member_list_scroller<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_h(gpui_kit::px(0.0))
+            .bg(theme.background_secondary_lighter)
+            .pt(theme.rem(0.25))
+            .pl(theme.rem(0.5))
+            .pr(theme.rem(0.5))
+            .pb(theme.rem(1.0))
+    }
+
+    // Unresolved dim: .memberListContainer { height: 100%; }
+    // Unresolved dim: .memberListContainer { width: 100svw; }
+    // Unsupported GPUI style declarations (1):
+    //   .memberListContainer -> unsupported width:100svw
+}
+
+// features/channel/components/MemberListItem.module.css
+pub mod member_list_item {
+    use super::{Styled, Theme};
+
+    pub const BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const BUTTON_PADDING_BOTTOM: f32 = 4.0;
+    pub const BUTTON_PADDING_TOP: f32 = 4.0;
+    pub const CONTENT_FONT_WEIGHT: f32 = 500.0;
+    pub const CONTENT_GAP: f32 = 10.0;
+    pub const CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const CROWN_ICON_HEIGHT: f32 = 14.0;
+    pub const CROWN_ICON_WIDTH: f32 = 14.0;
+    pub const GRID_GAP: f32 = 4.0;
+    pub const GRID_MIN_HEIGHT: f32 = 32.0;
+    pub const GRID_MIN_WIDTH: f32 = 0.0;
+    pub const GRID_PADDING_INLINE_END: f32 = 8.0;
+    pub const GRID_PADDING_INLINE_START: f32 = 8.0;
+    pub const MEMBER_CUSTOM_STATUS_FONT_SIZE: f32 = 11.0;
+    pub const MEMBER_CUSTOM_STATUS_FONT_WEIGHT: f32 = 500.0;
+    pub const MEMBER_CUSTOM_STATUS_LINE_HEIGHT: f32 = 14.0;
+    pub const MEMBER_FOCUS_RING_BORDER_RADIUS: f32 = 6.0;
+    pub const NAME_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const NAME_LINE_HEIGHT: f32 = 20.0;
+    pub const NAME_MAX_HEIGHT: f32 = 20.0;
+    pub const OWNER_ICON_MARGIN_INLINE_START: f32 = 4.0;
+    pub const USER_INFO_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const USER_TAG_MARGIN_INLINE_START: f32 = 4.0;
+
+    pub fn apply_avatar_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .pt(theme.rem(0.25))
+            .pb(theme.rem(0.25))
+            .cursor_pointer()
+            .rounded(theme.rem(0.375))
+            .text_color(theme.text_chat)
+            .block()
+            .w_full()
+            .text_left()
+    }
+
+    pub fn apply_button_aria_expanded_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.accent)
+            .text_color(theme.foreground)
+            .opacity(1.0)
+    }
+
+    pub fn apply_button_context_menu_open<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.accent)
+            .text_color(theme.foreground)
+            .opacity(1.0)
+    }
+
+    pub fn apply_button_offline<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.3)
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .gap(theme.rem(0.625))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+    }
+
+    pub fn apply_crown_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.875))
+            .w(theme.rem(0.875))
+    }
+
+    pub fn apply_grid<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h(theme.rem(2.0))
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .gap(theme.rem(0.25))
+            .pl(theme.rem(0.5))
+            .pr(theme.rem(0.5))
+    }
+
+    pub fn apply_member_custom_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w_full()
+            .text_color((theme.muted_foreground).opacity(0.85))
+            .text_size(theme.rem(0.6875))
+            .line_height(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .overflow_hidden()
+    }
+
+    pub fn apply_member_focus_ring<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded(theme.rem(0.375))
+    }
+
+    pub fn apply_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .line_height(theme.rem(1.25))
+            .max_h(theme.rem(1.25))
+    }
+
+    pub fn apply_name_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .overflow_hidden()
+    }
+
+    pub fn apply_owner_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.25))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_user_info_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .min_w(gpui_kit::px(0.0))
+            .flex_grow(1.0)
+    }
+
+    pub fn apply_user_tag<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.25))
+    }
+
+    // Unresolved dim: .button { width: 100%; }
+    // Unresolved dim: .memberCustomStatus { max-width: 100%; }
+    // Unresolved dim: .ownerIcon { margin-top: 0.1em; }
+    // Unsupported GPUI style declarations (7):
+    //   .crownIcon -> unmapped color color:hsl(39, 57%, 64%)
+    //   .grid -> unsupported display:grid
+    //   .grid -> unsupported grid-template-columns:1fr auto
+    //   .memberCustomStatus -> unsupported text-overflow:ellipsis
+    //   .name -> unsupported text-overflow:ellipsis
+    //   .nameRoleColored -> unmapped color color:var(--member-role-color)
+    //   .ownerIcon -> unsupported margin-top:0.1em
+}
+
+// features/channel/components/ChannelMembers.module.css
+pub mod channel_members {
+    use super::{Styled, Theme};
+
+    pub const GROUP_HEADER_FONT_SIZE: f32 = 14.0;
+    pub const GROUP_HEADER_FONT_WEIGHT: f32 = 600.0;
+    pub const GROUP_HEADER_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const GROUP_HEADER_LINE_HEIGHT: f32 = 16.0;
+    pub const GROUP_HEADER_MIN_WIDTH: f32 = 0.0;
+    pub const GROUP_HEADER_PADDING_BOTTOM: f32 = 4.0;
+    pub const GROUP_HEADER_PADDING_INLINE_END: f32 = 8.0;
+    pub const GROUP_HEADER_PADDING_INLINE_START: f32 = 8.0;
+    pub const GROUP_HEADER_PADDING_TOP: f32 = 12.0;
+    pub const GROUP_HEADER_ROLE_ICON_MARGIN_INLINE_END: f32 = 4.0;
+    pub const GROUP_SPACER_HEIGHT: f32 = 4.0;
+    pub const MEMBERS_LIST_GAP: f32 = 2.0;
+    pub const VIRTUAL_GROUP_ROW_FONT_SIZE: f32 = 14.0;
+    pub const VIRTUAL_GROUP_ROW_FONT_WEIGHT: f32 = 600.0;
+    pub const VIRTUAL_GROUP_ROW_LINE_HEIGHT: f32 = 16.0;
+    pub const VIRTUAL_GROUP_ROW_PADDING_BOTTOM: f32 = 4.0;
+    pub const VIRTUAL_GROUP_ROW_PADDING_INLINE_END: f32 = 8.0;
+    pub const VIRTUAL_GROUP_ROW_PADDING_INLINE_START: f32 = 8.0;
+    pub const VIRTUAL_GROUP_ROW_PADDING_TOP: f32 = 12.0;
+    pub const VIRTUAL_MEMBER_ROW_PADDING_INLINE_END: f32 = 0.0;
+    pub const VIRTUAL_MEMBER_ROW_PADDING_INLINE_START: f32 = 0.0;
+
+    pub fn apply_group_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_group_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.0))
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .items_start()
+            .pt(theme.rem(0.75))
+            .pb(theme.rem(0.25))
+            .pl(theme.rem(0.5))
+            .pr(theme.rem(0.5))
+    }
+
+    pub fn apply_group_header_count<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_group_header_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+    }
+
+    pub fn apply_group_header_role_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .mr(theme.rem(0.25))
+    }
+
+    pub fn apply_group_header_separator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_group_spacer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.25))
+    }
+
+    pub fn apply_members_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.125))
+    }
+
+    pub fn apply_virtual_group_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.0))
+            .flex()
+            .items_start()
+            .pl(theme.rem(0.5))
+            .pr(theme.rem(0.5))
+            .pt(theme.rem(0.75))
+            .pb(theme.rem(0.25))
+    }
+
+    pub fn apply_virtual_list_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .min_h_full()
+    }
+
+    pub fn apply_virtual_member_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_center()
+            .pl(gpui_kit::px(0.0))
+            .pr(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_virtual_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .flex()
+            .items_center()
+    }
+
+    // Unresolved dim: .virtualGroupRow { height: var(--member-list-group-header-height); }
+    // Unresolved dim: .virtualGroupRow { min-height: var(--member-list-group-header-height); }
+    // Unresolved dim: .virtualListContent { min-height: 100%; }
+    // Unresolved dim: .virtualMemberRow > * { width: 100%; }
+    // Unresolved dim: .virtualRow { height: var(--member-list-item-height); }
+    // Unresolved dim: .virtualRow { min-height: var(--member-list-item-height); }
+    // Unsupported GPUI style declarations (7):
+    //   .groupHeaderLabel -> unsupported text-overflow:ellipsis
+    //   .virtualGroupRow -> unsupported height:var(--member-list-group-header-height)
+    //   .virtualGroupRow -> unsupported min-height:var(--member-list-group-header-height)
+    //   .virtualRow -> unsupported height:var(--member-list-item-height)
+    //   .virtualRow -> unsupported inset-inline-end:0
+    //   .virtualRow -> unsupported inset-inline-start:0
+    //   .virtualRow -> unsupported min-height:var(--member-list-item-height)
+}

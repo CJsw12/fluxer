@@ -47,6 +47,10 @@ MODULES: dict[str, str] = {
     "textarea_button": "features/channel/components/textarea/TextareaButton.module.css",
     "input_wrapper": "features/channel/components/textarea/InputWrapper.module.css",
     "lexical_composer": "features/lexical/composer/LexicalMessageComposer.module.css",
+    "user_area": "features/app/components/layout/UserArea.module.css",
+    "member_list_container": "features/channel/components/MemberListContainer.module.css",
+    "member_list_item": "features/channel/components/MemberListItem.module.css",
+    "channel_members": "features/channel/components/ChannelMembers.module.css",
 }
 
 INHERITED_SELECTORS = {

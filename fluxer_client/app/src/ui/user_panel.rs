@@ -6,6 +6,7 @@
 //! danger highlight and moderator/permission lock state).
 
 use fluxer_client_core::state::{Snowflake, Status};
+use fluxer_client_theme::{CssStyleExt as _, css_generated::user_area};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
@@ -82,19 +83,13 @@ fn render_control_icon_button(
         .aria_label(label)
         .debug_selector(move || id.to_owned())
         .when_some(flx, |d, f| d.flx(f))
-        .relative()
-        .size(px(32.))
-        .rounded(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .css(user_area::apply_control_button, theme)
         .when(active_danger, |d| d.bg(danger_bg))
-        .when(locked, |d| d.opacity(0.5))
+        .when(locked, |d| d.css(user_area::apply_control_button_disabled, theme))
         .on_hover(on_hover)
         .on_mouse_down(MouseButton::Right, on_right_click)
         .when(!locked, |d| {
-            d.cursor_pointer()
-                .hover(move |s| {
+            d.hover(move |s| {
                     if active_danger {
                         s.bg(danger_hover_bg)
                     } else {
@@ -106,15 +101,15 @@ fn render_control_icon_button(
         .child(
             div()
                 .flex_none()
-                .size(px(20.))
+                .css(user_area::apply_control_icon, theme)
                 .when_some(icon_flx, |d, f| d.flx(f))
-                .child(Icon::new(icon).with_size(px(20.)).text_color(icon_color)),
+                .child(Icon::new(icon).with_size(px(user_area::CONTROL_ICON_WIDTH)).text_color(icon_color)),
         )
         .when(review_dot, |d| {
             // Official `.controlDot` (`--status-danger`), shown while `isPrivacySetupPending()`.
             d.child(
                 div()
-                    .absolute()
+                    .css(user_area::apply_control_dot, theme)
                     .top(px(5.))
                     .right(px(5.))
                     .size(px(8.))
@@ -131,7 +126,7 @@ fn render_control_icon_button(
             }
         });
     match wrapper_flx {
-        Some(f) => div().relative().flex_none().size(px(32.)).flx(f).child(button).into_any_element(),
+        Some(f) => div().relative().flex_none().size(px(user_area::CONTROL_BUTTON_WIDTH)).flx(f).child(button).into_any_element(),
         None => button.into_any_element(),
     }
 }
@@ -319,22 +314,17 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .map(|u| u.username.clone())
             .unwrap_or_else(|| name.to_string())
     };
-    let mut status_color_text = theme.muted_foreground;
-    status_color_text.a = 0.85;
 
     div()
         .id("user-area-wrapper")
         .role(Role::Region)
         .aria_label(l10n::tr("User controls"))
         .debug_selector(|| "user-area-wrapper".to_owned())
-        .flex()
-        .flex_col()
+        .css(user_area::apply_user_area_inner_wrapper, theme)
         .flex_none()
-        .rounded(px(8.))
         // Official card: srgb(0.124 0.116 0.142) = `--background-secondary-lighter`, no border.
         .bg(theme.background_secondary_lighter)
         .flx("app.user-area.user-area-inner.section")
-        .overflow_hidden()
         .child(track_user_area_height())
         .children(voice_panel::render(view, theme, cx))
         .child(
@@ -342,26 +332,18 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 .id("user-panel")
                 .debug_selector(|| "user-panel".to_owned())
                 .flx("app.user-area.user-area-inner.user-area-container")
-                .min_h(px(58.))
-                .flex()
+                .css(user_area::apply_user_area_container, theme)
                 .flex_row()
                 .flex_none()
-                .items_center()
                 .pl(px(14.))
                 .pr(px(8.))
-                .gap(px(12.))
                 .child(
                     div()
                         .id("user-panel-profile")
                         .group("user-panel-profile-group")
                         .debug_selector(|| "user-panel-profile".to_owned())
-                        .flex()
+                        .css(user_area::apply_user_info, theme)
                         .flex_row()
-                        .items_center()
-                        .gap(px(8.))
-                        .flex_1()
-                        .min_w_0()
-                        .cursor_pointer()
                         .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                             if ev.modifiers().shift {
                                 if let Some(id) = self_id {
@@ -405,18 +387,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         )
                         .child(
                             div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
+                                .css(user_area::apply_user_info_text, theme)
                                 .flx("app.user-area.user-area-inner.user-info-text")
                                 .child(
                                     div()
+                                        .css(user_area::apply_user_name, theme)
                                         .truncate()
-                                        .text_size(px(14.))
-                                        .line_height(px(18.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(theme.foreground)
                                         .flx_text("app.user-area.user-area-inner.user-name", name.to_string())
                                         .child(name),
                                 )
@@ -430,28 +406,24 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                         .flx_text("app.user-area.user-area-inner.user-status", label.to_string())
                                         .child(
                                             div()
-                                                .relative()
-                                                .w_full()
-                                                .h(px(14.))
-                                                .overflow_hidden()
+                                                .css(user_area::apply_hover_roll, theme)
+                                                .h(px(user_area::USER_STATUS_LINE_HEIGHT))
                                                 .flx("app.user-area.user-area-inner.hover-roll")
                                                 .child(
                                                     div()
                                                         .flex()
                                                         .flex_row()
                                                         .w_full()
-                                                        .h(px(14.))
+                                                        .h(px(user_area::USER_STATUS_LINE_HEIGHT))
                                                         .when(has_custom_status, |d| {
                                                             d.group_hover("user-panel-profile-group", |s| s.opacity(0.))
                                                         })
                                                         .flx("app.user-area.user-area-inner.default-state")
                                                         .child(
                                                             div()
+                                                                .css(user_area::apply_user_status_label, theme)
+                                                                .mt(px(0.))
                                                                 .truncate()
-                                                                .text_size(px(11.))
-                                                                .line_height(px(14.))
-                                                                .font_weight(FontWeight::MEDIUM)
-                                                                .text_color(status_color_text)
                                                                 .flx("app.user-area.user-area-inner.user-status-label")
                                                                 .child(label),
                                                         ),
@@ -459,17 +431,13 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                 // Official `.hovered`: parked one row below the clipped roll, slides up on hover.
                                                 .child(
                                                     div()
-                                                        .absolute()
+                                                        .css(user_area::apply_hovered, theme)
+                                                        .css(user_area::apply_user_status, theme)
+                                                        .mt(px(0.))
                                                         .left_0()
                                                         .top(px(15.))
-                                                        .w_full()
-                                                        .h(px(14.))
+                                                        .h(px(user_area::USER_STATUS_LINE_HEIGHT))
                                                         .truncate()
-                                                        .text_size(px(11.))
-                                                        .line_height(px(14.))
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(status_color_text)
-                                                        .opacity(0.)
                                                         .when(has_custom_status, |d| {
                                                             d.group_hover("user-panel-profile-group", |s| s.top(px(0.)).opacity(1.))
                                                                 .child(hover_username)
@@ -482,13 +450,9 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 )
                 .child(
                     div()
-                        .flex()
+                        .css(user_area::apply_controls_container, theme)
                         .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .flex_none()
                         .relative()
-                        .pl(px(12.))
                         .flx("app.user-area.user-area-inner.controls-container")
                         .child(render_control_icon_button(
                             "user-panel-mute",

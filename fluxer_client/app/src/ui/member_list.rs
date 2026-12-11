@@ -13,6 +13,10 @@ use std::rc::Rc;
 
 use fluxer_client_core::gateway::normalize_member_list_ranges;
 use fluxer_client_core::state::{ClientState, MemberListRow, Snowflake, Status};
+use fluxer_client_theme::{
+    CssStyleExt as _,
+    css_generated::{channel_members, member_list_container, member_list_item},
+};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
@@ -264,14 +268,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     div()
         .id("member-panel")
         .debug_selector(|| "member-panel".to_owned())
-        .flex()
+        .css(member_list_container::apply_member_list_container, &theme)
         .flex_row()
         .flex_none()
         .w(px(theme.sizes.member_list_width))
         // Stretches to the row but stops 1px short: the official list ends inside the frame border.
         .mb(px(1.))
-        .overflow_hidden()
-        .bg(theme.background_secondary_lighter)
         .flx("channel.member-list-container.member-list-container")
         .child(
             div()
@@ -282,7 +284,13 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 .flx("channel.channel-view.channel-view-scaffold.member-list-divider"),
         )
         .child(
-            div().flex_1().min_w_0().flex().flex_col().pl(px(7.)).pr(px(8.))
+            div()
+                .css(member_list_container::apply_member_list_scroller, &theme)
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .py(px(0.))
+                .pl(px(7.))
                 .child(super::message_list::smooth_wheel("member-list-wheel", false))
                 .child(list),
         )
@@ -330,24 +338,33 @@ fn render_row(
             let text: SharedString = label.replace(" — ", "—").into();
             base.pt(px(10.)).child(
                 div()
+                    .css(channel_members::apply_group_header, theme)
                     .h(px(32.))
                     .w_full()
-                    .flex()
-                    .items_start()
-                    .pt(px(12.))
-                    .px_2()
-                    .text_size(px(14.))
-                    .line_height(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted_foreground)
                     .flx_text("channel.member-list-group-header", text.to_string())
                     .child(match text.split_once('—') {
                         Some((name, count)) => div()
                             .flex()
                             .flex_row()
-                            .child(div().flex_none().flx("channel.member-list-group-header.label").child(name.to_owned()))
-                            .child(div().flex_none().flx("channel.member-list-group-header.separator").child("—"))
-                            .child(div().flex_none().flx("channel.member-list-group-header.count").child(count.to_owned()))
+                            .child(
+                                div()
+                                    .css(channel_members::apply_group_header_label, theme)
+                                    .flex_none()
+                                    .flx("channel.member-list-group-header.label")
+                                    .child(name.to_owned()),
+                            )
+                            .child(
+                                div()
+                                    .css(channel_members::apply_group_header_separator, theme)
+                                    .flx("channel.member-list-group-header.separator")
+                                    .child("—"),
+                            )
+                            .child(
+                                div()
+                                    .css(channel_members::apply_group_header_count, theme)
+                                    .flx("channel.member-list-group-header.count")
+                                    .child(count.to_owned()),
+                            )
                             .into_any_element(),
                         None => div().truncate().child(text).into_any_element(),
                     }),
@@ -373,40 +390,31 @@ fn render_row(
             let custom_status = m.custom_status.clone();
             base.child(
                 div()
+                    .css(member_list_item::apply_button, theme)
                     .h(px(40.))
-                    .w_full()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(10.))
-                    .pl(px(8.)).pr(px(12.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
+                    .gap(px(member_list_item::CONTENT_GAP))
+                    .pl(px(member_list_item::GRID_PADDING_INLINE_START))
+                    .pr(px(12.))
                     .hover(|s| s.bg(theme.hover_bg).text_color(theme.foreground).opacity(1.))
-                    .when(offline, |d| d.opacity(0.4))
+                    .when(offline, |d| d.css(member_list_item::apply_button_offline, theme))
                     .flx("channel.member-list-item.focus-ring-wrapper")
                     .child(
                         div()
+                            .css(member_list_item::apply_content, theme)
                             .flex_1()
-                            .min_w_0()
-                            .h(px(32.))
-                            .flex()
+                            .h(px(member_list_item::GRID_MIN_HEIGHT))
                             .flex_row()
-                            .items_center()
-                            .gap(px(10.))
                             .flx("channel.member-list-item.content")
                             .child(picture)
                             .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
+                            .css(member_list_item::apply_user_info_container, theme)
                             .child(div()
-                            .min_w_0()
-                            .flex()
+                            .css(member_list_item::apply_name_container, theme)
                             .flex_row()
-                            .items_center()
                             .gap_1()
                             .flx("channel.member-list-item.name-container")
                             .child(
@@ -418,10 +426,10 @@ fn render_row(
                                     };
                                     div()
                                         .id(("member-name", user_id.0))
+                                        .css(member_list_item::apply_name, theme)
                                         .min_w_0()
                                         .truncate()
                                         .text_size(px(16.))
-                                        .line_height(px(20.))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(m.color.unwrap_or(theme.text_chat))
                                         .flx_text("channel.member-list-item.name", display_name.to_string())
@@ -437,8 +445,9 @@ fn render_row(
                                 d.child(
                                     div()
                                         .id(("member-owner", user_id.0))
-                                        .flex_none()
-                                        .size(px(14.))
+                                        .css(member_list_item::apply_owner_icon, theme)
+                                        .css(member_list_item::apply_crown_icon, theme)
+                                        .ml(px(0.))
                                         .mt(px(1.4))
                                         .debug_selector(move || format!("member-owner-crown-{}", user_id.0))
                                         .flx("channel.member-list-item.owner-icon")
@@ -448,16 +457,22 @@ fn render_row(
                                         })
                                         .child(
                                             Icon::new(AppIcon::CrownFill)
-                                                .with_size(px(14.))
+                                                .with_size(px(member_list_item::CROWN_ICON_WIDTH))
                                                 .text_color(hsla(39. / 360., 0.57, 0.64, 1.)),
                                         ),
                                 )
                             }))
                             .when_some(custom_status, |d, (text, emoji, url)| {
                                 let tooltip = text.clone();
-                                d.child(div().id(("member-status", user_id.0)).min_w_0().h(px(14.))
-                                    .flex().flex_row().items_center().text_size(px(11.)).line_height(px(14.))
-                                    .text_color(theme.text_tertiary.opacity(0.85))
+                                d.child(
+                                    div()
+                                        .id(("member-status", user_id.0))
+                                        .css(member_list_item::apply_member_custom_status, theme)
+                                        .min_w_0()
+                                        .h(px(member_list_item::MEMBER_CUSTOM_STATUS_LINE_HEIGHT))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
                                     .when_some(emoji, |d, emoji| {
                                         let label = emoji.clone();
                                         d.child(div().id(("member-status-emoji", user_id.0)).flex_none().mr(px(3.))
@@ -470,7 +485,8 @@ fn render_row(
                                     })
                                     .flx("channel.compact-member-custom-status.tooltip")
                                     .when(!text.is_empty(), |d| d.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx)))
-                                    .child(div().min_w_0().truncate().child(text)))
+                                    .child(div().min_w_0().truncate().child(text)),
+                                )
                             }),
                             ),
                     ),

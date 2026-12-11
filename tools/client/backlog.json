@@ -149,7 +149,7 @@
       "id": "css-user-area-and-member-list",
       "title": "Add UserArea and MemberList CSS modules to codegen_css.py and adopt in user_panel.rs/member_list.rs",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "tools/client/codegen_css.py",
         "fluxer_client/theme/src/css_generated.rs",

@@ -6,7 +6,7 @@
 ## Baseline (2026-12-12)
 - **브랜치:** `desktop-rs` (`origin/desktop-rs` 동기화 완료) · **최신 릴리스:** `v0.1.4` (`013a41957`)
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
-- **코드젠 규모:** 공식 CSS 모듈 **51종** → 타입 안전 줌·테마 연동 GPUI 스타일 함수 **981개** 자동 생성
+- **코드젠 규모:** 공식 CSS 모듈 **64종** → 타입 안전 줌·테마 연동 GPUI 스타일 함수 **1,061개** 자동 생성
 
 ## Done (밤샘 자율 실행 1~3차 완료)
 - **기반 전환:** `core95`·`core98` 통합, 레거시 122파일(64,178줄)·여분 워크트리 3개·`target/` ~35GB·`FluxerEnvBroker.cmd` 제거, 소스 기반 4테마 토큰 생성·`dev.py`·4도구(`opencode`·`codex`·`claude`·`agy`) 자율 루프 구축
@@ -15,7 +15,7 @@
   - 핵심 화면 CSS 코드젠 등록·적용: `ChannelHeader`, `Composer/Textarea`, `UserArea`, `MemberList`, `ChannelList`(4모듈), `MessageActionBar`/`Reactions`/`Attachments`, `VoiceControlBar`/`ConnectionStatus`, `GuildRail`, `Friends`/`DMList`, `SearchPanel`
   - 자가 개선(`META`) 4회: `color-mix`·`#hex/rgb(a)`·단색 `background`, `calc`/`min`/`max` 평가기, 방향별 `border-*`·4값 `border-radius`·`composes:`·`ellipsis`·`inset`·`align-self`, 4테마 `palette_rgba` 토큰 자동 매핑(`meta-improve-29`, 미지원 528→494건·미매핑 색상 46→22건, 파서 테스트 8건)
   - T3 교차 검토 통과: `t3-screen-share-prefs`(`051d3d773`, `codex` 구현 → `agy:gemini-4-neon-high` 검토 PASS)
-  - 구조 재감사 진행: `screen_share_modal` (`fb19e58d5`), `voice_stage.rs`·`stream_popout.rs` (`4b9fb03a0`, 6모듈 등록 및 레이아웃 정렬 완료), `settings/mod.rs`·`settings/sidebar.rs`·`overlay.rs` (`audit-settings-shell-sidebar`, 5모듈 등록·사이드바 트리/검색 초기화/프로필 카드/애플리케이션 브레드크럼 헤더·레이아웃 셸 정렬 완료)
+  - 구조 재감사 진행: `screen_share_modal` (`fb19e58d5`), `voice_stage.rs`·`stream_popout.rs` (`4b9fb03a0`, 6모듈), `settings/mod.rs`·`sidebar.rs`·`overlay.rs` (`e47ca9f23`, 5모듈), `settings/account.rs`·`profile.rs` (`audit-settings-account-profile`, 13모듈 등록·계정 카드/버튼/상태 슬레이트·프로필 2열 폼+프리뷰 카드 구조 정렬 완료)
 - **전수 회귀 검증 통과:** 총 **1,286건 통과, 0건 실패** (`app` 751, `core` 364, `voice_worker` 63, `markdown` 38, `update` 36, `theme` 14, `i18n` 10, `codegen_css` 7, `devserver e2e` 3)
 
 ## Decisions

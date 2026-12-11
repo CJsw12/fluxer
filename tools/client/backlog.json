@@ -314,7 +314,7 @@
       "id": "audit-settings-account-profile",
       "title": "Re-audit and align settings/account.rs and settings/profile.rs against AccountSecurityTab and MyProfileTab blueprints",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/tabs/AccountSecurityTab.tsx",
         "fluxer_app/src/features/user/components/modals/tabs/MyProfileTab.tsx"

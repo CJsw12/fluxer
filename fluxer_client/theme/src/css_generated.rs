@@ -11679,6 +11679,291 @@ pub mod settings_modal_layout {
     //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
 }
 
+// features/app/components/dialogs/shared/SettingsTabLayout.module.css
+pub mod settings_tab_layout {
+    use super::{Styled, Theme};
+
+    pub const CONTAINER_GAP: f32 = 20.0;
+    pub const CONTENT_GAP: f32 = 20.0;
+    pub const SUBSECTION_GAP: f32 = 12.0;
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.25))
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.25))
+    }
+
+    pub fn apply_subsection<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+}
+
+// features/app/components/dialogs/shared/SettingsSection.module.css
+pub mod settings_section {
+    use super::{Styled, Theme};
+
+    pub const SECTION_ACTIONS_GAP: f32 = 8.0;
+    pub const SECTION_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const SECTION_CONTENT_GAP: f32 = 20.0;
+    pub const SECTION_DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const SECTION_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const SECTION_FIRST_CHILD_PADDING_TOP: f32 = 0.0;
+    pub const SECTION_GAP: f32 = 16.0;
+    pub const SECTION_HEADER_GAP: f32 = 4.0;
+    pub const SECTION_HEADER_MIN_WIDTH: f32 = 0.0;
+    pub const SECTION_HEADER_TEXT_GAP: f32 = 4.0;
+    pub const SECTION_HEADER_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const SECTION_HEADER_WITH_ACTIONS_COLUMN_GAP: f32 = 24.0;
+    pub const SECTION_HEADER_WITH_ACTIONS_ROW_GAP: f32 = 8.0;
+    pub const SECTION_PADDING_BOTTOM: f32 = 24.0;
+    pub const SECTION_PADDING_TOP: f32 = 24.0;
+    pub const SECTION_TITLE_FONT_SIZE: f32 = 18.0;
+    pub const SECTION_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const SECTION_TITLE_MARGIN: f32 = 0.0;
+    pub const SECTION_TITLE_MIN_WIDTH: f32 = 0.0;
+    pub const SECTION_TITLE_ROW_GAP: f32 = 8.0;
+    pub const SECTION_TITLE_ROW_MIN_HEIGHT: f32 = 22.0;
+    pub const SECTION_TITLE_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const SUBSECTION_ACTIONS_GAP: f32 = 8.0;
+    pub const SUBSECTION_CONTENT_GAP: f32 = 8.0;
+    pub const SUBSECTION_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const SUBSECTION_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const SUBSECTION_HEADER_GAP: f32 = 4.0;
+    pub const SUBSECTION_TITLE_FONT_SIZE: f32 = 15.0;
+    pub const SUBSECTION_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const SUBSECTION_TITLE_MARGIN: f32 = 0.0;
+
+    pub fn apply_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+            .pt(theme.rem(1.5))
+            .pb(theme.rem(1.5))
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_section_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .gap(theme.rem(0.5))
+            .ml_auto()
+    }
+
+    pub fn apply_section_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.25))
+    }
+
+    pub fn apply_section_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.875))
+            .line_height(gpui_kit::relative(1.35))
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_section_first_child<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(gpui_kit::px(0.0))
+            .border_t(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_section_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_section_header_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_section_header_with_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_row()
+            .flex_wrap()
+            .items_start()
+            .gap_y(theme.rem(0.5))
+            .gap_x(theme.rem(1.5))
+    }
+
+    pub fn apply_section_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(1.125))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(gpui_kit::relative(1.3))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_section_title_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .min_h(theme.rem(1.375))
+    }
+
+    pub fn apply_subsection_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .gap(theme.rem(0.5))
+            .ml_auto()
+    }
+
+    pub fn apply_subsection_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_subsection_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_subsection_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_subsection_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.9375))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(gpui_kit::relative(1.3))
+            .text_color(theme.foreground)
+    }
+
+    // Unresolved dim: .section:first-child { border-top: none; }
+    // Unresolved dim: .sectionActions { margin-inline-start: auto; }
+    // Unresolved dim: .sectionDescription { line-height: 1.35; }
+    // Unresolved dim: .sectionTitle { line-height: 1.3; }
+    // Unresolved dim: .subsectionActions { margin-inline-start: auto; }
+    // Unresolved dim: .subsectionDescription { line-height: 1.4; }
+    // Unresolved dim: .subsectionTitle { line-height: 1.3; }
+}
+
+// features/app/components/dialogs/shared/StatusSlate.module.css
+pub mod status_slate {
+    use super::{Styled, Theme};
+
+    pub const ACTIONS_GAP: f32 = 12.0;
+    pub const ACTIONS_MARGIN_TOP: f32 = 8.0;
+    pub const CONTAINER_BORDER_RADIUS: f32 = 0.0;
+    pub const CONTAINER_GAP: f32 = 12.0;
+    pub const CONTAINER_MIN_HEIGHT: f32 = 120.0;
+    pub const CONTAINER_PADDING_BOTTOM: f32 = 8.0;
+    pub const CONTAINER_PADDING_LEFT: f32 = 0.0;
+    pub const CONTAINER_PADDING_RIGHT: f32 = 0.0;
+    pub const CONTAINER_PADDING_TOP: f32 = 8.0;
+    pub const DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const DESCRIPTION_MAX_WIDTH: f32 = 512.0;
+    pub const FULL_HEIGHT_MIN_HEIGHT: f32 = 320.0;
+    pub const ICON_HEIGHT: f32 = 44.0;
+    pub const ICON_WIDTH: f32 = 44.0;
+    pub const TITLE_FONT_SIZE: f32 = 18.0;
+    pub const TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const TITLE_LINE_HEIGHT: f32 = 24.0;
+    pub const TITLE_MARGIN: f32 = 0.0;
+
+    pub fn apply_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .gap(theme.rem(0.75))
+            .flex_wrap()
+            .justify_center()
+            .mt(theme.rem(0.5))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_center()
+            .justify_center()
+            .gap(theme.rem(0.75))
+            .py(theme.rem(0.5))
+            .px(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .rounded(gpui_kit::px(0.0))
+            .min_h(theme.rem(7.5))
+    }
+
+    pub fn apply_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.muted_foreground)
+            .max_w(theme.rem(32.0))
+    }
+
+    pub fn apply_full_height<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h(theme.rem(20.0))
+    }
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.75))
+            .h(theme.rem(2.75))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(1.125))
+            .line_height(theme.rem(1.5))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.foreground)
+    }
+
+    // Unresolved dim: .container { border: none; }
+    // Unsupported GPUI style declarations (1):
+    //   .container -> unsupported box-shadow:none
+}
+
 // features/user/components/modals/UserSettingsModal.module.css
 pub mod user_settings_modal {
     use super::{Styled, Theme};
@@ -11860,4 +12145,682 @@ pub mod user_settings_modal {
     //   .mobileHeaderContainer -> unsupported z-index:10
     //   .userProfile -> unmapped color color:inherit
     //   .userProfileName -> unmapped color color:inherit
+}
+
+// features/user/components/modals/tabs/account_security_tab/AccountSecurityCard.module.css
+pub mod account_security_card {
+    use super::{Styled, Theme};
+
+    pub const CARD_BORDER_RADIUS: f32 = 12.0;
+    pub const CARD_BORDER_WIDTH: f32 = 1.0;
+    pub const DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const EMPTY_ROW_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const EMPTY_ROW_FONT_SIZE: f32 = 13.0;
+    pub const EMPTY_ROW_PADDING_BOTTOM: f32 = 12.0;
+    pub const EMPTY_ROW_PADDING_LEFT: f32 = 16.0;
+    pub const EMPTY_ROW_PADDING_RIGHT: f32 = 16.0;
+    pub const EMPTY_ROW_PADDING_TOP: f32 = 12.0;
+    pub const HEADER_ACTION_GAP: f32 = 8.0;
+    pub const HEADER_GAP: f32 = 12.0;
+    pub const HEADER_PADDING: f32 = 16.0;
+    pub const HEADER_TEXT_GAP: f32 = 4.0;
+    pub const HEADER_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const ROW_ACTIONS_GAP: f32 = 8.0;
+    pub const ROW_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const ROW_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const ROW_GAP: f32 = 12.0;
+    pub const ROW_LABEL_FONT_SIZE: f32 = 14.0;
+    pub const ROW_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const ROW_PADDING_BOTTOM: f32 = 12.0;
+    pub const ROW_PADDING_LEFT: f32 = 16.0;
+    pub const ROW_PADDING_RIGHT: f32 = 16.0;
+    pub const ROW_PADDING_TOP: f32 = 12.0;
+    pub const ROW_TEXT_GAP: f32 = 2.0;
+    pub const ROW_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const ROW_WARNING_FONT_SIZE: f32 = 13.0;
+    pub const SWITCH_ROW_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const SWITCH_ROW_PADDING_BOTTOM: f32 = 12.0;
+    pub const SWITCH_ROW_PADDING_LEFT: f32 = 16.0;
+    pub const SWITCH_ROW_PADDING_RIGHT: f32 = 16.0;
+    pub const SWITCH_ROW_PADDING_TOP: f32 = 12.0;
+    pub const TITLE_FONT_SIZE: f32 = 15.0;
+    pub const TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const TITLE_MARGIN: f32 = 0.0;
+    pub const TITLE_ROW_GAP: f32 = 8.0;
+
+    pub fn apply_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .w_full()
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.75))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_empty_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .py(theme.rem(0.75))
+            .px(theme.rem(1.0))
+            .text_size(theme.rem(0.8125))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .p(theme.rem(1.0))
+    }
+
+    pub fn apply_header_action<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_shrink_0()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_header_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_1()
+            .flex_col()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .py(theme.rem(0.75))
+            .px(theme.rem(1.0))
+    }
+
+    pub fn apply_row_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_shrink_0()
+            .flex_wrap()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_row_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_row_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_row_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_1()
+            .flex_col()
+            .gap(theme.rem(0.125))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_row_warning<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.alert_warning)
+    }
+
+    pub fn apply_rows<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_switch_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .py(theme.rem(0.75))
+            .px(theme.rem(1.0))
+    }
+
+    pub fn apply_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.9375))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(gpui_kit::relative(1.3))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_title_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    // Unresolved dim: .card { width: 100%; }
+    // Unresolved dim: .description { line-height: 1.4; }
+    // Unresolved dim: .headerless .rows > :first-child { border-top: none; }
+    // Unresolved dim: .rowDescription { line-height: 1.4; }
+    // Unresolved dim: .rowWarning { line-height: 1.4; }
+    // Unresolved dim: .title { line-height: 1.3; }
+    // Unsupported GPUI style declarations (1):
+    //   .rowLabel -> unsupported overflow-wrap:anywhere
+}
+
+// features/user/components/modals/tabs/account_security_tab/AccountTab.module.css
+pub mod account_tab {
+    use super::{Styled, Theme};
+
+    pub const EMAIL_ROW_GAP: f32 = 8.0;
+    pub const EMAIL_TEXT_FONT_SIZE: f32 = 13.0;
+    pub const TOGGLE_BUTTON_FONT_SIZE: f32 = 13.0;
+
+    pub fn apply_email_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_email_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.8125))
+    }
+
+    pub fn apply_toggle_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_link)
+            .text_size(theme.rem(0.8125))
+            .cursor_pointer()
+    }
+
+}
+
+// features/user/components/modals/tabs/MyProfileTab.module.css
+pub mod my_profile_tab {
+    use super::{Styled, Theme};
+
+    pub const CONTENT_LAYOUT_GAP: f32 = 24.0;
+    pub const FORM_COLUMN_GAP: f32 = 24.0;
+    pub const INPUT_FOOTER_FONT_SIZE: f32 = 14.0;
+    pub const LOADING_CONTAINER_PADDING_BOTTOM: f32 = 48.0;
+    pub const LOADING_CONTAINER_PADDING_TOP: f32 = 48.0;
+    pub const SR_ONLY_BORDER_WIDTH: f32 = 0.0;
+    pub const SR_ONLY_HEIGHT: f32 = 1.0;
+    pub const SR_ONLY_MARGIN: f32 = -1.0;
+    pub const SR_ONLY_PADDING: f32 = 0.0;
+    pub const SR_ONLY_WIDTH: f32 = 1.0;
+
+    pub fn apply_content_layout<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.5))
+    }
+
+    pub fn apply_form_column<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.5))
+    }
+
+    pub fn apply_input_footer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.875))
+    }
+
+    pub fn apply_loading_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .pt(theme.rem(3.0))
+            .pb(theme.rem(3.0))
+    }
+
+    pub fn apply_opacity_half<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.5)
+    }
+
+    pub fn apply_preview_column<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_1()
+            .justify_center()
+    }
+
+    pub fn apply_sr_only<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .w(theme.rem(0.0625))
+            .h(theme.rem(0.0625))
+            .p(gpui_kit::px(0.0))
+            .m(theme.rem(-0.0625))
+            .overflow_hidden()
+            .border(gpui_kit::px(0.0))
+    }
+
+    // Unsupported GPUI style declarations (2):
+    //   .formColumn -> unsupported flex:2
+    //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
+}
+
+// features/user/components/modals/tabs/my_profile_tab/AvatarUploader.module.css
+pub mod avatar_uploader {
+    use super::{Styled, Theme};
+
+    pub const BUTTON_GROUP_AFTER_MODE_MARGIN_TOP: f32 = 12.0;
+    pub const BUTTON_GROUP_GAP: f32 = 8.0;
+    pub const BUTTON_GROUP_MARGIN_BOTTOM: f32 = 12.0;
+    pub const ERROR_MESSAGE_FONT_SIZE: f32 = 14.0;
+    pub const ERROR_MESSAGE_MARGIN_TOP: f32 = 8.0;
+    pub const LABEL_FONT_SIZE: f32 = 14.0;
+    pub const LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const LABEL_MARGIN_BOTTOM: f32 = 8.0;
+    pub const SPACED_PARAGRAPH_MARGIN_TOP: f32 = 16.0;
+
+    pub fn apply_button_group<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(0.75))
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_button_group_after_mode<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.75))
+    }
+
+    pub fn apply_error_message<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.5))
+            .text_size(theme.rem(0.875))
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(0.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_spaced_paragraph<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(1.0))
+    }
+
+}
+
+// features/user/components/profile/ProfilePreview.module.css
+pub mod profile_preview {
+    use super::{Styled, Theme};
+
+    pub const MESSAGE_ICON_HEIGHT: f32 = 16.0;
+    pub const MESSAGE_ICON_WIDTH: f32 = 16.0;
+    pub const PREVIEW_INTERACTIVE_GAP: f32 = 8.0;
+    pub const PROFILE_CUSTOM_STATUS_GAP: f32 = 5.6;
+    pub const PROFILE_CUSTOM_STATUS_TEXT_FONT_SIZE: f32 = 12.0;
+    pub const PROFILE_CUSTOM_STATUS_TEXT_LINE_HEIGHT: f32 = 16.0;
+
+    pub fn apply_message_button_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+    }
+
+    pub fn apply_message_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    pub fn apply_preview_interactive<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_profile_custom_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.35))
+    }
+
+    pub fn apply_profile_custom_status_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+            .text_color(theme.muted_foreground)
+    }
+
+    // Unresolved dim: .messageButtonWrapper { width: 100%; }
+}
+
+// features/user/components/profile/profile_card/ProfileCardLayout.module.css
+pub mod profile_card_layout {
+    use super::{Styled, Theme};
+
+    pub const PREVIEW_LABEL_FONT_SIZE: f32 = 14.0;
+    pub const PREVIEW_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const PREVIEW_LABEL_MARGIN_BOTTOM: f32 = 16.0;
+    pub const PROFILE_CARD_BORDER_RADIUS: f32 = 6.0;
+    pub const PROFILE_CARD_BORDER_WIDTH: f32 = 2.5;
+    pub const PROFILE_CARD_GAP: f32 = 4.0;
+    pub const PROFILE_CARD_PADDING_BOTTOM: f32 = 12.0;
+    pub const PROFILE_CARD_WIDTH: f32 = 300.0;
+
+    pub fn apply_preview_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(1.0))
+            .text_center()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_profile_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .w(theme.rem(18.75))
+            .flex_col()
+            .gap(theme.rem(0.25))
+            .rounded(theme.rem(0.375))
+            .bg(theme.background)
+            .pb(theme.rem(0.75))
+    }
+
+    // Unsupported GPUI style declarations (3):
+    //   .profileCard -> unsupported border-style:solid
+    //   .profileCard -> unsupported border-width:var(--profile-card-border-width, 0.15625rem)
+    //   .profileCard -> unsupported overflow:visible
+}
+
+// features/user/components/profile/profile_card/ProfileCardBanner.module.css
+pub mod profile_card_banner {
+    use super::{Styled, Theme};
+
+    pub const AVATAR_BUTTON_BORDER_RADIUS: f32 = 9999.0;
+    pub const AVATAR_BUTTON_BORDER_WIDTH: f32 = 3.2;
+    pub const AVATAR_BUTTON_PADDING: f32 = 0.0;
+    pub const BANNER_WRAPPER_BORDER_START_END_RADIUS: f32 = 3.5;
+    pub const BANNER_WRAPPER_BORDER_START_START_RADIUS: f32 = 3.5;
+    pub const BANNER_WRAPPER_MIN_HEIGHT: f32 = 105.0;
+    pub const HEADER_SECTION_HEIGHT: f32 = 140.0;
+
+    pub fn apply_avatar_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(3.4375))
+            .left(theme.rem(0.625))
+            .border(theme.rem(0.2))
+            .border_color(theme.background)
+            .rounded_full()
+            .bg(theme.background)
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_banner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+    }
+
+    pub fn apply_banner_mask<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .w_full()
+            .h_full()
+    }
+
+    pub fn apply_banner_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .min_h(theme.rem(6.5625))
+            .relative()
+            .overflow_hidden()
+    }
+
+    pub fn apply_header_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(8.75))
+            .relative()
+    }
+
+    // Unresolved dim: .banner { width: 100%; }
+    // Unresolved dim: .bannerMask { height: 100%; }
+    // Unresolved dim: .bannerMask { width: 100%; }
+    // Unsupported GPUI style declarations (9):
+    //   .avatarButton -> unsupported overflow:visible
+    //   .avatarButton -> unsupported z-index:1
+    //   .banner -> unsupported background-position:center
+    //   .banner -> unsupported background-repeat:no-repeat
+    //   .banner -> unsupported background-size:cover
+    //   .bannerMask -> unsupported contain:layout paint
+    //   .bannerMask -> unsupported z-index:0
+    //   .bannerWrapper -> unsupported border-start-end-radius:calc(0.375rem - var(--profile-card-border-width, 0.15625rem))
+    //   .bannerWrapper -> unsupported border-start-start-radius:calc(0.375rem - var(--profile-card-border-width, 0.15625rem))
+}
+
+// features/user/components/profile/profile_card/ProfileCardContent.module.css
+pub mod profile_card_content {
+    use super::{Styled, Theme};
+
+    pub const CONTENT_SECTION_GAP: f32 = 8.0;
+    pub const CONTENT_SECTION_PADDING_INLINE_END: f32 = 16.0;
+    pub const CONTENT_SECTION_PADDING_INLINE_START: f32 = 16.0;
+    pub const CONTENT_SECTION_PADDING_TOP: f32 = 8.0;
+    pub const CONTENT_SECTION_WEBHOOK_PADDING_BOTTOM: f32 = 16.0;
+
+    pub fn apply_content_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+            .pt(theme.rem(0.5))
+            .pl(theme.rem(1.0))
+            .pr(theme.rem(1.0))
+    }
+
+    pub fn apply_content_section_webhook<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pb(theme.rem(1.0))
+    }
+
+}
+
+// features/user/components/profile/profile_card/ProfileCardFooter.module.css
+pub mod profile_card_footer {
+    use super::{Styled, Theme};
+
+    pub const FOOTER_SECTION_GAP: f32 = 8.0;
+    pub const FOOTER_SECTION_PADDING_INLINE_END: f32 = 12.0;
+    pub const FOOTER_SECTION_PADDING_INLINE_START: f32 = 12.0;
+    pub const FOOTER_SECTION_PADDING_TOP: f32 = 16.0;
+
+    pub fn apply_footer_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_stretch()
+            .gap(theme.rem(0.5))
+            .w_full()
+            .pt(theme.rem(1.0))
+            .pl(theme.rem(0.75))
+            .pr(theme.rem(0.75))
+    }
+
+    // Unresolved dim: .footerSection > * { width: 100%; }
+    // Unresolved dim: .footerSection { width: 100%; }
+    // Unresolved dim: :global(html:not(.auth-page):not(.mobile-layout)) .footerSection.footerSection :global(button) { width: 100%; }
+}
+
+// features/user/components/profile/profile_card/ProfileCardUserInfo.module.css
+pub mod profile_card_user_info {
+    use super::{Styled, Theme};
+
+    pub const ACTIONS_CONTAINER_MARGIN_TOP: f32 = 4.0;
+    pub const NAME_BUTTON_FONT_SIZE: f32 = 20.0;
+    pub const NAME_BUTTON_FONT_WEIGHT: f32 = 500.0;
+    pub const NAME_BUTTON_LINE_HEIGHT: f32 = 24.0;
+    pub const NAME_BUTTON_MAX_HEIGHT: f32 = 24.0;
+    pub const NAME_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const NAME_BUTTON_PADDING: f32 = 0.0;
+    pub const NAME_ROW_GAP: f32 = 2.0;
+    pub const NAME_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const PRONOUNS_FONT_SIZE: f32 = 13.0;
+    pub const PRONOUNS_MARGIN_TOP: f32 = 4.0;
+    pub const SR_ONLY_BORDER_WIDTH: f32 = 0.0;
+    pub const SR_ONLY_HEIGHT: f32 = 1.0;
+    pub const SR_ONLY_MARGIN: f32 = -1.0;
+    pub const SR_ONLY_PADDING: f32 = 0.0;
+    pub const SR_ONLY_WIDTH: f32 = 1.0;
+    pub const USERNAME_BUTTON_LINE_HEIGHT: f32 = 18.0;
+    pub const USERNAME_BUTTON_MAX_HEIGHT: f32 = 18.0;
+    pub const USERNAME_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const USERNAME_BUTTON_PADDING: f32 = 0.0;
+    pub const USERNAME_ROW_FONT_SIZE: f32 = 14.0;
+    pub const USERNAME_ROW_GAP: f32 = 4.0;
+    pub const USERNAME_ROW_LINE_HEIGHT: f32 = 18.0;
+    pub const USERNAME_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const USER_TAG_WRAPPER_MARGIN_INLINE_START: f32 = 4.0;
+
+    pub fn apply_actions_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.25))
+            .flex()
+    }
+
+    pub fn apply_badge_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_name_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .flex_initial()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .overflow_hidden()
+            .text_ellipsis()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .text_left()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+            .text_size(theme.rem(1.25))
+            .line_height(theme.rem(1.5))
+            .max_h(theme.rem(1.5))
+    }
+
+    pub fn apply_name_button_clickable<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_pointer()
+    }
+
+    pub fn apply_name_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.125))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_pronouns<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.25))
+            .text_size(theme.rem(0.8125))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_sr_only<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .w(theme.rem(0.0625))
+            .h(theme.rem(0.0625))
+            .p(gpui_kit::px(0.0))
+            .m(theme.rem(-0.0625))
+            .overflow_hidden()
+            .border(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_user_tag_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.25))
+    }
+
+    pub fn apply_username_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .flex_initial()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .cursor_pointer()
+            .overflow_hidden()
+            .text_ellipsis()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .text_left()
+            .line_height(theme.rem(1.125))
+            .max_h(theme.rem(1.125))
+    }
+
+    pub fn apply_username_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_size(theme.rem(0.875))
+            .text_color(theme.text_tertiary)
+            .line_height(theme.rem(1.125))
+    }
+
+    // Unresolved dim: .nameButton { border: none; }
+    // Unresolved dim: .nameButton { max-width: 100%; }
+    // Unresolved dim: .usernameButton { border: none; }
+    // Unresolved dim: .usernameButton { max-width: 100%; }
+    // Unsupported GPUI style declarations (4):
+    //   .pronouns -> unsupported overflow-wrap:anywhere
+    //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
+    //   .usernameButton -> unmapped color color:inherit
+    //   .usernameButton -> unsupported font:inherit
 }

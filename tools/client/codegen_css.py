@@ -79,7 +79,20 @@ MODULES: dict[str, str] = {
     "settings_modal_header": "features/app/components/dialogs/components/SettingsModalHeader.module.css",
     "settings_search": "features/app/components/dialogs/components/SettingsSearch.module.css",
     "settings_modal_layout": "features/app/components/dialogs/shared/SettingsModalLayout.module.css",
+    "settings_tab_layout": "features/app/components/dialogs/shared/SettingsTabLayout.module.css",
+    "settings_section": "features/app/components/dialogs/shared/SettingsSection.module.css",
+    "status_slate": "features/app/components/dialogs/shared/StatusSlate.module.css",
     "user_settings_modal": "features/user/components/modals/UserSettingsModal.module.css",
+    "account_security_card": "features/user/components/modals/tabs/account_security_tab/AccountSecurityCard.module.css",
+    "account_tab": "features/user/components/modals/tabs/account_security_tab/AccountTab.module.css",
+    "my_profile_tab": "features/user/components/modals/tabs/MyProfileTab.module.css",
+    "avatar_uploader": "features/user/components/modals/tabs/my_profile_tab/AvatarUploader.module.css",
+    "profile_preview": "features/user/components/profile/ProfilePreview.module.css",
+    "profile_card_layout": "features/user/components/profile/profile_card/ProfileCardLayout.module.css",
+    "profile_card_banner": "features/user/components/profile/profile_card/ProfileCardBanner.module.css",
+    "profile_card_content": "features/user/components/profile/profile_card/ProfileCardContent.module.css",
+    "profile_card_footer": "features/user/components/profile/profile_card/ProfileCardFooter.module.css",
+    "profile_card_user_info": "features/user/components/profile/profile_card/ProfileCardUserInfo.module.css",
 }
 
 INHERITED_SELECTORS = {

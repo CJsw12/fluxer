@@ -27,6 +27,28 @@ class CodegenCssMathTests(unittest.TestCase):
         for prop, value in (("inset", "1px auto"), ("inset-inline", "1px 2px 3px"), ("right", "var(--x)"), ("text-overflow", "clip")):
             self.assertIsNotNone(translate(prop, value)[1])
 
+    def test_flex_align_typography_auto_and_overflow(self) -> None:
+        def translate(prop: str, value: str) -> tuple[list[str], str | None]:
+            return cg.translate_declaration(prop, value, value)
+
+        self.assertEqual(translate("align-items", "stretch"), ([".items_stretch()"], None))
+        self.assertEqual(translate("align-self", "center"), ([".self_center()"], None))
+        self.assertEqual(translate("align-self", "flex-start"), ([".self_start()"], None))
+        self.assertEqual(translate("flex", "0 1 auto"), ([".flex_initial()"], None))
+        self.assertEqual(translate("flex", "0 0 1.5rem"), ([".flex_none()", ".flex_basis(theme.rem(1.5))"], None))
+        self.assertEqual(translate("line-height", "1.4"), ([".line_height(gpui_kit::relative(1.4))"], None))
+        self.assertEqual(translate("font-style", "italic"), ([".italic()"], None))
+        self.assertEqual(translate("font-style", "normal"), ([".not_italic()"], None))
+        self.assertEqual(translate("width", "auto"), ([".w_auto()"], None))
+        self.assertEqual(translate("height", "auto"), ([".h_auto()"], None))
+        self.assertEqual(translate("min-width", "auto"), ([".min_w(gpui_kit::auto())"], None))
+        self.assertEqual(translate("min-height", "auto"), ([".min_h(gpui_kit::auto())"], None))
+        self.assertEqual(translate("margin-inline-start", "auto"), ([".ml_auto()"], None))
+        self.assertEqual(translate("overflow-x", "hidden"), ([".overflow_x_hidden()"], None))
+        self.assertEqual(translate("overflow-y", "hidden"), ([".overflow_y_hidden()"], None))
+        for prop, value in (("padding-left", "auto"), ("max-width", "auto"), ("overflow-y", "auto"), ("flex", "0 0 auto 1px")):
+            self.assertIsNotNone(translate(prop, value)[1])
+
     def test_eval_length_basic_and_units(self) -> None:
         self.assertEqual(cg.eval_length("0"), (Decimal("0"), None))
         self.assertEqual(cg.eval_length("0px"), (Decimal("0"), "px"))

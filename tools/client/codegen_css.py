@@ -590,10 +590,25 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             "flex-end": ".items_end()",
             "end": ".items_end()",
             "baseline": ".items_baseline()",
+            "stretch": ".items_stretch()",
         }
         if val in mapping:
             return [mapping[val]], None
         return [], f"unsupported align-items:{val}"
+
+    if prop == "align-self":
+        mapping = {
+            "center": ".self_center()",
+            "flex-start": ".self_start()",
+            "start": ".self_start()",
+            "flex-end": ".self_end()",
+            "end": ".self_end()",
+            "baseline": ".self_baseline()",
+            "stretch": ".self_stretch()",
+        }
+        if val in mapping:
+            return [mapping[val]], None
+        return [], f"unsupported align-self:{val}"
 
     if prop == "justify-content":
         mapping = {
@@ -616,6 +631,12 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [".flex_none()"], None
         if val in ("auto", "1 1 auto"):
             return [".flex_auto()"], None
+        if val in ("initial", "0 1 auto"):
+            return [".flex_initial()"], None
+        parts = list(split(val, " "))
+        if len(parts) == 3 and parts[0] == "0" and parts[1] == "0":
+            if (basis := length_expr(parts[2])):
+                return [".flex_none()", f".flex_basis({basis})"], None
         return [], f"unsupported flex:{val}"
 
     if prop == "flex-shrink":
@@ -676,6 +697,16 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [".overflow_hidden()"], None
         return [], f"unsupported overflow:{val}"
 
+    if prop == "overflow-x":
+        if val == "hidden":
+            return [".overflow_x_hidden()"], None
+        return [], f"unsupported overflow-x:{val}"
+
+    if prop == "overflow-y":
+        if val == "hidden":
+            return [".overflow_y_hidden()"], None
+        return [], f"unsupported overflow-y:{val}"
+
     if prop == "cursor":
         mapping = {
             "pointer": ".cursor_pointer()",
@@ -730,6 +761,13 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [f".font_weight({weights[val]})"], None
         return [], f"unsupported font-weight:{val}"
 
+    if prop == "font-style":
+        if val == "italic":
+            return [".italic()"], None
+        if val == "normal":
+            return [".not_italic()"], None
+        return [], f"unsupported font-style:{val}"
+
     if prop == "font-size":
         expr = length_expr(val)
         if expr:
@@ -737,24 +775,28 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
         return [], f"unsupported font-size:{val}"
 
     if prop == "line-height":
+        if re.fullmatch(NUMBER, val):
+            return [f".line_height(gpui_kit::relative({format_f32(Decimal(val))}))"], None
         expr = length_expr(val)
         if expr:
             return [f".line_height({expr})"], None
         return [], f"unsupported line-height:{val}"
 
-    # Size properties with % / length support
+    # Size properties with % / length / auto support
     size_methods = {
-        "width": (".w", ".w_full()"),
-        "height": (".h", ".h_full()"),
-        "min-width": (".min_w", ".min_w_full()"),
-        "min-height": (".min_h", ".min_h_full()"),
-        "max-width": (".max_w", ".max_w_full()"),
-        "max-height": (".max_h", ".max_h_full()"),
+        "width": (".w", ".w_full()", ".w_auto()"),
+        "height": (".h", ".h_full()", ".h_auto()"),
+        "min-width": (".min_w", ".min_w_full()", ".min_w(gpui_kit::auto())"),
+        "min-height": (".min_h", ".min_h_full()", ".min_h(gpui_kit::auto())"),
+        "max-width": (".max_w", ".max_w_full()", None),
+        "max-height": (".max_h", ".max_h_full()", None),
     }
     if prop in size_methods:
-        fn, full = size_methods[prop]
+        fn, full, auto_call = size_methods[prop]
         if val == "100%":
             return [full], None
+        if val == "auto" and auto_call is not None:
+            return [auto_call], None
         if val == "unset" and prop == "min-height":
             return [".min_h(gpui_kit::px(0.0))"], None
         expr = length_expr(val)
@@ -849,6 +891,8 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
         "margin-inline-end": ".mr",
     }
     if prop in edge_map:
+        if val == "auto" and prop.startswith("margin-"):
+            return [f"{edge_map[prop]}_auto()"], None
         if (expr := length_expr(val)):
             return [f"{edge_map[prop]}({expr})"], None
         return [], f"unsupported {prop}:{val}"

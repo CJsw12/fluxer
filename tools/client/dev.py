@@ -9,6 +9,7 @@ Usage:
   python -I tools/client/dev.py test-worker
   python -I tools/client/dev.py upstream-diff [base_ref]
   python -I tools/client/dev.py smoke
+  python -I tools/client/dev.py auto [--dry-run|--once|--max-tasks N|--push]
 """
 
 from __future__ import annotations
@@ -144,9 +145,16 @@ def cmd_smoke(_args: argparse.Namespace) -> int:
     return run([PY, "-I", str(REPO / "tools/parity_lab/scenario.py"), "run", "--suite", "smoke"])
 
 
+def cmd_auto(args: argparse.Namespace) -> int:
+    return run([PY, "-I", str(REPO / "tools/client/auto.py"), *args.auto_args])
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "auto":
+        return run([PY, "-I", str(REPO / "tools/client/auto.py"), *raw_argv[1:]])
     parser = argparse.ArgumentParser(description="Fluxer GPUI client dev CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -174,6 +182,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_sm = sub.add_parser("smoke", help="Run live smoke suite (voice, message, screen-share)")
     p_sm.set_defaults(func=cmd_smoke)
+
+    p_au = sub.add_parser("auto", help="Run autonomous self-improving dev loop (forwards args to auto.py)")
+    p_au.add_argument("auto_args", nargs=argparse.REMAINDER, help="Flags forwarded to tools/client/auto.py")
+    p_au.set_defaults(func=cmd_auto)
 
     args = parser.parse_args(argv)
     return args.func(args)

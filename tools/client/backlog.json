@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "prim-checkbox-radio",
+      "title": "Add Checkbox and RadioGroup primitives backed by css_generated and adopt in settings",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/ui/primitives.rs",
+        "fluxer_client/app/src/ui/radio_group.rs",
+        "fluxer_client/app/src/ui/settings/"
+      ],
+      "acceptance": "Checkbox/RadioGroup primitives use css_generated::checkbox and css_generated::radio_group apply_* functions; unit tests and dev.py check pass."
+    },
+    {
+      "id": "prim-modal-shell",
+      "title": "Unify modal shell styling onto css_generated::modal apply_* functions",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/ui/primitives.rs",
+        "fluxer_client/app/src/ui/settings/mod.rs"
+      ],
+      "acceptance": "Modal shell uses css_generated::modal apply_* functions with DisplayPrefs zoom support; settings tests and dev.py check pass."
+    },
+    {
+      "id": "prim-button-adopt",
+      "title": "Adopt primitives::button_shell in settings action buttons and expand button CSS color mappings",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/primitives.rs",
+        "fluxer_client/app/src/ui/settings/"
+      ],
+      "acceptance": "Reduce unmapped button colors in codegen_css.py --report-unsupported; migrate at least 2 settings tabs to button_shell; dev.py check and settings tests pass."
+    },
+    {
+      "id": "css-context-menu",
+      "title": "Add ContextMenu.module.css and MenuItem.module.css to codegen_css.py and build menu primitive",
+      "tier": "T2",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/primitives.rs"
+      ],
+      "acceptance": "ContextMenu and MenuItem CSS modules generate clean apply_* functions; dev.py check and primitives tests pass."
+    },
+    {
+      "id": "t3-notify-overrides",
+      "title": "Review and verify notification override persistence (T3)",
+      "tier": "T3",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/core/src/state/notify.rs",
+        "fluxer_client/app/src/ui/settings/notifications.rs"
+      ],
+      "acceptance": "Independent cross-family review PASS before commit; core and app notify tests pass; dev.py check passes."
+    }
+  ]
+}

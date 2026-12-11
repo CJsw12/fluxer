@@ -8,10 +8,10 @@
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 
 ## Done (최근 핵심)
-- `747a9c4f8` (`core95`): 오프라인 composer 전송 가드·관계 알림 통합 및 테스트 통과
-- `ab6ff2af1` (`core98`): 화면 공유 `capture_pacing`·`libyuv`·simulcast 개선 통합(63 passed)
+- `747a9c4f8` (`core95`), `ab6ff2af1` (`core98`): 오프라인 composer 가드·관계 알림 및 화면 공유 `capture_pacing`·`libyuv`·simulcast 통합
 - `87ad7bcad`: `fluxer_desktop_rs`·`tools/agents`·픽셀 래칫 48개·여분 워크트리·`target/` ~35GB·`FluxerEnvBroker.cmd` 제거
-- `910bf4d3b`: 소스 기반 4개 테마 토큰 생성(`codegen_tokens.py`), CSS→GPUI 스타일 생성(`codegen_css.py`, 179함수), `ui::primitives`(`Button`·`FormSwitch` 시범), `upstream_diff.py`, 단일 CLI(`dev.py`) 구축
+- `910bf4d3b`: 소스 기반 4개 테마 토큰 생성(`codegen_tokens.py`), CSS→GPUI 스타일 생성(`codegen_css.py`, 179함수), `ui::primitives`(`Button`·`FormSwitch`), `upstream_diff.py`, 단일 CLI(`dev.py`)
+- `335a77616` + `auto.py`: 1줄 세션 복구(`dev.py status`) 및 작업당 새 세션·5작업마다 자가 개선(`META`)하는 경량 자율 루프(`dev.py auto`)·대기열(`tools/client/backlog.json`) 구축
 
 ## Decisions
 - 픽셀 전수 1:1·Electron CDP 의존을 폐기하고 원본 `fluxer_app` 소스 기반 규칙 자동화로 전환

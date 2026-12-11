@@ -12838,6 +12838,737 @@ pub mod tab_inline {
 
 }
 
+// features/user/components/modals/tabs/notifications_tab/Notifications.module.css
+pub mod notifications_tab_notifications {
+    use super::{Styled, Theme};
+
+    pub const CONTAINER_GAP: f32 = 16.0;
+    pub const PUSH_BUTTONS_GAP: f32 = 8.0;
+    pub const PUSH_BUTTON_BORDER_RADIUS: f32 = 8.0;
+    pub const PUSH_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const PUSH_BUTTON_FONT_SIZE: f32 = 14.0;
+    pub const PUSH_BUTTON_PADDING_BOTTOM: f32 = 5.6;
+    pub const PUSH_BUTTON_PADDING_LEFT: f32 = 12.0;
+    pub const PUSH_BUTTON_PADDING_RIGHT: f32 = 12.0;
+    pub const PUSH_BUTTON_PADDING_TOP: f32 = 5.6;
+    pub const PUSH_DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const PUSH_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const PUSH_HEADING_FONT_SIZE: f32 = 16.0;
+    pub const PUSH_HEADING_FONT_WEIGHT: f32 = 600.0;
+    pub const PUSH_HEADING_MARGIN: f32 = 0.0;
+    pub const PUSH_LIST_GAP: f32 = 8.0;
+    pub const PUSH_LIST_ITEM_FONT_SIZE: f32 = 13.6;
+    pub const PUSH_LIST_ITEM_GAP: f32 = 8.0;
+    pub const PUSH_LIST_MARGIN: f32 = 0.0;
+    pub const PUSH_LIST_PADDING: f32 = 0.0;
+    pub const PUSH_SECTION_BORDER_RADIUS: f32 = 12.0;
+    pub const PUSH_SECTION_BORDER_WIDTH: f32 = 1.0;
+    pub const PUSH_SECTION_GAP: f32 = 12.0;
+    pub const PUSH_SECTION_PADDING: f32 = 16.0;
+    pub const PUSH_STATUS_FONT_SIZE: f32 = 12.8;
+    pub const PUSH_STATUS_MARGIN: f32 = 0.0;
+    pub const SWITCHES_CONTAINER_GAP: f32 = 16.0;
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+    }
+
+    pub fn apply_push_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .py(theme.rem(0.35))
+            .px(theme.rem(0.75))
+            .text_size(theme.rem(0.875))
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .bg(theme.brand)
+            .text_color(crate::rgba_u32(crate::generated_tokens::dark::TEXT_ON_BRAND_PRIMARY_RGBA))
+            .cursor_pointer()
+    }
+
+    pub fn apply_push_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.5)
+            .cursor_not_allowed()
+    }
+
+    pub fn apply_push_button_secondary<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.foreground)
+            .border_color(theme.border)
+    }
+
+    pub fn apply_push_buttons<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .gap(theme.rem(0.5))
+            .flex_wrap()
+    }
+
+    pub fn apply_push_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.text_secondary)
+            .text_size(theme.rem(0.875))
+    }
+
+    pub fn apply_push_heading<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(1.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+    }
+
+    pub fn apply_push_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(gpui_kit::px(0.0))
+            .m(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_push_list_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .justify_between()
+            .gap(theme.rem(0.5))
+            .text_size(theme.rem(0.85))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_push_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .bg(theme.background_secondary)
+            .p(theme.rem(1.0))
+            .rounded(theme.rem(0.75))
+            .border(theme.rem(0.0625))
+            .border_color(theme.border)
+    }
+
+    pub fn apply_push_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.8))
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_switches_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+    }
+
+}
+
+// features/user/components/modals/tabs/notifications_tab/NotificationsTabSounds.module.css
+pub mod notifications_tab_sounds {
+    use super::{Styled, Theme};
+
+    pub const ACTIONS_CONTAINER_GAP: f32 = 12.0;
+    pub const ACTIONS_CONTAINER_MARGIN_TOP: f32 = 4.0;
+    pub const ACTION_BUTTON_FONT_SIZE: f32 = 14.0;
+    pub const ACTION_BUTTON_FONT_WEIGHT: f32 = 500.0;
+    pub const ACTION_BUTTON_LINE_HEIGHT: f32 = 20.0;
+    pub const CONTAINER_GAP: f32 = 14.0;
+    pub const CONTENT_GAP: f32 = 14.0;
+    pub const CUSTOM_BADGE_BORDER_RADIUS: f32 = 4.0;
+    pub const CUSTOM_BADGE_FONT_SIZE: f32 = 12.0;
+    pub const CUSTOM_BADGE_FONT_WEIGHT: f32 = 500.0;
+    pub const CUSTOM_BADGE_LINE_HEIGHT: f32 = 16.0;
+    pub const CUSTOM_BADGE_PADDING_BOTTOM: f32 = 2.0;
+    pub const CUSTOM_BADGE_PADDING_LEFT: f32 = 8.0;
+    pub const CUSTOM_BADGE_PADDING_RIGHT: f32 = 8.0;
+    pub const CUSTOM_BADGE_PADDING_TOP: f32 = 2.0;
+    pub const EXTRA_SOUNDS_GLOBAL_GROUP_LAST_CHILD_BORDER_BOTTOM_WIDTH: f32 = 0.0;
+    pub const HINT_FONT_SIZE: f32 = 13.0;
+    pub const HINT_LINE_HEIGHT: f32 = 19.2;
+    pub const ICON_BUTTON_BORDER_RADIUS: f32 = 4.0;
+    pub const ICON_BUTTON_HEIGHT: f32 = 28.0;
+    pub const ICON_BUTTON_WIDTH: f32 = 28.0;
+    pub const MASTER_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const MASTER_DESCRIPTION_LINE_HEIGHT: f32 = 18.0;
+    pub const MASTER_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const MASTER_HEADER_GAP: f32 = 12.0;
+    pub const MASTER_HEADER_MIN_HEIGHT: f32 = 28.0;
+    pub const MASTER_LABEL_FONT_SIZE: f32 = 15.0;
+    pub const MASTER_LABEL_FONT_WEIGHT: f32 = 600.0;
+    pub const MASTER_RESET_BUTTON_HEIGHT: f32 = 28.0;
+    pub const MASTER_RESET_BUTTON_WIDTH: f32 = 28.0;
+    pub const MASTER_ROW_BORDER_RADIUS: f32 = 8.0;
+    pub const MASTER_ROW_BORDER_WIDTH: f32 = 1.0;
+    pub const MASTER_ROW_GAP: f32 = 8.0;
+    pub const MASTER_ROW_PADDING: f32 = 12.0;
+    pub const OVERRIDES_LIST_GAP: f32 = 14.0;
+    pub const OVERRIDE_HEADER_GAP: f32 = 8.0;
+    pub const OVERRIDE_LABEL_FONT_SIZE: f32 = 14.0;
+    pub const OVERRIDE_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const OVERRIDE_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const OVERRIDE_ROW_BORDER_RADIUS: f32 = 6.0;
+    pub const OVERRIDE_ROW_GAP: f32 = 6.0;
+    pub const OVERRIDE_ROW_PADDING_BOTTOM: f32 = 8.0;
+    pub const OVERRIDE_ROW_PADDING_LEFT: f32 = 4.0;
+    pub const OVERRIDE_ROW_PADDING_RIGHT: f32 = 4.0;
+    pub const OVERRIDE_ROW_PADDING_TOP: f32 = 8.0;
+    pub const OVERRIDE_STATUS_FONT_SIZE: f32 = 12.0;
+    pub const PREVIEW_LINK_FONT_SIZE: f32 = 12.0;
+    pub const PREVIEW_LINK_LINE_HEIGHT: f32 = 16.0;
+    pub const PREVIEW_LINK_PADDING: f32 = 0.0;
+    pub const REVEAL_BUTTON_BORDER_RADIUS: f32 = 999.0;
+    pub const REVEAL_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const REVEAL_BUTTON_FONT_SIZE: f32 = 13.0;
+    pub const REVEAL_BUTTON_FONT_WEIGHT: f32 = 600.0;
+    pub const REVEAL_BUTTON_GAP: f32 = 6.0;
+    pub const REVEAL_BUTTON_LINE_HEIGHT: f32 = 16.0;
+    pub const REVEAL_BUTTON_MIN_HEIGHT: f32 = 32.0;
+    pub const REVEAL_BUTTON_PADDING_BOTTOM: f32 = 5.0;
+    pub const REVEAL_BUTTON_PADDING_LEFT: f32 = 12.0;
+    pub const REVEAL_BUTTON_PADDING_RIGHT: f32 = 12.0;
+    pub const REVEAL_BUTTON_PADDING_TOP: f32 = 5.0;
+    pub const REVEAL_ROW_MARGIN_TOP: f32 = -6.0;
+    pub const SOUND_LABEL_GAP: f32 = 1.0;
+    pub const SOUND_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const SOUND_LABEL_TITLE_GAP: f32 = 8.0;
+    pub const SOUND_LABEL_TITLE_MIN_WIDTH: f32 = 0.0;
+    pub const SOUND_LIST_FADE_HEIGHT: f32 = 64.0;
+    pub const SOUND_LIST_FRAME_BORDER_RADIUS: f32 = 8.0;
+    pub const SOUND_LIST_FRAME_BORDER_WIDTH: f32 = 1.0;
+    pub const SOUND_LIST_FRAME_DATA_FLX_UI_SWITCH_GROUP_CONTAINER_MARGIN: f32 = 0.0;
+    pub const SOUND_LIST_FRAME_DATA_FLX_UI_SWITCH_GROUP_SWITCH_GROUP_CUSTOM_ITEM_EXTRA_CONTENT_GAP: f32 = 6.0;
+    pub const SOUND_LIST_FRAME_DATA_FLX_UI_SWITCH_GROUP_SWITCH_GROUP_CUSTOM_ITEM_GROUP_HEIGHT: f32 = 56.0;
+    pub const SOUND_LIST_FRAME_DATA_FLX_UI_SWITCH_GROUP_SWITCH_GROUP_CUSTOM_ITEM_GROUP_PADDING_BOTTOM: f32 = 0.0;
+    pub const SOUND_LIST_FRAME_DATA_FLX_UI_SWITCH_GROUP_SWITCH_GROUP_CUSTOM_ITEM_GROUP_PADDING_LEFT: f32 = 12.0;
+    pub const SOUND_LIST_FRAME_DATA_FLX_UI_SWITCH_GROUP_SWITCH_GROUP_CUSTOM_ITEM_GROUP_PADDING_RIGHT: f32 = 12.0;
+    pub const SOUND_LIST_FRAME_DATA_FLX_UI_SWITCH_GROUP_SWITCH_GROUP_CUSTOM_ITEM_GROUP_PADDING_TOP: f32 = 0.0;
+    pub const SOUND_LIST_FRAME_DATA_FLX_UI_SWITCH_GROUP_SWITCH_GROUP_CUSTOM_ITEM_LABEL_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const SOUND_LIST_FRAME_TRUNCATED_PADDING_BOTTOM: f32 = 4.0;
+    pub const SOUND_TOGGLE_BUTTON_BORDER_RADIUS: f32 = 4.0;
+    pub const SOUND_TOGGLE_BUTTON_HEIGHT: f32 = 24.0;
+    pub const SOUND_TOGGLE_BUTTON_WIDTH: f32 = 24.0;
+
+    pub fn apply_action_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.text_link)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .cursor_pointer()
+    }
+
+    pub fn apply_action_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_actions_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.25))
+            .flex()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.875))
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.875))
+    }
+
+    pub fn apply_custom_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded(theme.rem(0.25))
+            .bg(theme.background_modifier_accent)
+            .py(theme.rem(0.125))
+            .px(theme.rem(0.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.text_tertiary)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_delete_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_extra_sounds<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+    }
+
+    pub fn apply_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.2))
+    }
+
+    pub fn apply_icon_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h(theme.rem(1.75))
+            .w(theme.rem(1.75))
+            .items_center()
+            .justify_center()
+            .rounded(theme.rem(0.25))
+            .cursor_pointer()
+    }
+
+    pub fn apply_icon_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_icon_button_enabled_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_master_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.125))
+    }
+
+    pub fn apply_master_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(0.75))
+            .min_h(theme.rem(1.75))
+    }
+
+    pub fn apply_master_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.9375))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_master_reset_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .w(theme.rem(1.75))
+            .h(theme.rem(1.75))
+    }
+
+    pub fn apply_master_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.5))
+            .bg(theme.background_secondary)
+            .p(theme.rem(0.75))
+    }
+
+    pub fn apply_override_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_override_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .text_color(theme.foreground)
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_override_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.375))
+            .rounded(theme.rem(0.375))
+            .py(theme.rem(0.5))
+            .px(theme.rem(0.25))
+    }
+
+    pub fn apply_override_row_linked<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.78)
+    }
+
+    pub fn apply_override_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_overrides_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.875))
+    }
+
+    pub fn apply_preview_link<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .text_color(theme.text_link)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+            .cursor_pointer()
+            .text_left()
+    }
+
+    pub fn apply_preview_link_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_reveal_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(theme.rem(0.375))
+            .min_h(theme.rem(2.0))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded_full()
+            .bg(crate::mix_srgb(theme.background_secondary, 0.92, theme.foreground))
+            .py(theme.rem(0.3125))
+            .px(theme.rem(0.75))
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.0))
+            .cursor_pointer()
+    }
+
+    pub fn apply_reveal_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(theme.hover_bg)
+            .bg(crate::mix_srgb(theme.background_secondary, 0.88, theme.foreground))
+    }
+
+    pub fn apply_reveal_chevron<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_reveal_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .justify_center()
+            .mt(theme.rem(-0.375))
+    }
+
+    pub fn apply_sound_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(theme.rem(0.0625))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_sound_label_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_sound_list_fade<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .h(theme.rem(4.0))
+    }
+
+    pub fn apply_sound_list_frame<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .overflow_hidden()
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.5))
+            .bg(theme.background_secondary)
+    }
+
+    pub fn apply_sound_list_frame_truncated<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pb(theme.rem(0.25))
+    }
+
+    pub fn apply_sound_toggle_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+            .items_center()
+            .justify_center()
+            .rounded(theme.rem(0.25))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
+            .cursor_pointer()
+    }
+
+    pub fn apply_sound_toggle_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_sound_toggle_button_enabled_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_upload_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+    }
+
+    // Unresolved dim: .previewLink { border: none; }
+    // Unresolved dim: .soundLabelTitle { max-width: 100%; }
+    // Unresolved dim: .soundListFrame [data-flx='ui.switch-group.switch-group-custom-item.label-text'] { width: 100%; }
+    // Unsupported GPUI style declarations (7):
+    //   .actionButton:hover -> unsupported text-decoration-line:underline
+    //   .overrideStatus -> unsupported font-variant-numeric:tabular-nums
+    //   .previewLink:hover:enabled -> unsupported text-decoration-line:underline
+    //   .revealButton -> unsupported box-shadow:0 0.25rem 0.75rem rgb(0 0 0 / 0.12)
+    //   .revealButton -> unsupported z-index:1
+    //   .soundListFade -> unsupported background:linear-gradient( to bottom, color-mix(in srgb, var(--background-secondary) 0%, transparent), var(--background-secondary) 88% )
+    //   .soundToggleButtonMuted -> unmapped color color:var(--text-muted)
+}
+
+// features/user/components/modals/tabs/notifications_tab/PushSettings.module.css
+pub mod notifications_tab_push_settings {
+    use super::{Styled, Theme};
+
+    pub const COMBOBOX_WRAP_WIDTH: f32 = 128.0;
+    pub const CONTAINER_GAP: f32 = 16.0;
+    pub const CONTAINER_MIN_HEIGHT: f32 = 44.0;
+    pub const CONTAINER_PADDING_BOTTOM: f32 = 4.0;
+    pub const CONTAINER_PADDING_LEFT: f32 = 0.0;
+    pub const CONTAINER_PADDING_RIGHT: f32 = 0.0;
+    pub const CONTAINER_PADDING_TOP: f32 = 4.0;
+    pub const DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const DESCRIPTION_LINE_HEIGHT: f32 = 20.0;
+    pub const DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const DESCRIPTION_PADDING_INLINE_END: f32 = 16.0;
+    pub const TEXT_GAP: f32 = 4.0;
+    pub const TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const TITLE_FONT_SIZE: f32 = 14.0;
+    pub const TITLE_FONT_WEIGHT: f32 = 500.0;
+    pub const TITLE_GAP: f32 = 8.0;
+    pub const TITLE_LINE_HEIGHT: f32 = 20.0;
+    pub const TITLE_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_combobox<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+    }
+
+    pub fn apply_combobox_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .flex_basis(theme.rem(8.0))
+            .w(theme.rem(8.0))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_h(theme.rem(2.75))
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(1.0))
+            .py(theme.rem(0.25))
+            .px(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .pr(theme.rem(1.0))
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .flex_col()
+            .items_start()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.foreground)
+    }
+
+    // Unresolved dim: .combobox { width: 100%; }
+    // Unresolved dim: .title { max-width: 100%; }
+}
+
+// features/user/components/modals/tabs/notifications_tab/TextToSpeech.module.css
+pub mod notifications_tab_text_to_speech {
+    use super::{Styled, Theme};
+
+    pub const CONTAINER_GAP: f32 = 20.0;
+    pub const HELPER_CALLOUT_BORDER_RADIUS: f32 = 6.0;
+    pub const HELPER_CALLOUT_BORDER_WIDTH: f32 = 1.0;
+    pub const HELPER_CALLOUT_GAP: f32 = 12.0;
+    pub const HELPER_CALLOUT_PADDING_BOTTOM: f32 = 12.0;
+    pub const HELPER_CALLOUT_PADDING_LEFT: f32 = 16.0;
+    pub const HELPER_CALLOUT_PADDING_RIGHT: f32 = 16.0;
+    pub const HELPER_CALLOUT_PADDING_TOP: f32 = 12.0;
+    pub const HELPER_TEXT_FONT_SIZE: f32 = 14.0;
+    pub const HELPER_TEXT_LINE_HEIGHT: f32 = 24.0;
+    pub const HELPER_TEXT_MARGIN: f32 = 0.0;
+    pub const LINK_BUTTON_PADDING: f32 = 0.0;
+    pub const NARRATION_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const NARRATION_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const NARRATION_HEADER_GAP: f32 = 4.0;
+    pub const NARRATION_SECTION_GAP: f32 = 12.0;
+    pub const NARRATION_TITLE_FONT_SIZE: f32 = 16.0;
+    pub const NARRATION_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const NARRATION_TITLE_MARGIN: f32 = 0.0;
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.25))
+    }
+
+    pub fn apply_helper_callout<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.75))
+            .py(theme.rem(0.75))
+            .px(theme.rem(1.0))
+            .border(theme.rem(0.0625))
+            .border_color(theme.border)
+            .rounded(theme.rem(0.375))
+            .bg(theme.background_modifier_accent)
+            .self_start()
+    }
+
+    pub fn apply_helper_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_helper_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.5))
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_link_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .text_color(theme.foreground)
+            .text_left()
+            .p(gpui_kit::px(0.0))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+    }
+
+    pub fn apply_narration_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_narration_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_narration_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_narration_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(1.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(gpui_kit::relative(1.3))
+            .text_color(theme.foreground)
+    }
+
+    // Unresolved dim: .linkButton { border: none; }
+    // Unresolved dim: .narrationDescription { line-height: 1.4; }
+    // Unresolved dim: .narrationTitle { line-height: 1.3; }
+    // Unsupported GPUI style declarations (1):
+    //   .linkButton -> unsupported font:inherit
+}
+
 // features/user/components/modals/tabs/AppearanceTab.module.css
 pub mod appearance_tab {
     use super::{Styled, Theme};

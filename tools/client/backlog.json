@@ -378,7 +378,7 @@
       "id": "audit-settings-notifications",
       "title": "Re-audit and align settings/notifications.rs against NotificationsTab blueprint",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/tabs/NotificationsTab.tsx"
       ],

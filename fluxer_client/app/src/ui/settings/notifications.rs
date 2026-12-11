@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::css_generated::radio_group as radio_group_css;
+use crate::css_generated::{notifications_tab_notifications as notifications_css, notifications_tab_push_settings as push_css, notifications_tab_sounds as sounds_css, notifications_tab_text_to_speech as tts_css};
 use crate::notify::DesktopNotificationStatus;
 
 const WINDOWS_NOTIFICATION_SETTINGS: &str = "ms-settings:notifications";
@@ -304,16 +305,8 @@ fn render_sound_row(
                         )
                         .when(has_custom, |d| {
                             d.child(
-                                div()
+                                sounds_css::apply_custom_badge(div(), theme)
                                     .flex_none()
-                                    .px(px(6.))
-                                    .py(px(1.))
-                                    .rounded(px(4.))
-                                    .bg(theme.brand)
-                                    .text_size(px(11.))
-                                    .line_height(px(14.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.on_fill)
                                     .flx("user.notifications-tab.sounds.custom-badge")
                                     .child(l10n::tr("Custom")),
                             )
@@ -344,7 +337,7 @@ fn render_sound_row(
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(14.))
+                .gap(theme.rem(0.375))
                 .child(
                     div()
                         .id(upload_id)
@@ -449,16 +442,10 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
         format!("{push_timeout_mins} {}", l10n::tr("minutes"))
     };
 
-    let push_settings_row = div()
+    let push_settings_row = push_css::apply_container(div(), theme)
         .relative()
         .w_full()
-        .min_h(px(44.))
-        .py(px(4.))
-        .flex()
         .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
         .flx("user.notifications-tab.push-settings.container")
         .child(
             div()
@@ -582,20 +569,12 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                 }),
         );
 
-    let general_content = div()
+    let general_content = notifications_css::apply_container(div(), theme)
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(16.))
         .flx("user.notifications-tab.notifications.container")
         .child(
-            div()
+            notifications_css::apply_switches_container(div(), theme)
                 .w_full()
-                .min_h(px(132.))
-                .flex()
-                .flex_col()
-                .justify_between()
-                .gap(px(16.))
                 .flx("user.notifications-tab.notifications.switches-container")
                 .child(notif_switch_row(
                     "settings-notifications",
@@ -695,17 +674,8 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
     let master_at_default = master_volume == 100;
     let fill_pct = (f32::from(master_volume) / 200.0).clamp(0.0, 1.0);
 
-    let master_row = div()
+    let master_row = sounds_css::apply_master_row(div(), theme)
         .w_full()
-        .min_h(px(138.))
-        .p(px(12.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(settings_border(theme))
-        .bg(theme.background_secondary)
-        .flex()
-        .flex_col()
-        .gap(px(8.))
         .flx("user.notifications-tab.sounds.master-row")
         .child(
             div()
@@ -841,15 +811,9 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             .collect()
     };
 
-    let sound_list_frame = div()
-        .relative()
+    let sound_list_frame = sounds_css::apply_sound_list_frame(div(), theme)
         .w_full()
-        .when(!all_sounds_expanded, |d| d.pb(px(4.)))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(settings_border(theme))
-        .bg(theme.background_secondary)
-        .overflow_hidden()
+        .when(!all_sounds_expanded, |d| sounds_css::apply_sound_list_frame_truncated(d, theme))
         .flex()
         .flex_col()
         .flx("user.notifications-tab.sounds.sound-list-frame")
@@ -1031,18 +995,12 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             )
         });
 
-    let sounds_content = div()
+    let sounds_content = sounds_css::apply_container(div(), theme)
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(14.))
         .flx("user.notifications-tab.sounds.container")
         .child(
-            div()
+            sounds_css::apply_content(div(), theme)
                 .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(14.))
                 .flx("user.notifications-tab.sounds.content")
                 .child(master_row)
                 .child(
@@ -1078,11 +1036,8 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
     let sounds_section = notif_section(l10n::tr("Sounds"), false, sounds_content, theme);
 
     // Section 3: Text-to-speech notifications
-    let tts_content = div()
+    let tts_content = tts_css::apply_container(div(), theme)
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(20.))
         .flx("user.notifications-tab.text-to-speech.container")
         .child(
             div().w_full().min_h(px(72.)).flex().items_center().child(notif_switch_row(
@@ -1108,19 +1063,8 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
             )),
         )
         .child(
-            div()
-                .h(px(50.))
-                .px(px(16.))
-                .py(px(12.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(settings_border(theme))
-                .bg(theme.background_modifier_accent)
-                .self_start()
-                .flex()
+            tts_css::apply_helper_callout(div(), theme)
                 .flex_row()
-                .items_center()
-                .gap(px(12.))
                 .flx("user.notifications-tab.text-to-speech.helper-callout")
                 .child(
                     div()
@@ -1164,11 +1108,8 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                 ),
         )
         .child(
-            div()
+            tts_css::apply_narration_section(div(), theme)
                 .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
                 .flx("user.notifications-tab.text-to-speech.narration-section")
                 .child(
                     div()
@@ -1250,7 +1191,6 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(20.))
         .child(general_section)
         .child(mention_section)
         .child(sounds_section)

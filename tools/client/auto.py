@@ -241,7 +241,13 @@ def should_run_meta_improve(state: dict[str, Any], recent_retro: list[dict[str, 
     completed = int(state.get("completed_since_meta", 0))
     if completed >= META_IMPROVE_EVERY:
         return f"{completed} tasks completed since last pipeline review"
-    tags = [str(r.get("friction", "")).strip() for r in recent_retro[-4:] if str(r.get("friction", "")).strip()]
+    # Only consider entries recorded AFTER the most recent META run.
+    since_meta: list[dict[str, Any]] = []
+    for entry in reversed(recent_retro):
+        if entry.get("tier") == "META":
+            break
+        since_meta.append(entry)
+    tags = [str(r.get("friction", "")).strip() for r in since_meta[:4] if str(r.get("friction", "")).strip()]
     if len(tags) >= 2:
         counts: dict[str, int] = {}
         for t in tags:
@@ -302,7 +308,7 @@ def build_task_prompt(item: dict[str, Any], *, scout_notes: str | None = None, r
         "3. Prefer `fluxer_client_theme::css_generated` apply_* functions and `ui::primitives` over raw px() literals.",
         "4. Run `python -I tools/client/dev.py check` and targeted `dev.py test` until all pass.",
         "5. Update `PROGRESS.md` (strictly <= 45 lines) with the completed commit and current Next Steps.",
-        "6. Do NOT run `git commit` or `git push` (sandboxed workers cannot write `.git/`; the runner verifies and commits).",
+        "6. Do NOT run `git commit` or `git push`, and do NOT edit `Logs/auto/retro.jsonl` (the runner verifies, commits, and logs retro).",
         f"7. Write a small JSON report to `{RESULT_PATH.relative_to(REPO).as_posix()}` with keys:",
         '   {"ok": true/false, "summary": "<1-2 Korean sentences>", "friction": "<1 short friction or empty>", "improvement_idea": "<1 short idea or empty>"}',
     ]
@@ -367,9 +373,10 @@ def invoke_worker(
         return rc, combined
 
     if provider == "agy":
-        mode = "plan" if read_only else "accept-edits"
+        mode = "plan" if read_only else "auto"
         mdl = model or "gemini-4-hydrogen-medium"
-        cmd = [exe, "--print", "--mode", mode, "--model", mdl, "--output-format", "text", prompt]
+        # `--print` must immediately precede the prompt argument in agy.exe.
+        cmd = [exe, "--mode", mode, "--model", mdl, "--output-format", "text", "--print", prompt]
         rc, stdout, stderr = run_cmd(cmd, timeout=timeout, stdin_text="")
         combined = (stdout + "\n" + stderr).strip()
         out_file.write_text(combined, encoding="utf-8", newline="\n")
@@ -582,6 +589,21 @@ def main(argv: list[str] | None = None) -> int:
                 if rc != 0 and is_auth_or_quota_error(output):
                     print(f"WARN: {prov} auth/quota error; falling back to next provider.", file=sys.stderr)
                     excluded.add(prov)
+                    continue
+                if rc != 0:
+                    retry_err = f"{prov} exited with code {rc}:\n{output[-800:]}"
+                    print(f"WARN: {prov} exited {rc}; falling back / retrying.", file=sys.stderr)
+                    excluded.add(prov)
+                    continue
+
+                # Guard against silent no-op worker runs (must have either file edits or explicit ok result).
+                rc_dirty, dirty_out, _ = run_cmd(["git", "status", "--porcelain"], timeout=15)
+                res_obj = load_json(RESULT_PATH, {})
+                if rc_dirty == 0 and not dirty_out.strip() and res_obj.get("ok") is not True:
+                    retry_err = f"{prov} made no edits and did not write ok=true in last_result.json:\n{output[-600:]}"
+                    print(f"FAIL: {prov} produced no changes on attempt {attempt}", file=sys.stderr)
+                    if attempt >= MAX_TASK_RETRIES:
+                        break
                     continue
 
                 chk_rc, chk_out, chk_err = run_cmd([PY, "-I", str(REPO / "tools/client/dev.py"), "check"], timeout=300)

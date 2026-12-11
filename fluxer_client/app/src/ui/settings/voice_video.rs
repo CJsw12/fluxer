@@ -509,30 +509,20 @@ impl RenderOnce for SettingsSlider {
             } else {
                 self.theme.foreground
             };
-            div()
-                .absolute()
+            crate::ui::primitives::slider_mark(&self.theme)
                 .left(fraction(mark))
                 .when(mark != first, |d| d.ml(px(if mark == last { -28. } else { -14. })))
                 .w(px(28.))
-                .flex()
-                .flex_col()
-                .gap(px(slider_css::MARK_GAP))
                 .when(mark == first, |d| d.items_start())
                 .when(mark == last, |d| d.items_end())
                 .when(mark != first && mark != last, |d| d.items_center())
                 .child(
-                    div()
-                        .text_size(px(slider_css::MARK_VALUE_FONT_SIZE))
-                        .line_height(px(slider_css::MARK_VALUE_LINE_HEIGHT))
-                        .font_weight(FontWeight::SEMIBOLD)
+                    crate::ui::primitives::slider_mark_value(&self.theme)
                         .text_color(color)
                         .child(format!("{mark}{suffix}")),
                 )
                 .child(
-                    div()
-                        .w(px(slider_css::MARK_DASH_WIDTH))
-                        .h(px(slider_css::MARK_DASH_HEIGHT))
-                        .rounded(px(slider_css::MARK_DASH_BORDER_RADIUS))
+                    crate::ui::primitives::slider_mark_dash(&self.theme)
                         .bg(if Some(mark) == highlight { color } else { track_color }),
                 )
         });
@@ -554,19 +544,14 @@ impl RenderOnce for SettingsSlider {
                     .flex()
                     .items_center()
                     .child(
-                        div()
+                        crate::ui::primitives::slider_track(&self.theme)
                             .absolute()
-                            .w_full()
-                            .h(px(slider_css::TRACK_HEIGHT))
-                            .rounded(px(slider_css::TRACK_BORDER_RADIUS))
                             .bg(track_color),
                     )
                     .child(
-                        div()
+                        crate::ui::primitives::slider_track(&self.theme)
                             .absolute()
                             .w(fraction(value))
-                            .h(px(slider_css::TRACK_HEIGHT))
-                            .rounded(px(slider_css::TRACK_BORDER_RADIUS))
                             .bg(fill),
                     )
                     .child(

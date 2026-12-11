@@ -118,21 +118,19 @@ fn pointer(side: PointerSide) -> impl IntoElement {
     }
 }
 
-fn shell(content: impl IntoElement, centered: bool, side: PointerSide) -> impl IntoElement {
-    shell_max(content, centered, side, css::TOOLTIP_MAX_WIDTH)
+fn shell(content: impl IntoElement, centered: bool, side: PointerSide, theme: &Theme) -> impl IntoElement {
+    shell_max(content, centered, side, css::TOOLTIP_MAX_WIDTH, theme)
 }
 
 /// `max_w` is the official `max-width: 11.875rem` (190); the guild tooltip widens it.
-fn shell_max(content: impl IntoElement, centered: bool, side: PointerSide, max_w: f32) -> impl IntoElement {
+fn shell_max(content: impl IntoElement, centered: bool, side: PointerSide, max_w: f32, theme: &Theme) -> impl IntoElement {
     div()
         .flx("ui.tooltip.tooltip.tooltip")
         .child(
-            div()
-                .relative()
+            super::primitives::tooltip_shell(theme)
                 .flex()
                 .flex_col()
                 .when(centered, |d| d.items_center())
-                .rounded(px(css::TOOLTIP_BORDER_RADIUS))
                 .bg(rgb(SURFACE))
                 .border_1()
                 .border_color(rgba(BORDER_RGBA))
@@ -194,16 +192,12 @@ fn key_chips_row(keys: &[&'static str], theme: &Theme) -> Option<gpui_kit::Div> 
 }
 
 fn keybind_content(text: impl Into<SharedString>, keys: &[&'static str], large: bool, theme: &Theme) -> impl IntoElement {
-    let (font_size, line_h, pad_x, pad_y) = if large {
-        (css::TOOLTIP_CONTENT_LARGE_FONT_SIZE, css::TOOLTIP_CONTENT_LARGE_LINE_HEIGHT,
-            css::TOOLTIP_CONTENT_LARGE_PADDING_LEFT, css::TOOLTIP_CONTENT_LARGE_PADDING_TOP)
+    let (font_size, line_h) = if large {
+        (css::TOOLTIP_CONTENT_LARGE_FONT_SIZE, css::TOOLTIP_CONTENT_LARGE_LINE_HEIGHT)
     } else {
-        (css::TOOLTIP_FONT_SIZE, css::TOOLTIP_LINE_HEIGHT,
-            css::TOOLTIP_CONTENT_PADDING_LEFT, css::TOOLTIP_CONTENT_PADDING_TOP)
+        (css::TOOLTIP_FONT_SIZE, css::TOOLTIP_LINE_HEIGHT)
     };
-    div()
-        .px(px(pad_x))
-        .py(px(pad_y))
+    super::primitives::tooltip_content(theme, large)
         .flex()
         .flex_col()
         .items_center()
@@ -238,12 +232,11 @@ fn place_side(tooltip: impl IntoElement, left: f32, flx: &'static str) -> AnyEle
 pub(crate) fn text(text: impl Into<SharedString>, theme: &Theme, left: f32, flx: &'static str) -> AnyElement {
     place_side(
         shell(
-            div()
-                .px(px(css::TOOLTIP_CONTENT_LARGE_PADDING_LEFT))
-                .py(px(css::TOOLTIP_CONTENT_LARGE_PADDING_TOP))
+            super::primitives::tooltip_content(theme, true)
                 .child(label(text, theme, css::TOOLTIP_CONTENT_LARGE_FONT_SIZE, css::TOOLTIP_CONTENT_LARGE_LINE_HEIGHT, false)),
             false,
             PointerSide::Left,
+            theme,
         ),
         left,
         flx,
@@ -317,13 +310,13 @@ pub(crate) fn guild(
                 ))
         }))
         .children(key_chips_row(nav_keys, theme));
-    place_side(shell_max(body, false, PointerSide::Left, 400.), TOOLTIP_LEFT, flx)
+    place_side(shell_max(body, false, PointerSide::Left, 400., theme), TOOLTIP_LEFT, flx)
 }
 
 /// `Create or join a community` tooltip with the `CTRL SHIFT N` key chips.
 pub(crate) fn create_or_join(label_text: impl Into<SharedString>, theme: &Theme, left: f32, flx: &'static str) -> AnyElement {
     let body = keybind_content(label_text, &["CTRL", "SHIFT", "N"], true, theme);
-    place_side(shell(body, true, PointerSide::Left), left, flx)
+    place_side(shell(body, true, PointerSide::Left, theme), left, flx)
 }
 
 /// Header button tooltip placed below a `32x32` button with an `8px` gap (`top: 40`).
@@ -339,6 +332,7 @@ pub(crate) fn below(
         PointerSide::Up {
             right_inset: align_right.then_some(19.),
         },
+        theme,
     );
     let container = if align_right {
         div().absolute().top(px(40.)).right(px(-10.)).flex().justify_end().child(tip)
@@ -354,6 +348,7 @@ pub(crate) fn above(label_text: impl Into<SharedString>, keys: &[&'static str], 
         keybind_content(label_text, keys, false, theme),
         true,
         PointerSide::Down,
+        theme,
     );
     deferred(
         div()
@@ -372,7 +367,7 @@ pub(crate) fn above(label_text: impl Into<SharedString>, keys: &[&'static str], 
 /// Official `TooltipWithKeybind` at `position="top"` for a `32x32` button: box centred above it with
 /// the `8px` offset (`bottom: 40`). The shell already carries the official `ui.tooltip.tooltip.*` flx names.
 pub(crate) fn top(label_text: impl Into<SharedString>, keys: &[&'static str], theme: &Theme) -> AnyElement {
-    let tip = shell(keybind_content(label_text, keys, false, theme), true, PointerSide::Down);
+    let tip = shell(keybind_content(label_text, keys, false, theme), true, PointerSide::Down, theme);
     deferred(
         div()
             .absolute()

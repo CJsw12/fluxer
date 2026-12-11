@@ -54,7 +54,7 @@
       "id": "prim-tooltip-slider",
       "title": "Add Tooltip and Slider style primitives backed by css_generated and adopt in rail/settings",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "fluxer_client/app/src/ui/primitives.rs",
         "fluxer_client/app/src/ui/rail_tooltip.rs",

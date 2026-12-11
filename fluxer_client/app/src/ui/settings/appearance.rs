@@ -685,10 +685,7 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
                 .w_full()
                 .pt_1()
                 .child(
-                    div()
-                        .w_full()
-                        .h(px(4.))
-                        .rounded_full()
+                    crate::ui::primitives::slider_track(theme)
                         .bg(settings_border(theme))
                         .overflow_hidden()
                         .child(div().h_full().bg(theme.brand).w(gpui_kit::relative(font_fraction))),

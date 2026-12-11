@@ -6,7 +6,7 @@
 //! `ContextMenu`) as screens are touched.
 
 use crate::parity_probe::FlxExt as _;
-use fluxer_client_theme::css_generated::{button as button_css, checkbox as checkbox_css, form_switch as form_switch_css, modal as modal_css};
+use fluxer_client_theme::css_generated::{button as button_css, checkbox as checkbox_css, form_switch as form_switch_css, modal as modal_css, slider as slider_css, tooltip as tooltip_css};
 use fluxer_client_theme::{CssStyleExt as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful, Styled as _, div};
@@ -14,6 +14,33 @@ use gpui_kit::{AnyElement, Div, ElementId, InteractiveElement as _, IntoElement,
 /// Fullscreen modal root, with dimensions supplied by the caller.
 pub fn modal_shell(theme: &Theme) -> Div {
     div().css(modal_css::apply_root, theme).css(modal_css::apply_root_fullscreen, theme)
+}
+
+/// Tooltip shell and content styles from the upstream CSS module.
+pub fn tooltip_shell(theme: &Theme) -> Div {
+    div().css(tooltip_css::apply_tooltip, theme)
+}
+
+pub fn tooltip_content(theme: &Theme, large: bool) -> Div {
+    div().css(tooltip_css::apply_tooltip_content, theme)
+        .css_when(large, tooltip_css::apply_tooltip_content_large, theme)
+}
+
+/// Slider track and mark styles shared by settings controls.
+pub fn slider_track(theme: &Theme) -> Div {
+    div().css(slider_css::apply_track, theme)
+}
+
+pub fn slider_mark(theme: &Theme) -> Div {
+    div().css(slider_css::apply_mark, theme)
+}
+
+pub fn slider_mark_value(theme: &Theme) -> Div {
+    div().css(slider_css::apply_mark_value, theme)
+}
+
+pub fn slider_mark_dash(theme: &Theme) -> Div {
+    div().css(slider_css::apply_mark_dash, theme)
 }
 
 /// Visual tone matching `Button.module.css` variant classes.

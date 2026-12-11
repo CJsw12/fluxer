@@ -115,12 +115,13 @@
       "id": "t3-notify-overrides",
       "title": "Review and verify notification override persistence (T3)",
       "tier": "T3",
-      "status": "pending",
+      "status": "parked",
       "scope": [
         "fluxer_client/core/src/state/notify.rs",
         "fluxer_client/app/src/ui/settings/notifications.rs"
       ],
-      "acceptance": "Independent cross-family review PASS before commit; core and app notify tests pass; dev.py check passes."
+      "acceptance": "Independent cross-family review PASS before commit; core and app notify tests pass; dev.py check passes.",
+      "park_reason": "Cross-model review (agy) did not pass:\njetski: no output produced — a tool required the \"command\" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permis"
     },
     {
       "id": "t3-screen-share-prefs",

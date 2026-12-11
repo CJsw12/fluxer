@@ -137,6 +137,7 @@ pub(crate) fn draw(cx: &mut VisualTestContext) {
 }
 
 pub(crate) fn open_client(cx: &mut TestAppContext, backend: Backend, events: tokio::sync::mpsc::UnboundedReceiver<crate::backend::UiEvent>) -> (Entity<ClientView>, &mut VisualTestContext) {
+    let has_user = backend.state().current_user_id().is_some();
     cx.update(gpui_kit::init);
     cx.update(crate::shortcuts::bind_keys);
     let mut content = None;
@@ -146,6 +147,9 @@ pub(crate) fn open_client(cx: &mut TestAppContext, backend: Backend, events: tok
         gpui_kit::base::Root::new(view, window, cx)
     });
     let view = content.expect("window built its content");
+    if has_user {
+        view.update(vcx, |v, cx| v.handle_events(vec![UiEvent::Gateway(GatewayStatus::Ready)], cx));
+    }
     vcx.run_until_parked();
     draw(vcx);
     (view, vcx)
@@ -785,6 +789,7 @@ fn user_panel_follows_user_and_gateway(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, events) = backend_with_fixture(&rt);
     let (view, cx) = open_client(cx, backend, events);
+    view.update(cx, |v, cx| v.handle_events(vec![UiEvent::Gateway(GatewayStatus::Connecting)], cx));
     view.read_with(cx, |v, _| {
         let user = v.user.as_ref().expect("READY user");
         assert_eq!(user.name.as_ref(), "me");
@@ -857,6 +862,27 @@ pub(crate) fn open_general(
 
 fn action_target(view: &Entity<ClientView>, row: usize, cx: &mut VisualTestContext) -> ActionTarget {
     view.read_with(cx, |v, _| v.rows.borrow()[row].actions.clone())
+}
+
+#[gpui_kit::test]
+fn composer_keeps_draft_until_gateway_is_ready_again(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_general(cx, backend.clone(), events);
+    let composer = focus_composer(&view, cx);
+    cx.simulate_input("send after reconnect");
+    view.update(cx, |v, cx| v.handle_events(vec![UiEvent::Gateway(GatewayStatus::Reconnecting { attempt: 1 })], cx));
+    draw(cx);
+    cx.simulate_keystrokes("enter");
+    assert!(lock_sent(&backend.sent).is_empty());
+    assert_eq!(composer_text(&composer, cx), "send after reconnect");
+
+    view.update(cx, |v, cx| v.handle_events(vec![UiEvent::Gateway(GatewayStatus::Ready)], cx));
+    draw(cx);
+    cx.simulate_keystrokes("enter");
+    let sent = lock_sent(&backend.sent);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1.content.as_deref(), Some("send after reconnect"));
 }
 
 /// Reply from the action bar: the composer is in "Replying to Bob", Enter

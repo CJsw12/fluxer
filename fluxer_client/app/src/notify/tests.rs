@@ -314,6 +314,11 @@ fn modal_open_plays_regular_sound_without_toast_and_respects_dnd() {
     assert_eq!(notifier.handle(&n_dm), Outcome::SoundOnly);
     assert!(rec.toasts.borrow().is_empty());
     assert_eq!(rec.sounds.borrow().last(), Some(&Sound::DirectMessage));
+
+    // The modal only suppresses toasts for the channel open behind it.
+    let d_other = message_create(5202, DM, ALICE, "another channel");
+    let (_, n_other) = apply_dispatch(&state, &d_other, &f, NOW);
+    assert_eq!(notifier.handle(&n_other.expect("other channel notification")), Outcome::Toast);
 }
 
 #[test]
@@ -350,7 +355,8 @@ fn relationship_add_notifies_incoming_request_and_friend_accept_with_dedupe() {
     );
     let (_, _, _, rel2) = apply_with_speech(&state, &accepted, &f, NOW);
     let rel2 = rel2.expect("friend accepted notification");
-    assert_eq!(rel2.title, "Alice is now your friend!");
+    assert_eq!(rel2.title, "Friend added");
+    assert_eq!(rel2.body, "Alice is now your friend!");
     assert_eq!(notifier.handle_relationship(&rel2), Outcome::Toast);
     assert_eq!(rec.toasts.borrow().len(), 2);
 }

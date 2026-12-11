@@ -76,7 +76,8 @@ pub fn render_with(
     let tray = view
         .selected_channel
         .and_then(|channel_id| crate::ui::attachments::tray::render(view.attachments.files(channel_id), theme, cx));
-    let upload = view.can_send.then(|| {
+    let can_send_online = view.can_send && view.composer_online();
+    let upload = can_send_online.then(|| {
         div()
             .flex_none()
             .w(px(40.))
@@ -111,9 +112,9 @@ pub fn render_with(
                     ),
             )
     });
-    let gifs_btn = (view.can_send && view.backend.gif_enabled() && view.prefs.data.composer_show_gifs)
+    let gifs_btn = (can_send_online && view.backend.gif_enabled() && view.prefs.data.composer_show_gifs)
         .then(|| render_gifs_button(theme, cx));
-    let gif_btn = (view.can_send && view.prefs.data.composer_show_media).then(|| {
+    let gif_btn = (can_send_online && view.prefs.data.composer_show_media).then(|| {
         div()
             .id("composer-gif-wrap")
             .relative()
@@ -200,7 +201,7 @@ pub fn render_with(
                 d.child(rail_tooltip::top(l10n::tr("Emojis"), &["CTRL", "E"], theme))
             })
     });
-    let send_btn = (view.can_send && view.prefs.data.composer_show_send).then(|| render_send_button(theme, cx));
+    let send_btn = (can_send_online && view.prefs.data.composer_show_send).then(|| render_send_button(theme, cx));
     let composer_raw = view.composer.read(cx).value().to_string();
     let slash_bar = matches!(view.composer_mode.mode(), ComposerMode::Normal)
         .then(|| crate::ui::slash_commands::active_command(&composer_raw))
@@ -282,7 +283,7 @@ pub fn render_with(
                                         .child(field),
                                 ),
                         )
-                        .when(view.can_send, |d| {
+                        .when(can_send_online, |d| {
                             d.child(
                                 div()
                                     .flex()
@@ -329,8 +330,13 @@ pub fn render_with(
                             .child(typing_row)
                             .children(render_status_right(slowmode_interval, slowmode_remaining, counter, theme)),
                     )
-                    .when(view.gateway_status != crate::backend::GatewayStatus::Ready, |d| {
-                        d.child(div().pb_1().text_xs().text_color(theme.muted_foreground).child(view.status.clone()))
+                    .when(!view.composer_online(), |d| {
+                        let status = if matches!(view.gateway_status, crate::backend::GatewayStatus::Reconnecting { .. }) {
+                            l10n::tr("Connection lost. Reconnecting…").into()
+                        } else {
+                            view.status.clone()
+                        };
+                        d.child(div().pb_1().text_xs().text_color(theme.muted_foreground).child(status))
                     }),
             ),
         )

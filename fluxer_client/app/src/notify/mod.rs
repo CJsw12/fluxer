@@ -2,13 +2,12 @@
 //! `handleMessageCreate`, `NotificationUtils.ts`, `SoundUtils.ts`).
 //!
 //! The decision runs on the tokio side right after a `MESSAGE_CREATE` is
-//! applied ([`notification_for`], using the core's `should_notify` with the
-//! window focus and viewed channel the UI keeps in [`NotifyFocus`]); the UI
+//! applied ([`notification_for`], using the core's modal-aware notification decision with
+//! the focus and viewed channel the UI keeps in [`NotifyFocus`]); the UI
 //! gets a [`Notification`] and [`Notifier`] shows the toast and plays the
 //! sound through the [`Toaster`] / [`SoundPlayer`] seams (tests use fakes).
 //!
-//! Not ported: "a modal is open", the mature-content gate,
-//! per-sound toggles, clearing shown toasts on focus/select/ack (notify-rust
+//! Not ported: the mature-content gate, clearing shown toasts on focus/select/ack (notify-rust
 //! has no remove API on Windows), notification avatars.
 
 use std::collections::VecDeque;
@@ -143,9 +142,12 @@ pub fn relationship_notification_for(state: &ClientState, d: &Value) -> Option<R
     let (title, body) = match kind {
         RelationshipKind::IncomingRequest => (
             l10n::tr("Friend request").to_owned(),
-            format!("{display_name} sent you a friend request"),
+            l10n::tr_args("{displayName} sent you a friend request", &[("displayName", &display_name)]),
         ),
-        RelationshipKind::Friend => (format!("{display_name} is now your friend!"), String::new()),
+        RelationshipKind::Friend => (
+            l10n::tr("Friend added").to_owned(),
+            l10n::tr_args("{displayName} is now your friend!", &[("displayName", &display_name)]),
+        ),
         _ => return None,
     };
     Some(RelationshipNotification { user_id, kind, title, body })
@@ -530,7 +532,7 @@ pub struct Notifier {
     ringing: bool,
     voice_gate: voice_sounds::CooldownGate,
     recent: VecDeque<Snowflake>,
-    recent_relationships: VecDeque<String>,
+    recent_relationships: VecDeque<(RelationshipKind, Snowflake)>,
 }
 
 impl Notifier {
@@ -683,10 +685,10 @@ impl Notifier {
 
     /// Plays `Sound::Message` and shows an OS toast for an incoming friend request or acceptance.
     pub fn handle_relationship(&mut self, n: &RelationshipNotification) -> Outcome {
-        if !self.enabled {
+        if !self.enabled || self.streamer_disable_notifications {
             return Outcome::Nothing;
         }
-        let cache_key = format!("relationship_{:?}_{}", n.kind, n.user_id.0);
+        let cache_key = (n.kind, n.user_id);
         if self.recent_relationships.contains(&cache_key) {
             return Outcome::Nothing;
         }
@@ -698,9 +700,6 @@ impl Notifier {
         let played_sound = allow_sounds && !self.disabled_sounds.contains("message");
         if played_sound {
             self.play(Sound::Message);
-        }
-        if self.streamer_disable_notifications {
-            return if played_sound { Outcome::SoundOnly } else { Outcome::Nothing };
         }
         let open_pending = n.kind == RelationshipKind::IncomingRequest;
         self.toaster

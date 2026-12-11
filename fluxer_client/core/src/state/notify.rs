@@ -1,8 +1,7 @@
 //! Desktop-notification decision (`Notification.ts` `handleMessageCreate`,
 //! `validateNotificationData`, `shouldNotifyBasedOnSettings`) as pure functions.
 //!
-//! Not handled here (app side): streamer mode, "a modal is open" (TS plays
-//! a sound only), the notified-message-id LRU, the mature-content gate and
+//! Not handled here (app side): streamer mode, the notified-message-id LRU, the mature-content gate and
 //! `RuntimeConfig.directMessagesDisabled`. Threads use the same level rules
 //! as channels plus the parent's mute (per-thread levels and thread
 //! memberships are not ported).

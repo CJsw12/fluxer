@@ -3,6 +3,10 @@
 use super::*;
 
 impl ClientView {
+    pub(crate) fn composer_online(&self) -> bool {
+        self.gateway_status == GatewayStatus::Ready
+    }
+
     /// Enter in the composer: send, reply or save the edit as the composer
     /// mode decides.
     pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -59,6 +63,9 @@ impl ClientView {
     }
 
     fn submit_inner(&mut self, confirmed_mass_mention: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.composer_online() {
+            return;
+        }
         // Enter during IME composition only commits the composition.
         if self.composer.update(cx, |s, cx| s.marked_text_range(window, cx)).is_some() {
             return;
@@ -737,7 +744,7 @@ impl ClientView {
     }
 
     pub(crate) fn retry_failed_message(&mut self, channel_id: Snowflake, message_id: Snowflake, cx: &mut Context<Self>) {
-        if self.backend.retry_failed_message(channel_id, message_id) {
+        if self.composer_online() && self.backend.retry_failed_message(channel_id, message_id) {
             self.error = None;
             self.refresh(cx);
         }

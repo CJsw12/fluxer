@@ -101,6 +101,7 @@ THEME_COLOR_MAP: dict[str, str] = {
     "--background-secondary-lighter": "theme.background_secondary_lighter",
     "--background-tertiary": "theme.background_tertiary",
     "--background-header-secondary": "theme.background_header_secondary",
+    "--guild-list-foreground": "theme.guild_list_foreground",
     "--background-textarea": "theme.background_textarea",
     "--background-modifier-hover": "theme.hover_bg",
     "--surface-interactive-hover-bg": "theme.hover_bg",
@@ -142,20 +143,42 @@ EXACT_COLOR_EXPR_MAP: dict[str, str] = {
     "transparent": "gpui_kit::transparent_black()",
 }
 
-# Auto-map tokens whose generated RGBA is identical across all 4 theme palettes.
+# Auto-map tokens from theme_tokens_generated.rs across all 4 theme palettes.
 _tokens = (REPO / "fluxer_client/theme/src/theme_tokens_generated.rs").read_text(encoding="utf-8")
-_token_values: dict[str, list[int]] = {}
-for _name, _hex in re.findall(r"pub const ([A-Z0-9_]+)_RGBA: u32 = (0x[0-9A-Fa-f]+);", _tokens):
-    _token_values.setdefault(_name, []).append(int(_hex, 16))
-for _name, _vals in _token_values.items():
-    if len(_vals) == 4 and len(set(_vals)) == 1:
-        _var = f"--{_name.lower().replace('_', '-')}"
-        if _var not in THEME_COLOR_MAP:
-            THEME_COLOR_MAP[_var] = (
-                "gpui_kit::white()"
-                if _vals[0] == 0xFFFFFFFF
-                else f"crate::rgba_u32(crate::generated_tokens::dark::{_name}_RGBA)"
-            )
+_PALETTES = ("dark", "light", "coal", "dark_legacy")
+_token_by_palette: dict[str, dict[str, int]] = {}
+_current_palette: str | None = None
+for _line in _tokens.splitlines():
+    _m_mod = re.match(r"^pub mod (\w+)\s*\{", _line)
+    if _m_mod:
+        _current_palette = _m_mod.group(1) if _m_mod.group(1) in _PALETTES else None
+        continue
+    if _current_palette is None:
+        continue
+    _m_const = re.match(r"^\s+pub const ([A-Z0-9_]+)_RGBA: u32 = (0x[0-9A-Fa-f]+);", _line)
+    if _m_const:
+        _token_by_palette.setdefault(_m_const.group(1), {})[_current_palette] = int(_m_const.group(2), 16)
+for _name, _by_pal in _token_by_palette.items():
+    if len(_by_pal) != len(_PALETTES):
+        continue
+    _var = f"--{_name.lower().replace('_', '-')}"
+    if _var in THEME_COLOR_MAP:
+        continue
+    _vals = [_by_pal[p] for p in _PALETTES]
+    if len(set(_vals)) == 1:
+        THEME_COLOR_MAP[_var] = (
+            "gpui_kit::white()"
+            if _vals[0] == 0xFFFFFFFF
+            else f"crate::rgba_u32(crate::generated_tokens::dark::{_name}_RGBA)"
+        )
+    else:
+        THEME_COLOR_MAP[_var] = (
+            "super::palette_rgba(theme, "
+            f"crate::generated_tokens::dark::{_name}_RGBA, "
+            f"crate::generated_tokens::light::{_name}_RGBA, "
+            f"crate::generated_tokens::coal::{_name}_RGBA, "
+            f"crate::generated_tokens::dark_legacy::{_name}_RGBA)"
+        )
 
 # Web-only properties that are intentionally no-ops in GPUI (not reported as gaps).
 WEB_ONLY_PROPS = {
@@ -1080,6 +1103,25 @@ def generate() -> tuple[str, dict[str, list[tuple[str, str, str]]]]:
         "",
         "use gpui_kit::Styled;",
         "use crate::Theme;",
+        "",
+        "#[inline]",
+        "pub(crate) fn palette_rgba(",
+        "    theme: &Theme,",
+        "    dark: u32,",
+        "    light: u32,",
+        "    coal: u32,",
+        "    dark_legacy: u32,",
+        ") -> gpui_kit::Hsla {",
+        "    if theme.background == crate::rgba_u32(crate::generated_tokens::light::BACKGROUND_PRIMARY_RGBA) {",
+        "        crate::rgba_u32(light)",
+        "    } else if theme.background == crate::rgba_u32(crate::generated_tokens::coal::BACKGROUND_PRIMARY_RGBA) {",
+        "        crate::rgba_u32(coal)",
+        "    } else if theme.background == crate::rgba_u32(crate::generated_tokens::dark_legacy::BACKGROUND_PRIMARY_RGBA) {",
+        "        crate::rgba_u32(dark_legacy)",
+        "    } else {",
+        "        crate::rgba_u32(dark)",
+        "    }",
+        "}",
         "",
     ]
     all_unsupported: dict[str, list[tuple[str, str, str]]] = {}

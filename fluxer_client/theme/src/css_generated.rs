@@ -6,6 +6,25 @@
 use gpui_kit::Styled;
 use crate::Theme;
 
+#[inline]
+pub(crate) fn palette_rgba(
+    theme: &Theme,
+    dark: u32,
+    light: u32,
+    coal: u32,
+    dark_legacy: u32,
+) -> gpui_kit::Hsla {
+    if theme.background == crate::rgba_u32(crate::generated_tokens::light::BACKGROUND_PRIMARY_RGBA) {
+        crate::rgba_u32(light)
+    } else if theme.background == crate::rgba_u32(crate::generated_tokens::coal::BACKGROUND_PRIMARY_RGBA) {
+        crate::rgba_u32(coal)
+    } else if theme.background == crate::rgba_u32(crate::generated_tokens::dark_legacy::BACKGROUND_PRIMARY_RGBA) {
+        crate::rgba_u32(dark_legacy)
+    } else {
+        crate::rgba_u32(dark)
+    }
+}
+
 // features/ui/tooltip/Tooltip.module.css
 pub mod tooltip {
     use super::{Styled, Theme};
@@ -284,6 +303,7 @@ pub mod button {
         el
             .bg(gpui_kit::white())
             .border_color(gpui_kit::transparent_black())
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::BUTTON_INVERTED_TEXT_RGBA, crate::generated_tokens::light::BUTTON_INVERTED_TEXT_RGBA, crate::generated_tokens::coal::BUTTON_INVERTED_TEXT_RGBA, crate::generated_tokens::dark_legacy::BUTTON_INVERTED_TEXT_RGBA))
     }
 
     pub fn apply_button_inverted_outline<E: Styled>(el: E, theme: &Theme) -> E {
@@ -309,8 +329,8 @@ pub mod button {
 
     pub fn apply_button_recording<E: Styled>(el: E, theme: &Theme) -> E {
         el
-            .bg(crate::rgba_u32(0x16A34AFF))
-            .border_color(crate::mix_srgb(crate::rgba_u32(0x16A34AFF), 0.8, gpui_kit::white()))
+            .bg(super::palette_rgba(theme, crate::generated_tokens::dark::ACCENT_SUCCESS_RGBA, crate::generated_tokens::light::ACCENT_SUCCESS_RGBA, crate::generated_tokens::coal::ACCENT_SUCCESS_RGBA, crate::generated_tokens::dark_legacy::ACCENT_SUCCESS_RGBA))
+            .border_color(crate::mix_srgb(super::palette_rgba(theme, crate::generated_tokens::dark::ACCENT_SUCCESS_RGBA, crate::generated_tokens::light::ACCENT_SUCCESS_RGBA, crate::generated_tokens::coal::ACCENT_SUCCESS_RGBA, crate::generated_tokens::dark_legacy::ACCENT_SUCCESS_RGBA), 0.8, gpui_kit::white()))
             .text_color(gpui_kit::white())
     }
 
@@ -318,6 +338,7 @@ pub mod button {
         el
             .bg(theme.form_surface_background)
             .border_color(theme.background_modifier_accent)
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::BUTTON_SECONDARY_TEXT_RGBA, crate::generated_tokens::light::BUTTON_SECONDARY_TEXT_RGBA, crate::generated_tokens::coal::BUTTON_SECONDARY_TEXT_RGBA, crate::generated_tokens::dark_legacy::BUTTON_SECONDARY_TEXT_RGBA))
     }
 
     pub fn apply_button_small<E: Styled>(el: E, theme: &Theme) -> E {
@@ -453,11 +474,9 @@ pub mod button {
     // Unresolved dim: .spinnerWrapper { height: 100%; }
     // Unresolved dim: .spinnerWrapper { width: 100%; }
     // Unresolved dim: :global(html:not(.auth-page):not(.mobile-layout)) .button:not(.square):not(.fitContainer):not(.matchSkeletonHeight) { width: fit-content; }
-    // Unsupported GPUI style declarations (10):
+    // Unsupported GPUI style declarations (8):
     //   .button.ghost -> unmapped color color:inherit
-    //   .button.inverted -> unmapped color color:var(--button-inverted-text)
     //   .button.recording -> unsupported animation:buttonRecordingPulse 1.1s infinite
-    //   .button.secondary -> unmapped color color:var(--button-secondary-text)
     //   .grid -> unsupported display:grid
     //   .spinnerItem -> unsupported animation:spinnerPulsingEllipsis 1.4s ease-in-out infinite
     //   .spinnerItem -> unmapped color background-color:currentColor
@@ -1845,6 +1864,11 @@ pub mod form_combobox {
             .border_color(theme.danger)
     }
 
+    pub fn apply_input_group_open<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(super::palette_rgba(theme, crate::generated_tokens::dark::BACKGROUND_MODIFIER_ACCENT_FOCUS_RGBA, crate::generated_tokens::light::BACKGROUND_MODIFIER_ACCENT_FOCUS_RGBA, crate::generated_tokens::coal::BACKGROUND_MODIFIER_ACCENT_FOCUS_RGBA, crate::generated_tokens::dark_legacy::BACKGROUND_MODIFIER_ACCENT_FOCUS_RGBA))
+    }
+
     pub fn apply_input_read_only<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .cursor_pointer()
@@ -2065,10 +2089,9 @@ pub mod form_combobox {
     // Unresolved dim: .listScroller { max-height: inherit; }
     // Unresolved dim: .popup { max-width: var(--available-width); }
     // Unresolved dim: .popup { width: max-content; }
-    // Unsupported GPUI style declarations (15):
+    // Unsupported GPUI style declarations (14):
     //   .actionButtons -> unsupported z-index:1
     //   .inputGroupCompactOverlay -> unsupported border-width:0
-    //   .inputGroupOpen -> unmapped color border-color:var(--background-modifier-accent-focus)
     //   .inputWithValueOverlay -> unsupported caret-color:transparent
     //   .itemIndicator -> unmapped color color:currentColor
     //   .itemIndicatorHidden -> unsupported visibility:hidden
@@ -3463,6 +3486,11 @@ pub mod textarea_input {
             .rounded(theme.rem(0.375))
     }
 
+    pub fn apply_main_wrapper_editing_focus_within<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(super::palette_rgba(theme, crate::generated_tokens::dark::BACKGROUND_MODIFIER_ACCENT_FOCUS_RGBA, crate::generated_tokens::light::BACKGROUND_MODIFIER_ACCENT_FOCUS_RGBA, crate::generated_tokens::coal::BACKGROUND_MODIFIER_ACCENT_FOCUS_RGBA, crate::generated_tokens::dark_legacy::BACKGROUND_MODIFIER_ACCENT_FOCUS_RGBA))
+    }
+
     pub fn apply_plus_button_above_backdrop<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
@@ -3527,13 +3555,12 @@ pub mod textarea_input {
     // Unresolved dim: .mainWrapperDense { width: 100%; }
     // Unresolved dim: .textareaOuter { max-width: 100%; }
     // Unresolved dim: .textareaOuterRow::after { border-radius: inherit; }
-    // Unsupported GPUI style declarations (10):
+    // Unsupported GPUI style declarations (9):
     //   .buttonContainerDense -> unsupported grid-column:3
     //   .contentAreaDense -> unsupported grid-column:2
     //   .mainWrapperBare -> unsupported grid-template-columns:minmax(0, 1fr)
     //   .mainWrapperDense -> unsupported display:grid
     //   .mainWrapperDense -> unsupported grid-template-columns:minmax(0, auto) minmax(0, 1fr) minmax(0, auto)
-    //   .mainWrapperEditing:focus-within -> unmapped color border-color:var(--background-modifier-accent-focus)
     //   .plusButtonAboveBackdrop -> unsupported z-index:calc(var(--z-index-contextmenu) + 1)
     //   .textareaOuter -> unsupported contain:inline-size
     //   .textareaOuter -> unsupported overflow:visible
@@ -3673,7 +3700,7 @@ pub mod input_wrapper {
             .w_auto()
             .overflow_hidden()
             .border_b(theme.rem(0.0625))
-            .border_color(theme.background_modifier_accent)
+            .border_color(super::palette_rgba(theme, crate::generated_tokens::dark::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::light::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::coal::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::dark_legacy::FLOATING_SURFACE_RING_COLOR_RGBA))
             .rounded_tl(gpui_kit::px(0.0))
             .rounded_tr(gpui_kit::px(0.0))
             .rounded_br(gpui_kit::px(0.0))
@@ -3831,6 +3858,7 @@ pub mod lexical_composer {
             .w_full()
             .min_h(theme.rem(1.375))
             .pl(theme.rem(1.0))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
     }
 
     pub fn apply_bold<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3897,6 +3925,7 @@ pub mod lexical_composer {
             .top(gpui_kit::px(0.0))
             .right(gpui_kit::px(0.0))
             .left(gpui_kit::px(0.0))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_TERTIARY_SECONDARY_RGBA, crate::generated_tokens::light::TEXT_TERTIARY_SECONDARY_RGBA, crate::generated_tokens::coal::TEXT_TERTIARY_SECONDARY_RGBA, crate::generated_tokens::dark_legacy::TEXT_TERTIARY_SECONDARY_RGBA))
             .text_size(theme.rem(1.0))
             .line_height(theme.rem(1.375))
             .overflow_hidden()
@@ -3943,8 +3972,7 @@ pub mod lexical_composer {
     // Unresolved dim: .slashSlot { font-size: 0.8125em; }
     // Unresolved dim: .slashSlot { max-width: 100%; }
     // Unresolved dim: .slashSlot::before { font-size: 1em; }
-    // Unsupported GPUI style declarations (23):
-    //   .blockquoteLine -> unmapped color color:var(--text-chat-muted)
+    // Unsupported GPUI style declarations (21):
     //   .blockquoteLine -> unsupported display:inline-block
     //   .code -> unsupported font-family:var(--font-mono, ui-monospace, monospace)
     //   .editable -> unsupported caret-color:var(--text-chat)
@@ -3959,7 +3987,6 @@ pub mod lexical_composer {
     //   .mentionHost -> unsupported display:inline
     //   .optionalHint -> unsupported display:inline
     //   .optionalHint -> unsupported font-size:0.8125em
-    //   .placeholder -> unmapped color color:var(--text-tertiary-secondary)
     //   .placeholder -> unsupported max-width:none
     //   .placeholder -> unsupported overflow-wrap:anywhere
     //   .slashSlot -> unsupported caret-color:var(--text-chat)
@@ -4015,11 +4042,18 @@ pub mod user_area {
             .h(theme.rem(2.0))
             .w(theme.rem(2.0))
             .bg(gpui_kit::transparent_black())
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::light::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::coal::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::dark_legacy::CONTROL_BUTTON_NORMAL_TEXT_RGBA))
             .border(gpui_kit::px(0.0))
             .rounded(theme.rem(0.375))
             .cursor_pointer()
             .relative()
             .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_control_button_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg((super::palette_rgba(theme, crate::generated_tokens::dark::CONTROL_BUTTON_DANGER_TEXT_RGBA, crate::generated_tokens::light::CONTROL_BUTTON_DANGER_TEXT_RGBA, crate::generated_tokens::coal::CONTROL_BUTTON_DANGER_TEXT_RGBA, crate::generated_tokens::dark_legacy::CONTROL_BUTTON_DANGER_TEXT_RGBA)).opacity(0.1))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::CONTROL_BUTTON_DANGER_TEXT_RGBA, crate::generated_tokens::light::CONTROL_BUTTON_DANGER_TEXT_RGBA, crate::generated_tokens::coal::CONTROL_BUTTON_DANGER_TEXT_RGBA, crate::generated_tokens::dark_legacy::CONTROL_BUTTON_DANGER_TEXT_RGBA))
     }
 
     pub fn apply_control_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
@@ -4098,6 +4132,7 @@ pub mod user_area {
             .flex_col()
             .gap(gpui_kit::px(0.0))
             .w_full()
+            .bg(super::palette_rgba(theme, crate::generated_tokens::dark::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::light::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::coal::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::dark_legacy::PANEL_CONTROL_BG_RGBA))
             .rounded(theme.rem(0.5))
             .overflow_hidden()
             .relative()
@@ -4177,6 +4212,7 @@ pub mod user_area {
     pub fn apply_voice_connection_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .border_b(theme.rem(0.0625))
+            .border_color(super::palette_rgba(theme, crate::generated_tokens::dark::FLOATING_SURFACE_RING_COLOR_STRONG_RGBA, crate::generated_tokens::light::FLOATING_SURFACE_RING_COLOR_STRONG_RGBA, crate::generated_tokens::coal::FLOATING_SURFACE_RING_COLOR_STRONG_RGBA, crate::generated_tokens::dark_legacy::FLOATING_SURFACE_RING_COLOR_STRONG_RGBA))
     }
 
     // Unresolved dim: .controlButton { border: none; }
@@ -4187,17 +4223,13 @@ pub mod user_area {
     // Unresolved dim: .userAreaInnerWrapper { width: 100%; }
     // Unresolved dim: .userName { max-width: 100%; }
     // Unresolved dim: .userStatus { max-width: 100%; }
-    // Unsupported GPUI style declarations (12):
-    //   .controlButton -> unmapped color color:var(--control-button-normal-text)
-    //   .controlButton.active -> unmapped color background-color:color-mix(in srgb, var(--control-button-danger-text) 10%, transparent)
-    //   .controlButton.active -> unmapped color color:var(--control-button-danger-text)
+    // Unsupported GPUI style declarations (8):
     //   .controlIconWithDot -> unsupported mask-image:radial-gradient(circle at 85% 15%, transparent 0.34375rem, #000 calc(0.34375rem + 0.03125rem))
     //   .defaultState -> unsupported transform-style:preserve-3d
     //   .hoverRoll -> unsupported contain:paint
     //   .hoverRoll -> unsupported display:inline-block
     //   .hovered -> unsupported transform:translate3d(0, 107%, 0)
     //   .hovered -> unsupported transform-style:preserve-3d
-    //   .userAreaInnerWrapper -> unmapped color background-color:var(--panel-control-bg)
     //   .userAreaInnerWrapper -> unsupported box-shadow:inset 0 0 0 0.0625rem var(--floating-surface-ring-color)
     //   .userInfo -> unsupported isolation:isolate
 }
@@ -4528,6 +4560,7 @@ pub mod channel_item {
     pub fn apply_channel_item_core_selected<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(theme.accent)
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_channel_item_core_unselected<E: Styled>(el: E, theme: &Theme) -> E {
@@ -4560,6 +4593,11 @@ pub mod channel_item {
     pub fn apply_channel_item_icon_highlight<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_channel_item_icon_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_channel_item_icon_unselected<E: Styled>(el: E, theme: &Theme) -> E {
@@ -4738,11 +4776,9 @@ pub mod channel_item {
     // Unresolved dim: .channelItemActions { margin-inline-start: auto; }
     // Unresolved dim: .container { width: 100%; }
     // Unresolved dim: .createChannelButton { border: none; }
-    // Unsupported GPUI style declarations (6):
+    // Unsupported GPUI style declarations (4):
     //   .categoryName -> unsupported overflow:'hidden'
     //   .channelItemAutocompleteHighlight -> unsupported box-shadow:0 0 0 0.125rem var(--brand-primary-foreground)
-    //   .channelItemCoreSelected -> unmapped color color:var(--surface-interactive-selected-color)
-    //   .channelItemIconSelected -> unmapped color color:var(--surface-interactive-selected-color)
     //   .typingTooltip -> unsupported word-break:break-word
     //   .unreadIndicator -> unsupported transform:translateY(-50%)
 }
@@ -4758,8 +4794,11 @@ pub mod channel_item_surface {
             .rounded(theme.rem(0.5))
     }
 
-    // Unsupported GPUI style declarations (1):
-    //   .channelItemSurfaceSelected -> unmapped color color:var(--surface-interactive-selected-color)
+    pub fn apply_channel_item_surface_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
+    }
+
 }
 
 // features/app/components/layout/ChannelItemIcon.module.css
@@ -4802,7 +4841,13 @@ pub mod channel_item_icon {
 
     pub fn apply_icon_button_selected<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
             .cursor_pointer()
+    }
+
+    pub fn apply_icon_button_selected_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_icon_focus_ring<E: Styled>(el: E, theme: &Theme) -> E {
@@ -4811,9 +4856,6 @@ pub mod channel_item_icon {
     }
 
     // Unresolved dim: .iconButton { border: none; }
-    // Unsupported GPUI style declarations (2):
-    //   .iconButtonSelected -> unmapped color color:var(--surface-interactive-selected-color)
-    //   .iconButtonSelected:hover -> unmapped color color:var(--surface-interactive-selected-color)
 }
 
 // features/app/components/layout/sidebar_nav/GuildListDMItem.module.css
@@ -5890,6 +5932,7 @@ pub mod direct_message_list {
             .items_center()
             .justify_center()
             .rounded_full()
+            .bg(theme.guild_list_foreground)
             .text_color(theme.foreground)
     }
 
@@ -5915,6 +5958,8 @@ pub mod direct_message_list {
             .text_left()
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .bg((super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA)).opacity(0.35))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_clickable_item_text<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6106,6 +6151,8 @@ pub mod direct_message_list {
             .min_h(theme.rem(3.25))
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .bg((super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA)).opacity(0.35))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_dm_item_mobile_unread<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6178,6 +6225,8 @@ pub mod direct_message_list {
             .h(theme.rem(2.625))
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .bg((super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA)).opacity(0.35))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_dm_item_subtext<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6408,6 +6457,7 @@ pub mod direct_message_list {
             .items_center()
             .gap(theme.rem(0.5))
             .rounded_full()
+            .bg(theme.guild_list_foreground)
             .pl(theme.rem(1.0))
             .pr(theme.rem(1.0))
             .pt(theme.rem(0.5))
@@ -6473,6 +6523,7 @@ pub mod direct_message_list {
             .items_center()
             .justify_center()
             .rounded_full()
+            .bg(theme.guild_list_foreground)
             .text_color(theme.foreground)
             .border(gpui_kit::px(0.0))
             .cursor_pointer()
@@ -6523,6 +6574,8 @@ pub mod direct_message_list {
             .min_h(theme.rem(3.25))
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .bg((super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA)).opacity(0.35))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_mobile_plutonium_button<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6599,6 +6652,7 @@ pub mod direct_message_list {
             .items_center()
             .justify_center()
             .rounded_full()
+            .bg(theme.guild_list_foreground)
             .text_color(theme.foreground)
     }
 
@@ -6627,6 +6681,8 @@ pub mod direct_message_list {
             .min_h(theme.rem(3.25))
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .bg((super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA)).opacity(0.35))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_mobile_special_button_text<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6678,37 +6734,27 @@ pub mod direct_message_list {
     // Unresolved dim: .mobileHeader { border-bottom: var(--theme-border-width) solid var(--background-header-secondary); }
     // Unresolved dim: .mobileHeaderButton { border: none; }
     // Unresolved dim: .mobileSpecialButtonContent { width: 100%; }
-    // Unsupported GPUI style declarations (30):
+    // Unsupported GPUI style declarations (20):
     //   .clickableItem -> unsupported box-shadow:none
-    //   .clickableItemIcon -> unmapped color background-color:var(--guild-list-foreground)
-    //   .clickableItemSelected -> unmapped color background-color:color-mix(in srgb, var(--surface-interactive-selected-bg) 35%, transparent)
-    //   .clickableItemSelected -> unmapped color color:var(--surface-interactive-selected-color)
     //   .dmItem -> unsupported box-shadow:none
     //   .dmItemCloseButton -> unmapped color color:inherit
     //   .dmItemCloseButton -> unsupported font:inherit
     //   .dmItemCustomStatus -> unsupported width:fit-content
-    //   .dmItemMobileSelected -> unmapped color background-color:color-mix(in srgb, var(--surface-interactive-selected-bg) 35%, transparent)
-    //   .dmItemMobileSelected -> unmapped color color:var(--surface-interactive-selected-color)
     //   .dmItemNameText -> unsupported font-size:inherit
     //   .dmItemNameText -> unsupported line-height:inherit
     //   .dmItemPreviewMarkdown -> unsupported display:inline
-    //   .dmItemSelected -> unmapped color background-color:color-mix(in srgb, var(--surface-interactive-selected-bg) 35%, transparent)
-    //   .dmItemSelected -> unmapped color color:var(--surface-interactive-selected-color)
     //   .dmItemSubtextItalic -> unmapped color color:color-mix(in srgb, currentcolor 70%, transparent)
     //   .dmItemUnreadIndicatorContainer -> unsupported contain:layout size
     //   .dmListContainer -> unsupported display:grid
     //   .dmListContainer -> unsupported grid-template-rows:auto 1fr auto
     //   .dmListContainer -> unsupported height:calc(100% - 0.0px)
-    //   .mobileAddFriendButton -> unmapped color background-color:var(--guild-list-foreground)
     //   .mobileContainer -> unsupported display:grid
     //   .mobileContainer -> unsupported grid-template-rows:auto 1fr
     //   .mobileFab -> unsupported bottom:calc(3.75rem + env(safe-area-inset-bottom, 0px) + 1rem)
     //   .mobileFab -> unsupported box-shadow:0 0.625rem 0.9375rem -0.1875rem rgb(0 0 0 / 0.1), 0 0.25rem 0.375rem -0.25rem rgb(0 0 0 / 0.1)
     //   .mobileFab -> unsupported position:fixed
     //   .mobileFab -> unsupported z-index:50
-    //   .mobileHeaderButton -> unmapped color background-color:var(--guild-list-foreground)
     //   .mobileSpecialButton -> unsupported box-shadow:none
-    //   .mobileSpecialButtonIcon -> unmapped color background-color:var(--guild-list-foreground)
 }
 
 // features/channel/components/MessageActionBar.module.css
@@ -6762,6 +6808,7 @@ pub mod message_action_bar {
 
     pub fn apply_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
             .cursor_default()
     }
 
@@ -6790,7 +6837,7 @@ pub mod message_action_bar {
             .text_size(theme.rem(0.75))
     }
 
-    // Unsupported GPUI style declarations (11):
+    // Unsupported GPUI style declarations (10):
     //   .actionBar -> unsupported composes:toolbar from '@app/features/ui/action_toolbar/ActionToolbar.module.css'
     //   .actionBarContainer -> unsupported bottom:calc(100% - 0.25rem - 12px)
     //   .actionBarContainer -> unsupported visibility:hidden
@@ -6800,7 +6847,6 @@ pub mod message_action_bar {
     //   .button.danger -> unmapped color color:var(--message-action-bar-danger-text)
     //   .button.danger.active -> unsupported background:var(--message-action-bar-danger-background)
     //   .button.danger.active -> unmapped color color:var(--message-action-bar-danger-text)
-    //   .button.disabled -> unmapped color color:var(--text-chat-muted)
     //   img.emojiImage -> unsupported object-fit:contain
 }
 
@@ -7040,6 +7086,7 @@ pub mod message_attachments {
             .mb(theme.rem(0.25))
             .text_size(theme.rem(0.75))
             .line_height(theme.rem(1.0))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
     }
 
     pub fn apply_forwarded_icon<E: Styled>(el: E, theme: &Theme) -> E {
@@ -7121,6 +7168,7 @@ pub mod message_attachments {
 
     pub fn apply_forwarded_source_label<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
             .flex_none()
     }
 
@@ -7165,11 +7213,9 @@ pub mod message_attachments {
     // Unresolved dim: .stickerImage { height: 100%; }
     // Unresolved dim: .stickerImage { width: 100%; }
     // Unresolved dim: div.urlEmbedSpoiler { width: 100%; }
-    // Unsupported GPUI style declarations (7):
+    // Unsupported GPUI style declarations (5):
     //   .forwardedBar -> unmapped color background-color:var(--interactive-muted)
-    //   .forwardedHeader -> unmapped color color:var(--text-chat-muted)
     //   .forwardedSourceButton -> unsupported width:fit-content
-    //   .forwardedSourceLabel -> unmapped color color:var(--text-chat-muted)
     //   .forwardedSourceName -> unsupported overflow-wrap:normal
     //   .forwardedSourceName -> unsupported word-break:normal
     //   .stickerImage -> unsupported object-fit:contain
@@ -7702,6 +7748,7 @@ pub mod voice_connection_status {
             .h(theme.rem(2.0))
             .w(theme.rem(2.0))
             .bg(gpui_kit::transparent_black())
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::light::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::coal::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::dark_legacy::CONTROL_BUTTON_NORMAL_TEXT_RGBA))
             .border(gpui_kit::px(0.0))
             .rounded(theme.rem(0.375))
             .cursor_pointer()
@@ -7713,6 +7760,7 @@ pub mod voice_connection_status {
     pub fn apply_control_button_selected<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(theme.accent)
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
 
     pub fn apply_controls<E: Styled>(el: E, theme: &Theme) -> E {
@@ -7874,6 +7922,7 @@ pub mod voice_connection_status {
             .h(theme.rem(2.0))
             .w_full()
             .bg((theme.hover_bg).opacity(0.7))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::light::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::coal::CONTROL_BUTTON_NORMAL_TEXT_RGBA, crate::generated_tokens::dark_legacy::CONTROL_BUTTON_NORMAL_TEXT_RGBA))
             .border(theme.rem(0.0625))
             .border_color(theme.hover_bg)
             .rounded(theme.rem(0.375))
@@ -8145,7 +8194,7 @@ pub mod voice_connection_status {
     // Unresolved dim: .statusButton { border: none; }
     // Unresolved dim: .voiceConnectionContainer { border: none; }
     // Unresolved dim: .voiceConnectionContainer { width: 100%; }
-    // Unsupported GPUI style declarations (30):
+    // Unsupported GPUI style declarations (27):
     //   .channelAvatarStack -> unsupported overflow:visible
     //   .channelSourceChannel -> unmapped color color:inherit
     //   .channelSourceGuild -> unmapped color color:inherit
@@ -8160,8 +8209,6 @@ pub mod voice_connection_status {
     //   .chartPoint -> unsupported fill:currentColor
     //   .chartSvg -> unsupported overflow:visible
     //   .connectionIdValueText -> unsupported display:inline-block
-    //   .controlButton -> unmapped color color:var(--control-button-normal-text)
-    //   .controlButton.selected -> unmapped color color:var(--surface-interactive-selected-color)
     //   .detailedStatsButtonText -> unmapped color color:inherit
     //   .detailedStatsButtonText -> unsupported letter-spacing:0
     //   .detailedStatsCaret -> unmapped color color:inherit
@@ -8170,7 +8217,6 @@ pub mod voice_connection_status {
     //   .gridText -> unsupported dominant-baseline:middle
     //   .gridText -> unsupported fill:var(--text-tertiary)
     //   .gridText -> unsupported text-anchor:end
-    //   .mediaButton -> unmapped color color:var(--control-button-normal-text)
     //   .mediaSection -> unsupported display:grid
     //   .mediaSection -> unsupported grid-template-columns:repeat(2, 1fr)
     //   .popoutBodyScroller -> unsupported max-height:calc(100vh - 5rem - 1.5rem - 0.75rem - 0.75rem - 0.75rem - 0.125rem)
@@ -8963,6 +9009,7 @@ pub mod voice_call_view {
     pub fn apply_status_connecting<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(gpui_kit::black())
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::STATUS_WARNING_RGBA, crate::generated_tokens::light::STATUS_WARNING_RGBA, crate::generated_tokens::coal::STATUS_WARNING_RGBA, crate::generated_tokens::dark_legacy::STATUS_WARNING_RGBA))
     }
 
     pub fn apply_status_disconnected<E: Styled>(el: E, theme: &Theme) -> E {
@@ -8974,6 +9021,7 @@ pub mod voice_call_view {
     pub fn apply_status_reconnecting<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(gpui_kit::black())
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::STATUS_WARNING_RGBA, crate::generated_tokens::light::STATUS_WARNING_RGBA, crate::generated_tokens::coal::STATUS_WARNING_RGBA, crate::generated_tokens::dark_legacy::STATUS_WARNING_RGBA))
     }
 
     pub fn apply_stream_focus_info<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9280,7 +9328,7 @@ pub mod voice_call_view {
     // Unresolved dim: .voiceCallSheetCompact { width: 100%; }
     // Unresolved dim: .voiceEdgeFadeBottom::before { height: calc(100% + var(--voice-edge-gradient-extension)); }
     // Unresolved dim: .voiceHeader { border-bottom: none !important; }
-    // Unsupported GPUI style declarations (91):
+    // Unsupported GPUI style declarations (89):
     //   .audioAvatarFallback -> unsupported padding:0 clamp(1rem, 6vw, 4rem)
     //   .carouselToggle -> unsupported box-shadow:var(--voice-hud-material-shadow)
     //   .carouselToggle -> unsupported z-index:1
@@ -9351,8 +9399,6 @@ pub mod voice_call_view {
     //   .root -> unsupported grid-template-rows:auto minmax(0, 1fr) auto
     //   .srOnly -> unsupported border-width:0
     //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
-    //   .statusConnecting -> unmapped color color:var(--voice-status-warning)
-    //   .statusReconnecting -> unmapped color color:var(--voice-status-warning)
     //   .streamFocusTrackInfo -> unsupported transform:scale(0.92)
     //   .streamFocusTrackInfo -> unsupported transform-origin:left center
     //   .tileControlPill -> unsupported box-shadow:var(--voice-hud-material-shadow)
@@ -10755,6 +10801,7 @@ pub mod stream_settings_menu_content {
             .flex()
             .items_center()
             .gap(theme.rem(0.25))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::PLUTONIUM_ICON_RGBA, crate::generated_tokens::light::PLUTONIUM_ICON_RGBA, crate::generated_tokens::coal::PLUTONIUM_ICON_RGBA, crate::generated_tokens::dark_legacy::PLUTONIUM_ICON_RGBA))
             .flex_shrink_0()
     }
 
@@ -10775,8 +10822,7 @@ pub mod stream_settings_menu_content {
             .text_ellipsis()
     }
 
-    // Unsupported GPUI style declarations (3):
+    // Unsupported GPUI style declarations (2):
     //   .compactLiveGroupLabel -> unsupported letter-spacing:0
     //   .compactLiveGroupLabel -> unsupported text-transform:none
-    //   .premiumBadge -> unmapped color color:var(--plutonium-icon)
 }

@@ -81,6 +81,19 @@ class CodegenCssMathTests(unittest.TestCase):
         self.assertEqual(tokens.get("--textarea-side-button-padding"), "0.25rem")
         self.assertEqual(tokens.get("--composer-box-padding-inline"), "0.625rem")
 
+    def test_palette_token_color_mapping(self) -> None:
+        self.assertEqual(cg.color_expr("var(--guild-list-foreground)"), "theme.guild_list_foreground")
+        selected = cg.color_expr("var(--surface-interactive-selected-color)")
+        self.assertIsNotNone(selected)
+        self.assertIn("super::palette_rgba(theme,", selected or "")
+        self.assertIn("dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA", selected or "")
+        self.assertIn("light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA", selected or "")
+        self.assertIn("coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA", selected or "")
+        self.assertIn("dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA", selected or "")
+        mixed = cg.color_expr("color-mix(in srgb, var(--surface-interactive-selected-bg) 35%, transparent)")
+        self.assertIsNotNone(mixed)
+        self.assertTrue((mixed or "").endswith(".opacity(0.35)"))
+
 
 if __name__ == "__main__":
     unittest.main()

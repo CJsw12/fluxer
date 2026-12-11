@@ -227,21 +227,177 @@ def substitute(value: str, tokens: dict[str, str], active: tuple[str, ...] = ())
     return pattern.sub(replace, value)
 
 
+_CALC_TOKEN = re.compile(
+    r"\s*(?:(?P<num>(?:\d+(?:\.\d+)?|\.\d+))(?P<unit>[a-zA-Z%]+)?|(?P<ident>[a-zA-Z_][\w-]*)|(?P<op>[+\-*/(),]))"
+)
+
+
+def _unify_length_units(
+    a: tuple[Decimal, str | None], b: tuple[Decimal, str | None]
+) -> tuple[Decimal, Decimal, str | None] | None:
+    (v1, u1), (v2, u2) = a, b
+    if u1 == u2:
+        return v1, v2, u1
+    if v1 == 0 and u1 is None:
+        return Decimal(0), v2, u2
+    if v2 == 0 and u2 is None:
+        return v1, Decimal(0), u1
+    if {u1, u2} == {"px", "rem"}:
+        if u1 == "px":
+            v1 = v1 / Decimal(16)
+        if u2 == "px":
+            v2 = v2 / Decimal(16)
+        return v1, v2, "rem"
+    return None
+
+
+def eval_length(expr: str) -> tuple[Decimal, str | None] | None:
+    """Evaluate a pure CSS length/math expression (px, rem, 0, calc/min/max, +-*/)."""
+    tokens: list[tuple[str, str, str | None]] = []
+    pos = 0
+    n = len(expr)
+    while pos < n:
+        if expr[pos].isspace():
+            pos += 1
+            continue
+        m = _CALC_TOKEN.match(expr, pos)
+        if not m:
+            return None
+        pos = m.end()
+        if m.group("num") is not None:
+            unit = m.group("unit")
+            if unit is not None:
+                unit = unit.lower()
+                if unit not in ("px", "rem"):
+                    return None
+            tokens.append(("num", m.group("num"), unit))
+        elif m.group("ident") is not None:
+            ident = m.group("ident").lower()
+            if ident not in ("calc", "min", "max"):
+                return None
+            tokens.append(("ident", ident, None))
+        else:
+            tokens.append(("op", m.group("op"), None))
+    if not tokens:
+        return None
+
+    idx = 0
+
+    def peek() -> tuple[str, str, str | None] | None:
+        return tokens[idx] if idx < len(tokens) else None
+
+    def consume(expected_op: str | None = None) -> tuple[str, str, str | None] | None:
+        nonlocal idx
+        tok = peek()
+        if tok is None or (expected_op is not None and (tok[0] != "op" or tok[1] != expected_op)):
+            return None
+        idx += 1
+        return tok
+
+    def parse_expr() -> tuple[Decimal, str | None] | None:
+        left = parse_term()
+        if left is None:
+            return None
+        while (tok := peek()) is not None and tok[0] == "op" and tok[1] in ("+", "-"):
+            op = consume()[1]  # type: ignore[index]
+            right = parse_term()
+            if right is None:
+                return None
+            unified = _unify_length_units(left, right)
+            if unified is None:
+                return None
+            v1, v2, unit = unified
+            left = (v1 + v2 if op == "+" else v1 - v2, unit)
+        return left
+
+    def parse_term() -> tuple[Decimal, str | None] | None:
+        left = parse_unary()
+        if left is None:
+            return None
+        while (tok := peek()) is not None and tok[0] == "op" and tok[1] in ("*", "/"):
+            op = consume()[1]  # type: ignore[index]
+            right = parse_unary()
+            if right is None:
+                return None
+            (v1, u1), (v2, u2) = left, right
+            if op == "*":
+                if u1 is None:
+                    left = (v1 * v2, u2)
+                elif u2 is None:
+                    left = (v1 * v2, u1)
+                else:
+                    return None
+            else:
+                if v2 == 0 or u2 is not None:
+                    return None
+                left = (v1 / v2, u1)
+        return left
+
+    def parse_unary() -> tuple[Decimal, str | None] | None:
+        tok = peek()
+        if tok is not None and tok[0] == "op" and tok[1] in ("+", "-"):
+            op = consume()[1]  # type: ignore[index]
+            val = parse_unary()
+            if val is None:
+                return None
+            return (-val[0] if op == "-" else val[0], val[1])
+        return parse_primary()
+
+    def parse_primary() -> tuple[Decimal, str | None] | None:
+        tok = peek()
+        if tok is None:
+            return None
+        kind, text, unit = tok
+        if kind == "num":
+            consume()
+            return Decimal(text), unit
+        if kind == "op" and text == "(":
+            consume("(")
+            val = parse_expr()
+            if val is None or consume(")") is None:
+                return None
+            return val
+        if kind == "ident":
+            consume()
+            if consume("(") is None:
+                return None
+            first = parse_expr()
+            if first is None:
+                return None
+            if text == "calc":
+                return first if consume(")") is not None else None
+            acc = first
+            while (p := peek()) is not None and p[0] == "op" and p[1] == ",":
+                consume(",")
+                nxt = parse_expr()
+                if nxt is None:
+                    return None
+                unified = _unify_length_units(acc, nxt)
+                if unified is None:
+                    return None
+                v1, v2, u = unified
+                acc = (min(v1, v2) if text == "min" else max(v1, v2), u)
+            return acc if consume(")") is not None else None
+        return None
+
+    res = parse_expr()
+    if res is None or idx != len(tokens):
+        return None
+    val, unit = res
+    if isinstance(val.as_tuple().exponent, int) and val.as_tuple().exponent < -6:
+        val = val.quantize(Decimal("0.000001"))
+    return val, unit
+
+
 def scalar(value: str, prop: str) -> Decimal | None:
-    match = re.fullmatch(rf"({NUMBER})(px|rem)?", value)
-    if match:
-        number, unit = match.groups()
-        result = Decimal(number)
-        if unit == "rem":
-            return result * 16
-        if unit == "px" or result == 0 or prop == "font-weight":
-            return result
-    calc = re.fullmatch(rf"calc\(\s*({NUMBER})\s*\*\s*(.*?)\s*\)", value)
-    if calc and (length := scalar(calc[2], prop)) is not None:
-        return Decimal(calc[1]) * length
-    calc = re.fullmatch(rf"calc\(\s*(.*?)\s*/\s*({NUMBER})\s*\)", value)
-    if calc and Decimal(calc[2]) and (length := scalar(calc[1], prop)) is not None:
-        return length / Decimal(calc[2])
+    evaluated = eval_length(value)
+    if evaluated is None:
+        return None
+    result, unit = evaluated
+    if unit == "rem":
+        return result * 16
+    if unit == "px" or result == 0 or prop == "font-weight":
+        return result
     return None
 
 
@@ -289,12 +445,11 @@ def format_f32(value: Decimal) -> str:
 
 
 def length_expr(token: str) -> str | None:
-    """Convert a CSS length token to a zoom-aware GPUI Pixels expression."""
-    t = token.strip()
-    m = re.fullmatch(rf"({NUMBER})(px|rem)?", t)
-    if not m:
+    """Convert a CSS length or pure calc/min/max expression to a zoom-aware GPUI Pixels expression."""
+    evaluated = eval_length(token.strip())
+    if evaluated is None:
         return None
-    num, unit = Decimal(m.group(1)), m.group(2)
+    num, unit = evaluated
     if num == 0:
         return "gpui_kit::px(0.0)"
     if unit == "rem":
@@ -730,8 +885,15 @@ def load_global_dimension_tokens() -> dict[str, str]:
     out: dict[str, str] = {}
     for k, v in raw.items():
         resolved = substitute(v, raw).strip()
-        if re.fullmatch(rf"{NUMBER}(?:px|rem)?", resolved):
-            out[k] = resolved
+        evaluated = eval_length(resolved)
+        if evaluated is not None:
+            num, unit = evaluated
+            if num == 0 and unit is None:
+                out[k] = "0"
+            elif unit is not None:
+                out[k] = f"{format_f32(num)}{unit}"
+            else:
+                out[k] = format_f32(num)
     return out
 
 

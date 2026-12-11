@@ -1007,6 +1007,7 @@ pub mod checkbox {
     pub const CHECKBOX_WRAPPER_MIN_HEIGHT: f32 = 24.0;
     pub const CHECKED_BORDER_WIDTH: f32 = 1.0;
     pub const LABEL_GAP: f32 = 4.0;
+    pub const LABEL_MARGIN_TOP: f32 = 1.0;
     pub const LABEL_MIN_WIDTH: f32 = 0.0;
     pub const LABEL_PADDING_INLINE_START: f32 = 8.0;
     pub const LABEL_TEXT_LINE_HEIGHT: f32 = 20.0;
@@ -1074,6 +1075,7 @@ pub mod checkbox {
             .items_start()
             .gap(theme.rem(0.25))
             .min_w(gpui_kit::px(0.0))
+            .mt(theme.rem(0.0625))
     }
 
     pub fn apply_label_interactive<E: Styled>(el: E, theme: &Theme) -> E {
@@ -1111,11 +1113,9 @@ pub mod checkbox {
 
     // Unresolved dim: .checkboxIndicator { height: 100%; }
     // Unresolved dim: .checkboxIndicator { width: 100%; }
-    // Unresolved dim: .label { margin-top: calc((var(--checkbox-size, 1.5rem) - 1.25rem) / 2 - 0.0625rem); }
     // Unresolved dim: .round { border-radius: 50%; }
-    // Unsupported GPUI style declarations (2):
+    // Unsupported GPUI style declarations (1):
     //   .checkboxIndicator -> unsupported cursor:inherit
-    //   .label -> unsupported margin-top:calc((1.5rem - 1.25rem) / 2 - 0.0625rem)
 }
 
 // features/ui/radio_group/RadioGroup.module.css
@@ -1424,6 +1424,7 @@ pub mod slider {
             .cursor_pointer()
             .flex()
             .h(theme.rem(1.625))
+            .px(theme.rem(0.5))
             .relative()
             .w_full()
     }
@@ -1500,7 +1501,7 @@ pub mod slider {
     // Unresolved dim: .vertical .sliderControl { height: 100%; }
     // Unresolved dim: .vertical .sliderControl { width: 100%; }
     // Unresolved dim: .vertical .track { height: 100%; }
-    // Unsupported GPUI style declarations (19):
+    // Unsupported GPUI style declarations (18):
     //   .barFill -> unsupported background:linear-gradient( 90deg, var(--brand-primary-foreground, #5865f2), color-mix(in srgb, var(--brand-primary-light, #7983f5) 84%, #fff 16%) )
     //   .barFill -> unsupported border-radius:inherit
     //   .barFill -> unsupported box-shadow:inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.12)
@@ -1516,7 +1517,6 @@ pub mod slider {
     //   .marks -> unsupported z-index:0
     //   .resetAccessory -> unmapped color color:var(--text-muted)
     //   .resetAccessory -> unsupported margin-inline-start:auto
-    //   .sliderControl -> unsupported padding-inline:calc(1rem / 2)
     //   .sliderControl -> unsupported z-index:1
     //   .sliderResetSlot -> unsupported flex:0 0 1.5rem
     //   .track -> unsupported box-shadow:inset 0 0 0 0.0625rem color-mix(in srgb, var(--background-primary, #000) 20%, transparent)
@@ -1596,6 +1596,7 @@ pub mod form_combobox {
     pub const LABEL_LINE_HEIGHT: f32 = 20.0;
     pub const LIST_GAP: f32 = 1.0;
     pub const LIST_MIN_HEIGHT: f32 = 0.0;
+    pub const LIST_NOT_DATA_EMPTY_AFTER_HEIGHT: f32 = 3.0;
     pub const LIST_PADDING_BOTTOM: f32 = 0.0;
     pub const LIST_PADDING_LEFT: f32 = 4.0;
     pub const LIST_PADDING_RIGHT: f32 = 4.0;
@@ -2020,7 +2021,6 @@ pub mod form_combobox {
     // Unresolved dim: .item { max-width: 100%; }
     // Unresolved dim: .item { width: 100%; }
     // Unresolved dim: .itemRendered .itemText { width: 100%; }
-    // Unresolved dim: .list:not([data-empty])::after { height: calc(var(--combobox-list-padding-block) - var(--combobox-list-gap)); }
     // Unresolved dim: .listScroller { max-height: inherit; }
     // Unresolved dim: .popup { max-width: var(--available-width); }
     // Unresolved dim: .popup { width: max-content; }
@@ -2139,6 +2139,7 @@ pub mod context_menu {
     pub const SUBMENU_CARET_WIDTH: f32 = 14.0;
     pub const SUBMENU_POPOVER_BORDER_RADIUS: f32 = 8.0;
     pub const SUBMENU_POPOVER_BORDER_WIDTH: f32 = 1.0;
+    pub const SUBMENU_POPOVER_MAX_WIDTH: f32 = 344.0;
     pub const SUBMENU_POPOVER_MIN_WIDTH: f32 = 208.0;
     pub const SUBMENU_POPOVER_PADDING: f32 = 6.0;
     pub const SUBMENU_SCROLLER_MIN_HEIGHT: f32 = 0.0;
@@ -2423,6 +2424,7 @@ pub mod context_menu {
     pub fn apply_submenu_popover<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .min_w(theme.rem(13.0))
+            .max_w(theme.rem(21.5))
             .p(theme.rem(0.375))
             .bg(theme.form_surface_background)
             .border(theme.rem(0.0625))
@@ -2447,10 +2449,9 @@ pub mod context_menu {
     // Unresolved dim: .menuScroller { max-height: inherit; }
     // Unresolved dim: .quickReactionShortcut { line-height: 1; }
     // Unresolved dim: .submenuPopover { max-height: min(calc(100vh - 1.5rem), var(--available-height, calc(100vh - 1.5rem))); }
-    // Unresolved dim: .submenuPopover { max-width: min(21.5rem, var(--available-width, 21.5rem)); }
     // Unresolved dim: .submenuPopover { width: max-content; }
     // Unresolved dim: .submenuScroller { max-height: inherit; }
-    // Unsupported GPUI style declarations (39):
+    // Unsupported GPUI style declarations (38):
     //   .backdrop -> unsupported inset:0
     //   .backdrop -> unsupported position:fixed
     //   .backdrop -> unsupported z-index:calc(var(--z-index-contextmenu) - 1)
@@ -2487,7 +2488,6 @@ pub mod context_menu {
     //   .submenuCaret -> unsupported grid-column:2
     //   .submenuPopover -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
     //   .submenuPopover -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
-    //   .submenuPopover -> unsupported max-width:min(21.5rem, 21.5rem)
     //   .submenuPopover -> unsupported width:max-content
     //   .submenuScroller -> unsupported max-height:inherit
 }
@@ -2496,6 +2496,7 @@ pub mod context_menu {
 pub mod menu_item {
     use super::{Styled, Theme};
 
+    pub const SLIDER_CONTAINER_MARGIN_INLINE: f32 = -8.0;
     pub const SLIDER_ITEM_BORDER_RADIUS: f32 = 6.0;
     pub const SLIDER_ITEM_BORDER_WIDTH: f32 = 1.0;
     pub const SLIDER_ITEM_FONT_SIZE: f32 = 13.0;
@@ -2515,6 +2516,11 @@ pub mod menu_item {
     pub const SUBTEXT_FONT_WEIGHT: f32 = 400.0;
     pub const SUBTEXT_LINE_HEIGHT: f32 = 16.0;
     pub const SUBTEXT_MARGIN_TOP: f32 = 1.0;
+
+    pub fn apply_slider_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mx(theme.rem(-0.5))
+    }
 
     pub fn apply_slider_header<E: Styled>(el: E, theme: &Theme) -> E {
         el
@@ -2572,11 +2578,9 @@ pub mod menu_item {
             .mt(theme.rem(0.0625))
     }
 
-    // Unresolved dim: .sliderContainer { margin-inline: calc(var(--menu-slider-track-padding) * -1); }
     // Unresolved dim: .sliderContainer { width: calc(100% + var(--menu-slider-track-padding) * 2); }
     // Unresolved dim: .sliderHeader { width: 100%; }
-    // Unsupported GPUI style declarations (4):
-    //   .sliderContainer -> unsupported margin-inline:calc(0.5rem * -1)
+    // Unsupported GPUI style declarations (3):
     //   .sliderContainer -> unsupported width:calc(100% + 0.5rem * 2)
     //   .sliderItem.disabled -> unmapped color color:var(--interactive-muted)
     //   .sliderLabel -> unmapped color color:currentColor
@@ -2592,8 +2596,13 @@ pub mod tabs {
     pub const TAB_BORDER_BOTTOM_WIDTH: f32 = 2.0;
     pub const TAB_BORDER_TOP_LEFT_RADIUS: f32 = 4.0;
     pub const TAB_BORDER_TOP_RIGHT_RADIUS: f32 = 4.0;
+    pub const TAB_FONT_SIZE: f32 = 14.0;
     pub const TAB_FONT_WEIGHT: f32 = 500.0;
     pub const TAB_MARGIN_BOTTOM: f32 = -1.0;
+    pub const TAB_PADDING_BOTTOM: f32 = 8.0;
+    pub const TAB_PADDING_LEFT: f32 = 16.0;
+    pub const TAB_PADDING_RIGHT: f32 = 16.0;
+    pub const TAB_PADDING_TOP: f32 = 8.0;
 
     pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
@@ -2606,7 +2615,10 @@ pub mod tabs {
 
     pub fn apply_tab<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .py(theme.rem(0.5))
+            .px(theme.rem(1.0))
             .mb(theme.rem(-0.0625))
+            .text_size(theme.rem(0.875))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .border_b(theme.rem(0.125))
             .border_color(gpui_kit::transparent_black())
@@ -2630,14 +2642,10 @@ pub mod tabs {
     // Unresolved dim: .tab { border-inline-end: none; }
     // Unresolved dim: .tab { border-inline-start: none; }
     // Unresolved dim: .tab { border-top: none; }
-    // Unresolved dim: .tab { font-size: calc(0.875rem * var(--tabs-scale, 1)); }
-    // Unresolved dim: .tab { padding: 0.5rem calc(1rem * var(--tabs-scale, 1)); }
-    // Unsupported GPUI style declarations (6):
+    // Unsupported GPUI style declarations (4):
     //   .container -> unsupported min-width:max-content
     //   .tab -> unsupported border-inline-end:none
     //   .tab -> unsupported border-inline-start:none
-    //   .tab -> unsupported font-size:calc(0.875rem * 1)
-    //   .tab -> unsupported padding:0.5rem calc(1rem * 1)
     //   .tab.selected -> unsupported border-bottom-color:var(--brand-primary-light)
 }
 
@@ -2698,6 +2706,7 @@ pub mod live_badge {
 pub mod mention_badge {
     use super::{Styled, Theme};
 
+    pub const ANIMATED_WRAPPER_BEFORE_BORDER_RADIUS: f32 = 9.0;
     pub const BADGE_BORDER_RADIUS: f32 = 6.0;
     pub const BADGE_FONT_WEIGHT: f32 = 600.0;
     pub const BADGE_MEDIUM_FONT_SIZE: f32 = 12.0;
@@ -2754,7 +2763,6 @@ pub mod mention_badge {
             .text_size(theme.rem(0.6875))
     }
 
-    // Unresolved dim: .animatedWrapper::before { border-radius: calc(var(--radius-md) + 0.1875rem); }
     // Unsupported GPUI style declarations (2):
     //   .animatedWrapper -> unsupported isolation:isolate
     //   .badge -> unsupported box-shadow:0 0.25rem 0.375rem -0.0625rem rgb(0 0 0 / 0.1), 0 0.125rem 0.25rem -0.125rem rgb(0 0 0 / 0.1)
@@ -3297,7 +3305,9 @@ pub mod textarea_input {
     pub const COLLAPSIBLE_SECTION_MIN_HEIGHT: f32 = 0.0;
     pub const CONTENT_AREA_DENSE_MIN_HEIGHT: f32 = 0.0;
     pub const CONTENT_AREA_DENSE_MIN_WIDTH: f32 = 0.0;
+    pub const CONTENT_AREA_DENSE_PADDING_TOP: f32 = 5.0;
     pub const CONTENT_AREA_EDITING_MIN_WIDTH: f32 = 0.0;
+    pub const CONTENT_AREA_EDITING_PADDING_TOP: f32 = 5.0;
     pub const DIVIDER_HEIGHT: f32 = 24.0;
     pub const DIVIDER_MARGIN_INLINE: f32 = 4.0;
     pub const DIVIDER_WIDTH: f32 = 1.0;
@@ -3306,11 +3316,17 @@ pub mod textarea_input {
     pub const MAIN_WRAPPER_DENSE_COLUMN_GAP: f32 = 16.0;
     pub const MAIN_WRAPPER_DENSE_MIN_HEIGHT: f32 = 58.0;
     pub const MAIN_WRAPPER_DENSE_MIN_WIDTH: f32 = 0.0;
+    pub const MAIN_WRAPPER_DENSE_PADDING_BOTTOM: f32 = 13.0;
+    pub const MAIN_WRAPPER_DENSE_PADDING_LEFT: f32 = 0.0;
+    pub const MAIN_WRAPPER_DENSE_PADDING_RIGHT: f32 = 0.0;
+    pub const MAIN_WRAPPER_DENSE_PADDING_TOP: f32 = 13.0;
     pub const MAIN_WRAPPER_EDITING_BORDER_RADIUS: f32 = 6.0;
     pub const MAIN_WRAPPER_EDITING_BORDER_WIDTH: f32 = 1.0;
     pub const MAIN_WRAPPER_EDITING_GAP: f32 = 12.0;
     pub const MAIN_WRAPPER_EDITING_PADDING_BLOCK: f32 = 8.0;
+    pub const MAIN_WRAPPER_EDITING_PADDING_INLINE_END: f32 = 11.0;
     pub const MAIN_WRAPPER_EDITING_PADDING_INLINE_START: f32 = 16.0;
+    pub const SIDE_BUTTON_PADDING_PADDING_INLINE: f32 = 4.0;
     pub const TEXTAREA_CONTAINER_BORDER_RADIUS: f32 = 12.0;
     pub const TEXTAREA_CONTAINER_FONT_SIZE: f32 = 16.0;
     pub const TEXTAREA_CONTAINER_MARGIN_TOP: f32 = 8.0;
@@ -3318,7 +3334,10 @@ pub mod textarea_input {
     pub const TEXTAREA_OUTER_MIN_WIDTH: f32 = 0.0;
     pub const TEXTAREA_OUTER_MOBILE_MIN_HEIGHT: f32 = 0.0;
     pub const TEXTAREA_OUTER_MOBILE_PADDING: f32 = 0.0;
+    pub const TEXTAREA_OUTER_PADDING_INLINE: f32 = 10.0;
+    pub const TEXTAREA_OUTER_ROW_MARGIN_BLOCK_END: f32 = 6.0;
     pub const TEXTAREA_OUTER_ROW_MARGIN_BLOCK_START: f32 = 0.0;
+    pub const TEXTAREA_OUTER_ROW_MARGIN_INLINE: f32 = 6.0;
     pub const TEXTAREA_OUTER_ROW_MIN_HEIGHT: f32 = 58.0;
     pub const UPLOAD_BUTTON_COLUMN_MIN_HEIGHT: f32 = 32.0;
     pub const UPLOAD_BUTTON_COLUMN_MIN_WIDTH: f32 = 0.0;
@@ -3352,6 +3371,7 @@ pub mod textarea_input {
             .flex_col()
             .min_h(theme.rem(2.0))
             .min_w(gpui_kit::px(0.0))
+            .pt(theme.rem(0.3125))
     }
 
     pub fn apply_content_area_editing<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3360,6 +3380,7 @@ pub mod textarea_input {
             .min_w(gpui_kit::px(0.0))
             .flex()
             .flex_col()
+            .pt(theme.rem(0.3125))
     }
 
     pub fn apply_divider<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3385,6 +3406,8 @@ pub mod textarea_input {
             .items_start()
             .relative()
             .min_h(theme.rem(3.625))
+            .py(theme.rem(0.8125))
+            .px(gpui_kit::px(0.0))
             .gap_x(theme.rem(1.0))
             .min_w(gpui_kit::px(0.0))
             .w_full()
@@ -3398,6 +3421,7 @@ pub mod textarea_input {
             .gap(theme.rem(0.75))
             .py(theme.rem(0.5))
             .pl(theme.rem(1.0))
+            .pr(theme.rem(0.6875))
             .bg(theme.background_textarea)
             .border(theme.rem(0.0625))
             .border_color(theme.background_modifier_accent)
@@ -3407,6 +3431,11 @@ pub mod textarea_input {
     pub fn apply_plus_button_above_backdrop<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+    }
+
+    pub fn apply_side_button_padding<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .px(theme.rem(0.25))
     }
 
     pub fn apply_textarea_container<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3422,6 +3451,7 @@ pub mod textarea_input {
         el
             .flex()
             .flex_col()
+            .px(theme.rem(0.625))
             .max_w_full()
             .min_w(gpui_kit::px(0.0))
     }
@@ -3442,6 +3472,8 @@ pub mod textarea_input {
         el
             .min_h(theme.rem(3.625))
             .mt(gpui_kit::px(0.0))
+            .mb(theme.rem(0.375))
+            .mx(theme.rem(0.375))
             .bg(theme.background_textarea)
     }
 
@@ -3455,39 +3487,23 @@ pub mod textarea_input {
             .flex_shrink(1.0)
     }
 
-    // Unresolved dim: .contentAreaDense { padding-top: var(--textarea-content-offset); }
-    // Unresolved dim: .contentAreaEditing { padding-top: var(--textarea-content-offset); }
     // Unresolved dim: .mainWrapperDense { max-width: 100%; }
-    // Unresolved dim: .mainWrapperDense { padding: var(--textarea-padding-y) 0; }
     // Unresolved dim: .mainWrapperDense { width: 100%; }
-    // Unresolved dim: .mainWrapperEditing { padding-inline-end: max( 0rem, calc(var(--spacing-4) - (var(--textarea-button-height) - var(--textarea-button-icon-size)) / 2) ); }
-    // Unresolved dim: .sideButtonPadding { padding-inline: var(--textarea-side-button-padding); }
     // Unresolved dim: .textareaOuter { max-width: 100%; }
-    // Unresolved dim: .textareaOuter { padding-inline: var(--composer-box-padding-inline); }
-    // Unresolved dim: .textareaOuterRow { margin-block-end: var(--composer-box-inset); }
-    // Unresolved dim: .textareaOuterRow { margin-inline: var(--composer-box-inset-inline); }
     // Unresolved dim: .textareaOuterRow::after { border-radius: inherit; }
-    // Unsupported GPUI style declarations (21):
+    // Unsupported GPUI style declarations (13):
     //   .buttonContainerDense -> unsupported grid-column:3
     //   .collapsibleSection -> unsupported flex:0 1 auto
     //   .contentAreaDense -> unsupported grid-column:2
-    //   .contentAreaDense -> unsupported padding-top:var(--textarea-content-offset)
-    //   .contentAreaEditing -> unsupported padding-top:var(--textarea-content-offset)
     //   .divider -> unsupported align-self:center
     //   .mainWrapperBare -> unsupported grid-template-columns:minmax(0, 1fr)
     //   .mainWrapperDense -> unsupported display:grid
     //   .mainWrapperDense -> unsupported grid-template-columns:minmax(0, auto) minmax(0, 1fr) minmax(0, auto)
-    //   .mainWrapperDense -> unsupported padding:var(--textarea-padding-y) 0
-    //   .mainWrapperEditing -> unsupported padding-inline-end:max( 0rem, calc(1rem - (2rem - 1.375rem) / 2) )
     //   .mainWrapperEditing:focus-within -> unmapped color border-color:var(--background-modifier-accent-focus)
     //   .plusButtonAboveBackdrop -> unsupported z-index:calc(var(--z-index-contextmenu) + 1)
-    //   .sideButtonPadding -> unsupported padding-inline:var(--textarea-side-button-padding)
     //   .textareaOuter -> unsupported contain:inline-size
     //   .textareaOuter -> unsupported flex:0 1 auto
     //   .textareaOuter -> unsupported overflow:visible
-    //   .textareaOuter -> unsupported padding-inline:var(--composer-box-padding-inline)
-    //   .textareaOuterRow -> unsupported margin-block-end:var(--composer-box-inset)
-    //   .textareaOuterRow -> unsupported margin-inline:var(--composer-box-inset-inline)
     //   .uploadButtonColumn -> unsupported grid-column:1
 }
 
@@ -3574,7 +3590,7 @@ pub mod input_wrapper {
     pub const COMPOSER_ACTION_STACK_BORDER_BOTTOM_WIDTH: f32 = 1.0;
     pub const COMPOSER_ACTION_STACK_BORDER_TOP_LEFT_RADIUS: f32 = 0.0;
     pub const COMPOSER_ACTION_STACK_BORDER_TOP_RIGHT_RADIUS: f32 = 0.0;
-    pub const COMPOSER_ACTION_STACK_MARGIN_INLINE: f32 = -0.0;
+    pub const COMPOSER_ACTION_STACK_MARGIN_INLINE: f32 = -10.0;
     pub const COMPOSER_ACTION_STACK_MIN_WIDTH: f32 = 0.0;
     pub const NO_BOTTOM_BORDER_BORDER_BOTTOM_WIDTH: f32 = 0.0;
     pub const ROUNDED_ALL_BORDER_RADIUS: f32 = 0.0;
@@ -3588,6 +3604,7 @@ pub mod input_wrapper {
     pub const STATUS_RAIL_LEFT_MIN_WIDTH: f32 = 0.0;
     pub const STATUS_RAIL_MIN_WIDTH: f32 = 0.0;
     pub const STATUS_SLOWMODE_SLOT_MIN_WIDTH: f32 = 0.0;
+    pub const STATUS_SLOWMODE_SLOT_PADDING_INLINE_END: f32 = 6.0;
     pub const STATUS_TYPING_SLOT_MIN_WIDTH: f32 = 0.0;
 
     pub fn apply_bar_inner<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3618,6 +3635,7 @@ pub mod input_wrapper {
             .flex()
             .flex_none()
             .flex_col()
+            .mx(theme.rem(-0.625))
             .min_w(gpui_kit::px(0.0))
             .overflow_hidden()
             .border_b(theme.rem(0.0625))
@@ -3677,6 +3695,7 @@ pub mod input_wrapper {
     pub fn apply_status_slowmode_slot<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .min_w(gpui_kit::px(0.0))
+            .pr(theme.rem(0.375))
     }
 
     pub fn apply_status_typing_slot<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3703,14 +3722,12 @@ pub mod input_wrapper {
     // Unresolved dim: .statusRail { max-width: 100%; }
     // Unresolved dim: .statusRailLeft { max-width: 100%; }
     // Unresolved dim: .statusSlowmodeSlot { max-width: min(14rem, 35vw); }
-    // Unresolved dim: .statusSlowmodeSlot { padding-inline-end: max(0px, calc(1rem - var(--composer-box-padding-inline, 0px))); }
     // Unresolved dim: .statusTypingSlot > * { max-width: 100%; }
     // Unresolved dim: .statusTypingSlot { max-width: min(24rem, 100%); }
     // Unresolved dim: .wrapperSides { max-width: 100%; }
-    // Unsupported GPUI style declarations (17):
+    // Unsupported GPUI style declarations (15):
     //   .barInner -> unsupported display:grid
     //   .barInner -> unsupported grid-template-columns:minmax(0, 1fr) auto
-    //   .composerActionStack -> unsupported margin-inline:calc(-1 * 0px)
     //   .composerActionStack -> unsupported width:auto
     //   .noBottomBorder -> unsupported border-bottom-width:0
     //   .roundedTop -> unsupported border-start-end-radius:0
@@ -3722,7 +3739,6 @@ pub mod input_wrapper {
     //   .statusRail -> unsupported z-index:3
     //   .statusSlowmodeSlot -> unsupported justify-self:end
     //   .statusSlowmodeSlot -> unsupported max-width:min(14rem, 35vw)
-    //   .statusSlowmodeSlot -> unsupported padding-inline-end:max(0px, calc(1rem - 0px))
     //   .statusTypingSlot -> unsupported flex:0 1 auto
     //   .statusTypingSlot -> unsupported max-width:min(24rem, 100%)
 }
@@ -3930,8 +3946,12 @@ pub mod user_area {
     pub const USER_AREA_CONTAINER_GAP: f32 = 12.0;
     pub const USER_AREA_CONTAINER_MARGIN: f32 = 0.0;
     pub const USER_AREA_CONTAINER_MIN_HEIGHT: f32 = 58.0;
+    pub const USER_AREA_CONTAINER_PADDING_BLOCK: f32 = 13.0;
+    pub const USER_AREA_CONTAINER_PADDING_INLINE_END: f32 = 8.0;
+    pub const USER_AREA_CONTAINER_PADDING_INLINE_START: f32 = 14.0;
     pub const USER_AREA_INNER_WRAPPER_BORDER_RADIUS: f32 = 8.0;
     pub const USER_AREA_INNER_WRAPPER_GAP: f32 = 0.0;
+    pub const USER_INFO_BEFORE_BORDER_RADIUS: f32 = 10.0;
     pub const USER_INFO_BORDER_RADIUS: f32 = 6.0;
     pub const USER_INFO_GAP: f32 = 8.0;
     pub const USER_INFO_HEIGHT: f32 = 32.0;
@@ -4019,6 +4039,9 @@ pub mod user_area {
             .items_center()
             .gap(theme.rem(0.75))
             .m(gpui_kit::px(0.0))
+            .py(theme.rem(0.8125))
+            .pl(theme.rem(0.875))
+            .pr(theme.rem(0.5))
             .bg(gpui_kit::transparent_black())
             .w_full()
             .min_h(theme.rem(3.625))
@@ -4111,14 +4134,11 @@ pub mod user_area {
     // Unresolved dim: .defaultState { width: 100%; }
     // Unresolved dim: .hoverRoll { width: 100%; }
     // Unresolved dim: .hovered { width: 100%; }
-    // Unresolved dim: .userAreaContainer { padding-block: var(--user-area-padding-y); }
-    // Unresolved dim: .userAreaContainer { padding-inline: var(--user-area-avatar-lead) var(--user-area-padding-x); }
     // Unresolved dim: .userAreaContainer { width: 100%; }
     // Unresolved dim: .userAreaInnerWrapper { width: 100%; }
-    // Unresolved dim: .userInfo::before { border-radius: calc(var(--radius-md) + var(--spacing-1)); }
     // Unresolved dim: .userName { max-width: 100%; }
     // Unresolved dim: .userStatus { max-width: 100%; }
-    // Unsupported GPUI style declarations (23):
+    // Unsupported GPUI style declarations (21):
     //   .controlButton -> unmapped color color:var(--control-button-normal-text)
     //   .controlButton.active -> unmapped color background-color:color-mix(in srgb, var(--control-button-danger-text) 10%, transparent)
     //   .controlButton.active -> unmapped color color:var(--control-button-danger-text)
@@ -4135,8 +4155,6 @@ pub mod user_area {
     //   .hovered -> unsupported top:0
     //   .hovered -> unsupported transform:translate3d(0, 107%, 0)
     //   .hovered -> unsupported transform-style:preserve-3d
-    //   .userAreaContainer -> unsupported padding-block:var(--user-area-padding-y)
-    //   .userAreaContainer -> unsupported padding-inline:var(--user-area-avatar-lead) 0.5rem
     //   .userAreaInnerWrapper -> unmapped color background-color:var(--panel-control-bg)
     //   .userAreaInnerWrapper -> unsupported box-shadow:inset 0 0 0 0.0625rem var(--floating-surface-ring-color)
     //   .userInfo -> unsupported isolation:isolate

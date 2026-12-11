@@ -186,7 +186,7 @@
       "id": "t3-screen-share-prefs",
       "title": "Verify screen-share audio/quality preference persistence and schema safety (T3)",
       "tier": "T3",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "fluxer_client/app/src/prefs.rs",
         "fluxer_client/app/src/ui/screen_share_modal.rs"

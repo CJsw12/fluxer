@@ -1089,6 +1089,11 @@ fn screen_share_picker_modal_sources_quality_active_speakers_and_stage_header(cx
 
     view.update(vcx, |v, cx| {
         v.set_screen_share_picker_tab(ScreenShareTab::Applications, cx);
+        v.set_screen_share_picker_audio(false, cx);
+        v.set_screen_share_picker_tab(ScreenShareTab::Screens, cx);
+        assert!(matches!(&v.overlay, Overlay::ScreenSharePicker(m) if m.include_audio));
+        v.set_screen_share_picker_tab(ScreenShareTab::Applications, cx);
+        assert!(matches!(&v.overlay, Overlay::ScreenSharePicker(m) if !m.include_audio));
         v.select_screen_share_source(20, "window".to_owned(), cx);
         v.set_screen_share_picker_resolution("1080p".to_owned(), cx);
         v.set_screen_share_picker_fps(60, cx);

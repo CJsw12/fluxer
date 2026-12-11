@@ -299,6 +299,9 @@ pub struct Prefs {
     pub camera_resolution: String,
     pub mirror_camera: bool,
     pub streaming_mode: String,
+    pub share_app_audio: bool,
+    pub share_desktop_audio: bool,
+    pub share_device_audio: bool,
     pub video_resolution: String,
     pub video_fps: u8,
     pub video_codec: String,
@@ -407,6 +410,9 @@ impl Default for Prefs {
             camera_resolution: "720p".to_owned(),
             mirror_camera: false,
             streaming_mode: "screenshare".to_owned(),
+            share_app_audio: true,
+            share_desktop_audio: true,
+            share_device_audio: true,
             video_resolution: "1080p".to_owned(),
             video_fps: 60,
             video_codec: "auto".to_owned(),
@@ -782,6 +788,9 @@ impl Prefs {
                 .filter(|s| matches!(*s, "screenshare" | "gaming" | "custom"))
                 .map(str::to_owned)
                 .unwrap_or(default.streaming_mode),
+            share_app_audio: value.get("share_app_audio").and_then(Value::as_bool).unwrap_or(default.share_app_audio),
+            share_desktop_audio: value.get("share_desktop_audio").and_then(Value::as_bool).unwrap_or(default.share_desktop_audio),
+            share_device_audio: value.get("share_device_audio").and_then(Value::as_bool).unwrap_or(default.share_device_audio),
             video_resolution: value
                 .get("video_resolution")
                 .and_then(Value::as_str)
@@ -792,7 +801,7 @@ impl Prefs {
                 .get("video_fps")
                 .and_then(Value::as_u64)
                 .and_then(|n| u8::try_from(n).ok())
-                .filter(|n| matches!(*n, 15 | 30 | 60))
+                .filter(|n| matches!(*n, 15 | 30 | 60 | 120))
                 .unwrap_or(default.video_fps),
             video_codec: value
                 .get("video_codec")
@@ -1008,6 +1017,9 @@ impl Prefs {
         map.insert("camera_resolution".into(), json!(self.camera_resolution));
         map.insert("mirror_camera".into(), json!(self.mirror_camera));
         map.insert("streaming_mode".into(), json!(self.streaming_mode));
+        map.insert("share_app_audio".into(), json!(self.share_app_audio));
+        map.insert("share_desktop_audio".into(), json!(self.share_desktop_audio));
+        map.insert("share_device_audio".into(), json!(self.share_device_audio));
         map.insert("video_resolution".into(), json!(self.video_resolution));
         map.insert("video_fps".into(), json!(self.video_fps));
         map.insert("video_codec".into(), json!(self.video_codec));
@@ -1813,6 +1825,24 @@ mod tests {
     }
 
     #[test]
+    fn screen_share_audio_and_quality_prefs_survive_reload_and_bad_values() {
+        let dir = temp_dir("screen-share-prefs");
+        let path = dir.join(FILE_NAME);
+        let legacy = Prefs::from_value(&json!({"share_app_audio": "false", "video_fps": 999}));
+        assert!(legacy.share_app_audio && legacy.share_desktop_audio && legacy.share_device_audio);
+        assert_eq!(legacy.video_fps, Prefs::default().video_fps);
+        let mut store = PrefsStore::open(path.clone());
+        store.data.share_app_audio = false;
+        store.data.share_device_audio = false;
+        store.set_video_resolution("720p");
+        store.set_video_fps(120);
+        let loaded = PrefsStore::open(path);
+        assert!(!loaded.data.share_app_audio && loaded.data.share_desktop_audio && !loaded.data.share_device_audio);
+        assert_eq!((loaded.data.streaming_mode.as_str(), loaded.data.video_resolution.as_str(), loaded.data.video_fps), ("custom", "720p", 120));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn round_trips_every_field_and_theme() {
         let dir = temp_dir("round-trip");
         let path = dir.join(FILE_NAME);
@@ -1945,6 +1975,9 @@ mod tests {
                 } else {
                     "screenshare".to_owned()
                 },
+                share_app_audio: theme == ThemeKind::Light,
+                share_desktop_audio: theme == ThemeKind::Dark,
+                share_device_audio: theme == ThemeKind::Black,
                 video_resolution: if theme == ThemeKind::Light {
                     "1440p".to_owned()
                 } else {
@@ -2225,6 +2258,9 @@ mod tests {
             "camera_resolution",
             "mirror_camera",
             "streaming_mode",
+            "share_app_audio",
+            "share_desktop_audio",
+            "share_device_audio",
             "video_resolution",
             "video_fps",
             "video_codec",

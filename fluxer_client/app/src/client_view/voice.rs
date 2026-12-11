@@ -790,6 +790,7 @@ impl ClientView {
             self.prefs.data.video_fps,
             &self.prefs.data.video_codec,
         );
+        modal.include_audio = self.prefs.data.share_app_audio;
         modal.include_preview = !self.prefs.data.disable_stream_previews;
         self.overlay = Overlay::ScreenSharePicker(modal);
         cx.notify();
@@ -802,6 +803,11 @@ impl ClientView {
     ) {
         if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
             modal.tab = tab;
+            modal.include_audio = match tab {
+                ui::screen_share_modal::ScreenShareTab::Applications => self.prefs.data.share_app_audio,
+                ui::screen_share_modal::ScreenShareTab::Screens => self.prefs.data.share_desktop_audio,
+                ui::screen_share_modal::ScreenShareTab::Devices => self.prefs.data.share_device_audio,
+            };
             modal.selected_source_kind = match tab {
                 ui::screen_share_modal::ScreenShareTab::Screens => "screen".to_owned(),
                 ui::screen_share_modal::ScreenShareTab::Applications => "window".to_owned(),
@@ -953,6 +959,12 @@ impl ClientView {
     ) {
         if let Overlay::ScreenSharePicker(modal) = &mut self.overlay {
             modal.include_audio = include_audio;
+            match modal.tab {
+                ui::screen_share_modal::ScreenShareTab::Applications => self.prefs.data.share_app_audio = include_audio,
+                ui::screen_share_modal::ScreenShareTab::Screens => self.prefs.data.share_desktop_audio = include_audio,
+                ui::screen_share_modal::ScreenShareTab::Devices => self.prefs.data.share_device_audio = include_audio,
+            }
+            self.prefs.persist();
             cx.notify();
         }
     }

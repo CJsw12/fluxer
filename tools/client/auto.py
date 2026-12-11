@@ -294,7 +294,30 @@ def build_scout_prompt(item: dict[str, Any]) -> str:
     ])
 
 
-def build_task_prompt(item: dict[str, Any], *, scout_notes: str | None = None, retry_error: str | None = None) -> str:
+def collect_blueprints(item: dict[str, Any]) -> str | None:
+    """Run extract_blueprint.py for any upstream TSX paths attached to a backlog item."""
+    paths = item.get("blueprints") or []
+    if not paths:
+        return None
+    chunks: list[str] = []
+    per_limit = 65 if len(paths) == 1 else 45
+    for rel in paths[:3]:
+        rc, out, _ = run_cmd(
+            [PY, "-I", str(REPO / "tools/client/extract_blueprint.py"), str(rel), "--max-lines", str(per_limit)],
+            timeout=30,
+        )
+        if rc == 0 and out.strip():
+            chunks.append(out.strip())
+    return "\n\n".join(chunks) if chunks else None
+
+
+def build_task_prompt(
+    item: dict[str, Any],
+    *,
+    scout_notes: str | None = None,
+    blueprints: str | None = None,
+    retry_error: str | None = None,
+) -> str:
     scope = ", ".join(item.get("scope", [])) or "(minimal required files)"
     tier = item.get("tier", "T1")
     lines = [
@@ -306,12 +329,15 @@ def build_task_prompt(item: dict[str, Any], *, scout_notes: str | None = None, r
         f"   - Scope: {scope}",
         f"   - Acceptance: {item.get('acceptance', 'dev.py check and relevant tests pass')}",
         "3. Prefer `fluxer_client_theme::css_generated` apply_* functions and `ui::primitives` over raw px() literals.",
+        "   When TSX Blueprints are attached below, compare the official JSX layout tree against the Rust render tree and realign structural mismatches (sections, grids, tabs, header/footer, control types) while preserving existing Rust state/event handlers.",
         "4. Run `python -I tools/client/dev.py check` and targeted `dev.py test` until all pass.",
         "5. Update `PROGRESS.md` (strictly <= 45 lines) with the completed commit and current Next Steps.",
         "6. Do NOT run `git commit` or `git push`, do NOT edit `Logs/auto/retro.jsonl`, and for T3 do NOT invoke external reviewers yourself (the runner handles verification, T3 cross-review, commit, and retro).",
         f"7. Write a small JSON report to `{RESULT_PATH.relative_to(REPO).as_posix()}` with keys:",
         '   {"ok": true/false, "summary": "<1-2 Korean sentences>", "friction": "<1 short friction or empty>", "improvement_idea": "<1 short idea or empty>"}',
     ]
+    if blueprints:
+        lines.append("\n## Official TSX Blueprint(s)\n" + blueprints[:4500])
     if scout_notes:
         lines.append("\n## T0 Scout Notes (opencode/DeepSeek)\n" + scout_notes[:1800])
     if retry_error:
@@ -557,6 +583,7 @@ def main(argv: list[str] | None = None) -> int:
 
             quotas = read_live_quotas()
             tier = item.get("tier", "T1")
+            blueprints = collect_blueprints(item)
 
             # Optional T0 pre-scout via opencode (DeepSeek) to shrink expensive worker context.
             scout_notes: str | None = None
@@ -593,7 +620,7 @@ def main(argv: list[str] | None = None) -> int:
                     RESULT_PATH.unlink()
                 print(f"=== [{ran + 1}/{limit}] {item['id']} ({tier}) via {used_provider} (attempt {work_attempts + 1}) ===", flush=True)
                 rc, output = invoke_worker(
-                    prov, mdl, build_task_prompt(item, scout_notes=scout_notes, retry_error=retry_err),
+                    prov, mdl, build_task_prompt(item, scout_notes=scout_notes, blueprints=blueprints, retry_error=retry_err),
                     title=item["id"], timeout=args.timeout,
                 )
                 if rc != 0 and is_auth_or_quota_error(output):

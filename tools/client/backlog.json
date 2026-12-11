@@ -276,6 +276,184 @@
         "fluxer_client/app/src/ui/search_panel.rs"
       ],
       "acceptance": "Register ChannelSearchResults/SearchFilterChip CSS modules and adopt generated apply_* styles in search_panel.rs; dev.py check and search tests pass."
+    },
+    {
+      "id": "audit-screen-share-stage",
+      "title": "Re-audit and align voice_stage.rs and stream_popout.rs layout structure against VoiceCallView.tsx blueprint",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/voice/components/VoiceCallView.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/voice_stage.rs",
+        "fluxer_client/app/src/ui/stream_popout.rs"
+      ],
+      "acceptance": "Register missing VoiceCallView CSS modules, realign stage header/tiles/controls/viewer layout structure to official TSX blueprint while preserving state/events; dev.py check and voice tests pass."
+    },
+    {
+      "id": "audit-settings-shell-sidebar",
+      "title": "Re-audit and align settings/mod.rs and settings/sidebar.rs against UserSettingsModal and DesktopSettingsView blueprints",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/UserSettingsModal.tsx",
+        "fluxer_app/src/features/app/components/dialogs/components/DesktopSettingsView.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/settings/mod.rs",
+        "fluxer_client/app/src/ui/settings/sidebar.rs"
+      ],
+      "acceptance": "Register DesktopSettingsView/SettingsModalHeader/SettingsSearch CSS modules and realign sidebar tree, header, and layout shell to official blueprints; dev.py check and settings tests pass."
+    },
+    {
+      "id": "audit-settings-account-profile",
+      "title": "Re-audit and align settings/account.rs and settings/profile.rs against AccountSecurityTab and MyProfileTab blueprints",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/tabs/AccountSecurityTab.tsx",
+        "fluxer_app/src/features/user/components/modals/tabs/MyProfileTab.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/settings/account.rs",
+        "fluxer_client/app/src/ui/settings/profile.rs"
+      ],
+      "acceptance": "Register tab CSS modules and realign section cards, headers, action buttons, and profile preview structure to official TSX blueprints; dev.py check and settings tests pass."
+    },
+    {
+      "id": "audit-settings-privacy",
+      "title": "Re-audit and align settings/privacy.rs against PrivacySafetyTab blueprint",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/tabs/PrivacySafetyTab.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/settings/privacy.rs"
+      ],
+      "acceptance": "Register PrivacySafetyTab CSS modules and realign sub-sections, switches, radio groups, and warning/info blocks to official TSX blueprint; dev.py check and settings tests pass."
+    },
+    {
+      "id": "audit-settings-voice-video",
+      "title": "Re-audit and align settings/voice_video.rs against VoiceVideoTab blueprint",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/tabs/VoiceVideoTab.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/settings/voice_video.rs"
+      ],
+      "acceptance": "Register VoiceVideoTab CSS modules and realign device selectors, volume sliders, mic test bar, and video preview layout to official TSX blueprint; dev.py check and settings tests pass."
+    },
+    {
+      "id": "audit-settings-appearance-chat",
+      "title": "Re-audit and align settings/appearance.rs and settings/chat.rs against AppearanceTab and ChatSettingsTab blueprints",
+      "tier": "T1",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/tabs/AppearanceTab.tsx",
+        "fluxer_app/src/features/user/components/modals/tabs/ChatSettingsTab.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/settings/appearance.rs",
+        "fluxer_client/app/src/ui/settings/chat.rs"
+      ],
+      "acceptance": "Register tab CSS modules and realign theme swatch cards, message preview, sliders, and toggles to official TSX blueprints; dev.py check and settings tests pass."
+    },
+    {
+      "id": "audit-settings-notifications",
+      "title": "Re-audit and align settings/notifications.rs against NotificationsTab blueprint",
+      "tier": "T1",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/tabs/NotificationsTab.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/settings/notifications.rs"
+      ],
+      "acceptance": "Register NotificationsTab CSS modules and realign notification sections, sound rows, and controls to official TSX blueprint; dev.py check and settings tests pass."
+    },
+    {
+      "id": "audit-settings-advanced-keybinds-a11y",
+      "title": "Re-audit and align settings/advanced.rs, keybinds.rs, and accessibility.rs against official blueprints",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/tabs/AdvancedSettingsTab.tsx",
+        "fluxer_app/src/features/user/components/modals/tabs/KeybindsTab.tsx",
+        "fluxer_app/src/features/user/components/modals/tabs/AccessibilityTab.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/settings/advanced.rs",
+        "fluxer_client/app/src/ui/settings/keybinds.rs",
+        "fluxer_client/app/src/ui/settings/accessibility.rs"
+      ],
+      "acceptance": "Register tab CSS modules and realign advanced switches, keybind list rows, and accessibility controls to official TSX blueprints; dev.py check and settings tests pass."
+    },
+    {
+      "id": "audit-profile-popout",
+      "title": "Re-audit and align profile_popout.rs against UserProfilePopout.tsx blueprint",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/popouts/UserProfilePopout.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/profile_popout.rs"
+      ],
+      "acceptance": "Register UserProfilePopout CSS modules and realign banner, avatar, badges, roles, note/action sections to official TSX blueprint; dev.py check and profile tests pass."
+    },
+    {
+      "id": "audit-media-viewer-emoji",
+      "title": "Re-audit and align media_viewer.rs and emoji_picker against MediaModal and ExpressionPickerPopout blueprints",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/messaging/components/modals/MediaModal.tsx",
+        "fluxer_app/src/features/expressions/components/popouts/ExpressionPickerPopout.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/media_viewer.rs",
+        "fluxer_client/app/src/ui/emoji_picker/"
+      ],
+      "acceptance": "Register MediaModal and ExpressionPickerPopout CSS modules and realign overlay toolbar, tabs, and picker grid structure to official blueprints; dev.py check and emoji/media tests pass."
+    },
+    {
+      "id": "audit-message-row",
+      "title": "Re-audit and align message_row.rs against UserMessage.tsx blueprint",
+      "tier": "T2",
+      "status": "pending",
+      "blueprints": [
+        "fluxer_app/src/features/channel/components/UserMessage.tsx"
+      ],
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/message_row.rs"
+      ],
+      "acceptance": "Register UserMessage/ChannelMessages CSS modules and realign avatar gutter, author/timestamp header, reply preview, and cozy/compact spacing to official blueprint; dev.py check and message tests pass."
     }
   ]
 }

@@ -8,6 +8,7 @@ Usage:
   python -I tools/client/dev.py test [-p <crate>] [filter...]
   python -I tools/client/dev.py test-worker
   python -I tools/client/dev.py upstream-diff [base_ref]
+  python -I tools/client/dev.py blueprint <tsx_path|--search name>
   python -I tools/client/dev.py smoke
   python -I tools/client/dev.py auto [--dry-run|--once|--max-tasks N|--push]
 """
@@ -155,6 +156,8 @@ def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "auto":
         return run([PY, "-I", str(REPO / "tools/client/auto.py"), *raw_argv[1:]])
+    if raw_argv and raw_argv[0] == "blueprint":
+        return run([PY, "-I", str(REPO / "tools/client/extract_blueprint.py"), *raw_argv[1:]])
     parser = argparse.ArgumentParser(description="Fluxer GPUI client dev CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 

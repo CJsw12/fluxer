@@ -93,6 +93,13 @@ MODULES: dict[str, str] = {
     "profile_card_content": "features/user/components/profile/profile_card/ProfileCardContent.module.css",
     "profile_card_footer": "features/user/components/profile/profile_card/ProfileCardFooter.module.css",
     "profile_card_user_info": "features/user/components/profile/profile_card/ProfileCardUserInfo.module.css",
+    "tab_inline": "features/user/components/modals/tabs/TabInline.module.css",
+    "active_now_tab": "features/user/components/modals/tabs/privacy_safety_tab/ActiveNowTab.module.css",
+    "connections_tab": "features/user/components/modals/tabs/privacy_safety_tab/ConnectionsTab.module.css",
+    "data_deletion_tab": "features/user/components/modals/tabs/privacy_safety_tab/DataDeletionTab.module.css",
+    "sensitive_content_tab": "features/user/components/modals/tabs/privacy_safety_tab/SensitiveContentTab.module.css",
+    "warning_alert": "features/ui/warning_alert/WarningAlert.module.css",
+    "compact_combobox_row": "features/user/components/modals/tabs/components/CompactComboboxRow.module.css",
 }
 
 INHERITED_SELECTORS = {

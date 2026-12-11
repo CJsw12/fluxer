@@ -12824,3 +12824,447 @@ pub mod profile_card_user_info {
     //   .usernameButton -> unmapped color color:inherit
     //   .usernameButton -> unsupported font:inherit
 }
+
+// features/user/components/modals/tabs/TabInline.module.css
+pub mod tab_inline {
+    use super::{Styled, Theme};
+
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+    }
+
+}
+
+// features/user/components/modals/tabs/privacy_safety_tab/ActiveNowTab.module.css
+pub mod active_now_tab {
+    use super::{Styled, Theme};
+
+    pub const COOLDOWN_HINT_FONT_SIZE: f32 = 12.0;
+    pub const COOLDOWN_HINT_MARGIN_TOP: f32 = 8.0;
+
+    pub fn apply_cooldown_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.5))
+            .text_size(theme.rem(0.75))
+            .text_color(theme.text_tertiary_muted)
+    }
+
+}
+
+// features/user/components/modals/tabs/privacy_safety_tab/ConnectionsTab.module.css
+pub mod connections_tab {
+    use super::{Styled, Theme};
+
+    pub const CONFIRM_DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const CONFIRM_DESCRIPTION_MARGIN_TOP: f32 = 8.0;
+
+    pub fn apply_confirm_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.5))
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.875))
+    }
+
+}
+
+// features/user/components/modals/tabs/privacy_safety_tab/DataDeletionTab.module.css
+pub mod data_deletion_tab {
+    use super::{Styled, Theme};
+
+    pub const DELETE_SECTION_GAP: f32 = 12.0;
+    pub const WARNING_TEXT_FONT_SIZE: f32 = 14.0;
+
+    pub fn apply_delete_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_warning_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.875))
+            .line_height(gpui_kit::relative(1.4))
+    }
+
+    // Unresolved dim: .warningText { line-height: 1.4; }
+}
+
+// features/user/components/modals/tabs/privacy_safety_tab/SensitiveContentTab.module.css
+pub mod sensitive_content_tab {
+    use super::{Styled, Theme};
+
+    pub const CHOICE_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const CHOICE_BUTTON_BORDER_WIDTH: f32 = 0.0;
+    pub const CHOICE_BUTTON_FONT_SIZE: f32 = 14.0;
+    pub const CHOICE_BUTTON_FONT_WEIGHT: f32 = 600.0;
+    pub const CHOICE_BUTTON_LINE_HEIGHT: f32 = 18.0;
+    pub const CHOICE_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const CHOICE_BUTTON_PADDING_BOTTOM: f32 = 0.0;
+    pub const CHOICE_BUTTON_PADDING_LEFT: f32 = 14.0;
+    pub const CHOICE_BUTTON_PADDING_RIGHT: f32 = 14.0;
+    pub const CHOICE_BUTTON_PADDING_TOP: f32 = 0.0;
+    pub const CHOICE_GROUP_BORDER_RADIUS: f32 = 8.0;
+    pub const CHOICE_GROUP_BORDER_WIDTH: f32 = 1.0;
+    pub const CHOICE_GROUP_HEIGHT: f32 = 36.0;
+    pub const CHOICE_GROUP_PADDING: f32 = 3.0;
+    pub const CHOICE_INDICATOR_BORDER_RADIUS: f32 = 6.0;
+    pub const CONTAINER_GAP: f32 = 12.0;
+    pub const DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const DESCRIPTION_LINE_HEIGHT: f32 = 20.0;
+    pub const INTRO_FONT_SIZE: f32 = 14.0;
+    pub const INTRO_LINE_HEIGHT: f32 = 20.0;
+    pub const INTRO_MARGIN: f32 = 0.0;
+    pub const LABEL_FONT_SIZE: f32 = 14.0;
+    pub const LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const LABEL_LINE_HEIGHT: f32 = 20.0;
+    pub const ROW_GAP: f32 = 16.0;
+    pub const ROW_MIN_HEIGHT: f32 = 44.0;
+    pub const ROW_PADDING_BOTTOM: f32 = 8.0;
+    pub const ROW_PADDING_LEFT: f32 = 0.0;
+    pub const ROW_PADDING_RIGHT: f32 = 0.0;
+    pub const ROW_PADDING_TOP: f32 = 8.0;
+    pub const TEXT_GAP: f32 = 4.0;
+    pub const TEXT_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_choice_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .min_w(gpui_kit::px(0.0))
+            .border(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.875))
+            .text_color(theme.text_secondary)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.125))
+            .text_center()
+            .cursor_pointer()
+    }
+
+    pub fn apply_choice_button_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(crate::rgba_u32(crate::generated_tokens::dark::TEXT_ON_BRAND_PRIMARY_RGBA))
+    }
+
+    pub fn apply_choice_button_active_enabled_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(crate::rgba_u32(crate::generated_tokens::dark::TEXT_ON_BRAND_PRIMARY_RGBA))
+    }
+
+    pub fn apply_choice_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+    }
+
+    pub fn apply_choice_button_enabled_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_choice_group<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex_shrink_0()
+            .h(theme.rem(2.25))
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.background_tertiary)
+            .p(theme.rem(0.1875))
+    }
+
+    pub fn apply_choice_group_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.5)
+    }
+
+    pub fn apply_choice_indicator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(0.1875))
+            .bottom(theme.rem(0.1875))
+            .rounded(theme.rem(0.375))
+            .bg(theme.brand)
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_intro<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_h(theme.rem(2.75))
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(1.0))
+            .py(theme.rem(0.5))
+            .px(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_rows<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .flex_col()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_text_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    // Unsupported GPUI style declarations (7):
+    //   .choiceButton -> unsupported z-index:1
+    //   .choiceGroup -> unsupported display:inline-grid
+    //   .choiceGroup -> unsupported grid-auto-columns:minmax(4.75rem, 1fr)
+    //   .choiceGroup -> unsupported grid-auto-flow:column
+    //   .choiceIndicator -> unsupported box-shadow:0 0.0625rem 0.125rem rgba(0, 0, 0, 0.16)
+    //   .choiceIndicator -> unsupported z-index:0
+    //   .container -> unsupported container-type:inline-size
+}
+
+// features/ui/warning_alert/WarningAlert.module.css
+pub mod warning_alert {
+    use super::{Styled, Theme};
+
+    pub const ACTIONS_GAP: f32 = 8.0;
+    pub const ACTIONS_MARGIN_TOP: f32 = 4.0;
+    pub const ALERT_BEFORE_BORDER_RADIUS: f32 = 4.0;
+    pub const ALERT_BEFORE_WIDTH: f32 = 4.0;
+    pub const ALERT_BORDER_RADIUS: f32 = 6.0;
+    pub const ALERT_GAP: f32 = 8.0;
+    pub const ALERT_PADDING_BLOCK: f32 = 6.0;
+    pub const ALERT_PADDING_INLINE_END: f32 = 12.0;
+    pub const ALERT_PADDING_INLINE_START: f32 = 16.0;
+    pub const CONTENT_GAP: f32 = 2.0;
+    pub const ICON_MARGIN_TOP: f32 = 2.0;
+    pub const LINK_FONT_SIZE: f32 = 13.0;
+    pub const LINK_PADDING: f32 = 0.0;
+    pub const TEXT_FONT_SIZE: f32 = 13.0;
+    pub const TEXT_MARGIN: f32 = 0.0;
+    pub const TITLE_FONT_SIZE: f32 = 13.0;
+    pub const TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const TITLE_MARGIN: f32 = 0.0;
+
+    pub fn apply_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .gap(theme.rem(0.5))
+            .mt(theme.rem(0.25))
+    }
+
+    pub fn apply_alert<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_start()
+            .gap(theme.rem(0.5))
+            .py(theme.rem(0.375))
+            .pl(theme.rem(1.0))
+            .pr(theme.rem(0.75))
+            .rounded(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.alert_warning)
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.125))
+    }
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .mt(theme.rem(0.125))
+    }
+
+    pub fn apply_link<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .text_color(theme.alert_warning)
+            .cursor_pointer()
+            .text_left()
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .text_color(theme.foreground)
+            .m(gpui_kit::px(0.0))
+            .line_height(gpui_kit::relative(1.4))
+    }
+
+    pub fn apply_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.foreground)
+    }
+
+    // Unresolved dim: .link { border: none; }
+    // Unresolved dim: .text { line-height: 1.4; }
+    // Unresolved dim: .title { line-height: 1.4; }
+}
+
+// features/user/components/modals/tabs/components/CompactComboboxRow.module.css
+pub mod compact_combobox_row {
+    use super::{Styled, Theme};
+
+    pub const COMBOBOX_WRAP_MIN_WIDTH: f32 = 0.0;
+    pub const DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const DESCRIPTION_LINE_HEIGHT: f32 = 20.0;
+    pub const DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const DESCRIPTION_PADDING_INLINE_END: f32 = 16.0;
+    pub const LABEL_FONT_SIZE: f32 = 14.0;
+    pub const LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const LABEL_GAP: f32 = 8.0;
+    pub const LABEL_LINE_HEIGHT: f32 = 20.0;
+    pub const LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const ROW_GAP: f32 = 16.0;
+    pub const ROW_MIN_HEIGHT: f32 = 44.0;
+    pub const ROW_PADDING_BOTTOM: f32 = 4.0;
+    pub const ROW_PADDING_LEFT: f32 = 0.0;
+    pub const ROW_PADDING_RIGHT: f32 = 0.0;
+    pub const ROW_PADDING_TOP: f32 = 4.0;
+    pub const TEXT_GAP: f32 = 4.0;
+    pub const TITLE_ROW_GAP: f32 = 8.0;
+    pub const TITLE_ROW_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_action<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_none()
+            .items_center()
+    }
+
+    pub fn apply_combobox<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+    }
+
+    pub fn apply_combobox_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .flex_none()
+            .ml_auto()
+    }
+
+    pub fn apply_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .pr(theme.rem(1.0))
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.55)
+    }
+
+    pub fn apply_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_h(theme.rem(2.75))
+            .items_center()
+            .gap(theme.rem(1.0))
+            .py(theme.rem(0.25))
+            .px(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_auto()
+            .flex_col()
+            .items_start()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_title_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    // Unresolved dim: .combobox { width: 100%; }
+    // Unresolved dim: .comboboxWrap { margin-inline-start: auto; }
+    // Unresolved dim: .comboboxWrap { max-width: min(100%, var(--compact-combobox-max-width)); }
+    // Unresolved dim: .comboboxWrap { width: min( 100%, clamp( var(--compact-combobox-min-width), calc(var(--compact-combobox-content-width, 0ch) + 4rem), var(--compact-combobox-max-width) ) ); }
+    // Unresolved dim: .label { max-width: 100%; }
+    // Unresolved dim: .text { min-width: min-content; }
+    // Unresolved dim: .titleRow { max-width: 100%; }
+    // Unsupported GPUI style declarations (3):
+    //   .comboboxWrap -> unsupported max-width:min(100%, 24rem)
+    //   .comboboxWrap -> unsupported width:min( 100%, clamp( 11rem, calc(0ch + 4rem), 24rem ) )
+    //   .text -> unsupported min-width:min-content
+}

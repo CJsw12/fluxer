@@ -1,6 +1,13 @@
 use std::rc::Rc;
 
+use fluxer_client_theme::CssStyleExt as _;
+use fluxer_client_theme::css_generated::{
+    data_deletion_tab as data_deletion_css, radio_group as radio_group_css,
+    sensitive_content_tab as sensitive_content_css, settings_section as section_css, tab_inline as tab_inline_css,
+};
+
 use super::*;
+use crate::ui::primitives::{FluxerButtonSize, FluxerButtonVariant, button_shell};
 
 const PROFILE_PRIVACY_SELECTORS: [&str; 3] = [
     "settings-profile-privacy-0",
@@ -13,18 +20,111 @@ const FRIEND_MUTUAL_FRIENDS: u32 = 1 << 0;
 const FRIEND_MUTUAL_GUILDS: u32 = 1 << 1;
 const FRIEND_NO_RELATION: u32 = 1 << 2;
 
-/// `div.subsection` content column used when a section holds several subsections / alerts (gap 20).
-fn section_stack(children: Vec<AnyElement>) -> AnyElement {
+// Official `IncomingCallFlags` / `GroupDmAddPermissionFlags` shared base bits.
+const COMM_FRIENDS_OF_FRIENDS: u32 = 1 << 0;
+const COMM_GUILD_MEMBERS: u32 = 1 << 1;
+const COMM_EVERYONE: u32 = 1 << 2;
+const COMM_FRIENDS_ONLY: u32 = 1 << 3;
+const COMM_NOBODY: u32 = 1 << 4;
+const CALL_SILENT: u32 = 1 << 5;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CommBase {
+    Nobody,
+    FriendsOnly,
+    Custom,
+    Everyone,
+}
+
+impl CommBase {
+    fn selector_bits(self) -> u32 {
+        match self {
+            Self::Nobody => COMM_NOBODY,
+            Self::FriendsOnly => COMM_FRIENDS_ONLY,
+            Self::Custom => COMM_FRIENDS_OF_FRIENDS | COMM_GUILD_MEMBERS,
+            Self::Everyone => COMM_EVERYONE,
+        }
+    }
+}
+
+fn resolve_comm_base(flags: u32) -> CommBase {
+    if (flags & COMM_NOBODY) == COMM_NOBODY {
+        CommBase::Nobody
+    } else if (flags & COMM_EVERYONE) == COMM_EVERYONE {
+        CommBase::Everyone
+    } else if (flags & COMM_FRIENDS_ONLY) == COMM_FRIENDS_ONLY {
+        CommBase::FriendsOnly
+    } else {
+        CommBase::Custom
+    }
+}
+
+fn next_comm_flags_for_base(current: u32, base: CommBase, preserve_silent: bool) -> u32 {
+    let silent = if preserve_silent && base != CommBase::Nobody {
+        current & CALL_SILENT
+    } else {
+        0
+    };
+    let core = match base {
+        CommBase::Nobody => COMM_NOBODY,
+        CommBase::FriendsOnly => COMM_FRIENDS_ONLY,
+        CommBase::Everyone => COMM_EVERYONE,
+        CommBase::Custom => {
+            let custom = current & (COMM_FRIENDS_OF_FRIENDS | COMM_GUILD_MEMBERS);
+            if custom == 0 { COMM_FRIENDS_OF_FRIENDS } else { custom }
+        }
+    };
+    core | silent
+}
+
+fn next_comm_flags_for_additive(current: u32, flag: u32, enabled: bool, preserve_silent: bool) -> u32 {
+    let silent = if preserve_silent { current & CALL_SILENT } else { 0 };
+    let mut next = current & !(COMM_NOBODY | COMM_FRIENDS_ONLY | COMM_EVERYONE | CALL_SILENT);
+    if enabled {
+        next |= flag;
+    } else {
+        next &= !flag;
+    }
+    if next == 0 {
+        COMM_FRIENDS_ONLY | silent
+    } else {
+        next | silent
+    }
+}
+
+fn privacy_button(
+    id: &'static str,
+    label: String,
+    variant: FluxerButtonVariant,
+    size: FluxerButtonSize,
+    flx: &'static str,
+    theme: &Theme,
+    on_click: impl Fn(&mut ClientView, &gpui_kit::ClickEvent, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let hover_bg = match variant {
+        FluxerButtonVariant::Primary => theme.brand.opacity(0.9),
+        FluxerButtonVariant::Secondary | FluxerButtonVariant::Ghost => theme.hover_bg,
+        FluxerButtonVariant::Danger => theme.danger.opacity(0.85),
+    };
+    button_shell(id, label, variant, size, false, theme)
+        .hover(move |s| s.bg(hover_bg))
+        .on_click(cx.listener(on_click))
+        .flx(flx)
+}
+
+/// Official `SettingsSection.module.css` `.sectionContent` column used when a section holds
+/// several subsections / alerts (gap 1.25rem).
+fn section_stack(children: Vec<AnyElement>, theme: &Theme) -> AnyElement {
     div()
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(20.))
+        .css(section_css::apply_section_content, theme)
         .children(children)
         .into_any_element()
 }
 
-/// Official `Modal.Description.warningText` of the data export / deletion tabs (14px / 1.4, muted).
+/// Official `DataDeletionTab.module.css` `.deleteSection` + `.warningText` layout shared by the
+/// data export and data deletion tabs.
 fn data_request_section(
     flx_section: &'static str,
     flx_text: &'static str,
@@ -35,16 +135,12 @@ fn data_request_section(
 ) -> AnyElement {
     div()
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(12.))
+        .css(data_deletion_css::apply_delete_section, theme)
         .flx(flx_section)
         .child(
             div()
                 .w_full()
-                .text_size(px(14.))
-                .line_height(px(19.6))
-                .text_color(theme.muted_foreground)
+                .css(data_deletion_css::apply_warning_text, theme)
                 .flx(flx_text)
                 .child(text),
         )
@@ -58,14 +154,6 @@ pub(super) fn render_privacy_tab(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    const CALL_EVERYONE: u32 = 1 << 2;
-    const CALL_FRIENDS_ONLY: u32 = 1 << 3;
-    const CALL_NOBODY: u32 = 1 << 4;
-    const CALL_SILENT: u32 = 1 << 5;
-    const GDM_EVERYONE: u32 = 1 << 2;
-    const GDM_FRIENDS_ONLY: u32 = 1 << 3;
-    const GDM_NOBODY: u32 = 1 << 4;
-
     let trusted_count = view.effective_trusted_domains().len();
     let active_friend_req = view.prefs.data.friend_request_access.as_str();
 
@@ -93,10 +181,10 @@ pub(super) fn render_privacy_tab(
                 .unwrap_or(false),
             raw.get("incoming_call_flags")
                 .and_then(|v| v.as_u64())
-                .unwrap_or(u64::from(CALL_FRIENDS_ONLY)) as u32,
+                .unwrap_or(u64::from(COMM_FRIENDS_ONLY)) as u32,
             raw.get("group_dm_add_permission_flags")
                 .and_then(|v| v.as_u64())
-                .unwrap_or(u64::from(GDM_FRIENDS_ONLY)) as u32,
+                .unwrap_or(u64::from(COMM_FRIENDS_ONLY)) as u32,
             raw.get("default_share_voice_activity")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -134,34 +222,30 @@ pub(super) fn render_privacy_tab(
         ),
         (2, "Friends only", "Your full profile is only visible to your friends"),
     ];
-    let call_options: &[(u32, &str)] = &[
-        (CALL_NOBODY, "Block all incoming calls"),
-        (CALL_FRIENDS_ONLY, "Only friends can call you (recommended)"),
-        (CALL_EVERYONE, "Anyone can call you, including strangers"),
+    let call_options: &[(CommBase, &str)] = &[
+        (CommBase::Nobody, "Block all incoming calls"),
+        (CommBase::FriendsOnly, "Only friends can call you (recommended)"),
+        (CommBase::Custom, "Friends and selected groups can call you"),
+        (CommBase::Everyone, "Anyone can call you, including strangers"),
     ];
-    let group_dm_options: &[(u32, &str)] = &[
-        (GDM_NOBODY, "No one can add you to group chats without asking"),
-        (GDM_FRIENDS_ONLY, "Only friends can add you without asking (recommended)"),
-        (GDM_EVERYONE, "Anyone can add you to group chats"),
+    let group_dm_options: &[(CommBase, &str)] = &[
+        (CommBase::Nobody, "No one can add you to group chats without asking"),
+        (
+            CommBase::FriendsOnly,
+            "Only friends can add you without asking (recommended)",
+        ),
+        (
+            CommBase::Custom,
+            "Friends and selected groups can add you without asking",
+        ),
+        (CommBase::Everyone, "Anyone can add you to group chats"),
     ];
     let sensitive_dm_options: &[(u8, &str)] = &[(0, "Show"), (1, "Blur"), (2, "Block")];
     let sensitive_guild_options: &[(u8, &str)] = &[(0, "Show"), (1, "Blur")];
 
-    let active_call_base = if (incoming_call_flags & CALL_NOBODY) != 0 {
-        CALL_NOBODY
-    } else if (incoming_call_flags & CALL_EVERYONE) != 0 {
-        CALL_EVERYONE
-    } else {
-        CALL_FRIENDS_ONLY
-    };
+    let active_call_base = resolve_comm_base(incoming_call_flags);
     let silent_calls = (incoming_call_flags & CALL_SILENT) != 0;
-    let active_gdm_base = if (group_dm_flags & GDM_NOBODY) != 0 {
-        GDM_NOBODY
-    } else if (group_dm_flags & GDM_EVERYONE) != 0 {
-        GDM_EVERYONE
-    } else {
-        GDM_FRIENDS_ONLY
-    };
+    let active_gdm_base = resolve_comm_base(group_dm_flags);
 
     // 1. Profile privacy: one "Who can see your full profile" subsection with a radio group.
     let profile_privacy_section = settings_section(
@@ -172,9 +256,7 @@ pub(super) fn render_privacy_tab(
             None,
             div()
                 .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
+                .css(radio_group_css::apply_group, theme)
                 .flx("ui.radio-group.radio-group.group")
                 .children(profile_privacy_options.iter().map(|&(level, label, desc)| {
                     settings_radio_option(
@@ -250,9 +332,7 @@ pub(super) fn render_privacy_tab(
         Some(l10n::tr("Choose who can send you a friend request.")),
         div()
             .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
+            .css(section_css::apply_subsection_content, theme)
             .child(friend_request_switch(
                 "settings-friend-request-everyone",
                 "Everyone",
@@ -285,23 +365,23 @@ pub(super) fn render_privacy_tab(
                 "Choose whether people who share a community with you can send you direct messages without being friends first.",
             ),
             Some(
-                div()
-                    .flx("user.privacy-safety-tab.connections-tab.privacy-review-alert.button.review")
-                    .child(
-                        Button::new("settings-privacy-review")
-                            .primary()
-                            .small()
-                            .h(px(34.))
-                            .label(l10n::tr("Review privacy settings"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                // TODO(backlog): open the official PrivacySetupModal (stored `privacy_setup_version`).
-                                this.settings_set_privacy_notice(
-                                    l10n::tr("The privacy review is available in the web client for now."),
-                                    cx,
-                                );
-                            })),
-                    )
-                    .into_any_element(),
+                privacy_button(
+                    "settings-privacy-review",
+                    l10n::tr("Review privacy settings"),
+                    FluxerButtonVariant::Primary,
+                    FluxerButtonSize::Small,
+                    "user.privacy-safety-tab.connections-tab.privacy-review-alert.button.review",
+                    theme,
+                    |this, _, _, cx| {
+                        // TODO(backlog): open the official PrivacySetupModal (stored `privacy_setup_version`).
+                        this.settings_set_privacy_notice(
+                            l10n::tr("The privacy review is available in the web client for now."),
+                            cx,
+                        );
+                    },
+                    cx,
+                )
+                .into_any_element(),
             ),
             theme,
         ));
@@ -313,9 +393,7 @@ pub(super) fn render_privacy_tab(
         )),
         div()
             .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
+            .css(section_css::apply_subsection_content, theme)
             .child(settings_switch_row(
                 "settings-allow-guild-dms",
                 l10n::tr("Allow direct messages from community members"),
@@ -363,12 +441,12 @@ pub(super) fn render_privacy_tab(
     let friends_dms_section = settings_section(
         l10n::tr("Friends & direct messages"),
         false,
-        section_stack(friends_dms_children),
+        section_stack(friends_dms_children, theme),
         theme,
     );
 
-    // 3. Communication: "Incoming calls" and "Group chats" subsections with compact comboboxes.
-    // TODO(backlog): the official "custom" option (friends of friends / community members toggles).
+    // 3. Communication: "Incoming calls" and "Group chats" subsections with compact comboboxes
+    //    and additive custom-group switches when Custom is selected.
     let call_combobox = settings_combobox_row(
         "settings-incoming-call-select",
         row_flx!("user.privacy-safety-tab.communication-tab.communication-tab-content.select.incoming-call-base-change"),
@@ -376,22 +454,17 @@ pub(super) fn render_privacy_tab(
         l10n::tr(
             call_options
                 .iter()
-                .find(|&&(bits, _)| bits == active_call_base)
+                .find(|&&(base, _)| base == active_call_base)
                 .map_or("", |&(_, label)| label),
         ),
         call_options
             .iter()
-            .map(|&(bits, label)| {
-                let next_flags = if bits == CALL_NOBODY {
-                    CALL_NOBODY
-                } else if silent_calls {
-                    bits | CALL_SILENT
-                } else {
-                    bits
-                };
+            .map(|&(base, label)| {
+                let next_flags = next_comm_flags_for_base(incoming_call_flags, base, true);
+                let bits = base.selector_bits();
                 PickOption {
                     label: l10n::tr(label),
-                    selected: active_call_base == bits,
+                    selected: active_call_base == base,
                     selector: Some(format!("settings-incoming-call-{bits}")),
                     on_pick: Rc::new(move |this, _, cx| {
                         this.settings_update_privacy_patch(
@@ -411,7 +484,47 @@ pub(super) fn render_privacy_tab(
         cx,
     );
     let mut incoming_calls_rows = vec![call_combobox];
-    if active_call_base != CALL_NOBODY {
+    if active_call_base == CommBase::Custom {
+        incoming_calls_rows.push(settings_switch_row(
+            "settings-incoming-call-friends-of-friends",
+            l10n::tr("Friends of friends"),
+            None,
+            (incoming_call_flags & COMM_FRIENDS_OF_FRIENDS) == COMM_FRIENDS_OF_FRIENDS,
+            false,
+            theme,
+            move |this, checked: &bool, _, cx| {
+                let next = next_comm_flags_for_additive(incoming_call_flags, COMM_FRIENDS_OF_FRIENDS, *checked, true);
+                this.settings_update_privacy_patch(
+                    UserSettingsPatch {
+                        incoming_call_flags: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            },
+            cx,
+        ));
+        incoming_calls_rows.push(settings_switch_row(
+            "settings-incoming-call-community-members",
+            l10n::tr("Community members"),
+            None,
+            (incoming_call_flags & COMM_GUILD_MEMBERS) == COMM_GUILD_MEMBERS,
+            false,
+            theme,
+            move |this, checked: &bool, _, cx| {
+                let next = next_comm_flags_for_additive(incoming_call_flags, COMM_GUILD_MEMBERS, *checked, true);
+                this.settings_update_privacy_patch(
+                    UserSettingsPatch {
+                        incoming_call_flags: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            },
+            cx,
+        ));
+    }
+    if active_call_base != CommBase::Nobody {
         incoming_calls_rows.push(settings_switch_row(
             "settings-silent-calls",
             l10n::tr("Receive calls silently"),
@@ -421,9 +534,9 @@ pub(super) fn render_privacy_tab(
             theme,
             move |this, checked: &bool, _, cx| {
                 let next = if *checked {
-                    active_call_base | CALL_SILENT
+                    incoming_call_flags | CALL_SILENT
                 } else {
-                    active_call_base & !CALL_SILENT
+                    incoming_call_flags & !CALL_SILENT
                 };
                 this.settings_update_privacy_patch(
                     UserSettingsPatch {
@@ -443,24 +556,28 @@ pub(super) fn render_privacy_tab(
         l10n::tr(
             group_dm_options
                 .iter()
-                .find(|&&(bits, _)| bits == active_gdm_base)
+                .find(|&&(base, _)| base == active_gdm_base)
                 .map_or("", |&(_, label)| label),
         ),
         group_dm_options
             .iter()
-            .map(|&(bits, label)| PickOption {
-                label: l10n::tr(label),
-                selected: active_gdm_base == bits,
-                selector: Some(format!("settings-group-dm-add-{bits}")),
-                on_pick: Rc::new(move |this, _, cx| {
-                    this.settings_update_privacy_patch(
-                        UserSettingsPatch {
-                            group_dm_add_permission_flags: Some(bits),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                }),
+            .map(|&(base, label)| {
+                let next_flags = next_comm_flags_for_base(group_dm_flags, base, false);
+                let bits = base.selector_bits();
+                PickOption {
+                    label: l10n::tr(label),
+                    selected: active_gdm_base == base,
+                    selector: Some(format!("settings-group-dm-add-{bits}")),
+                    on_pick: Rc::new(move |this, _, cx| {
+                        this.settings_update_privacy_patch(
+                            UserSettingsPatch {
+                                group_dm_add_permission_flags: Some(next_flags),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    }),
+                }
             })
             .collect(),
         modal.open_select == Some("settings-group-dm-add-select"),
@@ -468,29 +585,75 @@ pub(super) fn render_privacy_tab(
         theme,
         cx,
     );
+    let mut group_dm_rows = vec![group_dm_combobox];
+    if active_gdm_base == CommBase::Custom {
+        group_dm_rows.push(settings_switch_row(
+            "settings-group-dm-add-friends-of-friends",
+            l10n::tr("Friends of friends"),
+            None,
+            (group_dm_flags & COMM_FRIENDS_OF_FRIENDS) == COMM_FRIENDS_OF_FRIENDS,
+            false,
+            theme,
+            move |this, checked: &bool, _, cx| {
+                let next = next_comm_flags_for_additive(group_dm_flags, COMM_FRIENDS_OF_FRIENDS, *checked, false);
+                this.settings_update_privacy_patch(
+                    UserSettingsPatch {
+                        group_dm_add_permission_flags: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            },
+            cx,
+        ));
+        group_dm_rows.push(settings_switch_row(
+            "settings-group-dm-add-community-members",
+            l10n::tr("Community members"),
+            None,
+            (group_dm_flags & COMM_GUILD_MEMBERS) == COMM_GUILD_MEMBERS,
+            false,
+            theme,
+            move |this, checked: &bool, _, cx| {
+                let next = next_comm_flags_for_additive(group_dm_flags, COMM_GUILD_MEMBERS, *checked, false);
+                this.settings_update_privacy_patch(
+                    UserSettingsPatch {
+                        group_dm_add_permission_flags: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            },
+            cx,
+        ));
+    }
     let communication_section = settings_section(
         l10n::tr("Communication"),
         false,
-        section_stack(vec![
-            settings_tab_section(
-                Some(l10n::tr("Incoming calls")),
-                Some(l10n::tr("Choose who can start a call with you.")),
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .children(incoming_calls_rows)
-                    .into_any_element(),
-                theme,
-            ),
-            settings_tab_section(
-                Some(l10n::tr("Group chats")),
-                Some(l10n::tr("Choose who can add you to a group chat without asking first.")),
-                group_dm_combobox,
-                theme,
-            ),
-        ]),
+        section_stack(
+            vec![
+                settings_tab_section(
+                    Some(l10n::tr("Incoming calls")),
+                    Some(l10n::tr("Choose who can start a call with you.")),
+                    div()
+                        .w_full()
+                        .css(section_css::apply_subsection_content, theme)
+                        .children(incoming_calls_rows)
+                        .into_any_element(),
+                    theme,
+                ),
+                settings_tab_section(
+                    Some(l10n::tr("Group chats")),
+                    Some(l10n::tr("Choose who can add you to a group chat without asking first.")),
+                    div()
+                        .w_full()
+                        .css(section_css::apply_subsection_content, theme)
+                        .children(group_dm_rows)
+                        .into_any_element(),
+                    theme,
+                ),
+            ],
+            theme,
+        ),
         theme,
     );
 
@@ -581,16 +744,12 @@ pub(super) fn render_privacy_tab(
         false,
         div()
             .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
+            .css(sensitive_content_css::apply_container, theme)
             .flx("user.privacy-safety-tab.sensitive-content-tab.sensitive-content-tab-content.settings-tab-section")
             .child(
                 div()
                     .w_full()
-                    .text_size(px(14.))
-                    .line_height(px(20.))
-                    .text_color(theme.muted_foreground)
+                    .css(sensitive_content_css::apply_intro, theme)
                     .flx("user.privacy-safety-tab.sensitive-content-tab.sensitive-content-tab-content.intro")
                     .child(l10n::tr(
                         "Choose what happens to images and videos flagged as sensitive. Show displays them as usual, Blur hides them until you click, and Block hides them completely.",
@@ -599,8 +758,7 @@ pub(super) fn render_privacy_tab(
             .child(
                 div()
                     .w_full()
-                    .flex()
-                    .flex_col()
+                    .css(sensitive_content_css::apply_rows, theme)
                     .flx("user.privacy-safety-tab.sensitive-content-tab.sensitive-content-tab-content.rows")
                     .child(settings_choice_row(
                         row_flx!("user.privacy-safety-tab.sensitive-content-tab.sensitive-content-tab-content.select.set-friend-dm-filter"),
@@ -640,23 +798,24 @@ pub(super) fn render_privacy_tab(
             l10n::tr(
                 "Build a downloadable archive of your account data, including messages and attachment URLs. Most people want everything, but you can narrow the scope below.",
             ),
-            div()
-                .debug_selector(|| "settings-privacy-data-export".to_owned())
-                .child(
-                    Button::new("settings-privacy-data-export")
-                        .primary()
-                        .h(px(36.))
-                        .label(l10n::tr("Export my data"))
-                        .flx("app.privacy-tab.data-export.request")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            // TODO(backlog, T3): Connect POST /users/@me/harvest data export flow.
-                            this.settings_set_privacy_notice(
-                                l10n::tr("Data export requests are managed in the web client for now."),
-                                cx,
-                            );
-                        })),
-                )
-                .into_any_element(),
+            privacy_button(
+                "settings-privacy-data-export",
+                l10n::tr("Export my data"),
+                FluxerButtonVariant::Primary,
+                FluxerButtonSize::Default,
+                "app.privacy-tab.data-export.request",
+                theme,
+                |this, _, _, cx| {
+                    // TODO(backlog, T3): Connect POST /users/@me/harvest data export flow.
+                    this.settings_set_privacy_notice(
+                        l10n::tr("Data export requests are managed in the web client for now."),
+                        cx,
+                    );
+                },
+                cx,
+            )
+            .debug_selector(|| "settings-privacy-data-export".to_owned())
+            .into_any_element(),
             theme,
         ),
         theme,
@@ -671,22 +830,24 @@ pub(super) fn render_privacy_tab(
             l10n::tr(
                 "Permanently remove messages you have sent across DMs, group DMs, and communities. The work runs in the background, and you will get a DM when it finishes.",
             ),
-            div()
-                .debug_selector(|| "settings-privacy-data-deletion".to_owned())
-                .child(
-                    Button::new("settings-privacy-data-deletion")
-                        .danger()
-                        .h(px(36.))
-                        .label(l10n::tr("Delete my messages"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            // TODO(backlog, T3): Connect verified message/account data deletion flow.
-                            this.settings_set_privacy_notice(
-                                l10n::tr("Bulk data deletion requires verified confirmation in the web client."),
-                                cx,
-                            );
-                        })),
-                )
-                .into_any_element(),
+            privacy_button(
+                "settings-privacy-data-deletion",
+                l10n::tr("Delete my messages"),
+                FluxerButtonVariant::Danger,
+                FluxerButtonSize::Default,
+                "user.privacy-safety-tab.data-deletion-tab.data-deletion-tab-content.button.open-modal",
+                theme,
+                |this, _, _, cx| {
+                    // TODO(backlog, T3): Connect verified message/account data deletion flow.
+                    this.settings_set_privacy_notice(
+                        l10n::tr("Bulk data deletion requires verified confirmation in the web client."),
+                        cx,
+                    );
+                },
+                cx,
+            )
+            .debug_selector(|| "settings-privacy-data-deletion".to_owned())
+            .into_any_element(),
             theme,
         ),
         theme,
@@ -724,16 +885,18 @@ pub(super) fn render_privacy_tab(
                     ),
             )
             .when(trusted_count > 0, |d| {
-                d.child(
-                    Button::new("settings-privacy-clear-trusted")
-                        .ghost()
-                        .small()
-                        .label(l10n::tr("Clear"))
-                        .flx("app.privacy-tab.trusted-domains.clear")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.apply_settings_effect(SettingsEffect::ClearTrustedDomains, window, cx);
-                        })),
-                )
+                d.child(privacy_button(
+                    "settings-privacy-clear-trusted",
+                    l10n::tr("Clear"),
+                    FluxerButtonVariant::Ghost,
+                    FluxerButtonSize::Small,
+                    "app.privacy-tab.trusted-domains.clear",
+                    theme,
+                    |this, _, window, cx| {
+                        this.apply_settings_effect(SettingsEffect::ClearTrustedDomains, window, cx);
+                    },
+                    cx,
+                ))
             })
             .into_any_element(),
         theme,
@@ -741,8 +904,7 @@ pub(super) fn render_privacy_tab(
 
     div()
         .debug_selector(|| "settings-privacy-dm".to_owned())
-        .flex()
-        .flex_col()
+        .css(tab_inline_css::apply_container, theme)
         .flx("user.privacy-safety-tab.privacy-dashboard-content.container")
         .when_some(modal.privacy_notice.clone(), |d, notice| {
             d.child(
@@ -750,7 +912,7 @@ pub(super) fn render_privacy_tab(
                     .debug_selector(|| "settings-privacy-notice".to_owned())
                     .mb_5()
                     .p_3()
-                    .rounded(px(8.))
+                    .rounded(theme.rem(0.5))
                     .border_1()
                     .border_color(settings_border(theme))
                     .bg(settings_card_bg(theme))

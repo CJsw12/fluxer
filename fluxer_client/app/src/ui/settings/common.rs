@@ -2,7 +2,8 @@ use super::*;
 use fluxer_client_theme::CssStyleExt as _;
 
 use crate::css_generated::{
-    form_switch as form_switch_css, radio_group as radio_group_css,
+    compact_combobox_row as combobox_row_css, form_switch as form_switch_css, radio_group as radio_group_css,
+    sensitive_content_tab as sensitive_content_css, warning_alert as warning_alert_css,
 };
 
 pub(super) fn settings_sidebar_bg(theme: &Theme) -> Hsla {
@@ -737,35 +738,23 @@ pub(super) fn settings_combobox_row(
         .child(
             div()
                 .w_full()
-                .min_h(px(form_switch_css::CONTAINER_MIN_HEIGHT))
-                .py(px(4.))
-                .flex()
+                .css(combobox_row_css::apply_row, theme)
                 .flex_row()
-                .items_center()
-                .gap(px(16.))
                 .flx(flx_base.row)
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .gap(px(4.))
+                        .css(combobox_row_css::apply_text, theme)
                         .flx(flx_base.text)
                         .child(
                             div()
-                                .flex()
+                                .css(combobox_row_css::apply_title_row, theme)
                                 .flex_row()
-                                .items_center()
-                                .gap(px(8.))
                                 .flx(flx_base.title_row)
                                 .child(
                                     div()
-                                        .text_size(px(14.))
-                                        .line_height(px(20.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(theme.foreground)
+                                        .css(combobox_row_css::apply_label, theme)
                                         .whitespace_nowrap()
                                         .flx(flx_base.label)
                                         .child(label),
@@ -774,10 +763,15 @@ pub(super) fn settings_combobox_row(
                 )
                 .child(
                     div()
+                        .css(combobox_row_css::apply_combobox_wrap, theme)
                         .w(px(width))
-                        .flex_none()
                         .flx(flx_base.select_wrap)
-                        .child(div().w_full().flx(flx_base.base).child(trigger)),
+                        .child(
+                            div()
+                                .css(combobox_row_css::apply_combobox, theme)
+                                .flx(flx_base.base)
+                                .child(trigger),
+                        ),
                 ),
         )
         .when_some(menu, |d, menu| {
@@ -794,19 +788,12 @@ pub(super) fn settings_choice_group(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let count = options.len();
     let hover_fg = theme.foreground;
     div()
-        .h(px(36.))
-        .w(px(76. * count as f32 + 8.))
-        .flex_none()
-        .p(px(3.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(settings_border(theme))
-        .bg(theme.background_tertiary)
+        .css(sensitive_content_css::apply_choice_group, theme)
         .flex()
         .flex_row()
+        .items_center()
         .flx(flx_base.base)
         .children(options.into_iter().enumerate().map(|(ix, option)| {
             let PickOption {
@@ -817,22 +804,17 @@ pub(super) fn settings_choice_group(
             } = option;
             let el = div()
                 .id((flx_base.base, ix))
-                .w(px(76.))
-                .h(px(28.))
+                .css(sensitive_content_css::apply_choice_button, theme)
+                .min_w(theme.rem(4.75))
+                .h(theme.rem(1.75))
                 .flex_none()
-                .rounded(px(6.))
-                .px(px(14.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .cursor_pointer()
-                .text_size(px(14.))
-                .line_height(px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
                 .when(selected, |d| d.bg(theme.brand).text_color(theme.on_fill))
                 .when(!selected, |d| {
-                    d.text_color(theme.text_secondary).hover(move |s| s.text_color(hover_fg))
+                    d.hover(move |s| s.text_color(hover_fg))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| on_pick(this, window, cx)))
                 .flx(flx_base.button)
@@ -855,36 +837,22 @@ pub(super) fn settings_choice_row(
 ) -> AnyElement {
     div()
         .w_full()
-        .min_h(px(44.))
-        .py(px(8.))
-        .flex()
+        .css(sensitive_content_css::apply_row, theme)
         .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
         .flx(flx_base.row)
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
+                .css(sensitive_content_css::apply_text, theme)
                 .flx(flx_base.text)
                 .child(
                     div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
+                        .css(sensitive_content_css::apply_label, theme)
                         .flx(flx_base.label)
                         .child(label),
                 )
                 .child(
                     div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
-                        .text_color(theme.muted_foreground)
+                        .css(sensitive_content_css::apply_description, theme)
                         .flx(flx_base.description)
                         .child(description),
                 ),
@@ -904,15 +872,8 @@ pub(super) fn settings_warning_alert(
 ) -> AnyElement {
     div()
         .w_full()
-        .relative()
-        .py(px(6.))
-        .pl(px(16.))
-        .pr(px(12.))
-        .rounded(px(8.))
-        .flex()
+        .css(warning_alert_css::apply_alert, theme)
         .flex_row()
-        .items_start()
-        .gap(px(8.))
         .flx(flx)
         .child(
             div()
@@ -920,40 +881,26 @@ pub(super) fn settings_warning_alert(
                 .left(px(0.))
                 .top(px(0.))
                 .bottom(px(0.))
-                .w(px(4.))
-                .rounded(px(4.))
+                .w(theme.rem(0.25))
+                .rounded(theme.rem(0.25))
                 .bg(theme.alert_warning),
         )
         .child(
             div()
-                .mt(px(2.))
-                .size(px(16.))
-                .flex_none()
-                .child(Icon::new(AppIcon::WarningFill).with_size(px(16.)).text_color(theme.alert_warning)),
+                .css(warning_alert_css::apply_icon, theme)
+                .size(theme.rem(1.0))
+                .child(Icon::new(AppIcon::WarningFill).with_size(theme.rem(1.0)).text_color(theme.alert_warning)),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .line_height(px(18.2))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.foreground)
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .line_height(px(18.2))
-                        .text_color(theme.foreground)
-                        .child(body),
-                )
-                .when_some(actions, |d, actions| d.child(div().mt(px(4.)).flex().flex_row().gap(px(8.)).child(actions))),
+                .css(warning_alert_css::apply_content, theme)
+                .child(div().css(warning_alert_css::apply_title, theme).child(title))
+                .child(div().css(warning_alert_css::apply_text, theme).child(body))
+                .when_some(actions, |d, actions| {
+                    d.child(div().css(warning_alert_css::apply_actions, theme).flex_row().child(actions))
+                }),
         )
         .into_any_element()
 }

@@ -331,7 +331,7 @@
       "id": "audit-settings-privacy",
       "title": "Re-audit and align settings/privacy.rs against PrivacySafetyTab blueprint",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/tabs/PrivacySafetyTab.tsx"
       ],

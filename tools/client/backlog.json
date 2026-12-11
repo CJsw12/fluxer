@@ -192,6 +192,90 @@
         "fluxer_client/app/src/ui/screen_share_modal.rs"
       ],
       "acceptance": "Independent cross-family review PASS before commit; prefs and voice share tests pass; dev.py check passes."
+    },
+    {
+      "id": "css-ellipsis-and-inset",
+      "title": "Extend codegen_css.py with text-overflow: ellipsis and top/right/bottom/left/inset positioning",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs"
+      ],
+      "acceptance": "Map text-overflow: ellipsis and absolute positioning edges (top/right/bottom/left/inset/inset-inline) to GPUI Styled calls with parser unit tests; reduce unsupported count; dev.py check and fluxer_client_theme tests pass."
+    },
+    {
+      "id": "css-channel-list",
+      "title": "Add ChannelListContent/ChannelItem/ChannelItemSurface/ChannelItemIcon CSS modules to codegen and adopt in channel_list.rs",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/channel_list.rs"
+      ],
+      "acceptance": "Register the 4 official ChannelItem/ChannelList CSS modules and adopt generated apply_* functions in channel_list.rs row/surface shells; dev.py check and channel tests pass."
+    },
+    {
+      "id": "css-message-actions-reactions",
+      "title": "Add MessageActionBar, MessageReactions, and MessageAttachments CSS modules to codegen and adopt in message UI",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/message_actions.rs",
+        "fluxer_client/app/src/ui/reactions.rs"
+      ],
+      "acceptance": "Register MessageActionBar/MessageReactions/MessageAttachments CSS modules and adopt generated apply_* styles in message_actions.rs and reactions.rs; dev.py check and tests pass."
+    },
+    {
+      "id": "css-voice-panel-controls",
+      "title": "Add VoiceControlBar and VoiceConnectionStatus CSS modules to codegen and adopt in voice_panel.rs",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/voice_panel.rs"
+      ],
+      "acceptance": "Register VoiceControlBar and VoiceConnectionStatus CSS modules and adopt generated apply_* styles in voice_panel.rs; dev.py check and voice tests pass."
+    },
+    {
+      "id": "css-guild-rail",
+      "title": "Add GuildListDMItem and GuildListActionButton CSS modules to codegen and adopt in guild_rail.rs",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/guild_rail.rs"
+      ],
+      "acceptance": "Register GuildListDMItem/GuildListActionButton CSS modules and adopt generated apply_* styles in guild_rail.rs; dev.py check and guild_popout tests pass."
+    },
+    {
+      "id": "css-friends-and-dm-list",
+      "title": "Add FriendsList, FriendsListSection, and DirectMessageList CSS modules to codegen and adopt in friends.rs",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/friends.rs"
+      ],
+      "acceptance": "Register FriendsList/FriendsListSection/DirectMessageList CSS modules and adopt generated apply_* styles in friends.rs; dev.py check and social tests pass."
+    },
+    {
+      "id": "css-search-panel",
+      "title": "Add ChannelSearchResults and SearchFilterChip CSS modules to codegen and adopt in search_panel.rs",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/search_panel.rs"
+      ],
+      "acceptance": "Register ChannelSearchResults/SearchFilterChip CSS modules and adopt generated apply_* styles in search_panel.rs; dev.py check and search tests pass."
     }
   ]
 }

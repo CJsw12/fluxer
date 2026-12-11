@@ -308,7 +308,7 @@ def build_task_prompt(item: dict[str, Any], *, scout_notes: str | None = None, r
         "3. Prefer `fluxer_client_theme::css_generated` apply_* functions and `ui::primitives` over raw px() literals.",
         "4. Run `python -I tools/client/dev.py check` and targeted `dev.py test` until all pass.",
         "5. Update `PROGRESS.md` (strictly <= 45 lines) with the completed commit and current Next Steps.",
-        "6. Do NOT run `git commit` or `git push`, and do NOT edit `Logs/auto/retro.jsonl` (the runner verifies, commits, and logs retro).",
+        "6. Do NOT run `git commit` or `git push`, do NOT edit `Logs/auto/retro.jsonl`, and for T3 do NOT invoke external reviewers yourself (the runner handles verification, T3 cross-review, commit, and retro).",
         f"7. Write a small JSON report to `{RESULT_PATH.relative_to(REPO).as_posix()}` with keys:",
         '   {"ok": true/false, "summary": "<1-2 Korean sentences>", "friction": "<1 short friction or empty>", "improvement_idea": "<1 short idea or empty>"}',
     ]
@@ -641,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
                             dead_providers.add(r_prov)
                             rev_excluded.add(r_prov)
                             continue
-                        if r_rc != 0 or "VERDICT: PASS" not in r_out:
+                        if r_rc != 0 or not re.search(r"VERDICT\*{0,2}:\s*\*{0,2}PASS\b", r_out):
                             retry_err = f"Cross-model review ({r_prov}) did not pass:\n{r_out[-800:]}"
                             print(f"BLOCK: T3 review failed via {r_prov}", file=sys.stderr)
                             break

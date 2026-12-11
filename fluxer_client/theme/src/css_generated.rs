@@ -2552,3 +2552,176 @@ pub mod menu_item {
     //   .sliderItem.disabled -> unmapped color color:var(--interactive-muted)
     //   .sliderLabel -> unmapped color color:currentColor
 }
+
+// features/ui/tabs/Tabs.module.css
+pub mod tabs {
+    use super::{Styled, Theme};
+
+    pub const CONTAINER_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const TAB_BORDER_BOTTOM_LEFT_RADIUS: f32 = 0.0;
+    pub const TAB_BORDER_BOTTOM_RIGHT_RADIUS: f32 = 0.0;
+    pub const TAB_BORDER_BOTTOM_WIDTH: f32 = 2.0;
+    pub const TAB_BORDER_TOP_LEFT_RADIUS: f32 = 4.0;
+    pub const TAB_BORDER_TOP_RIGHT_RADIUS: f32 = 4.0;
+    pub const TAB_FONT_WEIGHT: f32 = 500.0;
+    pub const TAB_MARGIN_BOTTOM: f32 = -1.0;
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_nowrap()
+            .w_full()
+    }
+
+    pub fn apply_tab<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(-0.0625))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.muted_foreground)
+            .cursor_pointer()
+    }
+
+    pub fn apply_tab_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_LIGHT_RGBA))
+    }
+
+    // Unresolved dim: .container { min-width: max-content; }
+    // Unresolved dim: .container { width: 100%; }
+    // Unresolved dim: .tab { border-inline-end: none; }
+    // Unresolved dim: .tab { border-inline-start: none; }
+    // Unresolved dim: .tab { border-top: none; }
+    // Unresolved dim: .tab { font-size: calc(0.875rem * var(--tabs-scale, 1)); }
+    // Unresolved dim: .tab { padding: 0.5rem calc(1rem * var(--tabs-scale, 1)); }
+    // Unsupported GPUI style declarations (11):
+    //   .container -> unsupported border-bottom:0.0625rem solid var(--background-modifier-accent)
+    //   .container -> unsupported min-width:max-content
+    //   .tab -> unsupported background:none
+    //   .tab -> unsupported border-bottom:0.125rem solid transparent
+    //   .tab -> unsupported border-inline-end:none
+    //   .tab -> unsupported border-inline-start:none
+    //   .tab -> unsupported border-radius:0.25rem 0.25rem 0 0
+    //   .tab -> unsupported border-top:none
+    //   .tab -> unsupported font-size:calc(0.875rem * 1)
+    //   .tab -> unsupported padding:0.5rem calc(1rem * 1)
+    //   .tab.selected -> unsupported border-bottom-color:var(--brand-primary-light)
+}
+
+// features/ui/components/LiveBadge.module.css
+pub mod live_badge {
+    use super::{Styled, Theme};
+
+    pub const LIVE_BADGE_BORDER_RADIUS: f32 = 9999.0;
+    pub const LIVE_BADGE_FONT_SIZE: f32 = 10.0;
+    pub const LIVE_BADGE_FONT_WEIGHT: f32 = 600.0;
+    pub const LIVE_BADGE_ON_VOICE_TILE_BORDER_RADIUS: f32 = 7.0;
+    pub const LIVE_BADGE_ON_VOICE_TILE_BORDER_WIDTH: f32 = 1.0;
+    pub const LIVE_BADGE_ON_VOICE_TILE_FONT_SIZE: f32 = 10.0;
+    pub const LIVE_BADGE_ON_VOICE_TILE_HEIGHT: f32 = 20.0;
+    pub const LIVE_BADGE_ON_VOICE_TILE_PADDING_BOTTOM: f32 = 0.0;
+    pub const LIVE_BADGE_ON_VOICE_TILE_PADDING_LEFT: f32 = 6.0;
+    pub const LIVE_BADGE_ON_VOICE_TILE_PADDING_RIGHT: f32 = 6.0;
+    pub const LIVE_BADGE_ON_VOICE_TILE_PADDING_TOP: f32 = 0.0;
+    pub const LIVE_BADGE_PADDING_BOTTOM: f32 = 2.0;
+    pub const LIVE_BADGE_PADDING_INLINE_END: f32 = 6.0;
+    pub const LIVE_BADGE_PADDING_INLINE_START: f32 = 6.0;
+    pub const LIVE_BADGE_PADDING_TOP: f32 = 2.0;
+
+    pub fn apply_live_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(crate::rgba_u32(0xDC2626FF))
+            .pl(theme.rem(0.375))
+            .pr(theme.rem(0.375))
+            .pt(theme.rem(0.125))
+            .pb(theme.rem(0.125))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.625))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_live_badge_on_voice_tile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.375))
+            .border(theme.rem(0.0625))
+            .rounded(theme.rem(0.4375))
+            .text_size(theme.rem(0.625))
+    }
+
+    // Unresolved dim: .liveBadge { line-height: 1; }
+    // Unsupported GPUI style declarations (3):
+    //   .liveBadge -> unsupported line-height:1
+    //   .liveBadge -> unsupported text-transform:uppercase
+    //   .liveBadgeOnVoiceTile -> unsupported box-shadow:var(--voice-hud-material-shadow)
+}
+
+// features/ui/components/MentionBadge.module.css
+pub mod mention_badge {
+    use super::{Styled, Theme};
+
+    pub const BADGE_BORDER_RADIUS: f32 = 6.0;
+    pub const BADGE_FONT_WEIGHT: f32 = 600.0;
+    pub const BADGE_MEDIUM_FONT_SIZE: f32 = 12.0;
+    pub const BADGE_MEDIUM_HEIGHT: f32 = 24.0;
+    pub const BADGE_MEDIUM_LINE_HEIGHT: f32 = 16.0;
+    pub const BADGE_MEDIUM_MIN_WIDTH: f32 = 20.0;
+    pub const BADGE_MEDIUM_PADDING_BOTTOM: f32 = 6.0;
+    pub const BADGE_MEDIUM_PADDING_LEFT: f32 = 6.0;
+    pub const BADGE_MEDIUM_PADDING_RIGHT: f32 = 6.0;
+    pub const BADGE_MEDIUM_PADDING_TOP: f32 = 6.0;
+    pub const BADGE_SMALL_FONT_SIZE: f32 = 11.0;
+    pub const BADGE_SMALL_HEIGHT: f32 = 20.0;
+    pub const BADGE_SMALL_MIN_WIDTH: f32 = 20.0;
+    pub const BADGE_SMALL_PADDING_BOTTOM: f32 = 4.0;
+    pub const BADGE_SMALL_PADDING_LEFT: f32 = 6.0;
+    pub const BADGE_SMALL_PADDING_RIGHT: f32 = 6.0;
+    pub const BADGE_SMALL_PADDING_TOP: f32 = 4.0;
+
+    pub fn apply_animated_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+    }
+
+    pub fn apply_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .rounded(theme.rem(0.375))
+            .bg(theme.danger)
+            .text_center()
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_badge_medium<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .min_w(theme.rem(1.25))
+            .py(theme.rem(0.375))
+            .px(theme.rem(0.375))
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_badge_small<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .min_w(theme.rem(1.25))
+            .py(theme.rem(0.25))
+            .px(theme.rem(0.375))
+            .text_size(theme.rem(0.6875))
+    }
+
+    // Unresolved dim: .animatedWrapper::before { border-radius: calc(var(--radius-md) + 0.1875rem); }
+    // Unsupported GPUI style declarations (2):
+    //   .animatedWrapper -> unsupported isolation:isolate
+    //   .badge -> unsupported box-shadow:0 0.25rem 0.375rem -0.0625rem rgb(0 0 0 / 0.1), 0 0.125rem 0.25rem -0.125rem rgb(0 0 0 / 0.1)
+}

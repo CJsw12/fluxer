@@ -9,11 +9,44 @@ use crate::parity_probe::FlxExt as _;
 use fluxer_client_theme::css_generated::{
     button as button_css, checkbox as checkbox_css, context_menu as context_menu_css,
     form_combobox as form_combobox_css, form_switch as form_switch_css, menu_item as menu_item_css, modal as modal_css,
-    slider as slider_css, tooltip as tooltip_css,
+    slider as slider_css, tooltip as tooltip_css, tabs as tabs_css,
+    live_badge as live_badge_css, mention_badge as mention_badge_css,
 };
 use fluxer_client_theme::{CssStyleExt as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful, Styled as _, div};
+
+/// Tab strip and item styles from Tabs.module.css at the default scale.
+#[allow(dead_code)]
+pub fn tabs_container(theme: &Theme) -> Div {
+    div().css(tabs_css::apply_container, theme)
+        .border_b(theme.rem(0.0625)).border_color(theme.background_modifier_accent)
+}
+
+#[allow(dead_code)]
+pub fn tab(label: impl Into<SharedString>, selected: bool, theme: &Theme) -> Div {
+    div().css(tabs_css::apply_tab, theme)
+        .px(theme.rem(1.0)).py(theme.rem(0.5)).text_size(theme.rem(0.875))
+        .border_b(theme.rem(0.125))
+        .border_color(if selected { theme.brand } else { gpui_kit::transparent_black() })
+        .css_when(selected, tabs_css::apply_tab_selected, theme)
+        .child(label.into())
+}
+
+#[allow(dead_code)]
+pub fn live_badge(theme: &Theme, voice_tile: bool) -> Div {
+    div().css(live_badge_css::apply_live_badge, theme)
+        .css_when(voice_tile, live_badge_css::apply_live_badge_on_voice_tile, theme)
+        .child("LIVE")
+}
+
+#[allow(dead_code)]
+pub fn mention_badge(label: impl Into<SharedString>, medium: bool, theme: &Theme) -> Div {
+    div().css(mention_badge_css::apply_badge, theme)
+        .css_when(medium, mention_badge_css::apply_badge_medium, theme)
+        .css_when(!medium, mention_badge_css::apply_badge_small, theme)
+        .child(label.into())
+}
 
 /// Fullscreen modal root, with dimensions supplied by the caller.
 pub fn modal_shell(theme: &Theme) -> Div {
@@ -317,6 +350,18 @@ pub fn menu_slider_item(
 mod tests {
     use super::*;
     use fluxer_client_theme::ThemeKind;
+
+    #[test]
+    fn tabs_and_badges_build_for_all_themes() {
+        for kind in [ThemeKind::Dark, ThemeKind::Light, ThemeKind::Darker, ThemeKind::Black] {
+            let theme = Theme::from_kind(kind);
+            for state in [false, true] {
+                let _tabs = tabs_container(&theme).child(tab("Tab", state, &theme));
+                let _live = live_badge(&theme, state);
+                let _mention = mention_badge("3", state, &theme);
+            }
+        }
+    }
 
     #[test]
     fn button_and_switch_primitives_build_for_all_themes() {

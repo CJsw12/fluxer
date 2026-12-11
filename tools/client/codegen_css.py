@@ -39,6 +39,9 @@ MODULES: dict[str, str] = {
     "form_combobox": "features/ui/components/form/FormCombobox.module.css",
     "context_menu": "features/ui/action_menu/ContextMenu.module.css",
     "menu_item": "features/ui/action_menu/MenuItem.module.css",
+    "tabs": "features/ui/tabs/Tabs.module.css",
+    "live_badge": "features/ui/components/LiveBadge.module.css",
+    "mention_badge": "features/ui/components/MentionBadge.module.css",
 }
 
 INHERITED_SELECTORS = {
@@ -65,6 +68,7 @@ THEME_COLOR_MAP: dict[str, str] = {
     "--background-modifier-accent": "theme.background_modifier_accent",
     "--border-color": "theme.border",
     "--brand-primary": "theme.brand",
+    "--brand-primary-light": "crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_LIGHT_RGBA)",
     "--brand-primary-fill": "theme.on_fill",
     "--focus-primary": "theme.focus_primary",
     "--form-surface-background": "theme.form_surface_background",
@@ -88,6 +92,7 @@ THEME_COLOR_MAP: dict[str, str] = {
 EXACT_COLOR_EXPR_MAP: dict[str, str] = {
     "color-mix(in srgb, var(--brand-primary) 82%, white 18%)": "theme.brand_button_border",
     "rgb(107 114 128)": "theme.switch_off",
+    "rgb(220 38 38)": "crate::rgba_u32(0xDC2626FF)",
     "white": "gpui_kit::white()",
     "#fff": "gpui_kit::white()",
     "#ffffff": "gpui_kit::white()",

@@ -10,7 +10,13 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, FocusHandle, ImageSource, IntoElement, ObjectFit, RenderOnce, WeakEntity, img};
 
-use crate::css_generated::slider as slider_css;
+use crate::css_generated::{
+    audio_level_meter as audio_meter_css, camera_preview_modal as cam_preview_css,
+    compact_combobox_row as combobox_row_css, entrance_sound_section as entrance_css,
+    mic_test_section as mic_test_css, settings_section as settings_section_css,
+    settings_tab_layout as tab_layout_css, slider as slider_css,
+    user_video_tab as video_tab_css, user_voice_tab as voice_tab_css,
+};
 use fluxer_client_core::rest::EntranceSoundScope;
 use fluxer_client_core::state::Snowflake;
 
@@ -29,33 +35,25 @@ fn render_camera_device_and_preview(
     } else {
         view.standalone_camera_preview.clone()
     };
+    let mirror_cam = view.prefs.data.mirror_camera;
 
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.))
+    video_tab_css::apply_control_group(div().w_full(), theme)
+        .flx("user.video-tab.camera-section")
         .child(
-            div()
-                .flex()
+            combobox_row_css::apply_row(div().w_full(), theme)
                 .flex_row()
-                .items_center()
                 .justify_between()
-                .gap_2()
+                .flx("user.user-video-tab.video-tab.combobox")
                 .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_0p5()
+                    combobox_row_css::apply_text(div(), theme)
+                        .min_w_0()
                         .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(l10n::tr("Camera")),
+                            combobox_row_css::apply_title_row(div(), theme).child(
+                                combobox_row_css::apply_label(div(), theme).child(l10n::tr("Camera")),
+                            ),
                         )
                         .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
+                            combobox_row_css::apply_description(div(), theme)
                                 .child(l10n::tr("Select the camera used for video calls.")),
                         ),
                 )
@@ -65,6 +63,16 @@ fn render_camera_device_and_preview(
                         .flex_row()
                         .items_center()
                         .gap_1()
+                        .child(div().w(theme.rem(14.)).child(VoiceDeviceSelect {
+                            id: "settings-camera-device",
+                            label: l10n::tr("Camera"),
+                            default_label: l10n::tr("Default"),
+                            devices: cam_devices.into_iter().map(|dev| (dev.id, dev.name)).collect(),
+                            selected: selected_cam_device,
+                            theme: theme.clone(),
+                            view: cx.entity().downgrade(),
+                            effect: SettingsEffect::CameraDeviceChanged,
+                        }))
                         .child(
                             Button::new("settings-camera-refresh")
                                 .ghost()
@@ -74,83 +82,90 @@ fn render_camera_device_and_preview(
                                     this.backend.request_camera_devices();
                                     cx.notify();
                                 })),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| "settings-camera-preview-btn".to_owned())
-                                .child(
-                                    Button::new("settings-camera-preview-btn")
-                                        .small()
-                                        .label(if cam_preview_running {
-                                            l10n::tr("Stop preview")
-                                        } else {
-                                            l10n::tr("Preview camera")
-                                        })
-                                        .when(cam_preview_running, |b| b.danger())
-                                        .when(!cam_preview_running, |b| b.primary())
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if !this.voice.self_video {
-                                                this.toggle_standalone_camera_preview(cx);
-                                            }
-                                        })),
-                                ),
                         ),
                 ),
         )
         .child(
-            div()
-                .flex()
+            video_tab_css::apply_camera_control_group(div().w_full(), theme)
                 .flex_row()
-                .flex_wrap()
-                .gap_1()
-                .child({
-                    let selected = selected_cam_device.is_none();
-                    let mut btn = Button::new("settings-camera-dev-default")
-                        .small()
-                        .label(l10n::tr("Default"));
-                    btn = if selected { btn.primary() } else { btn.ghost() };
-                    btn.on_click(cx.listener(|this, _, window, cx| {
-                        this.apply_settings_effect(
-                            SettingsEffect::CameraDeviceChanged(None),
-                            window,
-                            cx,
-                        );
-                    }))
-                })
-                .children(cam_devices.into_iter().enumerate().map(|(idx, dev)| {
-                    let selected = selected_cam_device.as_deref() == Some(dev.id.as_str());
-                    let dev_id = dev.id.clone();
-                    let mut btn = Button::new(SharedString::from(format!("settings-camera-dev-{idx}")))
-                        .small()
-                        .label(dev.name);
-                    btn = if selected { btn.primary() } else { btn.ghost() };
-                    btn.on_click(cx.listener(move |this, _, window, cx| {
-                        this.apply_settings_effect(
-                            SettingsEffect::CameraDeviceChanged(Some(dev_id.clone())),
-                            window,
-                            cx,
-                        );
-                    }))
-                })),
+                .flx("user.video-tab.camera-control-group")
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(theme.rem(0.75))
+                        .child(
+                            div().debug_selector(|| "settings-mirror-camera".to_owned()).child(
+                                Switch::new("settings-mirror-camera")
+                                    .checked(mirror_cam)
+                                    .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                        this.apply_settings_effect(
+                                            SettingsEffect::MirrorCameraChanged(*checked),
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    video_tab_css::apply_action_label(div(), theme)
+                                        .child(l10n::tr("Mirror camera")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr("Flip your local camera preview horizontally.")),
+                                ),
+                        ),
+                )
+                .child(
+                    video_tab_css::apply_action_button(
+                        div()
+                            .debug_selector(|| "settings-camera-preview-btn".to_owned())
+                            .flx("user.video-tab.action-button.camera-preview"),
+                        theme,
+                    )
+                    .child(
+                        Button::new("settings-camera-preview-btn")
+                            .small()
+                            .label(if cam_preview_running {
+                                l10n::tr("Stop preview")
+                            } else {
+                                l10n::tr("Preview camera")
+                            })
+                            .when(cam_preview_running, |b| b.danger())
+                            .when(!cam_preview_running, |b| b.primary())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if !this.voice.self_video {
+                                    this.toggle_standalone_camera_preview(cx);
+                                }
+                            })),
+                    ),
+                ),
         )
         .child(
-            div()
-                .w(px(320.))
-                .h(px(180.))
-                .rounded(px(8.))
-                .overflow_hidden()
+            cam_preview_css::apply_video_container(div(), theme)
+                .w(theme.rem(20.0))
+                .h(theme.rem(11.25))
                 .border_1()
                 .border_color(settings_border(theme))
                 .flx("voice.camera-preview-modal.camera-preview-modal-content.video-preview")
-                .bg(theme.background)
                 .flex()
                 .items_center()
                 .justify_center()
                 .when_some(cam_preview_image, |d, frame| {
                     d.child(
-                        img(ImageSource::Render(frame))
-                            .object_fit(ObjectFit::Cover)
-                            .size_full(),
+                        cam_preview_css::apply_video(
+                            img(ImageSource::Render(frame)).object_fit(ObjectFit::Cover),
+                            theme,
+                        ),
                     )
                 })
                 .when(!cam_preview_running && cam_preview_error.is_none(), |d| {
@@ -167,52 +182,42 @@ fn render_camera_device_and_preview(
                         && view.standalone_camera_preview.is_none(),
                     |d| {
                         d.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(l10n::tr("Starting camera preview...")),
+                            cam_preview_css::apply_overlay(div(), theme).child(
+                                cam_preview_css::apply_overlay_text(div(), theme).child(
+                                    cam_preview_css::apply_overlay_text_medium(div(), theme)
+                                        .child(l10n::tr("Starting camera preview...")),
+                                ),
+                            ),
                         )
                     },
                 )
                 .when_some(cam_preview_error, |d, err| {
-                    d.child(div().px_3().text_xs().text_color(theme.danger).child(err))
+                    d.child(
+                        cam_preview_css::apply_error_overlay(div(), theme).child(
+                            cam_preview_css::apply_error_text(div().px(theme.rem(0.75)), theme)
+                                .child(cam_preview_css::apply_error_detail(div(), theme).child(err)),
+                        ),
+                    )
                 }),
         )
         .into_any_element()
 }
 
 fn voice_section(title: String, is_first: bool, content: AnyElement, theme: &Theme) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(16.))
-        .pb(px(24.))
-        .when(!is_first, |d| d.pt(px(24.)).border_t_1().border_color(settings_border(theme)))
+    settings_section_css::apply_section(div().w_full(), theme)
+        .when(is_first, |d| settings_section_css::apply_section_first_child(d, theme))
         .flx("app.settings-section.section")
         .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
+            settings_section_css::apply_section_header(div().w_full(), theme)
                 .flx("app.settings-section.section-header")
                 .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
+                    settings_section_css::apply_section_header_text(div().w_full(), theme)
                         .flx("app.settings-section.section-header-text")
                         .child(section_heading(title, theme)),
                 ),
         )
         .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(20.))
+            settings_section_css::apply_section_content(div().w_full(), theme)
                 .flx("app.settings-section.section-content")
                 .child(content),
         )
@@ -225,48 +230,28 @@ fn voice_subsection(
     content: AnyElement,
     theme: &Theme,
 ) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(12.))
+    tab_layout_css::apply_subsection(div().w_full(), theme)
         .flx("app.settings-tab-layout.settings-tab-section.subsection")
         .child(
-            div()
-                .w_full()
-                .h(px(22.))
-                .flex()
-                .flex_col()
-                .gap(px(4.))
+            settings_section_css::apply_subsection_header(div().w_full(), theme)
                 .flx("app.settings-tab-layout.settings-tab-section.div")
                 .child(
-                    div()
-                        .w_full()
-                        .h(px(22.))
-                        .flex()
+                    settings_section_css::apply_section_title_row(div().w_full(), theme)
                         .flex_row()
-                        .items_center()
                         .justify_between()
-                        .gap(px(8.))
                         .flx("app.settings-tab-layout.settings-tab-section.title-row")
                         .child(
-                            div()
-                                .text_size(px(15.))
-                                .line_height(px(19.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
+                            settings_section_css::apply_subsection_title(div(), theme)
                                 .flx("app.settings-tab-layout.settings-tab-section.h4")
                                 .child(title),
                         )
-                        .when_some(right_action, |d, action| d.child(action)),
+                        .when_some(right_action, |d, action| {
+                            d.child(settings_section_css::apply_subsection_actions(div(), theme).child(action))
+                        }),
                 ),
         )
         .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
+            settings_section_css::apply_subsection_content(div().w_full(), theme)
                 .flx("app.settings-tab-layout.settings-tab-section.div--2")
                 .child(content),
         )
@@ -305,7 +290,7 @@ struct VoiceDeviceSelect {
     id: &'static str,
     label: String,
     default_label: String,
-    devices: Vec<String>,
+    devices: Vec<(String, String)>,
     selected: Option<String>,
     theme: Theme,
     view: WeakEntity<ClientView>,
@@ -319,23 +304,24 @@ impl RenderOnce for VoiceDeviceSelect {
             Some(name) => self
                 .devices
                 .iter()
-                .position(|device| device == name)
+                .position(|(id, _)| id == name)
                 .map(|index| IndexPath::new(index + 1)),
         };
         let mut options = vec![self.default_label];
-        options.extend(self.devices);
-        let key = format!("{}-{options:?}", self.id);
+        let device_ids: Vec<_> = self.devices.iter().map(|(id, _)| id.clone()).collect();
+        options.extend(self.devices.into_iter().map(|(_, name)| name));
+        let key = format!("{}-{options:?}-{device_ids:?}-{:?}", self.id, self.selected);
         let view = self.view;
         let effect = self.effect;
         let state: Entity<SelectState<SearchableVec<String>>> = window.use_keyed_state(key, cx, move |window, cx| {
-            let values = options.clone();
+            let values = device_ids;
             cx.subscribe_in(
                 &cx.entity(),
                 window,
                 move |state: &mut SelectState<SearchableVec<String>>, _, event: &SelectEvent<SearchableVec<String>>, window, cx| {
                     if let SelectEvent::Confirm(_) = event {
                         if let Some(index) = state.selected_index(cx) {
-                            let device = (index.row > 0).then(|| values[index.row].clone());
+                            let device = index.row.checked_sub(1).and_then(|index| values.get(index).cloned());
                             let _ = view.update(cx, |view, cx| view.apply_settings_effect(effect(device), window, cx));
                         }
                     }
@@ -350,10 +336,10 @@ impl RenderOnce for VoiceDeviceSelect {
             .accessibility_label(self.label)
             .placeholder(self.selected.unwrap_or_default())
             .w_full()
-            .h(px(34.))
-            .px(px(12.))
-            .text_size(px(14.))
-            .rounded(px(8.))
+            .h(self.theme.rem(2.125))
+            .px(self.theme.rem(0.75))
+            .text_size(self.theme.rem(0.875))
+            .rounded(self.theme.rem(0.5))
             .bg(self.theme.form_surface_background)
             .border_color(settings_border(&self.theme))
     }
@@ -380,61 +366,47 @@ pub(super) fn voice_device_row(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let label_text = l10n::tr(label);
-    div()
-        .w_full()
-        .h(px(44.))
-        .py(px(4.))
-        .flex()
+    combobox_row_css::apply_row(div().w_full(), theme)
         .flex_row()
-        .items_center()
-        .gap(px(16.))
         .flx(flx.row)
         .child(
-            div()
-                .w(px(180.))
+            combobox_row_css::apply_text(div(), theme)
+                .w(theme.rem(11.25))
                 .flex_none()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(4.))
                 .flx(flx.text)
                 .child(
-                    div()
-                        .h(px(20.))
-                        .flex()
+                    combobox_row_css::apply_title_row(div(), theme)
                         .flex_row()
-                        .items_center()
-                        .gap(px(8.))
                         .flx(flx.title_row)
                         .child(
-                            div()
-                                .text_size(px(14.))
-                                .line_height(px(20.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.foreground)
+                            combobox_row_css::apply_label(div(), theme)
                                 .flx(flx.label)
                                 .child(label_text.clone()),
                         ),
                 ),
         )
         .child(
-            div()
+            combobox_row_css::apply_combobox_wrap(div(), theme)
                 .flex_1()
-                .min_w_0()
-                .h(px(34.))
                 .flex()
                 .flex_col()
                 .flx(flx.select_wrap)
-                .child(div().w_full().h(px(34.)).debug_selector(move || id_prefix.to_owned()).flx(flx.select).child(VoiceDeviceSelect {
-                    id: id_prefix,
-                    label: label_text,
-                    default_label: system_default_label(default_device),
-                    devices: available_devices.to_vec(),
-                    selected: device.map(str::to_owned),
-                    theme: theme.clone(),
-                    view: cx.entity().downgrade(),
-                    effect: make_select,
-                })),
+                .child(
+                    combobox_row_css::apply_combobox(div(), theme)
+                        .h(theme.rem(2.125))
+                        .debug_selector(move || id_prefix.to_owned())
+                        .flx(flx.select)
+                        .child(VoiceDeviceSelect {
+                            id: id_prefix,
+                            label: label_text,
+                            default_label: system_default_label(default_device),
+                            devices: available_devices.iter().map(|name| (name.clone(), name.clone())).collect(),
+                            selected: device.map(str::to_owned),
+                            theme: theme.clone(),
+                            view: cx.entity().downgrade(),
+                            effect: make_select,
+                        }),
+                ),
         )
         .into_any_element()
 }
@@ -605,28 +577,17 @@ pub(super) fn voice_volume_row(
     let clamped = volume.clamp(MIN_VOICE_VOLUME, MAX_VOICE_VOLUME);
     div()
         .w_full()
-        .min_h(px(86.))
         .flex()
         .flex_col()
         .flx(div_flx)
         .child(
-            div()
-                .w_full()
-                .h(px(24.))
-                .mb(px(12.))
-                .flex()
+            voice_tab_css::apply_slider_label_row(div().w_full(), theme)
                 .flex_row()
-                .items_center()
-                .gap(px(8.))
                 .flx(row_flx)
                 .child(
-                    div()
+                    voice_tab_css::apply_slider_label(div(), theme)
                         .flex_1()
-                        .min_w_0()
-                        .text_size(px(16.))
-                        .line_height(px(20.8))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.foreground)
+                        .mb(px(0.))
                         .flx(label_flx)
                         .child(l10n::tr(label)),
                 )
@@ -661,18 +622,39 @@ pub(super) fn voice_volume_row(
         .into_any_element()
 }
 
+/// Official `AudioLevelMeter` (20 bars, green to red, height 22..=100 %) styled via `audio_level_meter` CSS.
+fn mic_test_audio_level_meter(level: f32, active: bool, theme: &Theme) -> AnyElement {
+    const BARS: usize = 20;
+    let clamped = if active { level.clamp(0.0, 1.0) } else { 0.0 };
+    let bars = (0..BARS).map(|i| {
+        let normalized = (i + 1) as f32 / BARS as f32;
+        let lit = active && clamped >= normalized;
+        let t = i as f32 / (BARS - 1) as f32;
+        let color = if t < 0.6 {
+            theme.status_online
+        } else if t < 0.85 {
+            theme.status_idle
+        } else {
+            theme.status_dnd
+        };
+        let height_pct = (0.28 + normalized * 0.72).clamp(0.22, 1.0);
+        audio_meter_css::apply_bar(div(), theme)
+            .h(gpui_kit::relative(height_pct))
+            .when(lit, |d| d.bg(color))
+    });
+    audio_meter_css::apply_track(div(), theme)
+        .debug_selector(|| "settings-mic-test-meter".to_owned())
+        .flx("user.audio-level-meter.track")
+        .children(bars)
+        .into_any_element()
+}
+
 pub(super) fn render_voice_tab(
     view: &ClientView,
     active_section: Option<&'static str>,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let active_in_dev = view
-        .prefs
-        .data
-        .voice_input_device
-        .clone()
-        .unwrap_or_else(|| l10n::tr("System default"));
     let ptt_enabled = view.prefs.data.voice_push_to_talk;
     let ptt_delay = view.prefs.data.voice_ptt_release_delay_ms;
     let vad_auto = view.prefs.data.voice_vad_auto_threshold;
@@ -683,7 +665,6 @@ pub(super) fn render_voice_tab(
     let auto_gain = view.prefs.data.voice_auto_gain_control;
     let mic_testing = view.mic_test_active;
     let cam_res = view.prefs.data.camera_resolution.as_str();
-    let mirror_cam = view.prefs.data.mirror_camera;
     let stream_mode = view.prefs.data.streaming_mode.as_str();
     let vid_res = view.prefs.data.video_resolution.as_str();
     let vid_fps = view.prefs.data.video_fps;
@@ -827,7 +808,6 @@ pub(super) fn render_voice_tab(
     );
 
     let is_custom = voice_profile == "custom";
-    let is_compact_voice = voice_profile == "voice" && !ptt_enabled;
 
     let ptt_row = div()
         .flex()
@@ -936,71 +916,62 @@ pub(super) fn render_voice_tab(
             ),
         );
 
-    let input_mode_controls = div()
+    let input_mode_controls = voice_tab_css::apply_profile_sub_section(div().w_full(), theme)
         .debug_selector(|| "settings-voice-input-mode".to_owned())
-        .w_full()
-        .when(is_compact_voice, |d| d.h(px(125.)))
-        .when(!is_compact_voice, |d| d.min_h(px(125.)))
-        .mt(px(12.))
-        .pt(px(12.))
-        .border_t_1()
-        .border_color(settings_border(theme))
         .flx("user.voice-tab.profile-sub-section")
-        .flex()
-        .flex_col()
-        .gap(px(if is_compact_voice { 16. } else { 10. }))
         .child(ptt_row)
-        .when(ptt_enabled || is_custom, |d| {
+        .when(ptt_enabled, |d| {
             d.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(l10n::tr("Push-to-talk release delay")),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(l10n::tr(
-                                        "Keep transmitting briefly after releasing the push-to-talk key.",
-                                    )),
-                            ),
-                    )
+                voice_tab_css::apply_ptt_settings(div().w_full(), theme)
+                    .flx("user.voice-tab.render-ptt-controls.ptt-settings")
                     .child(
                         div()
                             .flex()
                             .flex_row()
-                            .flex_wrap()
-                            .gap_1()
-                            .children(ptt_delays.iter().map(|&(ms, label)| {
-                                let selected = ptt_delay == ms;
-                                let sel_id = format!("settings-ptt-delay-{ms}");
-                                let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                    .small()
-                                    .label(label);
-                                btn = if selected { btn.primary() } else { btn.ghost() };
-                                div().debug_selector(move || sel_id.clone()).child(btn.on_click(
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.apply_settings_effect(
-                                            SettingsEffect::VoicePttReleaseDelayChanged(ms),
-                                            window,
-                                            cx,
-                                        );
-                                    }),
-                                ))
-                            })),
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(l10n::tr("Push-to-talk release delay")),
+                                    )
+                                    .child(
+                                        voice_tab_css::apply_ptt_setting_description(div(), theme).child(l10n::tr(
+                                            "Keep transmitting briefly after releasing the push-to-talk key.",
+                                        )),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_1()
+                                    .children(ptt_delays.iter().map(|&(ms, label)| {
+                                        let selected = ptt_delay == ms;
+                                        let sel_id = format!("settings-ptt-delay-{ms}");
+                                        let mut btn = Button::new(SharedString::from(sel_id.clone()))
+                                            .small()
+                                            .label(label);
+                                        btn = if selected { btn.primary() } else { btn.ghost() };
+                                        div().debug_selector(move || sel_id.clone()).child(btn.on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.apply_settings_effect(
+                                                    SettingsEffect::VoicePttReleaseDelayChanged(ms),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }),
+                                        ))
+                                    })),
+                            ),
                     ),
             )
         })
@@ -1049,10 +1020,7 @@ pub(super) fn render_voice_tab(
             )
             .when(!vad_auto, |d| {
                 d.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
+                    voice_tab_css::apply_sensitivity_slider_wrapper(div().flex().flex_col().gap_2(), theme)
                         .flx("user.voice-tab.render-custom-profile.sensitivity-slider-wrapper")
                         .child(
                             div().flex().flex_col().gap_1()
@@ -1060,8 +1028,14 @@ pub(super) fn render_voice_tab(
                                 .child(crate::ui::mic_level::mic_level_meter(view.mic_meter_level(), theme)),
                         )
                         .child(
-                            div().flex().items_center().justify_between()
-                                .child(div().text_sm().child(l10n::tr("Activity threshold")))
+                            voice_tab_css::apply_slider_label_row(div().w_full(), theme)
+                                .flex_row()
+                                .child(
+                                    voice_tab_css::apply_slider_label(div(), theme)
+                                        .flex_1()
+                                        .mb(px(0.))
+                                        .child(l10n::tr("Activity threshold")),
+                                )
                                 .when(vad_threshold != 50, |d| {
                                     d.child(
                                         Button::new("settings-vad-threshold-reset")
@@ -1207,93 +1181,85 @@ pub(super) fn render_voice_tab(
     let audio_processing_subsection = voice_subsection(
         l10n::tr("Voice processing"),
         None,
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(16.))
+        voice_tab_css::apply_audio_processing(div().w_full(), theme)
             .flx("user.voice-tab.audio-processing")
             .child(
-                div()
+                voice_tab_css::apply_audio_processing_card(div().w_full(), theme)
                     .debug_selector(|| "settings-voice-processing".to_owned())
-                    .w_full()
-                    .min_h(px(340.8))
-                    .p(px(16.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(settings_border(theme))
                     .flx("user.voice-tab.audio-processing-card")
-                    .bg(theme.background_secondary)
                     .flex()
                     .flex_col()
-                        .child(
-                            div()
-                                .w_full()
-                                .flex()
-                                .flex_col()
-                                .gap(px(8.))
-                                .children(profiles.iter().map(|&(val, label)| {
-                                    let selected = voice_profile == val;
-                                    let sel_id = format!("settings-voice-profile-{val}");
-                                    let val_owned = val.to_owned();
-                                    let desc = match val {
-                                        "voice" => "Recommended. Cleans up your mic for clear speech.",
-                                        "studio" => "Sends your audio untouched. Best if you're using external audio software.",
-                                        _ => "Adjust noise suppression, echo cancellation, and gain yourself.",
-                                    };
-                                    let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                        .small()
-                                        .label(l10n::tr(label));
-                                    btn = if selected { btn.primary() } else { btn.ghost() };
-                                    div()
-                                        .w_full()
-                                        .h(px(51.))
-                                        .px(px(10.))
-                                        .rounded(px(6.))
-                                        .border_1()
-                                        .border_color(if selected { theme.accent } else { settings_border(theme) })
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap(px(8.))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_col()
-                                                .gap_0p5()
-                                                .min_w_0()
-                                                .child(
-                                                    div()
-                                                        .text_sm()
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .child(l10n::tr(label)),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(theme.muted_foreground)
-                                                        .child(l10n::tr(desc)),
-                                                ),
-                                        )
-                                        .child(
-                                            div().debug_selector(move || sel_id.clone())
-                                                .flx_text("ui.radio-group.radio-group.radio-option-item.radio-group-option", val)
-                                                .child(btn.on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    this.apply_settings_effect(
-                                                        SettingsEffect::VoiceProcessingModeChanged(val_owned.clone()),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }),
-                                            )),
-                                        )
-                                })),
-                        )
-                        .when(voice_profile != "studio", |d| d.child(input_mode_controls)),
-                )
-                .into_any_element(),
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.rem(0.5))
+                            .children(profiles.iter().map(|&(val, label)| {
+                                let selected = voice_profile == val;
+                                let sel_id = format!("settings-voice-profile-{val}");
+                                let val_owned = val.to_owned();
+                                let desc = match val {
+                                    "voice" => "Recommended. Cleans up your mic for clear speech.",
+                                    "studio" => "Sends your audio untouched. Best if you're using external audio software.",
+                                    _ => "Adjust noise suppression, echo cancellation, and gain yourself.",
+                                };
+                                let mut btn = Button::new(SharedString::from(sel_id.clone()))
+                                    .small()
+                                    .label(l10n::tr(label));
+                                btn = if selected { btn.primary() } else { btn.ghost() };
+                                div()
+                                    .w_full()
+                                    .min_h(theme.rem(3.1875))
+                                    .px(theme.rem(0.625))
+                                    .py(theme.rem(0.375))
+                                    .rounded(theme.rem(0.375))
+                                    .border_1()
+                                    .border_color(if selected { theme.accent } else { settings_border(theme) })
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(theme.rem(0.5))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_0p5()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .child(l10n::tr(label)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.muted_foreground)
+                                                    .child(l10n::tr(desc)),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .debug_selector(move || sel_id.clone())
+                                            .flx_text(
+                                                "ui.radio-group.radio-group.radio-option-item.radio-group-option",
+                                                val,
+                                            )
+                                            .child(btn.on_click(cx.listener(move |this, _, window, cx| {
+                                                this.apply_settings_effect(
+                                                    SettingsEffect::VoiceProcessingModeChanged(val_owned.clone()),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }))),
+                                    )
+                            })),
+                    )
+                    .when(voice_profile != "studio", |d| d.child(input_mode_controls)),
+            )
+            .into_any_element(),
         theme,
     );
 
@@ -1301,83 +1267,46 @@ pub(super) fn render_voice_tab(
         l10n::tr("Mic test"),
         None,
         div()
-            .debug_selector(|| "settings-voice-mic-test".to_owned())
             .w_full()
-            .h(px(66.))
-            .p(px(10.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(settings_border(theme))
-            .bg(theme.background_secondary)
             .flex()
             .flex_col()
-            .justify_between()
-            .gap(px(6.))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Input monitor")),
-                                        )
-                                        .child(
-                                            div().text_xs().text_color(theme.muted_foreground).child(match &mic_error {
-                                                Some(error) => format!("{}: {error}", l10n::tr("Active input")),
-                                                None => format!(
-                                                    "{}: {active_in_dev} ({}%)",
-                                                    l10n::tr("Active input"),
-                                                    view.prefs.data.voice_input_volume
-                                                ),
-                                            }),
-                                        ),
-                                )
-                                .child(
-                                    div().debug_selector(|| "settings-mic-test-btn".to_owned()).child({
-                                        let mut btn = Button::new("settings-mic-test-btn").small().label(if mic_testing {
-                                            l10n::tr("Stop Mic Test")
-                                        } else {
-                                            l10n::tr("Test Microphone")
-                                        });
-                                        btn = if mic_testing { btn.danger() } else { btn.primary() };
-                                        btn.on_click(cx.listener(|this, _, window, cx| {
-                                            this.apply_settings_effect(SettingsEffect::ToggleMicTest, window, cx);
-                                        }))
-                                    }),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| "settings-mic-test-meter".to_owned())
-                                .w_full()
-                                .h(px(8.))
-                                .rounded_full()
-                                .bg(theme.background)
-                                .border_1()
-                                .border_color(theme.border)
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .bg(if mic_testing {
-                                            theme.status_online
-                                        } else {
-                                            theme.muted_foreground
-                                        })
-                                        .w(gpui_kit::relative(meter_fill)),
-                                ),
-                        )
-                .into_any_element(),
+            .gap(theme.rem(0.375))
+            .flx("user.voice-tab.mic-test-section")
+            .child(
+                mic_test_css::apply_bar(div().w_full().flex().flex_row(), theme)
+                    .debug_selector(|| "settings-voice-mic-test".to_owned())
+                    .flx("user.mic-test-section.bar")
+                    .child(
+                        mic_test_css::apply_meter(div().flex_1(), theme)
+                            .flx("user.mic-test-section.meter")
+                            .child(mic_test_audio_level_meter(meter_fill, mic_testing, theme)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .debug_selector(|| "settings-mic-test-btn".to_owned())
+                            .child({
+                                let mut btn = Button::new("settings-mic-test-btn").small().label(if mic_testing {
+                                    l10n::tr("Stop Mic Test")
+                                } else {
+                                    l10n::tr("Test Microphone")
+                                });
+                                btn = if mic_testing { btn.danger() } else { btn.primary() };
+                                btn.on_click(cx.listener(|this, _, window, cx| {
+                                    this.apply_settings_effect(SettingsEffect::ToggleMicTest, window, cx);
+                                }))
+                            }),
+                    ),
+            )
+            .when_some(mic_error, |d, error| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .child(format!("{}: {error}", l10n::tr("Active input"))),
+                )
+            })
+            .into_any_element(),
         theme,
     );
 
@@ -1393,19 +1322,19 @@ pub(super) fn render_voice_tab(
         None,
         div()
             .w_full()
-            .h(px(72.))
+            .min_h(theme.rem(3.5))
             .flex()
             .flex_row()
             .items_center()
             .justify_between()
-            .gap(px(12.))
+            .gap(theme.rem(0.75))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
+                    .gap(theme.rem(0.25))
                     .child(
                         div()
                             .text_sm()
@@ -1435,416 +1364,362 @@ pub(super) fn render_voice_tab(
         theme,
     );
 
-    let video_content = div()
+    let video_content = video_tab_css::apply_content(div().w_full(), theme)
         .debug_selector(|| "settings-video-quality".to_owned())
-        .w_full()
-        .min_h(px(447.5))
-        .p(px(8.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(settings_border(theme))
-        .bg(theme.background_secondary)
-        .flex()
-        .flex_col()
-        .gap(px(8.))
+        .flx("user.video-tab.content")
         .child(render_camera_device_and_preview(view, theme, cx))
+        .child(
+            video_tab_css::apply_control_group(div().w_full(), theme)
+                .flx("user.video-tab.screen-sharing-group")
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
                         .child(
                             div()
                                 .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
+                                .flex_col()
+                                .gap_0p5()
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Camera quality")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr("Target capture resolution for your video camera.")),
-                                        ),
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(l10n::tr("Camera quality")),
                                 )
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .gap_1()
-                                        .children(camera_resolutions.iter().map(|&(val, label)| {
-                                            let selected = cam_res == val;
-                                            let sel_id = format!("settings-camera-res-{val}");
-                                            let val_owned = val.to_owned();
-                                            let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                                .small()
-                                                .label(label);
-                                            btn = if selected { btn.primary() } else { btn.ghost() };
-                                            div().debug_selector(move || sel_id.clone()).child(btn.on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    this.apply_settings_effect(
-                                                        SettingsEffect::CameraResolutionChanged(val_owned.clone()),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }),
-                                            ))
-                                        })),
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr("Target capture resolution for your video camera.")),
                                 ),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
+                                .flex_wrap()
+                                .gap_1()
+                                .children(camera_resolutions.iter().map(|&(val, label)| {
+                                    let selected = cam_res == val;
+                                    let sel_id = format!("settings-camera-res-{val}");
+                                    let val_owned = val.to_owned();
+                                    let mut btn = Button::new(SharedString::from(sel_id.clone()))
+                                        .small()
+                                        .label(label);
+                                    btn = if selected { btn.primary() } else { btn.ghost() };
+                                    div().debug_selector(move || sel_id.clone()).child(btn.on_click(
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.apply_settings_effect(
+                                                SettingsEffect::CameraResolutionChanged(val_owned.clone()),
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Mirror camera")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr("Flip your local camera preview horizontally.")),
-                                        ),
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(l10n::tr("Screen share preset")),
                                 )
                                 .child(
-                                    div().debug_selector(|| "settings-mirror-camera".to_owned()).child(
-                                        Switch::new("settings-mirror-camera")
-                                            .checked(mirror_cam)
-                                            .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                                                this.apply_settings_effect(
-                                                    SettingsEffect::MirrorCameraChanged(*checked),
-                                                    window,
-                                                    cx,
-                                                );
-                                            })),
-                                    ),
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr(
+                                            "Optimize screen share for readable text or high-motion gaming.",
+                                        )),
                                 ),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
+                                .flex_wrap()
+                                .gap_1()
+                                .children(stream_presets.iter().map(|&(val, label)| {
+                                    let selected = stream_mode == val;
+                                    let sel_id = format!("settings-stream-mode-{val}");
+                                    let val_owned = val.to_owned();
+                                    let mut btn = Button::new(SharedString::from(sel_id.clone()))
+                                        .small()
+                                        .label(l10n::tr(label));
+                                    btn = if selected { btn.primary() } else { btn.ghost() };
+                                    div().debug_selector(move || sel_id.clone()).child(btn.on_click(
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.apply_settings_effect(
+                                                SettingsEffect::StreamingModeChanged(val_owned.clone()),
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Screen share preset")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr(
-                                                    "Optimize screen share for readable text or high-motion gaming.",
-                                                )),
-                                        ),
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(l10n::tr("Screen share quality (resolution)")),
                                 )
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .gap_1()
-                                        .children(stream_presets.iter().map(|&(val, label)| {
-                                            let selected = stream_mode == val;
-                                            let sel_id = format!("settings-stream-mode-{val}");
-                                            let val_owned = val.to_owned();
-                                            let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                                .small()
-                                                .label(l10n::tr(label));
-                                            btn = if selected { btn.primary() } else { btn.ghost() };
-                                            div().debug_selector(move || sel_id.clone()).child(btn.on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    this.apply_settings_effect(
-                                                        SettingsEffect::StreamingModeChanged(val_owned.clone()),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }),
-                                            ))
-                                        })),
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr("Choose 480p, 720p, 1080p, 1440p, or native Source resolution.")),
                                 ),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
+                                .flex_wrap()
+                                .gap_1()
+                                .children(video_resolutions.iter().map(|&(val, label)| {
+                                    let selected = vid_res == val;
+                                    let sel_id = format!("settings-video-res-{val}");
+                                    let val_owned = val.to_owned();
+                                    let mut btn = Button::new(SharedString::from(sel_id.clone()))
+                                        .small()
+                                        .label(l10n::tr(label));
+                                    btn = if selected { btn.primary() } else { btn.ghost() };
+                                    div().debug_selector(move || sel_id.clone()).child(btn.on_click(
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.apply_settings_effect(
+                                                SettingsEffect::VideoResolutionChanged(val_owned.clone()),
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Screen share quality (resolution)")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr("Choose 480p, 720p, 1080p, 1440p, or native Source resolution.")),
-                                        ),
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(l10n::tr("Frame rate")),
                                 )
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .gap_1()
-                                        .children(video_resolutions.iter().map(|&(val, label)| {
-                                            let selected = vid_res == val;
-                                            let sel_id = format!("settings-video-res-{val}");
-                                            let val_owned = val.to_owned();
-                                            let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                                .small()
-                                                .label(l10n::tr(label));
-                                            btn = if selected { btn.primary() } else { btn.ghost() };
-                                            div().debug_selector(move || sel_id.clone()).child(btn.on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    this.apply_settings_effect(
-                                                        SettingsEffect::VideoResolutionChanged(val_owned.clone()),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }),
-                                            ))
-                                        })),
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr("Target frame rate for screen sharing.")),
                                 ),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
+                                .flex_wrap()
+                                .gap_1()
+                                .children(video_fps_options.iter().map(|&(fps, label)| {
+                                    let selected = vid_fps == fps;
+                                    let sel_id = format!("settings-video-fps-{fps}");
+                                    let mut btn = Button::new(SharedString::from(sel_id.clone()))
+                                        .small()
+                                        .label(label);
+                                    btn = if selected { btn.primary() } else { btn.ghost() };
+                                    div().debug_selector(move || sel_id.clone()).child(btn.on_click(
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.apply_settings_effect(
+                                                SettingsEffect::VideoFpsChanged(fps),
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Frame rate")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr("Target frame rate for screen sharing.")),
-                                        ),
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(l10n::tr("Video codec")),
                                 )
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .gap_1()
-                                        .children(video_fps_options.iter().map(|&(fps, label)| {
-                                            let selected = vid_fps == fps;
-                                            let sel_id = format!("settings-video-fps-{fps}");
-                                            let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                                .small()
-                                                .label(label);
-                                            btn = if selected { btn.primary() } else { btn.ghost() };
-                                            div().debug_selector(move || sel_id.clone()).child(btn.on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    this.apply_settings_effect(
-                                                        SettingsEffect::VideoFpsChanged(fps),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }),
-                                            ))
-                                        })),
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr(
+                                            "Preferred hardware or software encoder codec for screen sharing and video.",
+                                        )),
                                 ),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
+                                .flex_wrap()
+                                .gap_1()
+                                .children(video_codecs.iter().map(|&(val, label)| {
+                                    let selected = vid_codec == val;
+                                    let sel_id = format!("settings-video-codec-{val}");
+                                    let val_owned = val.to_owned();
+                                    let mut btn = Button::new(SharedString::from(sel_id.clone()))
+                                        .small()
+                                        .label(label);
+                                    btn = if selected { btn.primary() } else { btn.ghost() };
+                                    div().debug_selector(move || sel_id.clone()).child(btn.on_click(
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.apply_settings_effect(
+                                                SettingsEffect::VideoCodecChanged(val_owned.clone()),
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Video codec")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr(
-                                                    "Preferred hardware or software encoder codec for screen sharing and video.",
-                                                )),
-                                        ),
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(l10n::tr("Screen share bitrate")),
                                 )
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .gap_1()
-                                        .children(video_codecs.iter().map(|&(val, label)| {
-                                            let selected = vid_codec == val;
-                                            let sel_id = format!("settings-video-codec-{val}");
-                                            let val_owned = val.to_owned();
-                                            let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                                .small()
-                                                .label(label);
-                                            btn = if selected { btn.primary() } else { btn.ghost() };
-                                            div().debug_selector(move || sel_id.clone()).child(btn.on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    this.apply_settings_effect(
-                                                        SettingsEffect::VideoCodecChanged(val_owned.clone()),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }),
-                                            ))
-                                        })),
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(l10n::tr(
+                                            "Higher bitrates keep fast motion sharper and use more upload bandwidth.",
+                                        )),
                                 ),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Screen share bitrate")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr(
-                                                    "Higher bitrates keep fast motion sharper and use more upload bandwidth.",
-                                                )),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .gap_1()
-                                        .children(bitrate_options.iter().map(|&(kbps, label)| {
-                                            let selected = vid_bitrate == kbps;
-                                            let sel_id = format!("settings-video-bitrate-{kbps}");
-                                            let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                                .small()
-                                                .label(l10n::tr(label));
-                                            btn = if selected { btn.primary() } else { btn.ghost() };
-                                            div().debug_selector(move || sel_id.clone()).child(btn.on_click(
-                                                cx.listener(move |this, _, window, cx| {
-                                                    this.apply_settings_effect(
-                                                        SettingsEffect::VideoBitrateChanged(kbps),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }),
-                                            ))
-                                        })),
-                                ),
+                                .flex_wrap()
+                                .gap_1()
+                                .children(bitrate_options.iter().map(|&(kbps, label)| {
+                                    let selected = vid_bitrate == kbps;
+                                    let sel_id = format!("settings-video-bitrate-{kbps}");
+                                    let mut btn = Button::new(SharedString::from(sel_id.clone()))
+                                        .small()
+                                        .label(l10n::tr(label));
+                                    btn = if selected { btn.primary() } else { btn.ghost() };
+                                    div().debug_selector(move || sel_id.clone()).child(btn.on_click(
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.apply_settings_effect(
+                                                SettingsEffect::VideoBitrateChanged(kbps),
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                })),
+                        ),
+                ),
+        )
+        .child(
+            video_tab_css::apply_action_row(div().w_full(), theme)
+                .flex_row()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .child(
+                            video_tab_css::apply_action_label(div(), theme)
+                                .child(l10n::tr("Hardware acceleration")),
                         )
                         .child(
                             div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(l10n::tr("Hardware acceleration")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(l10n::tr(
-                                                    "Use GPU hardware encoders and decoders (NVENC / AMF / QuickSync / MediaFoundation) when available.",
-                                                )),
-                                        ),
-                                )
-                                .child(
-                                    div().debug_selector(|| "settings-video-hw-accel".to_owned()).child(
-                                        Switch::new("settings-video-hw-accel")
-                                            .checked(hw_accel)
-                                            .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                                                this.apply_settings_effect(
-                                                    SettingsEffect::VideoHardwareAccelerationChanged(*checked),
-                                                    window,
-                                                    cx,
-                                                );
-                                            })),
-                                    ),
-                                ),
-                        )
-                .into_any_element();
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr(
+                                    "Use GPU hardware encoders and decoders (NVENC / AMF / QuickSync / MediaFoundation) when available.",
+                                )),
+                        ),
+                )
+                .child(
+                    div().debug_selector(|| "settings-video-hw-accel".to_owned()).child(
+                        Switch::new("settings-video-hw-accel")
+                            .checked(hw_accel)
+                            .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                this.apply_settings_effect(
+                                    SettingsEffect::VideoHardwareAccelerationChanged(*checked),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    ),
+                ),
+        )
+        .into_any_element();
 
-    let audio_content = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(20.))
+    let audio_content = tab_layout_css::apply_content(div().w_full(), theme)
         .child(devices_subsection)
         .child(volume_subsection)
         .child(audio_processing_subsection)
@@ -1865,11 +1740,7 @@ pub(super) fn render_voice_tab(
         sections.insert(0, item);
     }
 
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(20.))
+    tab_layout_css::apply_container(div().w_full(), theme)
         .children(
             sections
                 .into_iter()
@@ -1884,11 +1755,7 @@ pub(super) fn render_voice_tab(
 #[inline(never)]
 fn entrance_sound_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let active_scope = view.entrance_sound_scope_tab;
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
+    entrance_css::apply_content(div().w_full(), theme)
         .flx("user.entrance-sound-section.content")
         .child(entrance_scope_section(view, active_scope, theme, cx))
         .child(entrance_sound_combobox(view, active_scope, theme, cx))
@@ -1950,16 +1817,9 @@ fn entrance_scope_section(
     }
     let mut others: Vec<usize> = (0..view.guilds.len()).filter(|&ix| Some(view.guilds[ix].id) != current_guild).collect();
     others.sort_by_key(|&ix| view.guilds[ix].name.to_lowercase());
-    let grid = div()
-        .w_full()
-        .p(px(4.))
-        .rounded(px(8.))
-        .border_1()
+    let grid = entrance_css::apply_scope_tile_grid(div().w_full(), theme)
         .border_color(settings_border(theme))
         .bg(theme.entrance_sound_panel)
-        .flex()
-        .flex_col()
-        .gap(px(2.))
         .flx("user.entrance-sound-section.scope-tile-grid")
         .children(tiles.into_iter().enumerate().map(|(ix, (scope, guild_ix))| {
             let (label, description, _) = entrance_scope_texts(scope, guild_ix.map(|g| view.guilds[g].name.as_ref()));
@@ -1975,101 +1835,59 @@ fn entrance_scope_section(
             )
         }));
     let communities = (!others.is_empty()).then(|| {
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
+        entrance_css::apply_community_scope_panel(div().w_full(), theme)
             .flx("user.entrance-sound-section.community-scope-panel")
             .child(
-                div()
-                    .w_full()
-                    .flex()
+                entrance_css::apply_community_scope_header(div().w_full(), theme)
                     .flex_row()
-                    .items_center()
-                    .gap(px(8.))
                     .flx("user.entrance-sound-section.community-scope-header")
                     .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted_foreground)
+                        entrance_css::apply_community_scope_title(div(), theme)
                             .flx("user.entrance-sound-section.community-scope-title")
                             .child(l10n::tr("Community overrides")),
                     ),
             )
             .child(
-                div()
-                    .id("settings-entrance-community-list")
-                    .w_full()
-                    .max_h(px(184.))
-                    .overflow_y_scroll()
-                    .p(px(4.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(settings_border(theme))
-                    .bg(theme.entrance_sound_panel)
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .flx("user.entrance-sound-section.community-scope-list")
-                    .children(others.into_iter().map(|ix| {
-                        let guild = &view.guilds[ix];
-                        let scope = EntranceSoundScope::Community(guild.id);
-                        entrance_community_tile(
-                            ("settings-entrance-community-tile", ix),
-                            scope,
-                            GuildArt::of(guild),
-                            guild.name.to_string(),
-                            scope == active,
-                            theme,
-                            cx,
-                        )
-                    })),
+                entrance_css::apply_community_scope_list(
+                    div().id("settings-entrance-community-list").w_full().overflow_y_scroll(),
+                    theme,
+                )
+                .border_color(settings_border(theme))
+                .bg(theme.entrance_sound_panel)
+                .flx("user.entrance-sound-section.community-scope-list")
+                .children(others.into_iter().map(|ix| {
+                    let guild = &view.guilds[ix];
+                    let scope = EntranceSoundScope::Community(guild.id);
+                    entrance_community_tile(
+                        ("settings-entrance-community-tile", ix),
+                        scope,
+                        GuildArt::of(guild),
+                        guild.name.to_string(),
+                        scope == active,
+                        theme,
+                        cx,
+                    )
+                })),
             )
     });
-    div()
-        .w_full()
-        .p(px(10.))
-        .rounded(px(8.))
-        .border_1()
+    entrance_css::apply_scope_section(div().w_full(), theme)
         .border_color(settings_border(theme))
         .bg(theme.form_surface_background)
-        .flex()
-        .flex_col()
-        .gap(px(8.))
         .flx("user.entrance-sound-section.scope-section")
         .child(
-            div()
-                .w_full()
-                .flex()
+            entrance_css::apply_scope_section_header(div().w_full(), theme)
                 .flex_row()
-                .items_start()
-                .gap(px(12.))
                 .flx("user.entrance-sound-section.scope-section-header")
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
+                    entrance_css::apply_scope_section_text(div(), theme)
                         .flx("user.entrance-sound-section.scope-section-text")
                         .child(
-                            div()
-                                .text_size(px(13.))
-                                .line_height(px(18.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
+                            entrance_css::apply_scope_section_label(div(), theme)
                                 .flx("user.entrance-sound-section.scope-section-label")
                                 .child(l10n::tr("Applies to")),
                         )
                         .child(
-                            div()
-                                .text_size(px(13.))
-                                .line_height(px(20.))
-                                .text_color(theme.muted_foreground)
+                            entrance_css::apply_scope_hint(div(), theme)
                                 .flx("user.entrance-sound-section.scope-hint")
                                 .child(hint),
                         ),
@@ -2101,19 +1919,11 @@ fn entrance_scope_artwork(
     theme: &Theme,
 ) -> AnyElement {
     if let Some(GuildArt { initials, icon_url }) = guild {
-        let size = if compact { 24. } else { 28. };
-        let base = div()
-            .size(px(size))
-            .flex_none()
-            .rounded(px(999.))
-            .border_1()
+        let base = entrance_css::apply_scope_avatar_placeholder(div(), theme)
+            .when(compact, |d| entrance_css::apply_scope_avatar_compact(d, theme))
             .border_color(settings_border(theme))
             .bg(theme.scope_avatar_placeholder_bg)
-            .overflow_hidden()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px(if compact { 10. } else { 11. }))
+            .text_size(theme.rem(if compact { 0.625 } else { 0.6875 }))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.on_fill)
             .flx("user.entrance-sound-section.scope-artwork.scope-avatar-placeholder");
@@ -2133,24 +1943,17 @@ fn entrance_scope_artwork(
         (_, false) => AppIcon::GlobeHemisphereWest,
         (_, true) => AppIcon::GlobeHemisphereWestFill,
     };
-    div()
-        .size(px(28.))
-        .flex_none()
-        .rounded(px(6.))
-        .border_1()
+    entrance_css::apply_scope_icon_wrap(div(), theme)
         .border_color(settings_border(theme))
         .bg(if selected { settings_sub_selected_bg(theme) } else { theme.form_surface_background })
-        .flex()
-        .items_center()
-        .justify_center()
         .flx("user.entrance-sound-section.scope-artwork.scope-icon-wrap")
         .child(
             div()
-                .size(px(18.))
+                .size(theme.rem(1.125))
                 .flx("user.entrance-sound-section.scope-artwork.icon")
                 .child(
                     Icon::new(icon)
-                        .size(px(18.))
+                        .size(theme.rem(1.125))
                         .text_color(if selected { theme.foreground } else { theme.muted_foreground }),
                 ),
         )
@@ -2159,17 +1962,9 @@ fn entrance_scope_artwork(
 
 /// The 16px check circle at the right of a selected tile.
 fn entrance_scope_check(size: f32, theme: &Theme) -> AnyElement {
-    div()
-        .absolute()
-        .top(gpui_kit::relative(0.5))
+    entrance_css::apply_scope_tile_check(div(), theme)
         .mt(px(-size / 2.))
-        .right(px(8.))
         .size(px(size))
-        .rounded(px(999.))
-        .bg(theme.foreground)
-        .flex()
-        .items_center()
-        .justify_center()
         .flx("user.entrance-sound-section.scope-tile.check")
         .child(Icon::new(AppIcon::Check).size(px(size - 4.)).text_color(theme.background))
         .into_any_element()
@@ -2190,24 +1985,10 @@ fn entrance_scope_tile(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let hover_bg = theme.hover_bg;
-    div()
-        .id(id)
-        .relative()
-        .w_full()
-        .min_h(px(40.))
-        .pl(px(8.))
-        .pr(px(32.))
-        .py(px(7.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
+    entrance_css::apply_scope_tile(div().id(id), theme)
+        .flex_row()
         .when(selected, |d| d.bg(settings_sub_selected_bg(theme)))
         .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(8.))
-        .cursor_pointer()
         .flx("user.entrance-sound-section.scope-tile")
         .on_click(cx.listener(move |view, _, _, cx| {
             view.entrance_sound_scope_tab = scope;
@@ -2215,27 +1996,15 @@ fn entrance_scope_tile(
         }))
         .child(entrance_scope_artwork(scope, initials, selected, false, theme))
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(1.))
+            entrance_css::apply_scope_tile_text(div(), theme)
                 .flx("user.entrance-sound-section.scope-tile.text")
                 .child(
-                    div()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
+                    entrance_css::apply_scope_tile_label(div(), theme)
                         .flx("user.entrance-sound-section.scope-tile.label")
                         .child(label),
                 )
                 .children(description.map(|text| {
-                    div()
-                        .text_size(px(12.))
-                        .line_height(px(17.))
-                        .text_color(theme.muted_foreground)
+                    entrance_css::apply_scope_tile_description(div(), theme)
                         .flx("user.entrance-sound-section.scope-tile.description")
                         .child(text)
                 })),
@@ -2256,24 +2025,10 @@ fn entrance_community_tile(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let hover_bg = theme.hover_bg;
-    div()
-        .id(id)
-        .relative()
-        .w_full()
-        .min_h(px(36.))
-        .pl(px(8.))
-        .pr(px(30.))
-        .py(px(6.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
+    entrance_css::apply_scope_tile_compact(entrance_css::apply_scope_tile(div().id(id), theme), theme)
+        .flex_row()
         .when(selected, |d| d.bg(settings_sub_selected_bg(theme)))
         .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(8.))
-        .cursor_pointer()
         .flx("user.entrance-sound-section.community-scope-tile")
         .on_click(cx.listener(move |view, _, _, cx| {
             view.entrance_sound_scope_tab = scope;
@@ -2281,18 +2036,10 @@ fn entrance_community_tile(
         }))
         .child(entrance_scope_artwork(scope, Some(initials), selected, true, theme))
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
+            entrance_css::apply_scope_tile_text(div(), theme)
                 .flx("user.entrance-sound-section.community-scope-tile.text")
                 .child(
-                    div()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
+                    entrance_css::apply_scope_tile_label(div(), theme)
                         .flx("user.entrance-sound-section.community-scope-tile.label")
                         .child(label),
                 ),
@@ -2332,8 +2079,7 @@ fn entrance_sound_combobox(
         });
     }
     let open = matches!(&view.overlay, Overlay::Settings(m) if m.open_select == Some(ENTRANCE_COMBO_ID));
-    div()
-        .w_full()
+    entrance_css::apply_control_panel(div().w_full(), theme)
         .flx("user.entrance-sound-section.control-panel")
         .child(settings_combobox_row(
             ENTRANCE_COMBO_ID,

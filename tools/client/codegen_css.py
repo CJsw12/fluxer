@@ -100,6 +100,12 @@ MODULES: dict[str, str] = {
     "sensitive_content_tab": "features/user/components/modals/tabs/privacy_safety_tab/SensitiveContentTab.module.css",
     "warning_alert": "features/ui/warning_alert/WarningAlert.module.css",
     "compact_combobox_row": "features/user/components/modals/tabs/components/CompactComboboxRow.module.css",
+    "user_voice_tab": "features/user/components/modals/tabs/UserVoiceTab.module.css",
+    "user_video_tab": "features/user/components/modals/tabs/UserVideoTab.module.css",
+    "mic_test_section": "features/user/components/modals/tabs/components/MicTestSection.module.css",
+    "audio_level_meter": "features/user/components/modals/tabs/components/AudioLevelMeter.module.css",
+    "entrance_sound_section": "features/user/components/modals/tabs/components/EntranceSoundSection.module.css",
+    "camera_preview_modal": "features/voice/components/modals/CameraPreviewModal.module.css",
 }
 
 INHERITED_SELECTORS = {

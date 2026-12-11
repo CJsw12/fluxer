@@ -13268,3 +13268,1191 @@ pub mod compact_combobox_row {
     //   .comboboxWrap -> unsupported width:min( 100%, clamp( 11rem, calc(0ch + 4rem), 24rem ) )
     //   .text -> unsupported min-width:min-content
 }
+
+// features/user/components/modals/tabs/UserVoiceTab.module.css
+pub mod user_voice_tab {
+    use super::{Styled, Theme};
+
+    pub const AUDIO_PROCESSING_CARD_BORDER_RADIUS: f32 = 8.0;
+    pub const AUDIO_PROCESSING_CARD_BORDER_WIDTH: f32 = 1.0;
+    pub const AUDIO_PROCESSING_CARD_PADDING: f32 = 16.0;
+    pub const AUDIO_PROCESSING_GAP: f32 = 16.0;
+    pub const DEVICE_NOTICE_BORDER_RADIUS: f32 = 8.0;
+    pub const DEVICE_NOTICE_BORDER_WIDTH: f32 = 1.0;
+    pub const DEVICE_NOTICE_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const DEVICE_NOTICE_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const DEVICE_NOTICE_GAP: f32 = 12.0;
+    pub const DEVICE_NOTICE_PADDING: f32 = 12.0;
+    pub const DEVICE_NOTICE_TEXT_GAP: f32 = 4.0;
+    pub const DEVICE_NOTICE_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const PROFILE_SUB_SECTION_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const PROFILE_SUB_SECTION_GAP: f32 = 16.0;
+    pub const PROFILE_SUB_SECTION_MARGIN_TOP: f32 = 12.0;
+    pub const PROFILE_SUB_SECTION_PADDING_TOP: f32 = 12.0;
+    pub const PTT_SETTINGS_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const PTT_SETTINGS_GAP: f32 = 16.0;
+    pub const PTT_SETTINGS_PADDING_TOP: f32 = 12.0;
+    pub const PTT_SETTING_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const PTT_SETTING_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const PTT_SETTING_ROW_GAP: f32 = 8.0;
+    pub const SENSITIVITY_SLIDER_WRAPPER_PADDING_BOTTOM: f32 = 0.0;
+    pub const SENSITIVITY_SLIDER_WRAPPER_PADDING_LEFT: f32 = 4.0;
+    pub const SENSITIVITY_SLIDER_WRAPPER_PADDING_RIGHT: f32 = 4.0;
+    pub const SENSITIVITY_SLIDER_WRAPPER_PADDING_TOP: f32 = 0.0;
+    pub const SLIDER_LABEL_FONT_SIZE: f32 = 16.0;
+    pub const SLIDER_LABEL_FONT_WEIGHT: f32 = 600.0;
+    pub const SLIDER_LABEL_MARGIN_BOTTOM: f32 = 8.0;
+    pub const SLIDER_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const SLIDER_LABEL_ROW_GAP: f32 = 8.0;
+    pub const SLIDER_LABEL_ROW_MARGIN_BOTTOM: f32 = 12.0;
+    pub const SLIDER_LABEL_ROW_MIN_HEIGHT: f32 = 24.0;
+    pub const SLIDER_LABEL_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const SLIDER_LABEL_ROW_SLIDER_LABEL_MARGIN_BOTTOM: f32 = 0.0;
+
+    pub fn apply_audio_processing<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+    }
+
+    pub fn apply_audio_processing_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.background_secondary)
+            .p(theme.rem(1.0))
+    }
+
+    pub fn apply_device_notice<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .p(theme.rem(0.75))
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(super::palette_rgba(theme, crate::generated_tokens::dark::PANEL_CONTROL_BORDER_RGBA, crate::generated_tokens::light::PANEL_CONTROL_BORDER_RGBA, crate::generated_tokens::coal::PANEL_CONTROL_BORDER_RGBA, crate::generated_tokens::dark_legacy::PANEL_CONTROL_BORDER_RGBA))
+            .bg(super::palette_rgba(theme, crate::generated_tokens::dark::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::light::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::coal::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::dark_legacy::PANEL_CONTROL_BG_RGBA))
+    }
+
+    pub fn apply_device_notice_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_device_notice_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_device_notice_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_profile_sub_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+            .mt(theme.rem(0.75))
+            .pt(theme.rem(0.75))
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_ptt_setting_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.text_tertiary)
+            .m(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_ptt_setting_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_ptt_settings<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+            .pt(theme.rem(0.75))
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_sensitivity_slider_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.25))
+    }
+
+    pub fn apply_slider_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(1.0))
+            .line_height(gpui_kit::relative(1.3))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_slider_label_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .min_h(theme.rem(1.5))
+            .mb(theme.rem(0.75))
+    }
+
+    // Unresolved dim: .deviceNoticeDescription { line-height: 1.4; }
+    // Unresolved dim: .pttSettingDescription { line-height: 1.4; }
+    // Unresolved dim: .sliderLabel { line-height: 1.3; }
+}
+
+// features/user/components/modals/tabs/UserVideoTab.module.css
+pub mod user_video_tab {
+    use super::{Styled, Theme};
+
+    pub const ACTION_LABEL_FONT_SIZE: f32 = 14.0;
+    pub const ACTION_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const ACTION_LABEL_LINE_HEIGHT: f32 = 20.0;
+    pub const ACTION_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const ACTION_ROW_GAP: f32 = 16.0;
+    pub const ACTION_ROW_MIN_HEIGHT: f32 = 44.0;
+    pub const CAMERA_CONTROL_GROUP_GAP: f32 = 16.0;
+    pub const CAMERA_CONTROL_GROUP_MIN_HEIGHT: f32 = 44.0;
+    pub const CAMERA_CONTROL_GROUP_PADDING_BOTTOM: f32 = 4.0;
+    pub const CAMERA_CONTROL_GROUP_PADDING_LEFT: f32 = 0.0;
+    pub const CAMERA_CONTROL_GROUP_PADDING_RIGHT: f32 = 0.0;
+    pub const CAMERA_CONTROL_GROUP_PADDING_TOP: f32 = 4.0;
+    pub const CONTENT_GAP: f32 = 12.0;
+    pub const CONTROL_GROUP_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const CONTROL_GROUP_GAP: f32 = 6.0;
+    pub const CONTROL_GROUP_PADDING_BOTTOM: f32 = 12.0;
+    pub const DEVICE_NOTICE_BORDER_RADIUS: f32 = 8.0;
+    pub const DEVICE_NOTICE_BORDER_WIDTH: f32 = 1.0;
+    pub const DEVICE_NOTICE_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const DEVICE_NOTICE_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const DEVICE_NOTICE_GAP: f32 = 12.0;
+    pub const DEVICE_NOTICE_PADDING: f32 = 12.0;
+    pub const DEVICE_NOTICE_TEXT_GAP: f32 = 4.0;
+    pub const DEVICE_NOTICE_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const FRAME_RATE_NOTE_FONT_SIZE: f32 = 13.0;
+    pub const FRAME_RATE_NOTE_GAP: f32 = 4.0;
+    pub const FRAME_RATE_NOTE_MARGIN_BOTTOM: f32 = 8.0;
+    pub const FRAME_RATE_NOTE_MARGIN_TOP: f32 = -4.0;
+    pub const PREMIUM_CARD_BORDER_RADIUS: f32 = 8.0;
+    pub const PREMIUM_CARD_BORDER_WIDTH: f32 = 1.0;
+    pub const PREMIUM_CARD_PADDING: f32 = 14.0;
+    pub const PREMIUM_DESCRIPTION_FONT_SIZE: f32 = 14.0;
+    pub const PREMIUM_DESCRIPTION_MARGIN_BOTTOM: f32 = 12.0;
+    pub const PREMIUM_HEADER_GAP: f32 = 8.0;
+    pub const PREMIUM_HEADER_MARGIN_BOTTOM: f32 = 8.0;
+    pub const PREMIUM_TITLE_FONT_SIZE: f32 = 14.0;
+    pub const PREMIUM_TITLE_FONT_WEIGHT: f32 = 500.0;
+
+    pub fn apply_action_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+    }
+
+    pub fn apply_action_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(theme.rem(1.25))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_action_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(1.0))
+            .min_h(theme.rem(2.75))
+    }
+
+    pub fn apply_camera_control_group<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(1.0))
+            .min_h(theme.rem(2.75))
+            .py(theme.rem(0.25))
+            .px(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_control_group<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.375))
+            .pb(theme.rem(0.75))
+            .border_b(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_device_notice<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .p(theme.rem(0.75))
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(super::palette_rgba(theme, crate::generated_tokens::dark::PANEL_CONTROL_BORDER_RGBA, crate::generated_tokens::light::PANEL_CONTROL_BORDER_RGBA, crate::generated_tokens::coal::PANEL_CONTROL_BORDER_RGBA, crate::generated_tokens::dark_legacy::PANEL_CONTROL_BORDER_RGBA))
+            .bg(super::palette_rgba(theme, crate::generated_tokens::dark::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::light::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::coal::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::dark_legacy::PANEL_CONTROL_BG_RGBA))
+    }
+
+    pub fn apply_device_notice_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.8125))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_device_notice_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_device_notice_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_frame_rate_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_frame_rate_note<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .mt(theme.rem(-0.25))
+            .mb(theme.rem(0.5))
+            .text_size(theme.rem(0.8125))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_premium_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(theme.rem(0.875))
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.background_secondary)
+    }
+
+    pub fn apply_premium_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(0.75))
+            .text_size(theme.rem(0.875))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_premium_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .mb(theme.rem(0.5))
+    }
+
+    pub fn apply_premium_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_premium_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+    }
+
+}
+
+// features/user/components/modals/tabs/components/MicTestSection.module.css
+pub mod mic_test_section {
+    use super::{Styled, Theme};
+
+    pub const ACTION_BUTTON_HEIGHT: f32 = 40.0;
+    pub const ACTION_BUTTON_WIDTH: f32 = 40.0;
+    pub const BAR_BORDER_RADIUS: f32 = 8.0;
+    pub const BAR_BORDER_WIDTH: f32 = 1.0;
+    pub const BAR_GAP: f32 = 10.0;
+    pub const BAR_PADDING: f32 = 12.0;
+    pub const METER_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_action_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.5))
+            .h(theme.rem(2.5))
+    }
+
+    pub fn apply_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_center()
+            .gap(theme.rem(0.625))
+            .p(theme.rem(0.75))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.5))
+            .bg(theme.background_secondary)
+    }
+
+    pub fn apply_meter<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    // Unsupported GPUI style declarations (3):
+    //   .actionButton -> unsupported justify-self:end
+    //   .bar -> unsupported display:grid
+    //   .bar -> unsupported grid-template-columns:minmax(0, 1fr) auto
+}
+
+// features/user/components/modals/tabs/components/AudioLevelMeter.module.css
+pub mod audio_level_meter {
+    use super::{Styled, Theme};
+
+    pub const BAR_BORDER_BOTTOM_LEFT_RADIUS: f32 = 1.6;
+    pub const BAR_BORDER_BOTTOM_RIGHT_RADIUS: f32 = 0.48;
+    pub const BAR_BORDER_TOP_LEFT_RADIUS: f32 = 1.6;
+    pub const BAR_BORDER_TOP_RIGHT_RADIUS: f32 = 0.48;
+    pub const BAR_MIN_WIDTH: f32 = 1.6;
+    pub const TRACK_GAP: f32 = 1.28;
+    pub const TRACK_HEIGHT: f32 = 40.0;
+    pub const TRACK_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_w(theme.rem(0.1))
+            .rounded_tl(theme.rem(0.1))
+            .rounded_tr(theme.rem(0.03))
+            .rounded_br(theme.rem(0.03))
+            .rounded_bl(theme.rem(0.1))
+            .bg(theme.background_modifier_accent)
+    }
+
+    pub fn apply_track<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_end()
+            .gap(theme.rem(0.08))
+            .w_full()
+            .h(theme.rem(2.5))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    // Unresolved dim: .track { width: 100%; }
+    // Unsupported GPUI style declarations (5):
+    //   .bar -> unsupported box-shadow:inset 0 0 0 0.0625rem color-mix(in srgb, var(--text-primary), transparent 90%)
+    //   .bar -> unsupported clip-path:polygon(20% 0, 100% 0, 80% 100%, 0 100%)
+    //   .bar -> unsupported transform:translateY(0)
+    //   .bar[data-active='true'] -> unsupported background:linear-gradient(180deg, var(--bar-top), var(--bar-bottom))
+    //   .bar[data-active='true'] -> unsupported box-shadow:inset 0 0 0 0.0625rem color-mix(in srgb, var(--bar-top), transparent 50%), 0 0 0.35rem color-mix(in srgb, var(--bar-bottom), transparent 90%)
+}
+
+// features/user/components/modals/tabs/components/EntranceSoundSection.module.css
+pub mod entrance_sound_section {
+    use super::{Styled, Theme};
+
+    pub const ACTIONS_GAP: f32 = 8.0;
+    pub const COMMUNITY_SCOPE_HEADER_GAP: f32 = 8.0;
+    pub const COMMUNITY_SCOPE_LIST_BORDER_RADIUS: f32 = 8.0;
+    pub const COMMUNITY_SCOPE_LIST_BORDER_WIDTH: f32 = 1.0;
+    pub const COMMUNITY_SCOPE_LIST_GAP: f32 = 2.0;
+    pub const COMMUNITY_SCOPE_LIST_MAX_HEIGHT: f32 = 184.0;
+    pub const COMMUNITY_SCOPE_LIST_PADDING: f32 = 4.0;
+    pub const COMMUNITY_SCOPE_PANEL_GAP: f32 = 6.0;
+    pub const COMMUNITY_SCOPE_TITLE_FONT_SIZE: f32 = 12.0;
+    pub const COMMUNITY_SCOPE_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const COMMUNITY_SCOPE_TITLE_LINE_HEIGHT: f32 = 16.0;
+    pub const CONTENT_GAP: f32 = 10.0;
+    pub const CONTROL_PANEL_PADDING: f32 = 0.0;
+    pub const DELETE_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const DELETE_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const DELETE_BUTTON_HEIGHT: f32 = 32.0;
+    pub const DELETE_BUTTON_WIDTH: f32 = 32.0;
+    pub const EMPTY_STATE_BORDER_RADIUS: f32 = 0.0;
+    pub const EMPTY_STATE_PADDING_BOTTOM: f32 = 8.0;
+    pub const EMPTY_STATE_PADDING_LEFT: f32 = 0.0;
+    pub const EMPTY_STATE_PADDING_RIGHT: f32 = 0.0;
+    pub const EMPTY_STATE_PADDING_TOP: f32 = 8.0;
+    pub const EMPTY_STATE_TITLE_FONT_SIZE: f32 = 13.0;
+    pub const EMPTY_STATE_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const EMPTY_STATE_TITLE_LINE_HEIGHT: f32 = 20.0;
+    pub const INHERITED_TEXT_FONT_SIZE: f32 = 13.0;
+    pub const INHERITED_TEXT_LINE_HEIGHT: f32 = 19.2;
+    pub const LIBRARY_LIST_BORDER_RADIUS: f32 = 8.0;
+    pub const LIBRARY_LIST_BORDER_WIDTH: f32 = 1.0;
+    pub const LIBRARY_LIST_GAP: f32 = 0.0;
+    pub const LIBRARY_LIST_SOUND_CARD_BORDER_RADIUS: f32 = 0.0;
+    pub const LIBRARY_LIST_SOUND_CARD_BORDER_WIDTH: f32 = 0.0;
+    pub const LIBRARY_LIST_SOUND_CARD_PADDING_BOTTOM: f32 = 8.0;
+    pub const LIBRARY_LIST_SOUND_CARD_PADDING_LEFT: f32 = 10.0;
+    pub const LIBRARY_LIST_SOUND_CARD_PADDING_RIGHT: f32 = 10.0;
+    pub const LIBRARY_LIST_SOUND_CARD_PADDING_TOP: f32 = 8.0;
+    pub const LIBRARY_LIST_SOUND_CARD_SOUND_CARD_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const PREMIUM_CARD_BORDER_RADIUS: f32 = 8.0;
+    pub const PREMIUM_CARD_BORDER_WIDTH: f32 = 1.0;
+    pub const PREMIUM_CARD_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const PREMIUM_CARD_DESCRIPTION_LINE_HEIGHT: f32 = 20.0;
+    pub const PREMIUM_CARD_DESCRIPTION_MARGIN_BOTTOM: f32 = 12.0;
+    pub const PREMIUM_CARD_DESCRIPTION_MARGIN_LEFT: f32 = 0.0;
+    pub const PREMIUM_CARD_DESCRIPTION_MARGIN_RIGHT: f32 = 0.0;
+    pub const PREMIUM_CARD_DESCRIPTION_MARGIN_TOP: f32 = 0.0;
+    pub const PREMIUM_CARD_HEADER_GAP: f32 = 8.0;
+    pub const PREMIUM_CARD_HEADER_MARGIN_BOTTOM: f32 = 6.0;
+    pub const PREMIUM_CARD_PADDING: f32 = 14.0;
+    pub const PREMIUM_CARD_TITLE_FONT_SIZE: f32 = 14.0;
+    pub const PREMIUM_CARD_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const PREMIUM_CARD_TITLE_LINE_HEIGHT: f32 = 20.0;
+    pub const PREVIEW_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const PREVIEW_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const PREVIEW_BUTTON_HEIGHT: f32 = 32.0;
+    pub const PREVIEW_BUTTON_WIDTH: f32 = 32.0;
+    pub const SCOPE_AVATAR_BORDER_RADIUS: f32 = 999.0;
+    pub const SCOPE_AVATAR_COMPACT_HEIGHT: f32 = 24.0;
+    pub const SCOPE_AVATAR_COMPACT_WIDTH: f32 = 24.0;
+    pub const SCOPE_AVATAR_HEIGHT: f32 = 28.0;
+    pub const SCOPE_AVATAR_PLACEHOLDER_BORDER_RADIUS: f32 = 999.0;
+    pub const SCOPE_AVATAR_PLACEHOLDER_BORDER_WIDTH: f32 = 1.0;
+    pub const SCOPE_AVATAR_PLACEHOLDER_HEIGHT: f32 = 28.0;
+    pub const SCOPE_AVATAR_PLACEHOLDER_WIDTH: f32 = 28.0;
+    pub const SCOPE_AVATAR_WIDTH: f32 = 28.0;
+    pub const SCOPE_BADGE_BORDER_RADIUS: f32 = 999.0;
+    pub const SCOPE_BADGE_BORDER_WIDTH: f32 = 1.0;
+    pub const SCOPE_BADGE_FONT_SIZE: f32 = 12.0;
+    pub const SCOPE_BADGE_FONT_WEIGHT: f32 = 600.0;
+    pub const SCOPE_BADGE_LINE_HEIGHT: f32 = 16.0;
+    pub const SCOPE_BADGE_PADDING_BOTTOM: f32 = 3.0;
+    pub const SCOPE_BADGE_PADDING_LEFT: f32 = 8.0;
+    pub const SCOPE_BADGE_PADDING_RIGHT: f32 = 8.0;
+    pub const SCOPE_BADGE_PADDING_TOP: f32 = 3.0;
+    pub const SCOPE_HINT_FONT_SIZE: f32 = 13.0;
+    pub const SCOPE_HINT_LINE_HEIGHT: f32 = 20.0;
+    pub const SCOPE_HINT_MARGIN: f32 = 0.0;
+    pub const SCOPE_ICON_WRAP_BORDER_RADIUS: f32 = 6.0;
+    pub const SCOPE_ICON_WRAP_BORDER_WIDTH: f32 = 1.0;
+    pub const SCOPE_ICON_WRAP_HEIGHT: f32 = 28.0;
+    pub const SCOPE_ICON_WRAP_WIDTH: f32 = 28.0;
+    pub const SCOPE_SECTION_BORDER_RADIUS: f32 = 8.0;
+    pub const SCOPE_SECTION_BORDER_WIDTH: f32 = 1.0;
+    pub const SCOPE_SECTION_GAP: f32 = 8.0;
+    pub const SCOPE_SECTION_HEADER_GAP: f32 = 12.0;
+    pub const SCOPE_SECTION_LABEL_FONT_SIZE: f32 = 13.0;
+    pub const SCOPE_SECTION_LABEL_FONT_WEIGHT: f32 = 600.0;
+    pub const SCOPE_SECTION_LABEL_LINE_HEIGHT: f32 = 18.0;
+    pub const SCOPE_SECTION_PADDING: f32 = 10.0;
+    pub const SCOPE_SECTION_TEXT_GAP: f32 = 3.0;
+    pub const SCOPE_SECTION_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const SCOPE_TILE_BORDER_RADIUS: f32 = 6.0;
+    pub const SCOPE_TILE_BORDER_WIDTH: f32 = 1.0;
+    pub const SCOPE_TILE_CHECK_BORDER_RADIUS: f32 = 999.0;
+    pub const SCOPE_TILE_CHECK_HEIGHT: f32 = 16.0;
+    pub const SCOPE_TILE_CHECK_WIDTH: f32 = 16.0;
+    pub const SCOPE_TILE_COMPACT_GAP: f32 = 8.0;
+    pub const SCOPE_TILE_COMPACT_MIN_HEIGHT: f32 = 36.0;
+    pub const SCOPE_TILE_COMPACT_PADDING_BLOCK: f32 = 6.0;
+    pub const SCOPE_TILE_COMPACT_PADDING_INLINE_END: f32 = 30.0;
+    pub const SCOPE_TILE_COMPACT_PADDING_INLINE_START: f32 = 8.0;
+    pub const SCOPE_TILE_COMPACT_SCOPE_TILE_CHECK_HEIGHT: f32 = 14.0;
+    pub const SCOPE_TILE_COMPACT_SCOPE_TILE_CHECK_WIDTH: f32 = 14.0;
+    pub const SCOPE_TILE_COMPACT_SCOPE_TILE_LABEL_FONT_SIZE: f32 = 13.0;
+    pub const SCOPE_TILE_COMPACT_SCOPE_TILE_LABEL_LINE_HEIGHT: f32 = 18.0;
+    pub const SCOPE_TILE_DESCRIPTION_FONT_SIZE: f32 = 12.0;
+    pub const SCOPE_TILE_DESCRIPTION_LINE_HEIGHT: f32 = 17.0;
+    pub const SCOPE_TILE_GAP: f32 = 8.0;
+    pub const SCOPE_TILE_GRID_BORDER_RADIUS: f32 = 8.0;
+    pub const SCOPE_TILE_GRID_BORDER_WIDTH: f32 = 1.0;
+    pub const SCOPE_TILE_GRID_GAP: f32 = 2.0;
+    pub const SCOPE_TILE_GRID_PADDING: f32 = 4.0;
+    pub const SCOPE_TILE_LABEL_FONT_SIZE: f32 = 13.0;
+    pub const SCOPE_TILE_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const SCOPE_TILE_LABEL_LINE_HEIGHT: f32 = 18.0;
+    pub const SCOPE_TILE_MIN_HEIGHT: f32 = 40.0;
+    pub const SCOPE_TILE_PADDING_BLOCK: f32 = 7.0;
+    pub const SCOPE_TILE_PADDING_INLINE_END: f32 = 32.0;
+    pub const SCOPE_TILE_PADDING_INLINE_START: f32 = 8.0;
+    pub const SCOPE_TILE_TEXT_GAP: f32 = 1.0;
+    pub const SCOPE_TILE_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const SOUND_CARD_BORDER_RADIUS: f32 = 8.0;
+    pub const SOUND_CARD_BORDER_WIDTH: f32 = 1.0;
+    pub const SOUND_CARD_CONTENT_GAP: f32 = 10.0;
+    pub const SOUND_CARD_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const SOUND_CARD_MAIN_GAP: f32 = 10.0;
+    pub const SOUND_CARD_MAIN_MIN_WIDTH: f32 = 0.0;
+    pub const SOUND_CARD_PADDING: f32 = 10.0;
+    pub const SOUND_DURATION_FONT_SIZE: f32 = 12.0;
+    pub const SOUND_DURATION_LINE_HEIGHT: f32 = 16.0;
+    pub const SOUND_FILE_NAME_FONT_SIZE: f32 = 13.0;
+    pub const SOUND_FILE_NAME_FONT_WEIGHT: f32 = 500.0;
+    pub const SOUND_FILE_NAME_LINE_HEIGHT: f32 = 18.0;
+    pub const SOUND_INFO_GAP: f32 = 1.0;
+    pub const SOUND_INFO_MIN_WIDTH: f32 = 0.0;
+    pub const SOUND_STATUS_GAP: f32 = 6.0;
+    pub const UPLOAD_BUTTON_CONTENT_GAP: f32 = 8.0;
+
+    pub fn apply_action_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .self_start()
+    }
+
+    pub fn apply_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_community_scope_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_community_scope_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.125))
+            .max_h(theme.rem(11.5))
+            .border(theme.rem(0.0625))
+            .rounded(theme.rem(0.5))
+            .p(theme.rem(0.25))
+    }
+
+    pub fn apply_community_scope_panel<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.375))
+    }
+
+    pub fn apply_community_scope_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.625))
+    }
+
+    pub fn apply_control_panel<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .p(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_delete_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .rounded(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
+            .cursor_pointer()
+    }
+
+    pub fn apply_delete_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_empty_state<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border(gpui_kit::px(0.0))
+            .rounded(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .py(theme.rem(0.5))
+            .px(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_empty_state_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.25))
+    }
+
+    pub fn apply_inherited_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.2))
+    }
+
+    pub fn apply_library_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .border(theme.rem(0.0625))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_premium_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.5))
+            .bg(theme.form_surface_background)
+            .p(theme.rem(0.875))
+    }
+
+    pub fn apply_premium_card_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(gpui_kit::px(0.0))
+            .mx(gpui_kit::px(0.0))
+            .mb(theme.rem(0.75))
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.25))
+    }
+
+    pub fn apply_premium_card_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .mb(theme.rem(0.375))
+    }
+
+    pub fn apply_premium_card_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_premium_card_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.25))
+    }
+
+    pub fn apply_preview_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .border(theme.rem(0.0625))
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+    }
+
+    pub fn apply_preview_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_preview_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_scope_avatar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.75))
+            .w(theme.rem(1.75))
+            .rounded_full()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_scope_avatar_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+    }
+
+    pub fn apply_scope_avatar_placeholder<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.75))
+            .w(theme.rem(1.75))
+            .rounded_full()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .border(theme.rem(0.0625))
+            .bg(crate::mix_srgb(crate::rgba_u32(0x0F1014FF), 0.8, theme.background_header_secondary))
+            .text_color(gpui_kit::white())
+            .overflow_hidden()
+    }
+
+    pub fn apply_scope_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .border(theme.rem(0.0625))
+            .rounded_full()
+            .py(theme.rem(0.1875))
+            .px(theme.rem(0.5))
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_scope_badge_direct<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(gpui_kit::transparent_black())
+            .bg((theme.status_online).opacity(0.15))
+            .text_color(crate::mix_srgb(theme.status_online, 0.6, theme.foreground))
+    }
+
+    pub fn apply_scope_badge_inherited<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_scope_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.25))
+    }
+
+    pub fn apply_scope_icon_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h(theme.rem(1.75))
+            .w(theme.rem(1.75))
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .border(theme.rem(0.0625))
+            .rounded(theme.rem(0.375))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_scope_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .rounded(theme.rem(0.5))
+            .p(theme.rem(0.625))
+    }
+
+    pub fn apply_scope_section_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_scope_section_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.125))
+    }
+
+    pub fn apply_scope_section_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .flex_col()
+            .gap(theme.rem(0.1875))
+    }
+
+    pub fn apply_scope_tile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .min_h(theme.rem(2.5))
+            .w_full()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .rounded(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
+            .py(theme.rem(0.4375))
+            .pl(theme.rem(0.5))
+            .pr(theme.rem(2.0))
+            .text_color(theme.foreground)
+            .cursor_pointer()
+            .text_left()
+    }
+
+    pub fn apply_scope_tile_check<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::relative(0.5))
+            .right(theme.rem(0.5))
+            .flex()
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(theme.foreground)
+            .text_color(theme.background)
+    }
+
+    pub fn apply_scope_tile_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h(theme.rem(2.25))
+            .gap(theme.rem(0.5))
+            .py(theme.rem(0.375))
+            .pl(theme.rem(0.5))
+            .pr(theme.rem(1.875))
+    }
+
+    pub fn apply_scope_tile_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0625))
+    }
+
+    pub fn apply_scope_tile_grid<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.125))
+            .border(theme.rem(0.0625))
+            .rounded(theme.rem(0.5))
+            .p(theme.rem(0.25))
+    }
+
+    pub fn apply_scope_tile_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(theme.rem(1.125))
+    }
+
+    pub fn apply_scope_tile_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .flex_col()
+            .gap(theme.rem(0.0625))
+    }
+
+    pub fn apply_sound_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border(theme.rem(0.0625))
+            .rounded(theme.rem(0.5))
+            .p(theme.rem(0.625))
+    }
+
+    pub fn apply_sound_card_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .items_start()
+            .justify_between()
+            .gap(theme.rem(0.625))
+    }
+
+    pub fn apply_sound_card_main<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_auto()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .gap(theme.rem(0.625))
+    }
+
+    pub fn apply_sound_duration<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_sound_file_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(theme.rem(1.125))
+    }
+
+    pub fn apply_sound_info<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .flex_col()
+            .gap(theme.rem(0.0625))
+    }
+
+    pub fn apply_sound_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_initial()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .self_center()
+            .gap(theme.rem(0.375))
+    }
+
+    pub fn apply_upload_button_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    // Unresolved dim: .emptyState { border: none; }
+    // Unresolved dim: .scopeTile { width: 100%; }
+    // Unresolved dim: .soundStatus { max-width: 45%; }
+    // Unresolved dim: .soundStatus { min-width: min(12rem, 100%); }
+    // Unsupported GPUI style declarations (31):
+    //   .communityScopeList -> unsupported background:var(--entrance-sound-panel)
+    //   .communityScopeList -> unsupported overflow:auto
+    //   .deleteButton:hover -> unsupported background:color-mix(in srgb, var(--status-danger) 6%, var(--entrance-sound-hover-background))
+    //   .inheritedText -> unsupported overflow-wrap:anywhere
+    //   .libraryList -> unsupported background:var(--entrance-sound-surface)
+    //   .premiumCardDescription -> unsupported overflow-wrap:anywhere
+    //   .previewButton -> unsupported background:var(--entrance-sound-surface)
+    //   .previewButton:enabled:hover -> unsupported background:var(--entrance-sound-hover-background)
+    //   .scopeAvatar -> unsupported background-position:center
+    //   .scopeAvatar -> unsupported background-repeat:no-repeat
+    //   .scopeAvatar -> unsupported background-size:cover
+    //   .scopeHint -> unsupported overflow-wrap:anywhere
+    //   .scopeIconWrap -> unsupported background:var(--entrance-sound-surface)
+    //   .scopeIconWrapSelected -> unsupported background:var(--entrance-sound-selected-background)
+    //   .scopeIconWrapSelected -> unmapped color color:var(--entrance-sound-selected-color)
+    //   .scopeSection -> unsupported background:var(--entrance-sound-surface)
+    //   .scopeTileCheck -> unsupported transform:translateY(-50%)
+    //   .scopeTileDescription -> unsupported overflow:visible
+    //   .scopeTileDescription -> unsupported overflow-wrap:anywhere
+    //   .scopeTileGrid -> unsupported background:var(--entrance-sound-panel)
+    //   .scopeTileLabel -> unsupported overflow:visible
+    //   .scopeTileLabel -> unsupported overflow-wrap:anywhere
+    //   .scopeTileLabel -> unsupported text-overflow:clip
+    //   .scopeTileSelected -> unsupported background:var(--entrance-sound-selected-background)
+    //   .soundCard -> unsupported background:var(--entrance-sound-panel)
+    //   .soundDuration -> unsupported overflow-wrap:anywhere
+    //   .soundFileName -> unsupported overflow:visible
+    //   .soundFileName -> unsupported overflow-wrap:anywhere
+    //   .soundFileName -> unsupported text-overflow:clip
+    //   .soundStatus -> unsupported max-width:45%
+    //   .soundStatus -> unsupported min-width:min(12rem, 100%)
+}
+
+// features/voice/components/modals/CameraPreviewModal.module.css
+pub mod camera_preview_modal {
+    use super::{Styled, Theme};
+
+    pub const BACKGROUND_LABEL_FONT_SIZE: f32 = 14.0;
+    pub const BACKGROUND_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const BACKGROUND_SECTION_GAP: f32 = 12.0;
+    pub const CONTENT_GAP: f32 = 16.0;
+    pub const EFFECT_STRENGTH_LABEL_FONT_SIZE: f32 = 14.0;
+    pub const EFFECT_STRENGTH_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const EFFECT_STRENGTH_LABEL_ROW_MIN_HEIGHT: f32 = 24.0;
+    pub const EFFECT_STRENGTH_SLIDER_GAP: f32 = 4.0;
+    pub const ERROR_DETAIL_FONT_SIZE: f32 = 12.0;
+    pub const ERROR_TITLE_FONT_SIZE: f32 = 14.0;
+    pub const ERROR_TITLE_FONT_WEIGHT: f32 = 500.0;
+    pub const FOOTER_FOOTER_START_MIN_WIDTH: f32 = 0.0;
+    pub const OVERLAY_TEXT_MARGIN_TOP: f32 = 12.0;
+    pub const OVERLAY_TEXT_MEDIUM_FONT_SIZE: f32 = 14.0;
+    pub const OVERLAY_TEXT_MEDIUM_FONT_WEIGHT: f32 = 500.0;
+    pub const VIDEO_CONTAINER_BORDER_RADIUS: f32 = 8.0;
+    pub const VIDEO_CONTAINER_MAX_HEIGHT: f32 = 384.0;
+
+    pub fn apply_background_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.875))
+    }
+
+    pub fn apply_background_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+    }
+
+    pub fn apply_effect_strength_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.875))
+    }
+
+    pub fn apply_effect_strength_label_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .min_h(theme.rem(1.5))
+    }
+
+    pub fn apply_effect_strength_slider<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_error_detail<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+    }
+
+    pub fn apply_error_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::rgba_u32(0x000000B2))
+    }
+
+    pub fn apply_error_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_center()
+            .text_color(crate::rgba_u32(0xF87171FF))
+    }
+
+    pub fn apply_error_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+    }
+
+    pub fn apply_footer_mirror_switch<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+    }
+
+    pub fn apply_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .bg(crate::rgba_u32(0x000000B2))
+    }
+
+    pub fn apply_overlay_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.75))
+            .text_center()
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_overlay_text_medium<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+    }
+
+    pub fn apply_video<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h_full()
+            .w_full()
+    }
+
+    pub fn apply_video_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .max_h(theme.rem(24.0))
+            .overflow_hidden()
+            .rounded(theme.rem(0.5))
+            .bg(gpui_kit::black())
+    }
+
+    // Unresolved dim: .video { height: 100%; }
+    // Unresolved dim: .video { width: 100%; }
+    // Unsupported GPUI style declarations (4):
+    //   .errorDetail -> unmapped color color:color-mix(in srgb, currentcolor 75%, transparent)
+    //   .mirroredVideo -> unsupported transform:scaleX(-1)
+    //   .video -> unsupported object-fit:contain
+    //   .videoContainer -> unsupported aspect-ratio:16 / 9
+}

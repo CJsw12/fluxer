@@ -346,7 +346,7 @@
       "id": "audit-settings-voice-video",
       "title": "Re-audit and align settings/voice_video.rs against VoiceVideoTab blueprint",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/tabs/VoiceVideoTab.tsx"
       ],

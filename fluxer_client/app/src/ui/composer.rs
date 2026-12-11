@@ -8,6 +8,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use fluxer_client_core::state::{ClientState, MESSAGE_TYPE_REPLY, Message, MessageState, Snowflake};
+use fluxer_client_theme::{CssStyleExt as _, css_generated::{textarea_button, textarea_input}};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Enter, Escape, IndentInline, InputContent, MoveDown, MoveUp, Textarea};
@@ -100,8 +101,8 @@ pub fn render_with(
                             .child(
                                 Button::new("composer-upload-btn")
                                     .ghost()
-                                    .with_size(px(32.))
-                                    .rounded(px(6.))
+                                    .with_size(px(textarea_button::BUTTON_HEIGHT))
+                                    .css(textarea_button::apply_button, theme)
                                     .icon(composer_icon(AppIcon::Plus, theme))
                                     .tooltip(l10n::tr("Open menu"))
                                     .accessibility_label(l10n::tr("Open menu"))
@@ -129,10 +130,9 @@ pub fn render_with(
             .child(
                 Button::new("composer-gif-btn")
                     .ghost()
-                    .with_size(px(32.))
-                    .size(px(32.))
-                    .p_0()
-                    .rounded(px(6.))
+                    .with_size(px(textarea_button::BUTTON_HEIGHT))
+                    .css(textarea_button::apply_button, theme)
+                    .w(theme.rem(2.0))
                     .child(composer_glyph(AppIcon::Image, theme))
                     .accessibility_label(l10n::tr("Media"))
                     .on_click(cx.listener(|v, ev: &gpui_kit::ClickEvent, window, cx| {
@@ -158,10 +158,9 @@ pub fn render_with(
             .child(
                 Button::new("composer-sticker-btn")
                     .ghost()
-                    .with_size(px(32.))
-                    .size(px(32.))
-                    .p_0()
-                    .rounded(px(6.))
+                    .with_size(px(textarea_button::BUTTON_HEIGHT))
+                    .css(textarea_button::apply_button, theme)
+                    .w(theme.rem(2.0))
                     .child(composer_glyph(AppIcon::Sticker, theme))
                     .accessibility_label(l10n::tr("Stickers"))
                     .on_click(cx.listener(|v, ev: &gpui_kit::ClickEvent, window, cx| {
@@ -187,10 +186,9 @@ pub fn render_with(
             .child(
                 Button::new("composer-emoji-btn")
                     .ghost()
-                    .with_size(px(32.))
-                    .size(px(32.))
-                    .p_0()
-                    .rounded(px(6.))
+                    .with_size(px(textarea_button::BUTTON_HEIGHT))
+                    .css(textarea_button::apply_button, theme)
+                    .w(theme.rem(2.0))
                     .child(composer_glyph(AppIcon::Smiley, theme))
                     .accessibility_label(l10n::tr("Emojis"))
                     .on_click(cx.listener(|v, ev: &gpui_kit::ClickEvent, window, cx| {
@@ -231,19 +229,18 @@ pub fn render_with(
         .children(top_bar)
         .child(
             div()
-                .min_h(px(theme.sizes.composer_height))
+                .css(textarea_input::apply_textarea_outer, theme)
+                .css(textarea_input::apply_textarea_outer_row, theme)
                 .rounded(px(theme.sizes.composer_radius))
-                .bg(theme.background_textarea)
                 .px(px(10.))
                 .flx("channel.lexical-channel-textarea-content.textarea-outer")
                 .child(
                     div()
+                        .css(textarea_input::apply_main_wrapper_dense, theme)
                         .flex()
                         .flex_row()
                         .items_center()
                         .gap(px(12.))
-                        .w_full()
-                        .min_h(px(theme.sizes.composer_height))
                         .py(px(13.))
                         .flx("channel.lexical-channel-textarea-content.render-section.flx-channel-textarea-section")
                         .flx("channel.lexical-channel-textarea-content.main-wrapper-dense")
@@ -286,10 +283,8 @@ pub fn render_with(
                         .when(can_send_online, |d| {
                             d.child(
                                 div()
-                                    .flex()
+                                    .css(textarea_input::apply_button_container_dense, theme)
                                     .flex_row()
-                                    .items_center()
-                                    .gap(px(4.))
                                     .px(px(4.))
                                     .flx("channel.textarea.textarea-buttons.button-container-dense")
                                     .children(gifs_btn)
@@ -1230,10 +1225,9 @@ fn render_send_button(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement
         .child(
             Button::new("composer-send-btn")
                 .ghost()
-                .with_size(px(32.))
-                .size(px(32.))
-                .p_0()
-                .rounded(px(6.))
+                .with_size(px(textarea_button::BUTTON_HEIGHT))
+                .css(textarea_button::apply_button, theme)
+                .w(theme.rem(2.0))
                 .child(composer_glyph(AppIcon::PaperPlaneRight, theme))
                 .accessibility_label(l10n::tr("Send message"))
                 .on_click(cx.listener(|v, _, window, cx| {
@@ -1257,10 +1251,9 @@ fn render_gifs_button(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement
             .child(
                 Button::new("composer-gifs-btn")
                     .ghost()
-                    .with_size(px(32.))
-                    .size(px(32.))
-                    .p_0()
-                    .rounded(px(6.))
+                    .with_size(px(textarea_button::BUTTON_HEIGHT))
+                    .css(textarea_button::apply_button, theme)
+                    .w(theme.rem(2.0))
                     .child(
                         div()
                             .flex_none()
@@ -1286,8 +1279,7 @@ fn render_gifs_button(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement
 
 fn composer_glyph(icon: AppIcon, theme: &Theme) -> Div {
     div()
-        .flex_none()
-        .size(px(22.))
+        .css(textarea_button::apply_icon, theme)
         .flex()
         .items_center()
         .justify_center()

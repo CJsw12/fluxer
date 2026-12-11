@@ -197,7 +197,7 @@
       "id": "css-ellipsis-and-inset",
       "title": "Extend codegen_css.py with text-overflow: ellipsis and top/right/bottom/left/inset positioning",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "tools/client/codegen_css.py",
         "fluxer_client/theme/src/css_generated.rs"

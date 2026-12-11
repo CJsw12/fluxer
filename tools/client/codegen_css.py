@@ -637,6 +637,33 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [".absolute()"], None
         return [], f"unsupported position:{val}"
 
+    edges = {
+        "top": ("top",), "right": ("right",), "bottom": ("bottom",), "left": ("left",),
+        "inset-inline-start": ("left",), "inset-inline-end": ("right",),
+        "inset-inline": ("left", "right"), "inset": ("top", "right", "bottom", "left"),
+    }
+    if prop in edges:
+        parts = list(split(val, " "))
+        exprs = []
+        for part in parts:
+            if re.fullmatch(rf"{NUMBER}%", part):
+                exprs.append(f"gpui_kit::relative({format_f32(Decimal(part[:-1]) / 100)})")
+            else:
+                exprs.append(length_expr(part))
+        limit = 4 if prop == "inset" else 2 if prop == "inset-inline" else 1
+        if 1 <= len(exprs) <= limit and all(expr is not None for expr in exprs):
+            if prop == "inset":
+                exprs = {1: exprs * 4, 2: exprs * 2, 3: exprs + exprs[1:2], 4: exprs}[len(exprs)]
+            elif prop == "inset-inline" and len(exprs) == 1:
+                exprs *= 2
+            return [f".{edge}({expr})" for edge, expr in zip(edges[prop], exprs)], None
+        return [], f"unsupported {prop}:{val}"
+
+    if prop == "text-overflow":
+        if val == "ellipsis":
+            return [".text_ellipsis()"], None
+        return [], f"unsupported text-overflow:{val}"
+
     if prop == "overflow":
         if val == "hidden":
             return [".overflow_hidden()"], None

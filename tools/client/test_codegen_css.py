@@ -13,6 +13,20 @@ import codegen_css as cg  # noqa: E402
 
 
 class CodegenCssMathTests(unittest.TestCase):
+    def test_position_edges_and_ellipsis(self) -> None:
+        def translate(prop: str, value: str) -> tuple[list[str], str | None]:
+            return cg.translate_declaration(prop, value, value)
+
+        self.assertEqual(translate("text-overflow", "ellipsis"), ([".text_ellipsis()"], None))
+        self.assertEqual(translate("top", "-50%"), ([".top(gpui_kit::relative(-0.5))"], None))
+        self.assertEqual(translate("inset-inline-start", "1rem"), ([".left(theme.rem(1.0))"], None))
+        self.assertEqual(translate("inset-inline", "1px 2px"), ([".left(theme.scaled_px(1.0))", ".right(theme.scaled_px(2.0))"], None))
+        for value, expected in (("1px", (1, 1, 1, 1)), ("1px 2px", (1, 2, 1, 2)),
+                                ("1px 2px 3px", (1, 2, 3, 2)), ("1px 2px 3px 4px", (1, 2, 3, 4))):
+            self.assertEqual(translate("inset", value), ([f".{edge}(theme.scaled_px({n}.0))" for edge, n in zip(("top", "right", "bottom", "left"), expected)], None))
+        for prop, value in (("inset", "1px auto"), ("inset-inline", "1px 2px 3px"), ("right", "var(--x)"), ("text-overflow", "clip")):
+            self.assertIsNotNone(translate(prop, value)[1])
+
     def test_eval_length_basic_and_units(self) -> None:
         self.assertEqual(cg.eval_length("0"), (Decimal("0"), None))
         self.assertEqual(cg.eval_length("0px"), (Decimal("0"), "px"))

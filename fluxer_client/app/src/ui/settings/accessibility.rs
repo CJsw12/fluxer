@@ -1,4 +1,22 @@
 use super::*;
+
+fn accessibility_switch_row(
+    id: &'static str,
+    label: String,
+    description: Option<String>,
+    checked: bool,
+    disabled: bool,
+    theme: &Theme,
+    on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let control = div()
+        .flex_none()
+        .flx("ui.form.switch.switch-root")
+        .child(official_switch(id, label.clone(), checked, disabled, theme, on_change, cx))
+        .into_any_element();
+    crate::ui::primitives::form_switch_row(id, label, description.map(Into::into), disabled, control, theme)
+}
 use gpui_kit::base::{Slider, SliderIndicator, SliderThumb, SliderTrack, slider::SliderState};
 use gpui_kit::{App, FocusHandle, IntoElement, RenderOnce};
 
@@ -186,7 +204,7 @@ fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>
 
     content_column()
         .child(slider_section)
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-always-underline-links",
             l10n::tr("Always underline links"),
             None,
@@ -210,7 +228,7 @@ fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>
             },
             cx,
         ))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-dim-strikethrough",
             l10n::tr("Dim strikethrough text"),
             None,
@@ -241,7 +259,7 @@ fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>
 /// Official `AccessibilityScreenReaderTabContent`: one switch with a two-line description.
 fn screen_reader_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     content_column()
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-announce-new-messages",
             l10n::tr("Announce new messages"),
             Some(l10n::tr(
@@ -492,7 +510,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
         )
     };
     content_column()
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-show-focus-ring",
             l10n::tr("Show focus ring on chat text area"),
             None,
@@ -505,7 +523,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             },
             cx,
         ))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-escape-exits-keyboard-mode",
             l10n::tr("Escape key exits keyboard mode"),
             None,
@@ -518,7 +536,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             },
             cx,
         ))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-show-context-menu-shortcuts",
             l10n::tr("Show context menu keybinds"),
             None,
@@ -531,7 +549,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             },
             cx,
         ))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-voice-join-double-click",
             l10n::tr("Require double-click to join voice channels"),
             None,
@@ -548,7 +566,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             },
             cx,
         ))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-confirm-before-calls",
             l10n::tr("Confirm before starting calls"),
             None,
@@ -560,7 +578,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             },
             cx,
         ))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-p2p-join-without-asking",
             l10n::tr("Join P2P calls without asking"),
             Some(l10n::tr("Other participants in a P2P call can see your IP address.")),
@@ -685,7 +703,7 @@ fn animation_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVi
 
     content_column()
         .when_some(note, |d, note| d.child(note))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-play-animated-emojis",
             l10n::tr("Play animated emojis"),
             emoji_description,
@@ -697,7 +715,7 @@ fn animation_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVi
             },
             cx,
         ))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-auto-play-gifs",
             l10n::tr_args("Automatically play GIFs when {productName} is focused", &[("productName", "Fluxer")]),
             gif_description,
@@ -709,7 +727,7 @@ fn animation_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVi
             },
             cx,
         ))
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-play-gifs-in-picker",
             l10n::tr("Play GIFs in the GIF picker"),
             Some(l10n::tr(
@@ -749,7 +767,7 @@ fn motion_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Clien
     };
 
     content_column()
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "reduced-motion-system",
             l10n::tr("Sync reduced motion setting with system"),
             Some(l10n::tr(
@@ -769,7 +787,7 @@ fn motion_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Clien
             div()
                 .w_full()
                 .debug_selector(|| "reduced-motion-off".to_owned())
-                .child(settings_switch_row(
+                .child(accessibility_switch_row(
                     "reduced-motion-on",
                     l10n::tr("Reduce motion"),
                     Some(reduce_description),
@@ -783,7 +801,7 @@ fn motion_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Clien
                     cx,
                 )),
         )
-        .child(settings_switch_row(
+        .child(accessibility_switch_row(
             "settings-a11y-stay-interactive-unfocused",
             l10n::tr("Stay fully interactive when unfocused"),
             Some(l10n::tr(

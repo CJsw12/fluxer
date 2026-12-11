@@ -5,6 +5,7 @@
 //! to additional primitives (`Checkbox`, `RadioGroup`, `Slider`, `Modal`, `Tooltip`,
 //! `ContextMenu`) as screens are touched.
 
+use crate::parity_probe::FlxExt as _;
 use fluxer_client_theme::css_generated::{button as button_css, checkbox as checkbox_css, form_switch as form_switch_css, modal as modal_css};
 use fluxer_client_theme::{CssStyleExt as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -88,9 +89,12 @@ pub fn form_switch_row(
 ) -> AnyElement {
     let mut label_col = div()
         .css(form_switch_css::apply_label_container, theme)
+        .min_w_0()
+        .flx("ui.form.switch.label-container")
         .child(
             div()
                 .css(form_switch_css::apply_label, theme)
+                .flx("ui.form.switch.label")
                 .css_when(disabled, form_switch_css::apply_label_disabled, theme)
                 .child(label.into()),
         );
@@ -98,6 +102,7 @@ pub fn form_switch_row(
         label_col = label_col.child(
             div()
                 .css(form_switch_css::apply_description, theme)
+                .flx("ui.form.switch.description")
                 .child(desc),
         );
     }
@@ -105,6 +110,7 @@ pub fn form_switch_row(
     div()
         .w_full()
         .css(form_switch_css::apply_container, theme)
+        .flx("ui.form.switch.container")
         .debug_selector(move || debug_selector.to_owned())
         .child(label_col)
         .child(control)

@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::css_generated::{form_switch as form_switch_css, radio_group as radio_group_css};
+use crate::css_generated::radio_group as radio_group_css;
 
 pub(super) fn render_appearance_preview(view: &ClientView, theme: &Theme) -> AnyElement {
     let display = view.prefs.data.display();
@@ -451,32 +451,13 @@ fn appearance_switch_row(
     on_click: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_row()
-        .items_start()
-        .justify_between()
-        .gap(px(form_switch_css::CONTAINER_GAP))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(form_switch_css::LABEL_CONTAINER_GAP))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(l10n::tr(label)),
-                )
-                .when_some(description, |d, desc| {
-                    d.child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr(desc)))
-                }),
-        )
-        .child(div().flx("ui.switch.toggle").child(Switch::new(id).checked(checked).on_click(cx.listener(on_click))))
-        .into_any_element()
+    crate::ui::primitives::form_switch_row(
+        id, l10n::tr(label), description.map(|desc| l10n::tr(desc).into()), false,
+        div().flex_none().flx("ui.switch.toggle")
+            .child(Switch::new(id).checked(checked).on_click(cx.listener(on_click)))
+            .into_any_element(),
+        theme,
+    )
 }
 
 pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {

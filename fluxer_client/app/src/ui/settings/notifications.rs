@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::css_generated::{form_switch as form_switch_css, radio_group as radio_group_css};
+use crate::css_generated::radio_group as radio_group_css;
 use crate::notify::DesktopNotificationStatus;
 
 const WINDOWS_NOTIFICATION_SETTINGS: &str = "ms-settings:notifications";
@@ -169,49 +169,13 @@ fn notif_switch_row(
     on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(form_switch_css::CONTAINER_GAP))
-        .pt(px(form_switch_css::CONTAINER_PADDING_TOP))
-        .pb(px(form_switch_css::CONTAINER_PADDING_BOTTOM))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(form_switch_css::LABEL_CONTAINER_GAP))
-                .child(
-                    div()
-                        .text_size(px(form_switch_css::LABEL_FONT_SIZE))
-                        .line_height(px(form_switch_css::LABEL_LINE_HEIGHT))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
-                        .child(label),
-                )
-                .when_some(description, |d, desc| {
-                    d.child(
-                        div()
-                            .text_size(px(form_switch_css::DESCRIPTION_FONT_SIZE))
-                            .line_height(px(form_switch_css::DESCRIPTION_LINE_HEIGHT))
-                            .text_color(theme.text_secondary)
-                            .child(desc),
-                    )
-                }),
-        )
-        .child(
-            div().flex_none().debug_selector(move || id.to_owned()).child(
-                Switch::new(id)
-                    .checked(checked)
-                    .disabled(disabled)
-                    .on_change(cx.listener(on_change)),
-            ),
-        )
-        .into_any_element()
+    crate::ui::primitives::form_switch_row(
+        id, label, description.map(Into::into), disabled,
+        div().flex_none().child(
+            Switch::new(id).checked(checked).disabled(disabled).on_change(cx.listener(on_change)),
+        ).into_any_element(),
+        theme,
+    )
 }
 
 fn notif_radio_option(

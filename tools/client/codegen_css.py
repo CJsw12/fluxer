@@ -67,6 +67,12 @@ MODULES: dict[str, str] = {
     "message_attachments": "features/channel/components/MessageAttachments.module.css",
     "voice_control_bar": "features/voice/components/VoiceControlBar.module.css",
     "voice_connection_status": "features/voice/components/VoiceConnectionStatus.module.css",
+    "voice_call_view": "features/voice/components/VoiceCallView.module.css",
+    "compact_voice_call_view": "features/voice/components/CompactVoiceCallView.module.css",
+    "voice_participant_avatar_list": "features/voice/components/VoiceParticipantAvatarList.module.css",
+    "popped_out_overlay": "features/voice/components/popout/PoppedOutOverlay.module.css",
+    "voice_popout_host": "features/voice/components/popout/VoicePopoutHost.module.css",
+    "popout_titlebar": "features/ui/popout_window/PopoutTitlebar.module.css",
     "screen_share_picker_modal": "features/voice/components/modals/ScreenSharePickerModal.module.css",
     "stream_settings_menu_content": "features/voice/components/StreamSettingsMenuContent.module.css",
 }
@@ -81,6 +87,9 @@ INHERITED_SELECTORS = {
     "channel_header": ".headerContainer",
     "input_wrapper": ".composerRoot",
     "voice_control_bar": ".container",
+    "voice_call_view": ":global(:root)",
+    "compact_voice_call_view": ".container",
+    "voice_participant_avatar_list": ".wrapContainer",
     "screen_share_picker_modal": ".root[class]",
 }
 

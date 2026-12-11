@@ -8178,6 +8178,1865 @@ pub mod voice_connection_status {
     //   .popoutStatsSectionTitle -> unsupported letter-spacing:0
 }
 
+// features/voice/components/VoiceCallView.module.css
+pub mod voice_call_view {
+    use super::{Styled, Theme};
+
+    pub const AUDIO_AVATAR_FALLBACK_LIST_MAX_WIDTH: f32 = 896.0;
+    pub const AUDIO_AVATAR_FALLBACK_MIN_HEIGHT: f32 = 0.0;
+    pub const CAROUSEL_TOGGLE_BORDER_RADIUS: f32 = 15.0;
+    pub const CAROUSEL_TOGGLE_BORDER_WIDTH: f32 = 1.0;
+    pub const CAROUSEL_TOGGLE_FOCUS_RING_BORDER_RADIUS: f32 = 9999.0;
+    pub const CAROUSEL_TOGGLE_HEIGHT: f32 = 40.0;
+    pub const CAROUSEL_TOGGLE_MIN_HEIGHT: f32 = 40.0;
+    pub const CAROUSEL_TOGGLE_MIN_WIDTH: f32 = 40.0;
+    pub const CAROUSEL_TOGGLE_PADDING: f32 = 0.0;
+    pub const CAROUSEL_TOGGLE_WIDTH: f32 = 40.0;
+    pub const CAROUSEL_TOGGLE_WRAP_MARGIN: f32 = 0.0;
+    pub const CAROUSEL_TOGGLE_WRAP_PADDING: f32 = 0.0;
+    pub const CONNECTION_STATUS_CONTAINER_BORDER_RADIUS: f32 = 999.0;
+    pub const CONNECTION_STATUS_CONTAINER_BORDER_WIDTH: f32 = 1.0;
+    pub const CONNECTION_STATUS_CONTAINER_FONT_SIZE: f32 = 12.0;
+    pub const CONNECTION_STATUS_CONTAINER_FONT_WEIGHT: f32 = 600.0;
+    pub const CONNECTION_STATUS_CONTAINER_GAP: f32 = 8.0;
+    pub const CONNECTION_STATUS_CONTAINER_LINE_HEIGHT: f32 = 16.0;
+    pub const CONNECTION_STATUS_CONTAINER_PADDING_BOTTOM: f32 = 4.0;
+    pub const CONNECTION_STATUS_CONTAINER_PADDING_INLINE_END: f32 = 12.0;
+    pub const CONNECTION_STATUS_CONTAINER_PADDING_INLINE_START: f32 = 12.0;
+    pub const CONNECTION_STATUS_CONTAINER_PADDING_TOP: f32 = 4.0;
+    pub const CONNECTION_STATUS_DOT_BORDER_RADIUS: f32 = 9999.0;
+    pub const CONNECTION_STATUS_DOT_HEIGHT: f32 = 8.0;
+    pub const CONNECTION_STATUS_DOT_WIDTH: f32 = 8.0;
+    pub const CONTROL_BAR_CONTAINER_PADDING_INLINE_END: f32 = 24.0;
+    pub const CONTROL_BAR_CONTAINER_PADDING_INLINE_START: f32 = 24.0;
+    pub const CONTROL_BAR_CONTAINER_PADDING_TOP: f32 = 8.0;
+    pub const FOCUS_EXPANDED_MAIN_GRID_VIEWPORT_MAX_WIDTH: f32 = 1520.0;
+    pub const FOCUS_EXPANDED_MAIN_SECTION_PADDING_TOP: f32 = 2.0;
+    pub const FOCUS_EXPANDED_SCROLL_BODY_GAP: f32 = 12.0;
+    pub const FOCUS_EXPANDED_SCROLL_BODY_PADDING_BOTTOM: f32 = 16.0;
+    pub const FOCUS_EXPANDED_TOGGLE_ROW_MAX_WIDTH: f32 = 1680.0;
+    pub const FOCUS_EXPANDED_TOGGLE_ROW_PADDING_BOTTOM: f32 = 4.0;
+    pub const FOCUS_EXPANDED_TOGGLE_ROW_PADDING_TOP: f32 = 2.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_LAYOUT_MAIN_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_PLACEHOLDER_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_AFTER_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_VIDEO_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_LAYOUT_MAIN_WRAPPER_PADDING_INLINE: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_MINI_GRID_SECTION_PADDING_BOTTOM: f32 = 16.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_MINI_GRID_SECTION_PADDING_LEFT: f32 = 16.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_MINI_GRID_SECTION_PADDING_RIGHT: f32 = 16.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_FOCUS_MINI_GRID_SECTION_PADDING_TOP: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_COMPACT_PADDING: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_FULLSCREEN_FOCUS_LAYOUT_MAIN_MARGIN_INLINE: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_FULLSCREEN_FOCUS_LAYOUT_MAIN_PADDING_BOTTOM: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_FULLSCREEN_FOCUS_LAYOUT_MAIN_PADDING_TOP: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_FULLSCREEN_FOCUS_LAYOUT_MAIN_WRAPPER_MIN_HEIGHT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_FULLSCREEN_FOCUS_LAYOUT_SCROLL_BODY_GAP: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_FULLSCREEN_FOCUS_LAYOUT_SCROLL_BODY_MIN_HEIGHT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_FULLSCREEN_FOCUS_LAYOUT_SCROLL_BODY_PADDING_BOTTOM: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_FULLSCREEN_PADDING: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_GAP: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_PADDING_BOTTOM: f32 = 16.0;
+    pub const FOCUS_LAYOUT_CONTENT_PADDING_LEFT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_PADDING_RIGHT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_CONTENT_PADDING_TOP: f32 = 16.0;
+    pub const FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_PLACEHOLDER_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_AFTER_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_DATA_SOURCE_SCREEN_SHARE_AFTER_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_DATA_SOURCE_SCREEN_SHARE_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_DATA_SOURCE_SCREEN_SHARE_LK_PARTICIPANT_PLACEHOLDER_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_DATA_SOURCE_SCREEN_SHARE_VIDEO_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MAIN_LK_PARTICIPANT_TILE_VIDEO_BORDER_RADIUS: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MAIN_WRAPPER_MIN_HEIGHT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MEMBERS_ROW_GAP: f32 = 8.0;
+    pub const FOCUS_LAYOUT_MEMBERS_ROW_HEIGHT: f32 = 116.0;
+    pub const FOCUS_LAYOUT_MEMBERS_ROW_INNER_GAP: f32 = 8.0;
+    pub const FOCUS_LAYOUT_MEMBERS_ROW_TILE_LK_PARTICIPANT_TILE_BORDER_RADIUS: f32 = 8.0;
+    pub const FOCUS_LAYOUT_MEMBERS_ROW_TILE_WIDTH: f32 = 177.777776;
+    pub const FOCUS_LAYOUT_MEMBERS_ROW_WEBKIT_SCROLLBAR_HEIGHT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_MEMBERS_ROW_WEBKIT_SCROLLBAR_WIDTH: f32 = 0.0;
+    pub const FOCUS_LAYOUT_PARTICIPANTS_EXPANDED_FOCUS_LAYOUT_SCROLLER_MIN_HEIGHT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_SCROLLER_CONTENT_MIN_HEIGHT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_SCROLLER_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const FOCUS_LAYOUT_SCROLLER_MIN_HEIGHT: f32 = 0.0;
+    pub const FOCUS_LAYOUT_SCROLLER_MIN_WIDTH: f32 = 0.0;
+    pub const FOCUS_LAYOUT_SCROLL_BODY_GAP: f32 = 16.0;
+    pub const FOCUS_LAYOUT_SCROLL_BODY_PADDING_BOTTOM: f32 = 0.0;
+    pub const FOCUS_MEMBERS_ROW_DIVIDER_HEIGHT: f32 = 16.0;
+    pub const FOCUS_MEMBERS_ROW_DIVIDER_LINE_BORDER_RADIUS: f32 = 1.0;
+    pub const FOCUS_MEMBERS_ROW_DIVIDER_LINE_HEIGHT: f32 = 2.0;
+    pub const FOCUS_MEMBERS_TOGGLE_BORDER_RADIUS: f32 = 999.0;
+    pub const FOCUS_MEMBERS_TOGGLE_BORDER_WIDTH: f32 = 1.0;
+    pub const FOCUS_MEMBERS_TOGGLE_FOCUS_RING_BORDER_RADIUS: f32 = 9999.0;
+    pub const FOCUS_MEMBERS_TOGGLE_GAP: f32 = 6.0;
+    pub const FOCUS_MEMBERS_TOGGLE_HEIGHT: f32 = 32.0;
+    pub const FOCUS_MEMBERS_TOGGLE_ICON_HEIGHT: f32 = 16.0;
+    pub const FOCUS_MEMBERS_TOGGLE_ICON_WIDTH: f32 = 16.0;
+    pub const FOCUS_MEMBERS_TOGGLE_PADDING_BOTTOM: f32 = 0.0;
+    pub const FOCUS_MEMBERS_TOGGLE_PADDING_LEFT: f32 = 12.0;
+    pub const FOCUS_MEMBERS_TOGGLE_PADDING_RIGHT: f32 = 12.0;
+    pub const FOCUS_MEMBERS_TOGGLE_PADDING_TOP: f32 = 0.0;
+    pub const FOCUS_MINI_GRID_GAP: f32 = 12.0;
+    pub const FOCUS_MINI_GRID_SECTION_MAX_WIDTH: f32 = 1680.0;
+    pub const FOCUS_MINI_GRID_TILE_MIN_WIDTH: f32 = 0.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_ARIA_EXPANDED_TRUE_BORDER_RADIUS: f32 = 14.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_ARIA_EXPANDED_TRUE_BORDER_WIDTH: f32 = 1.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_ARIA_EXPANDED_TRUE_HEIGHT: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_ARIA_EXPANDED_TRUE_WIDTH: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_ARIA_PRESSED_TRUE_BORDER_RADIUS: f32 = 14.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_ARIA_PRESSED_TRUE_BORDER_WIDTH: f32 = 1.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_ARIA_PRESSED_TRUE_HEIGHT: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_ARIA_PRESSED_TRUE_WIDTH: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_BORDER_RADIUS: f32 = 14.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_HEIGHT: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_HOVER_BORDER_RADIUS: f32 = 14.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_HOVER_BORDER_WIDTH: f32 = 1.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_HOVER_HEIGHT: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_HOVER_WIDTH: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_SVG_HEIGHT: f32 = 20.8;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_SVG_WIDTH: f32 = 20.8;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_WIDTH: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_GAP: f32 = 8.0;
+    pub const FULLSCREEN_BUTTON_WRAP_MARGIN_BOTTOM: f32 = 0.0;
+    pub const GRID_LAYOUT_SCROLLER_CONTENT_MIN_HEIGHT: f32 = 0.0;
+    pub const GRID_LAYOUT_SCROLLER_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const GRID_LAYOUT_SCROLLER_MIN_HEIGHT: f32 = 0.0;
+    pub const GRID_LAYOUT_SCROLLER_MIN_WIDTH: f32 = 0.0;
+    pub const GRID_LAYOUT_WRAPPER_PADDING_BOTTOM: f32 = 16.0;
+    pub const GRID_LAYOUT_WRAPPER_PADDING_LEFT: f32 = 0.0;
+    pub const GRID_LAYOUT_WRAPPER_PADDING_RIGHT: f32 = 0.0;
+    pub const GRID_LAYOUT_WRAPPER_PADDING_TOP: f32 = 16.0;
+    pub const ICON_MEDIUM_HEIGHT: f32 = 20.0;
+    pub const ICON_MEDIUM_WIDTH: f32 = 20.0;
+    pub const LK_PARTICIPANT_ICONS_GAP: f32 = 6.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_BORDER_RADIUS: f32 = 9.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_BORDER_WIDTH: f32 = 1.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_FIRST_CHILD_MIN_WIDTH: f32 = 0.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_FONT_SIZE: f32 = 12.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_FONT_WEIGHT: f32 = 500.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_GAP: f32 = 0.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_MIN_WIDTH: f32 = 0.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_PADDING_BOTTOM: f32 = 3.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_PADDING_LEFT: f32 = 6.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_PADDING_RIGHT: f32 = 6.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_PADDING_TOP: f32 = 3.0;
+    pub const LK_PARTICIPANT_METADATA_ITEM_SPAN_MIN_WIDTH: f32 = 0.0;
+    pub const LK_PARTICIPANT_METADATA_MIN_WIDTH: f32 = 0.0;
+    pub const LK_PARTICIPANT_PLACEHOLDER_BORDER_RADIUS: f32 = 8.0;
+    pub const LK_PARTICIPANT_TILE_AFTER_BORDER_RADIUS: f32 = 8.0;
+    pub const LK_PARTICIPANT_TILE_AFTER_BORDER_WIDTH: f32 = 0.0;
+    pub const LK_PARTICIPANT_TILE_BORDER_RADIUS: f32 = 12.0;
+    pub const LK_PARTICIPANT_TILE_VIDEO_BORDER_RADIUS: f32 = 8.0;
+    pub const MAIN_CONTENT_MIN_HEIGHT: f32 = 0.0;
+    pub const MAIN_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const PARTICIPANT_CONN_MARGIN_INLINE_START: f32 = 0.0;
+    pub const PARTICIPANT_METADATA_LABEL_GAP: f32 = 3.0;
+    pub const PARTICIPANT_METADATA_LABEL_MARGIN_INLINE_START: f32 = 0.0;
+    pub const PARTICIPANT_METADATA_MENU_BUTTON_BORDER_RADIUS: f32 = 7.0;
+    pub const PARTICIPANT_METADATA_MENU_BUTTON_HEIGHT: f32 = 20.0;
+    pub const PARTICIPANT_METADATA_MENU_BUTTON_MARGIN_BLOCK: f32 = -2.0;
+    pub const PARTICIPANT_METADATA_MENU_BUTTON_MARGIN_INLINE_END: f32 = 3.0;
+    pub const PARTICIPANT_METADATA_MENU_BUTTON_MARGIN_INLINE_START: f32 = -3.0;
+    pub const PARTICIPANT_METADATA_MENU_BUTTON_SVG_HEIGHT: f32 = 15.0;
+    pub const PARTICIPANT_METADATA_MENU_BUTTON_SVG_WIDTH: f32 = 15.0;
+    pub const PARTICIPANT_METADATA_MENU_BUTTON_WIDTH: f32 = 20.0;
+    pub const PARTICIPANT_NAME_MARGIN_INLINE_START: f32 = 3.0;
+    pub const SR_ONLY_BORDER_WIDTH: f32 = 0.0;
+    pub const SR_ONLY_HEIGHT: f32 = 1.0;
+    pub const SR_ONLY_MARGIN: f32 = -1.0;
+    pub const SR_ONLY_PADDING: f32 = 0.0;
+    pub const SR_ONLY_WIDTH: f32 = 1.0;
+    pub const STREAM_FOCUS_INFO_GAP: f32 = 8.0;
+    pub const STREAM_FOCUS_INFO_HEIGHT: f32 = 32.0;
+    pub const STREAM_FOCUS_INFO_MIN_WIDTH: f32 = 0.0;
+    pub const STREAM_FOCUS_SPECTATORS_DATA_FLX_UI_AVATARS_AVATAR_STACK_CONTAINER_PADDING_BLOCK: f32 = 2.0;
+    pub const STREAM_FOCUS_SPECTATORS_GAP: f32 = 4.0;
+    pub const STREAM_FOCUS_SPECTATORS_HEIGHT: f32 = 32.0;
+    pub const STREAM_FOCUS_STREAMER_GAP: f32 = 6.0;
+    pub const STREAM_FOCUS_STREAMER_MIN_WIDTH: f32 = 0.0;
+    pub const STREAM_FOCUS_STREAMER_NAME_FONT_SIZE: f32 = 14.0;
+    pub const STREAM_FOCUS_STREAMER_NAME_FONT_WEIGHT: f32 = 500.0;
+    pub const STREAM_FOCUS_STREAMER_NAME_LINE_HEIGHT: f32 = 20.0;
+    pub const TILE_CONTROL_PILL_BORDER_RADIUS: f32 = 8.0;
+    pub const TILE_CONTROL_PILL_BORDER_WIDTH: f32 = 1.0;
+    pub const TILE_CONTROL_PILL_HEIGHT: f32 = 24.0;
+    pub const TILE_CONTROL_PILL_SLOT_MIN_WIDTH: f32 = 24.0;
+    pub const TILE_CONTROL_PILL_SLOT_PADDING: f32 = 0.0;
+    pub const TILE_CONTROL_PILL_SLOT_TILE_CONTROL_PILL_SLOT_BORDER_INLINE_START_WIDTH: f32 = 1.0;
+    pub const TILE_CONTROL_PILL_VIEWER_SLOT_FONT_SIZE: f32 = 10.0;
+    pub const TILE_CONTROL_PILL_VIEWER_SLOT_FONT_WEIGHT: f32 = 600.0;
+    pub const TILE_CONTROL_PILL_VIEWER_SLOT_GAP: f32 = 3.0;
+    pub const TILE_CONTROL_PILL_VIEWER_SLOT_PADDING_BOTTOM: f32 = 0.0;
+    pub const TILE_CONTROL_PILL_VIEWER_SLOT_PADDING_LEFT: f32 = 6.0;
+    pub const TILE_CONTROL_PILL_VIEWER_SLOT_PADDING_RIGHT: f32 = 6.0;
+    pub const TILE_CONTROL_PILL_VIEWER_SLOT_PADDING_TOP: f32 = 0.0;
+    pub const VOICE_CALL_FULLSCREEN_BORDER_WIDTH: f32 = 0.0;
+    pub const VOICE_CALL_FULLSCREEN_MARGIN: f32 = 0.0;
+    pub const VOICE_CALL_PENDING_MAIN_MIN_HEIGHT: f32 = 0.0;
+    pub const VOICE_CALL_PENDING_MAIN_MIN_WIDTH: f32 = 0.0;
+    pub const VOICE_CALL_SHEET_COMPACT_BORDER_RADIUS: f32 = 8.0;
+    pub const VOICE_CALL_SHEET_COMPACT_MIN_HEIGHT: f32 = 0.0;
+    pub const VOICE_CALL_SHEET_CONTENT_GAP: f32 = 16.0;
+    pub const VOICE_HEADER_BACK_BUTTON_BORDER_RADIUS: f32 = 13.0;
+    pub const VOICE_HEADER_BACK_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const VOICE_HEADER_BACK_BUTTON_HEIGHT: f32 = 34.0;
+    pub const VOICE_HEADER_BACK_BUTTON_SVG_HEIGHT: f32 = 20.0;
+    pub const VOICE_HEADER_BACK_BUTTON_SVG_WIDTH: f32 = 20.0;
+    pub const VOICE_HEADER_BACK_BUTTON_WIDTH: f32 = 34.0;
+    pub const VOICE_HEADER_ICON_BUTTON_BORDER_RADIUS: f32 = 13.0;
+    pub const VOICE_HEADER_ICON_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const VOICE_HEADER_ICON_BUTTON_HEIGHT: f32 = 34.0;
+    pub const VOICE_HEADER_ICON_BUTTON_SVG_HEIGHT: f32 = 20.0;
+    pub const VOICE_HEADER_ICON_BUTTON_SVG_WIDTH: f32 = 20.0;
+    pub const VOICE_HEADER_ICON_BUTTON_WIDTH: f32 = 34.0;
+
+    pub fn apply_audio_avatar_fallback<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_audio_avatar_fallback_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(56.0))
+    }
+
+    pub fn apply_carousel_toggle<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.5))
+            .h(theme.rem(2.5))
+            .min_w(theme.rem(2.5))
+            .min_h(theme.rem(2.5))
+            .p(gpui_kit::px(0.0))
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui_kit::black())
+            .text_color(theme.foreground)
+            .rounded(theme.rem(0.9375))
+            .cursor_pointer()
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF1A))
+    }
+
+    pub fn apply_carousel_toggle_focus_ring<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_full()
+    }
+
+    pub fn apply_carousel_toggle_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x111111FF))
+    }
+
+    pub fn apply_carousel_toggle_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::relative(0.5))
+            .bottom(theme.rem(0.5))
+            .w_auto()
+            .flex()
+            .items_center()
+            .justify_center()
+            .m(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_connection_status_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .rounded_full()
+            .pl(theme.rem(0.75))
+            .pr(theme.rem(0.75))
+            .pt(theme.rem(0.25))
+            .pb(theme.rem(0.25))
+            .border(theme.rem(0.0625))
+            .bg(gpui_kit::black())
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_connection_status_dot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.5))
+            .w(theme.rem(0.5))
+            .rounded_full()
+    }
+
+    pub fn apply_control_bar_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .justify_center()
+            .bg(gpui_kit::transparent_black())
+            .pl(theme.rem(1.5))
+            .pr(theme.rem(1.5))
+            .pt(theme.rem(0.5))
+    }
+
+    pub fn apply_focus_expanded_main_grid_viewport<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(95.0))
+            .overflow_hidden()
+    }
+
+    pub fn apply_focus_expanded_main_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .flex()
+            .justify_center()
+            .pt(theme.rem(0.125))
+            .flex_none()
+    }
+
+    pub fn apply_focus_expanded_scroll_body<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h_full()
+            .flex()
+            .flex_col()
+            .items_stretch()
+            .justify_start()
+            .w_full()
+            .gap(theme.rem(0.75))
+            .pb(theme.rem(1.0))
+    }
+
+    pub fn apply_focus_expanded_toggle_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(105.0))
+            .flex()
+            .justify_center()
+            .pt(theme.rem(0.125))
+            .pb(theme.rem(0.25))
+            .flex_none()
+    }
+
+    pub fn apply_focus_layout_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_full()
+            .h_full()
+            .max_h_full()
+            .py(theme.rem(1.0))
+            .px(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .items_stretch()
+            .justify_start()
+            .gap(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_focus_layout_content_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_focus_layout_content_fullscreen<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_focus_layout_content_no_participants<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+    }
+
+    pub fn apply_focus_layout_main<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_full()
+            .h_auto()
+            .overflow_hidden()
+    }
+
+    pub fn apply_focus_layout_main_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .w_full()
+            .max_w_full()
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_focus_layout_members_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .w_full()
+            .h(theme.rem(7.25))
+            .flex()
+            .items_center()
+            .justify_start()
+            .gap(theme.rem(0.5))
+            .overflow_y_hidden()
+    }
+
+    pub fn apply_focus_layout_members_row_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_none()
+            .flex_row()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_focus_layout_members_row_tile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .w(theme.rem(11.111111))
+    }
+
+    pub fn apply_focus_layout_scroll_body<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h_full()
+            .flex()
+            .flex_col()
+            .items_stretch()
+            .w_full()
+            .gap(theme.rem(1.0))
+            .pb(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_focus_layout_scroller<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .flex()
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_focus_layout_scroller_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_focus_members_row_divider<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .h(theme.rem(1.0))
+    }
+
+    pub fn apply_focus_members_row_divider_line<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::relative(0.5))
+            .h(theme.rem(0.125))
+            .rounded(theme.rem(0.0625))
+            .bg(gpui_kit::white())
+            .opacity(0.0)
+    }
+
+    pub fn apply_focus_members_toggle<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(theme.rem(0.375))
+            .h(theme.rem(2.0))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.75))
+            .rounded_full()
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF1A))
+            .bg(gpui_kit::black())
+            .text_color(gpui_kit::white())
+            .cursor_pointer()
+    }
+
+    pub fn apply_focus_members_toggle_focus_ring<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_full()
+    }
+
+    pub fn apply_focus_members_toggle_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x111111FF))
+    }
+
+    pub fn apply_focus_members_toggle_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.0))
+            .h(theme.rem(1.0))
+    }
+
+    pub fn apply_focus_members_toggle_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::relative(0.5))
+            .bottom(theme.rem(4.5))
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_focus_mini_grid<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .justify_center()
+            .w_full()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_focus_mini_grid_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(105.0))
+            .flex_none()
+    }
+
+    pub fn apply_focus_mini_grid_tile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .flex_none()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_fullscreen_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .mb(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_grid_layout_scroll_body<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h_full()
+            .h_full()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .w_full()
+    }
+
+    pub fn apply_grid_layout_scroll_body_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_h_full()
+    }
+
+    pub fn apply_grid_layout_scroller<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_full()
+            .h_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_grid_layout_scroller_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_grid_layout_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .min_h_full()
+            .h_full()
+            .py(theme.rem(1.0))
+            .px(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_icon_medium<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+    }
+
+    pub fn apply_lk_participant_icons<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+    }
+
+    pub fn apply_lk_participant_metadata<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(0.375))
+            .right(theme.rem(0.375))
+            .bottom(theme.rem(0.375))
+            .left(theme.rem(0.375))
+            .block()
+            .line_height(gpui_kit::relative(1.2))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_lk_participant_metadata_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(gpui_kit::px(0.0))
+            .py(theme.rem(0.1875))
+            .px(theme.rem(0.375))
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF1A))
+            .rounded(theme.rem(0.5625))
+            .bg(gpui_kit::black())
+            .text_color(gpui_kit::white())
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(gpui_kit::relative(1.2))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_lk_participant_metadata_item_first_child<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .flex_initial()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_lk_participant_placeholder<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::rgba_u32(0x232326FF))
+            .opacity(0.0)
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_lk_participant_tile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(theme.rem(0.75))
+            .bg(crate::rgba_u32(0x1C1C1EFF))
+            .w_full()
+            .max_w_full()
+    }
+
+    pub fn apply_lk_participant_tile_data_source_screen_share<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x0D0D0FFF))
+    }
+
+    pub fn apply_main_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .items_center()
+            .h_full()
+            .overflow_x_hidden()
+            .overflow_y_hidden()
+            .min_h(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_main_content_focus_fullscreen<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .h_full()
+    }
+
+    pub fn apply_participant_conn<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(gpui_kit::px(0.0))
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_participant_metadata_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.1875))
+            .overflow_hidden()
+            .ml(gpui_kit::px(0.0))
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_participant_metadata_menu_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(1.25))
+            .h(theme.rem(1.25))
+            .my(theme.rem(-0.125))
+            .ml(theme.rem(-0.1875))
+            .mr(theme.rem(0.1875))
+            .rounded(theme.rem(0.4375))
+            .text_color(crate::rgba_u32(0xFFFFFFC7))
+            .cursor_pointer()
+    }
+
+    pub fn apply_participant_metadata_menu_button_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x111111FF))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_participant_metadata_menu_button_focus_visible<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x111111FF))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_participant_metadata_menu_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x111111FF))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_participant_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .ml(theme.rem(0.1875))
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_root<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .h_full()
+            .w_full()
+            .bg(gpui_kit::black())
+    }
+
+    pub fn apply_screenshare_grid_layout<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .h_full()
+    }
+
+    pub fn apply_sr_only<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .w(theme.rem(0.0625))
+            .h(theme.rem(0.0625))
+            .p(gpui_kit::px(0.0))
+            .m(theme.rem(-0.0625))
+            .overflow_hidden()
+    }
+
+    pub fn apply_status_connected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::black())
+            .text_color(theme.status_online)
+    }
+
+    pub fn apply_status_connecting<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::black())
+    }
+
+    pub fn apply_status_disconnected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::black())
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_status_reconnecting<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::black())
+    }
+
+    pub fn apply_stream_focus_info<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .h(theme.rem(2.0))
+            .min_w(gpui_kit::px(0.0))
+            .flex_shrink(1.0)
+            .overflow_hidden()
+    }
+
+    pub fn apply_stream_focus_spectators<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .h(theme.rem(2.0))
+            .flex_shrink_0()
+            .cursor_pointer()
+    }
+
+    pub fn apply_stream_focus_streamer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+            .h_full()
+            .min_w(gpui_kit::px(0.0))
+            .flex_shrink(1.0)
+            .overflow_hidden()
+    }
+
+    pub fn apply_stream_focus_streamer_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_stream_focus_track_info<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_tile_control_pill<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(0.375))
+            .left(theme.rem(0.375))
+            .flex()
+            .items_stretch()
+            .h(theme.rem(1.5))
+            .bg(gpui_kit::black())
+            .rounded(theme.rem(0.5))
+            .text_color(gpui_kit::white())
+            .opacity(0.0)
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF1A))
+            .overflow_hidden()
+    }
+
+    pub fn apply_tile_control_pill_slot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(theme.rem(1.5))
+            .h_full()
+            .p(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .cursor_pointer()
+    }
+
+    pub fn apply_tile_control_pill_tile_control_pill_persistent<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(1.0)
+    }
+
+    pub fn apply_tile_control_pill_viewer_slot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap(theme.rem(0.1875))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.375))
+            .cursor_pointer()
+            .text_size(theme.rem(0.625))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+    }
+
+    pub fn apply_voice_call_fullscreen<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w_full()
+            .h_full()
+            .m(gpui_kit::px(0.0))
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::black())
+    }
+
+    pub fn apply_voice_call_pending_main<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+            .bg(gpui_kit::black())
+            .overflow_hidden()
+    }
+
+    pub fn apply_voice_call_sheet_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .min_h(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.5))
+            .overflow_hidden()
+    }
+
+    pub fn apply_voice_call_sheet_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+    }
+
+    pub fn apply_voice_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .border_b(gpui_kit::px(0.0))
+            .text_color(gpui_kit::white())
+            .relative()
+    }
+
+    pub fn apply_voice_header_back_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.125))
+            .h(theme.rem(2.125))
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF14))
+            .rounded(theme.rem(0.8125))
+            .bg(gpui_kit::black())
+            .text_color(crate::rgba_u32(0xFFFFFFD6))
+    }
+
+    pub fn apply_voice_header_back_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(crate::rgba_u32(0xFFFFFF24))
+            .bg(crate::rgba_u32(0x111111FF))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_voice_header_icon_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.125))
+            .h(theme.rem(2.125))
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF14))
+            .rounded(theme.rem(0.8125))
+            .bg(gpui_kit::black())
+            .text_color(crate::rgba_u32(0xFFFFFFD6))
+    }
+
+    pub fn apply_voice_header_icon_button_aria_expanded_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(crate::rgba_u32(0xFFFFFF24))
+            .bg(crate::rgba_u32(0x111111FF))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_voice_header_icon_button_aria_pressed_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(crate::rgba_u32(0xFFFFFF24))
+            .bg(crate::rgba_u32(0x111111FF))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_voice_header_icon_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_color(crate::rgba_u32(0xFFFFFF24))
+            .bg(crate::rgba_u32(0x111111FF))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_voice_root<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+    }
+
+    // Unresolved dim: .audioAvatarFallback { padding: 0 clamp(1rem, 6vw, 4rem); }
+    // Unresolved dim: .audioAvatarFallback { width: 100%; }
+    // Unresolved dim: .carouselToggleWrap { width: auto; }
+    // Unresolved dim: .controlBarContainer { padding-bottom: var(--voice-control-bottom-padding); }
+    // Unresolved dim: .focusExpandedMainGridViewport > * { height: 100%; }
+    // Unresolved dim: .focusExpandedMainGridViewport > * { width: 100%; }
+    // Unresolved dim: .focusExpandedMainGridViewport { max-height: var(--focus-expanded-main-max-height); }
+    // Unresolved dim: .focusExpandedMainGridViewport { min-height: min(180px, var(--focus-expanded-main-max-height)); }
+    // Unresolved dim: .focusExpandedMainGridViewport { width: min(100%, calc(var(--focus-expanded-main-max-height) * 16 / 9)); }
+    // Unresolved dim: .focusExpandedMainSection { width: 100%; }
+    // Unresolved dim: .focusExpandedScrollBody { min-height: 100%; }
+    // Unresolved dim: .focusExpandedScrollBody { width: 100%; }
+    // Unresolved dim: .focusExpandedToggleRow { margin-inline: auto; }
+    // Unresolved dim: .focusExpandedToggleRow { width: min(96%, 105rem); }
+    // Unresolved dim: .focusLayoutContent { height: 100%; }
+    // Unresolved dim: .focusLayoutContent { max-height: 100%; }
+    // Unresolved dim: .focusLayoutContent { width: 100%; }
+    // Unresolved dim: .focusLayoutContentCompact .focusLayoutMain { max-height: min(90dvh, calc(100cqh - 0.5rem)); }
+    // Unresolved dim: .focusLayoutContentCompact .focusLayoutMain { max-width: min(100%, calc(min(90dvh, calc(100cqh - 0.5rem)) * var(--focus-main-aspect-ratio-value))); }
+    // Unresolved dim: .focusLayoutContentCompact .focusLayoutMain { width: 100%; }
+    // Unresolved dim: .focusLayoutContentCompact .focusLayoutScrollBody { gap: clamp(0.25rem, 1.6cqh, 0.5rem); }
+    // Unresolved dim: .focusLayoutContentCompact .focusMiniGridSection { width: 100%; }
+    // Unresolved dim: .focusLayoutContentCompact.focusLayoutContentNoParticipants .focusLayoutMain { max-height: 100%; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMain .lkParticipantTile { height: 100%; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMain .lkParticipantTile { width: 100%; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMain { height: auto; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMain { max-height: 100%; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMain { max-width: none; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMain { width: min(100%, calc((100cqh - var(--voice-focus-stream-reserved)) * var(--focus-main-aspect-ratio-value))); }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMainWrapper { height: auto; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMainWrapper { max-width: none; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutMainWrapper { width: 100%; }
+    // Unresolved dim: .focusLayoutContentFullscreen .focusLayoutScrollBody { height: 100%; }
+    // Unresolved dim: .focusLayoutContentNoParticipants .focusLayoutMain { max-height: 100%; }
+    // Unresolved dim: .focusLayoutContentNoParticipants .focusLayoutScrollBody { height: 100%; }
+    // Unresolved dim: .focusLayoutMain .lkParticipantTile video { height: 100%; }
+    // Unresolved dim: .focusLayoutMain .lkParticipantTile video { width: 100%; }
+    // Unresolved dim: .focusLayoutMain .lkParticipantTile { height: 100%; }
+    // Unresolved dim: .focusLayoutMain .lkParticipantTile { width: 100%; }
+    // Unresolved dim: .focusLayoutMain { height: auto; }
+    // Unresolved dim: .focusLayoutMain { margin-inline: auto; }
+    // Unresolved dim: .focusLayoutMain { max-height: min(76dvh, calc(100cqh - 3rem)); }
+    // Unresolved dim: .focusLayoutMain { max-width: min(100%, calc(min(76dvh, calc(100cqh - 3rem)) * var(--focus-main-aspect-ratio-value))); }
+    // Unresolved dim: .focusLayoutMain { width: 100%; }
+    // Unresolved dim: .focusLayoutMainWrapper { max-width: 100%; }
+    // Unresolved dim: .focusLayoutMainWrapper { width: 100%; }
+    // Unresolved dim: .focusLayoutMembersRow { padding: 0.375rem clamp(0.75rem, 2vw, 1.5rem); }
+    // Unresolved dim: .focusLayoutMembersRow { width: 100%; }
+    // Unresolved dim: .focusLayoutMembersRowInner { margin-inline: auto; }
+    // Unresolved dim: .focusLayoutMembersRowInner { min-width: max-content; }
+    // Unresolved dim: .focusLayoutMembersRowTile .lkParticipantTile { height: 100%; }
+    // Unresolved dim: .focusLayoutMembersRowTile .lkParticipantTile { width: 100%; }
+    // Unresolved dim: .focusLayoutParticipantsExpanded .focusLayoutMain { max-height: min(68dvh, calc(100cqh - 8rem)); }
+    // Unresolved dim: .focusLayoutScrollBody { min-height: 100%; }
+    // Unresolved dim: .focusLayoutScrollBody { width: 100%; }
+    // Unresolved dim: .focusLayoutScroller { width: 100%; }
+    // Unresolved dim: .focusLayoutScrollerContent { width: 100%; }
+    // Unresolved dim: .focusMiniGrid { width: 100%; }
+    // Unresolved dim: .focusMiniGridSection { margin-inline: auto; }
+    // Unresolved dim: .focusMiniGridSection { padding: 0 var(--focus-expanded-mini-section-padding-inline, clamp(0.5rem, 1.2vw, 1.25rem)) 1rem; }
+    // Unresolved dim: .focusMiniGridSection { width: min(96%, 105rem); }
+    // Unresolved dim: .focusMiniGridTile .lkParticipantTile { height: auto; }
+    // Unresolved dim: .focusMiniGridTile .lkParticipantTile { width: 100%; }
+    // Unresolved dim: .focusMiniGridTile { max-width: min( calc((100% - (var(--focus-mini-columns) - 1) * var(--focus-mini-grid-gap)) / var(--focus-mini-columns)), var(--focus-mini-tile-max-width) ); }
+    // Unresolved dim: .focusMiniGridTile { width: min( calc((100% - (var(--focus-mini-columns) - 1) * var(--focus-mini-grid-gap)) / var(--focus-mini-columns)), var(--focus-mini-tile-max-width) ); }
+    // Unresolved dim: .gridLayoutScrollBody { height: 100%; }
+    // Unresolved dim: .gridLayoutScrollBody { min-height: 100%; }
+    // Unresolved dim: .gridLayoutScrollBody { width: 100%; }
+    // Unresolved dim: .gridLayoutScrollBodyCompact { min-height: 100%; }
+    // Unresolved dim: .gridLayoutScroller { height: 100%; }
+    // Unresolved dim: .gridLayoutScroller { width: 100%; }
+    // Unresolved dim: .gridLayoutScrollerContent { width: 100%; }
+    // Unresolved dim: .gridLayoutWrapper { height: 100%; }
+    // Unresolved dim: .gridLayoutWrapper { min-height: 100%; }
+    // Unresolved dim: .gridLayoutWrapper { width: 100%; }
+    // Unresolved dim: .gridLayoutWrapperCompact { padding: max(clamp(0.25rem, 1.6cqh, 0.4rem), var(--compact-call-content-safe-top, 0px)) 0 max(clamp(0.35rem, 2cqh, 0.65rem), var(--compact-call-content-safe-bottom, 0px)); }
+    // Unresolved dim: .lkParticipantMetadata { line-height: 1.2; }
+    // Unresolved dim: .lkParticipantMetadataItem { line-height: 1.2; }
+    // Unresolved dim: .lkParticipantMetadataItem:first-child { max-width: min(100%, calc(100cqw - 0.75rem)); }
+    // Unresolved dim: .lkParticipantTile video { height: 100%; }
+    // Unresolved dim: .lkParticipantTile video { width: 100%; }
+    // Unresolved dim: .lkParticipantTile { max-width: 100%; }
+    // Unresolved dim: .lkParticipantTile { width: 100%; }
+    // Unresolved dim: .lkParticipantTile[data-speaking='true']::after { border-width: var(--speaking-indicator-width); }
+    // Unresolved dim: .mainContent { height: 100%; }
+    // Unresolved dim: .mainContent { padding-bottom: var(--voice-call-safe-bottom-padding); }
+    // Unresolved dim: .mainContent { padding-inline-end: var(--voice-call-horizontal-padding); }
+    // Unresolved dim: .mainContent { padding-inline-start: var(--voice-call-horizontal-padding); }
+    // Unresolved dim: .mainContent { padding-top: var(--voice-call-safe-top-padding); }
+    // Unresolved dim: .mainContentFocusFullscreen { height: 100%; }
+    // Unresolved dim: .mobileFocusMembersVisible .voiceEdgeFadeBottom::before { height: calc(100% + clamp(8.25rem, 20dvh, 13.75rem)); }
+    // Unresolved dim: .participantConn { line-height: 1.2; }
+    // Unresolved dim: .participantMetadataLabel { line-height: 1.2; }
+    // Unresolved dim: .participantMetadataLabel { max-width: var(--participant-metadata-max-width); }
+    // Unresolved dim: .participantName { line-height: 1.2; }
+    // Unresolved dim: .pinnedParticipant::after { border-width: 0 !important; }
+    // Unresolved dim: .root { height: 100%; }
+    // Unresolved dim: .root { width: 100%; }
+    // Unresolved dim: .screenshareGridLayout .lkParticipantTile { height: 100%; }
+    // Unresolved dim: .screenshareGridLayout .lkParticipantTile { width: 100%; }
+    // Unresolved dim: .screenshareGridLayout { height: 100%; }
+    // Unresolved dim: .screenshareGridLayout { width: 100%; }
+    // Unresolved dim: .streamFocusSpectators [data-flx='ui.avatars.avatar-stack.container'] { height: calc(var(--avatar-size) + (2 * var(--avatar-outline, 0.125rem))); }
+    // Unresolved dim: .streamFocusStreamer { height: 100%; }
+    // Unresolved dim: .tileControlPillSlot { height: 100%; }
+    // Unresolved dim: .voiceCallFullscreen { height: 100%; }
+    // Unresolved dim: .voiceCallFullscreen { width: 100%; }
+    // Unresolved dim: .voiceCallSheetCompact { width: 100%; }
+    // Unresolved dim: .voiceEdgeFadeBottom::before { height: calc(100% + var(--voice-edge-gradient-extension)); }
+    // Unresolved dim: .voiceHeader { border-bottom: none !important; }
+    // Unsupported GPUI style declarations (91):
+    //   .audioAvatarFallback -> unsupported padding:0 clamp(1rem, 6vw, 4rem)
+    //   .carouselToggle -> unsupported box-shadow:var(--voice-hud-material-shadow)
+    //   .carouselToggle -> unsupported z-index:1
+    //   .carouselToggleWrap -> unsupported transform:translateX(-50%)
+    //   .carouselToggleWrap -> unsupported z-index:60
+    //   .connectionStatusContainer -> unsupported box-shadow:inset 0 0.0625rem 0 rgba(255, 255, 255, 0.06)
+    //   .connectionStatusDot -> unsupported animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite
+    //   .connectionStatusDot -> unmapped color background-color:currentColor
+    //   .controlBarContainer -> unsupported grid-area:footer
+    //   .controlBarContainer -> unsupported padding-bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
+    //   .controlBarContainer -> unsupported z-index:30
+    //   .focusExpandedMainGridViewport -> unsupported aspect-ratio:16 / 9
+    //   .focusExpandedMainGridViewport -> unsupported max-height:var(--focus-expanded-main-max-height)
+    //   .focusExpandedMainGridViewport -> unsupported min-height:min(180px, var(--focus-expanded-main-max-height))
+    //   .focusExpandedMainGridViewport -> unsupported width:min(100%, calc(var(--focus-expanded-main-max-height) * 16 / 9))
+    //   .focusExpandedToggleRow -> unsupported margin-inline:auto
+    //   .focusExpandedToggleRow -> unsupported width:min(96%, 105rem)
+    //   .focusLayoutContent -> unsupported container-type:size
+    //   .focusLayoutMain -> unsupported aspect-ratio:var(--focus-main-aspect-ratio-value)
+    //   .focusLayoutMain -> unsupported margin-inline:auto
+    //   .focusLayoutMain -> unsupported max-height:min(76dvh, calc(100cqh - 3rem))
+    //   .focusLayoutMain -> unsupported max-width:min(100%, calc(min(76dvh, calc(100cqh - 3rem)) * 1.7777777778))
+    //   .focusLayoutMain -> unsupported z-index:1
+    //   .focusLayoutMembersRow -> unsupported -ms-overflow-style:none
+    //   .focusLayoutMembersRow -> unsupported overflow-x:auto
+    //   .focusLayoutMembersRow -> unsupported padding:0.375rem clamp(0.75rem, 2vw, 1.5rem)
+    //   .focusLayoutMembersRow -> unsupported z-index:2
+    //   .focusLayoutMembersRowInner -> unsupported margin-inline:auto
+    //   .focusLayoutMembersRowInner -> unsupported min-width:max-content
+    //   .focusLayoutMembersRowTile -> unsupported aspect-ratio:16 / 9
+    //   .focusMembersRowDivider -> unsupported bottom:calc(var(--voice-focus-members-row-bottom) + var(--voice-focus-members-row-height) - 0.25rem)
+    //   .focusMembersRowDivider -> unsupported cursor:row-resize
+    //   .focusMembersRowDivider -> unsupported z-index:3
+    //   .focusMembersRowDividerLine -> unsupported inset-inline-end:clamp(0.75rem, 2vw, 1.5rem)
+    //   .focusMembersRowDividerLine -> unsupported inset-inline-start:clamp(0.75rem, 2vw, 1.5rem)
+    //   .focusMembersRowDividerLine -> unsupported transform:translateY(-50%)
+    //   .focusMembersToggle -> unsupported box-shadow:var(--voice-hud-material-shadow)
+    //   .focusMembersToggleWrap -> unsupported transform:translateX(-50%)
+    //   .focusMembersToggleWrap -> unsupported z-index:40
+    //   .focusMiniGrid -> unsupported align-content:flex-start
+    //   .focusMiniGridSection -> unsupported margin-inline:auto
+    //   .focusMiniGridSection -> unsupported padding:0 clamp(0.5rem, 1.2vw, 1.25rem) 1rem
+    //   .focusMiniGridSection -> unsupported width:min(96%, 105rem)
+    //   .focusMiniGridTile -> unsupported max-width:min( calc((100% - (var(--focus-mini-columns) - 1) * var(--focus-mini-grid-gap)) / var(--focus-mini-columns)), var(--focus-mini-tile-max-width) )
+    //   .focusMiniGridTile -> unsupported width:min( calc((100% - (var(--focus-mini-columns) - 1) * var(--focus-mini-grid-gap)) / var(--focus-mini-columns)), var(--focus-mini-tile-max-width) )
+    //   .fullscreenButtonWrap -> unsupported bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
+    //   .fullscreenButtonWrap -> unsupported inset-inline-end:clamp(1rem, 2vw, 2rem)
+    //   .fullscreenButtonWrap -> unsupported z-index:35
+    //   .gridLayoutScrollBody -> unsupported flex:1 0 auto
+    //   .gridLayoutWrapper -> unsupported overflow:visible
+    //   .gridLayoutWrapperCompact -> unsupported padding:max(clamp(0.25rem, 1.6cqh, 0.4rem), 0px) 0 max(clamp(0.35rem, 2cqh, 0.65rem), 0px)
+    //   .lkParticipantMetadata -> unsupported z-index:10
+    //   .lkParticipantMetadataItem -> unsupported box-shadow:0 0.125rem 0.375rem rgba(0, 0, 0, 0.18)
+    //   .lkParticipantMetadataItem:first-child -> unsupported max-width:min(100%, calc(100cqw - 0.75rem))
+    //   .lkParticipantTile -> unsupported aspect-ratio:16 / 9
+    //   .lkParticipantTile -> unsupported container-type:size
+    //   .mainContent -> unsupported container-type:size
+    //   .mainContent -> unsupported grid-area:main
+    //   .mainContent -> unsupported padding-bottom:max( clamp(1.25rem, 3.5dvh, 2.25rem), calc(2.5rem + 0.5rem) )
+    //   .mainContent -> unsupported padding-inline-end:clamp(1rem, 8vw, 14rem)
+    //   .mainContent -> unsupported padding-inline-start:clamp(1rem, 8vw, 14rem)
+    //   .mainContent -> unsupported padding-top:max( clamp(1.25rem, 3.5dvh, 2.25rem), calc(2.5rem + 0.5rem) )
+    //   .mainContentFocusFullscreen -> unsupported inset:auto
+    //   .mainContentFocusFullscreen -> unsupported z-index:1
+    //   .participantMetadataLabel -> unsupported max-width:min(34ch, calc(100cqw - 1rem))
+    //   .root -> unsupported display:grid
+    //   .root -> unsupported grid-template-areas:'header' 'main' 'footer'
+    //   .root -> unsupported grid-template-rows:auto minmax(0, 1fr) auto
+    //   .srOnly -> unsupported border-width:0
+    //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
+    //   .statusConnecting -> unmapped color color:var(--voice-status-warning)
+    //   .statusReconnecting -> unmapped color color:var(--voice-status-warning)
+    //   .streamFocusTrackInfo -> unsupported transform:scale(0.92)
+    //   .streamFocusTrackInfo -> unsupported transform-origin:left center
+    //   .tileControlPill -> unsupported box-shadow:var(--voice-hud-material-shadow)
+    //   .tileControlPill -> unsupported z-index:10
+    //   .tileControlPillSlot -> unmapped color color:inherit
+    //   .tileControlPillSlot:hover -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.08) 100%)
+    //   .tileControlPillViewerSlot -> unsupported font-variant-numeric:tabular-nums
+    //   .tileControlPillViewerSlot:hover -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.08) 100%)
+    //   .voiceCallFullscreen -> unsupported position:fixed
+    //   .voiceCallFullscreen -> unsupported z-index:39999
+    //   .voiceCallPendingMain -> unsupported grid-area:main
+    //   .voiceEdgeFadeBottom -> unsupported isolation:isolate
+    //   .voiceEdgeFadeTop -> unsupported isolation:isolate
+    //   .voiceHeader -> unsupported box-shadow:none !important
+    //   .voiceHeader -> unsupported grid-area:header
+    //   .voiceHeader -> unsupported isolation:isolate
+    //   .voiceHeader -> unsupported z-index:25
+    //   .voiceHeaderBackButton -> unsupported box-shadow:inset 0 0.0625rem 0 rgba(255, 255, 255, 0.055)
+    //   .voiceHeaderIconButton -> unsupported box-shadow:inset 0 0.0625rem 0 rgba(255, 255, 255, 0.055)
+}
+
+// features/voice/components/CompactVoiceCallView.module.css
+pub mod compact_voice_call_view {
+    use super::{Styled, Theme};
+
+    pub const AUDIO_AVATAR_LAYOUT_FULL_BLEED_PADDING: f32 = 0.0;
+    pub const AUDIO_AVATAR_LAYOUT_INNER_MIN_HEIGHT: f32 = 0.0;
+    pub const AUDIO_AVATAR_LAYOUT_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTAINER_FILL_HEIGHT_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const CONTAINER_NO_HEADER_PADDING_TOP: f32 = 0.0;
+    pub const CONTENT_AREA_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTROL_BAR_INNER_MIN_WIDTH: f32 = 0.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_BORDER_RADIUS: f32 = 14.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_HEIGHT: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_SVG_HEIGHT: f32 = 20.8;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_SVG_WIDTH: f32 = 20.8;
+    pub const FULLSCREEN_BUTTON_WRAP_BUTTON_WIDTH: f32 = 42.0;
+    pub const FULLSCREEN_BUTTON_WRAP_GAP: f32 = 8.0;
+    pub const FULLSCREEN_BUTTON_WRAP_MARGIN_BOTTOM: f32 = 0.0;
+    pub const HEIGHT_TOGGLE_BUTTON_WRAP_MARGIN_BOTTOM: f32 = 0.0;
+    pub const HEIGHT_TOGGLE_PILL_BORDER_RADIUS: f32 = 14.0;
+    pub const HEIGHT_TOGGLE_PILL_BORDER_WIDTH: f32 = 1.0;
+    pub const HEIGHT_TOGGLE_PILL_HEIGHT: f32 = 42.0;
+    pub const HEIGHT_TOGGLE_PILL_ICON_HEIGHT: f32 = 20.8;
+    pub const HEIGHT_TOGGLE_PILL_ICON_WIDTH: f32 = 20.8;
+    pub const HEIGHT_TOGGLE_PILL_PADDING: f32 = 0.0;
+    pub const HEIGHT_TOGGLE_PILL_WIDTH: f32 = 42.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_BORDER_RADIUS: f32 = 9999.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_FONT_SIZE: f32 = 9.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_FONT_WEIGHT: f32 = 700.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_HEIGHT: f32 = 14.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_LETTER_SPACING: f32 = 0.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_MIN_WIDTH: f32 = 14.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_PADDING_BOTTOM: f32 = 0.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_PADDING_LEFT: f32 = 4.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_PADDING_RIGHT: f32 = 4.0;
+    pub const HEIGHT_TOGGLE_UNREAD_BADGE_PADDING_TOP: f32 = 0.0;
+    pub const LAYOUT_HOST_FULL_HEIGHT_FOCUS_PADDING_INLINE_END: f32 = 0.0;
+    pub const LAYOUT_HOST_FULL_HEIGHT_FOCUS_PADDING_INLINE_START: f32 = 0.0;
+    pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_INLINE_END: f32 = 0.0;
+    pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_INLINE_START: f32 = 0.0;
+    pub const LAYOUT_HOST_FULL_HEIGHT_MIN_WIDTH: f32 = 0.0;
+    pub const LAYOUT_HOST_MIN_HEIGHT: f32 = 0.0;
+    pub const RESIZE_HANDLE_HEIGHT: f32 = 16.0;
+
+    pub fn apply_audio_avatar_layout<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui_kit::black())
+    }
+
+    pub fn apply_audio_avatar_layout_full_bleed<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_stretch()
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_audio_avatar_layout_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .max_w_full()
+            .h_full()
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_audio_avatar_layout_inner_full_bleed<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h_full()
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+            .relative()
+            .overflow_hidden()
+    }
+
+    pub fn apply_container_fill_height<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .h_full()
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_container_no_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_content_area<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .relative()
+            .bg(gpui_kit::black())
+    }
+
+    pub fn apply_control_bar_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_control_bar_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .flex()
+            .justify_center()
+    }
+
+    pub fn apply_fullscreen_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .mb(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_height_toggle_button_shell<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+    }
+
+    pub fn apply_height_toggle_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .mb(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_height_toggle_pill<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.scaled_px(42.0))
+            .h(theme.scaled_px(42.0))
+            .p(gpui_kit::px(0.0))
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF1F))
+            .rounded(theme.scaled_px(14.0))
+            .bg(gpui_kit::black())
+            .text_color(crate::rgba_u32(0xFFFFFFE6))
+            .line_height(gpui_kit::relative(1.0))
+            .cursor_pointer()
+    }
+
+    pub fn apply_height_toggle_pill_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x111111FF))
+            .border_color(crate::rgba_u32(0xFFFFFF33))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_height_toggle_pill_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.3))
+            .h(theme.rem(1.3))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_height_toggle_unread_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(-0.4))
+            .right(theme.rem(-0.4))
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(theme.rem(0.875))
+            .h(theme.rem(0.875))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.25))
+            .rounded_full()
+            .bg(theme.danger)
+            .text_color(gpui_kit::white())
+            .text_size(theme.rem(0.5625))
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .line_height(gpui_kit::relative(1.0))
+    }
+
+    pub fn apply_layout_host<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .relative()
+            .overflow_hidden()
+    }
+
+    pub fn apply_layout_host_full_height<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h_full()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .justify_center()
+            .overflow_x_hidden()
+            .overflow_y_hidden()
+    }
+
+    pub fn apply_layout_host_full_height_focus<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pl(gpui_kit::px(0.0))
+            .pr(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_layout_host_full_height_grid<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pl(gpui_kit::px(0.0))
+            .pr(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_resize_handle<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .left(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .h(theme.rem(1.0))
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_resize_pill<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    // Unresolved dim: .audioAvatarLayout { padding: var(--compact-call-audio-avatar-padding-top) max(var(--compact-call-edge-padding), env(safe-area-inset-right, 0px)) var(--compact-call-audio-avatar-padding-bottom) max(var(--compact-call-edge-padding), env(safe-area-inset-left, 0px)); }
+    // Unresolved dim: .audioAvatarLayoutInner { height: 100%; }
+    // Unresolved dim: .audioAvatarLayoutInner { max-width: 100%; }
+    // Unresolved dim: .audioAvatarLayoutInner { width: var(--compact-call-audio-max-width); }
+    // Unresolved dim: .audioAvatarLayoutInnerFullBleed { height: 100%; }
+    // Unresolved dim: .audioAvatarLayoutInnerFullBleed { max-width: none; }
+    // Unresolved dim: .audioAvatarLayoutInnerFullBleed { width: 100%; }
+    // Unresolved dim: .containerFillHeight { height: 100%; }
+    // Unresolved dim: .controlBarInner { width: 100%; }
+    // Unresolved dim: .controlBarSection { padding: var(--compact-call-control-padding-top) 1rem var(--compact-call-control-padding-bottom); }
+    // Unresolved dim: .heightTogglePill { line-height: 1; }
+    // Unresolved dim: .heightToggleUnreadBadge { line-height: 1; }
+    // Unresolved dim: .layoutHostFullHeight { height: 100%; }
+    // Unresolved dim: .layoutHostFullHeight { padding-inline-end: var(--voice-call-horizontal-padding); }
+    // Unresolved dim: .layoutHostFullHeight { padding-inline-start: var(--voice-call-horizontal-padding); }
+    // Unresolved dim: .layoutHostFullHeight { width: 100%; }
+    // Unresolved dim: .layoutHostFullHeightGrid { padding-bottom: var(--compact-call-content-safe-bottom); }
+    // Unresolved dim: .layoutHostFullHeightGrid { padding-top: var(--compact-call-content-safe-top); }
+    // Unsupported GPUI style declarations (29):
+    //   .audioAvatarLayout -> unsupported padding:max( max( clamp(12px, calc(320px * 0.045), 24px), min(0px, calc(320px * 0.3)) ), min( clamp(18px, calc(320px * 0.065), 28px), calc(calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) * 0.34) ) ) max(clamp(12px, calc(320px * 0.045), 24px), env(safe-area-inset-right, 0px)) max( clamp(12px, calc(320px * 0.045), 24px), min(calc( calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) + clamp(14px, calc(320px * 0.052), 22px) ), calc(320px * 0.34)) ) max(clamp(12px, calc(320px * 0.045), 24px), env(safe-area-inset-left, 0px))
+    //   .audioAvatarLayoutFullBleed -> unsupported justify-content:stretch
+    //   .audioAvatarLayoutInner -> unsupported width:min(100%, 48rem)
+    //   .audioAvatarLayoutInnerFullBleed -> unsupported max-width:none
+    //   .container -> unmapped color background-color:var(--voice-surface-0)
+    //   .container -> unmapped color color:var(--voice-text-strong)
+    //   .container -> unsupported container-type:size
+    //   .container -> unsupported isolation:isolate
+    //   .contentArea -> unsupported z-index:1
+    //   .contentAreaAudioOnly -> unsupported container-type:size
+    //   .controlBarSection -> unsupported padding:clamp(16px, calc(320px * 0.04), 24px) 1rem calc(12px + env(safe-area-inset-bottom, 0px))
+    //   .controlBarSection -> unsupported z-index:12
+    //   .fullscreenButtonWrap -> unsupported bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
+    //   .fullscreenButtonWrap -> unsupported inset-inline-end:max(0.75rem, var(--safe-area-inset-inline-end))
+    //   .fullscreenButtonWrap -> unsupported z-index:13
+    //   .heightToggleButtonWrap -> unsupported bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
+    //   .heightToggleButtonWrap -> unsupported inset-inline-start:max(0.75rem, var(--safe-area-inset-inline-start))
+    //   .heightToggleButtonWrap -> unsupported z-index:13
+    //   .heightTogglePill -> unsupported box-shadow:0 0.1875rem 0.625rem rgba(0, 0, 0, 0.26), inset 0 0.0625rem 0 rgba(255, 255, 255, 0.08)
+    //   .heightToggleUnreadBadge -> unsupported box-shadow:0 0 0 0.09375rem #000
+    //   .heightToggleUnreadBadge -> unsupported letter-spacing:0
+    //   .heightToggleUnreadBadge -> unsupported z-index:2
+    //   .layoutHost -> unsupported container-type:size
+    //   .layoutHostFullHeight -> unsupported padding-inline-end:clamp(1rem, 8vw, 14rem)
+    //   .layoutHostFullHeight -> unsupported padding-inline-start:clamp(1rem, 8vw, 14rem)
+    //   .layoutHostFullHeightGrid -> unsupported padding-bottom:max( clamp(12px, calc(320px * 0.045), 24px), min(calc( calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) + clamp(14px, calc(320px * 0.052), 22px) ), calc(320px * 0.34)) )
+    //   .layoutHostFullHeightGrid -> unsupported padding-top:max( clamp(12px, calc(320px * 0.045), 24px), min(0px, calc(320px * 0.3)) )
+    //   .resizeHandle -> unsupported cursor:ns-resize
+    //   .resizeHandle -> unsupported z-index:14
+}
+
+// features/voice/components/VoiceParticipantAvatarList.module.css
+pub mod voice_participant_avatar_list {
+    use super::{Styled, Theme};
+
+    pub const POPOUT_CONTAINER_BORDER_RADIUS: f32 = 8.0;
+    pub const POPOUT_CONTAINER_BORDER_WIDTH: f32 = 1.0;
+    pub const POPOUT_CONTAINER_MAX_HEIGHT: f32 = 320.0;
+    pub const POPOUT_CONTAINER_MAX_WIDTH: f32 = 280.0;
+    pub const POPOUT_CONTAINER_MIN_WIDTH: f32 = 180.0;
+    pub const POPOUT_LIST_GAP: f32 = 2.0;
+    pub const POPOUT_LIST_PADDING: f32 = 4.0;
+    pub const POPOUT_ROW_BORDER_RADIUS: f32 = 4.0;
+    pub const POPOUT_ROW_GAP: f32 = 8.0;
+    pub const POPOUT_ROW_NAME_FONT_SIZE: f32 = 14.0;
+    pub const POPOUT_ROW_NAME_MIN_WIDTH: f32 = 0.0;
+    pub const POPOUT_ROW_PADDING_BOTTOM: f32 = 6.0;
+    pub const POPOUT_ROW_PADDING_LEFT: f32 = 8.0;
+    pub const POPOUT_ROW_PADDING_RIGHT: f32 = 8.0;
+    pub const POPOUT_ROW_PADDING_TOP: f32 = 6.0;
+    pub const REMAINING_COUNT_BORDER_WIDTH: f32 = 2.0;
+    pub const REMAINING_COUNT_FONT_SIZE: f32 = 10.0;
+    pub const REMAINING_COUNT_FONT_WEIGHT: f32 = 600.0;
+    pub const STACK_AVATAR_BORDER_RADIUS: f32 = 9999.0;
+    pub const WRAP_AVATAR_HEIGHT: f32 = 64.0;
+    pub const WRAP_AVATAR_SLOT_HEIGHT: f32 = 64.0;
+    pub const WRAP_AVATAR_SLOT_PADDING_INLINE: f32 = 6.0;
+    pub const WRAP_AVATAR_SLOT_WIDTH: f32 = 76.0;
+    pub const WRAP_AVATAR_WIDTH: f32 = 64.0;
+    pub const WRAP_CONTAINER_COLUMN_GAP: f32 = 0.0;
+    pub const WRAP_CONTAINER_MARGIN_INLINE: f32 = -6.0;
+    pub const WRAP_CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const WRAP_CONTAINER_ROW_GAP: f32 = 12.0;
+
+    pub fn apply_popout_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .min_w(theme.rem(11.25))
+            .max_w(theme.rem(17.5))
+            .max_h(theme.rem(20.0))
+            .bg(theme.form_surface_background)
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.5))
+            .overflow_hidden()
+    }
+
+    pub fn apply_popout_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_x_hidden()
+            .p(theme.rem(0.25))
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.125))
+    }
+
+    pub fn apply_popout_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .py(theme.rem(0.375))
+            .px(theme.rem(0.5))
+            .rounded(theme.rem(0.25))
+            .cursor_pointer()
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .w_full()
+            .text_left()
+    }
+
+    pub fn apply_popout_row_avatar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_popout_row_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_popout_row_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_size(theme.rem(0.875))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_remaining_count<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border(theme.rem(0.125))
+            .border_color(theme.background_tertiary)
+            .bg(theme.background_tertiary)
+            .text_color(theme.text_secondary)
+            .text_size(theme.rem(0.625))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .relative()
+            .cursor_pointer()
+    }
+
+    pub fn apply_stack_avatar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_full()
+    }
+
+    pub fn apply_wrap_avatar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(4.0))
+            .h(theme.rem(4.0))
+            .flex_none()
+            .flex_basis(theme.rem(4.0))
+    }
+
+    pub fn apply_wrap_avatar_slot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(4.75))
+            .h(theme.rem(4.0))
+            .flex_none()
+            .flex_basis(theme.rem(4.75))
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(theme.rem(0.375))
+    }
+
+    pub fn apply_wrap_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .gap_x(gpui_kit::px(0.0))
+            .gap_y(theme.rem(0.75))
+            .mx(theme.rem(-0.375))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    // Unresolved dim: .popoutRow { border: none; }
+    // Unresolved dim: .popoutRow { width: 100%; }
+    // Unresolved dim: .remainingCount { border-radius: 50%; }
+    // Unresolved dim: .remainingCount { height: var(--avatar-size); }
+    // Unresolved dim: .remainingCount { width: var(--avatar-size); }
+    // Unresolved dim: .wrapContainer { max-width: calc(100% + var(--voice-participant-avatar-gap)); }
+    // Unresolved dim: .wrapContainer { width: calc(100% + var(--voice-participant-avatar-gap)); }
+    // Unsupported GPUI style declarations (13):
+    //   .popoutContainer -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
+    //   .popoutList -> unsupported overflow-y:auto
+    //   .remainingCount -> unsupported grid-row:1
+    //   .remainingCount -> unsupported height:var(--avatar-size)
+    //   .remainingCount -> unsupported width:var(--avatar-size)
+    //   .remainingCount -> unsupported z-index:1
+    //   .stackAvatar -> unsupported box-shadow:0 0 0 0 transparent
+    //   .stackAvatarSpeaking -> unsupported box-shadow:0 0 0 0.1875rem var(--voice-status-success, var(--status-online))
+    //   .wrapAvatarSlot -> unsupported overflow:visible
+    //   .wrapAvatarSlot -> unsupported transform-origin:center
+    //   .wrapContainer -> unsupported align-content:center
+    //   .wrapContainer -> unsupported max-width:calc(100% + 0.75rem)
+    //   .wrapContainer -> unsupported width:calc(100% + 0.75rem)
+}
+
+// features/voice/components/popout/PoppedOutOverlay.module.css
+pub mod popped_out_overlay {
+    use super::{Styled, Theme};
+
+    pub const ACTIONS_GAP: f32 = 8.0;
+    pub const ACTIONS_MARGIN_TOP: f32 = 4.0;
+    pub const CONTENT_GAP: f32 = 12.0;
+    pub const CONTENT_PADDING: f32 = 16.0;
+    pub const MESSAGE_FONT_SIZE: f32 = 15.0;
+    pub const MESSAGE_FONT_WEIGHT: f32 = 500.0;
+    pub const OVERLAY_COMPACT_CONTENT_GAP: f32 = 8.0;
+    pub const OVERLAY_COMPACT_CONTENT_PADDING: f32 = 12.0;
+    pub const OVERLAY_COMPACT_MESSAGE_FONT_SIZE: f32 = 13.0;
+
+    pub fn apply_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .gap(theme.rem(0.5))
+            .mt(theme.rem(0.25))
+    }
+
+    pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(theme.rem(0.75))
+            .p(theme.rem(1.0))
+            .text_center()
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(crate::rgba_u32(0xFFFFFFB8))
+    }
+
+    pub fn apply_message<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.9375))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::rgba_u32(0x151517FF))
+            .overflow_hidden()
+    }
+
+    pub fn apply_overlay_call<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::black())
+    }
+
+    // Unresolved dim: .overlay { border-radius: inherit; }
+    // Unsupported GPUI style declarations (4):
+    //   .overlay -> unsupported border-radius:inherit
+    //   .overlay -> unsupported z-index:30
+    //   .overlay[data-transition='enter'] -> unsupported animation:popped-out-overlay-in 240ms cubic-bezier(0.2, 0, 0, 1) both
+    //   .overlay[data-transition='exit'] -> unsupported animation:popped-out-overlay-out 200ms cubic-bezier(0.2, 0, 0, 1) both
+}
+
+// features/voice/components/popout/VoicePopoutHost.module.css
+pub mod voice_popout_host {
+    use super::{Styled, Theme};
+
+    pub const CALL_CONTENT_MIN_HEIGHT: f32 = 0.0;
+    pub const STANDALONE_USER_CONTENT_GAP: f32 = 16.0;
+    pub const STANDALONE_USER_CONTENT_MIN_HEIGHT: f32 = 0.0;
+    pub const STANDALONE_USER_NAME_FONT_SIZE: f32 = 20.0;
+    pub const STANDALONE_USER_NAME_FONT_WEIGHT: f32 = 600.0;
+    pub const STANDALONE_USER_NAME_LINE_HEIGHT: f32 = 24.0;
+    pub const TILE_CONTENT_MIN_HEIGHT: f32 = 0.0;
+
+    pub fn apply_call_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_standalone_user_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .items_center()
+            .justify_center()
+            .flex_col()
+            .gap(theme.scaled_px(16.0))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_standalone_user_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_size(theme.scaled_px(20.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.scaled_px(24.0))
+            .text_ellipsis()
+    }
+
+    pub fn apply_tile_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .bg(gpui_kit::black())
+    }
+
+    // Unresolved dim: .standaloneUserName { max-width: min(80%, 480px); }
+    // Unsupported GPUI style declarations (1):
+    //   .standaloneUserName -> unsupported max-width:min(80%, 480px)
+}
+
+// features/ui/popout_window/PopoutTitlebar.module.css
+pub mod popout_titlebar {
+    use super::{Styled, Theme};
+
+    pub const ACTIONS_GAP: f32 = 0.0;
+    pub const TITLEBAR_GAP: f32 = 8.0;
+    pub const TITLEBAR_HEIGHT: f32 = 32.0;
+    pub const TITLEBAR_PADDING_INLINE_START: f32 = 12.0;
+    pub const TITLE_FONT_SIZE: f32 = 13.0;
+    pub const TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const TITLE_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_action_button_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .bg(theme.accent)
+    }
+
+    pub fn apply_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_stretch()
+            .h_full()
+            .gap(gpui_kit::px(0.0))
+            .ml_auto()
+    }
+
+    pub fn apply_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_size(theme.scaled_px(13.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_titlebar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .flex_none()
+            .h(theme.scaled_px(32.0))
+            .pl(theme.scaled_px(12.0))
+            .gap(theme.scaled_px(8.0))
+            .bg(theme.background_secondary)
+    }
+
+    // Unresolved dim: .actions { height: 100%; }
+    // Unresolved dim: .actions { margin-inline-start: auto; }
+    // Unresolved dim: .titlebar.titlebarMac { padding-left: calc(var(--macos-traffic-light-inset) + env(safe-area-inset-left)); }
+    // Unsupported GPUI style declarations (1):
+    //   .titlebar.titlebarMac -> unsupported padding-left:calc(78.0px + env(safe-area-inset-left))
+}
+
 // features/voice/components/modals/ScreenSharePickerModal.module.css
 pub mod screen_share_picker_modal {
     use super::{Styled, Theme};

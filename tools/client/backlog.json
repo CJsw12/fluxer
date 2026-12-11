@@ -281,7 +281,7 @@
       "id": "audit-screen-share-stage",
       "title": "Re-audit and align voice_stage.rs and stream_popout.rs layout structure against VoiceCallView.tsx blueprint",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/voice/components/VoiceCallView.tsx"
       ],

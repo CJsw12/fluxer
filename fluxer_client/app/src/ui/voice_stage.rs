@@ -13,12 +13,16 @@
 use std::sync::Arc;
 
 use fluxer_client_core::state::Snowflake;
+use fluxer_client_theme::css_generated::{
+    channel_header, compact_voice_call_view, popped_out_overlay, voice_call_view, voice_control_bar,
+    voice_participant_avatar_list,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, ClickEvent, Context, FontWeight, Hsla, ImageSource, KeyDownEvent, MouseButton, MouseDownEvent,
-    ObjectFit, RenderImage, Role, SharedString, StyledImage as _, div, img, prelude::*, px, rgb,
+    ObjectFit, RenderImage, Role, SharedString, StyledImage as _, div, img, prelude::*, px,
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
@@ -217,29 +221,22 @@ fn render_focus_toggles(
 ) -> AnyElement {
     let focus_toggle = |id: &'static str, label: &'static str, visible, tooltip_tag, button_tag| {
         let label = l10n::tr(label);
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(label.clone())
-            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-            .px_2()
-            .h(px(30.))
-            .rounded(px(6.))
-            .bg(theme.vc_surface_bg)
-            .border_1()
-            .border_color(theme.vc_separator_bg)
-            .hover(|style| style.border_color(theme.vc_corner_hover_border))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .gap_1()
-            .flx(tooltip_tag)
-            .flx(button_tag)
-            .child(Icon::new(AppIcon::Users).with_size(px(16.)).text_color(theme.vc_control_fg))
-            .child({
-                let caret = Icon::new(AppIcon::CaretDown).with_size(px(12.)).text_color(theme.vc_control_fg);
-                if visible { caret } else { caret.rotate(gpui_kit::radians(std::f32::consts::PI)) }
-            })
+        voice_call_view::apply_focus_members_toggle(
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx)),
+            theme,
+        )
+        .hover(|style| voice_call_view::apply_focus_members_toggle_hover(style, theme))
+        .flx(tooltip_tag)
+        .flx(button_tag)
+        .child(Icon::new(AppIcon::Users).with_size(theme.rem(1.0)).text_color(theme.vc_control_fg))
+        .child({
+            let caret = Icon::new(AppIcon::CaretDown).with_size(theme.rem(0.75)).text_color(theme.vc_control_fg);
+            if visible { caret } else { caret.rotate(gpui_kit::radians(std::f32::consts::PI)) }
+        })
     };
     div()
         .absolute()
@@ -325,36 +322,36 @@ fn render_focus_members_row_divider(
     } else {
         theme.vc_control_fg.opacity(0.5)
     };
-    div()
-        .id("voice-focus-members-divider")
-        .debug_selector(|| "voice-focus-members-divider".to_owned())
-        .aria_label(l10n::tr("Resize members row"))
-        .absolute()
-        .left_0()
-        .right_0()
-        .top(px(-4.))
-        .h(px(16.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_row_resize()
-        .group("focus-members-divider")
-        .flx("voice.focus-members-row-divider.divider")
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                this.begin_voice_focus_members_resize(ev, window, cx);
-            }),
-        )
-        .child(
-            div()
-                .w_full()
-                .h(px(2.))
-                .rounded_full()
-                .bg(line_color)
-                .group_hover("focus-members-divider", move |s| s.bg(hover_color)),
-        )
-        .into_any_element()
+    voice_call_view::apply_focus_members_row_divider(
+        div()
+            .id("voice-focus-members-divider")
+            .debug_selector(|| "voice-focus-members-divider".to_owned())
+            .aria_label(l10n::tr("Resize members row")),
+        theme,
+    )
+    .top(theme.rem(-0.25))
+    .flex()
+    .items_center()
+    .justify_center()
+    .cursor_row_resize()
+    .group("focus-members-divider")
+    .flx("voice.focus-members-row-divider.divider")
+    .on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+            this.begin_voice_focus_members_resize(ev, window, cx);
+        }),
+    )
+    .child(
+        voice_call_view::apply_focus_members_row_divider_line(div(), theme)
+            .relative()
+            .top(px(0.))
+            .w_full()
+            .opacity(1.0)
+            .bg(line_color)
+            .group_hover("focus-members-divider", move |s| s.bg(hover_color)),
+    )
+    .into_any_element()
 }
 
 #[inline(never)]
@@ -379,44 +376,39 @@ fn render_audio_avatar_slot(
         participant.display_name.to_string()
     };
 
-    div()
-        .id(("voice-stage-tile", uid.0))
-        .relative()
-        .aria_label(name_label)
-        .debug_selector(move || format!("voice-stage-tile-{}", uid.0))
-        .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ParticipantAvatar(uid), cx))
-        .flx_text("voice.voice-stage.participant-speaking", speaking_meta)
-        .w(px(84.))
-        .h(px(72.))
-        .px(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .flx("voice.voice-participant-avatar-list.voice-participant-wrapped-avatar-list.wrap-avatar-slot")
-        .child(
-            div()
-                .relative()
-                .size(px(72.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(2.))
-                .rounded_full()
-                .border_2()
-                .border_color(ring_color)
-                .bg(theme.background_secondary)
-                .flx("voice.voice-participant-avatar-list.voice-participant-wrapped-avatar-list.wrap-avatar")
-                .child(render_avatar(
-                    AvatarSpec {
-                        user_id: uid,
-                        avatar_url: participant.avatar_url.clone(),
-                        display_name: participant.display_name.clone(),
-                        size: 64.,
-                        status: None,
-                        status_border_bg: None,
-                    },
-                    theme,
-                ))
+    voice_participant_avatar_list::apply_wrap_avatar_slot(
+        div()
+            .id(("voice-stage-tile", uid.0))
+            .relative()
+            .aria_label(name_label)
+            .debug_selector(move || format!("voice-stage-tile-{}", uid.0))
+            .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ParticipantAvatar(uid), cx))
+            .flx_text("voice.voice-stage.participant-speaking", speaking_meta),
+        theme,
+    )
+    .flx("voice.voice-participant-avatar-list.voice-participant-wrapped-avatar-list.wrap-avatar-slot")
+    .child(
+        voice_participant_avatar_list::apply_wrap_avatar(div().relative(), theme)
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(2.))
+            .rounded_full()
+            .border_2()
+            .border_color(ring_color)
+            .bg(theme.background_secondary)
+            .flx("voice.voice-participant-avatar-list.voice-participant-wrapped-avatar-list.wrap-avatar")
+            .child(render_avatar(
+                AvatarSpec {
+                    user_id: uid,
+                    avatar_url: participant.avatar_url.clone(),
+                    display_name: participant.display_name.clone(),
+                    size: voice_participant_avatar_list::WRAP_AVATAR_WIDTH,
+                    status: None,
+                    status_border_bg: None,
+                },
+                theme,
+            ))
                 .when(participant.muted || participant.deafened, |d| {
                     d.child(
                         div()
@@ -470,17 +462,19 @@ fn render_audio_avatar_slot(
 fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let (tile_w, tile_h) = if compact { (168., 112.) } else { (224., 164.) };
     let show_preview = view.voice_show_my_screen_share;
-    div()
-        .id("voice-stage-local-screen")
-        .debug_selector(|| "voice-stage-local-screen".to_owned())
-        .relative()
-        .flex_none()
-        .w(px(tile_w))
-        .h(px(tile_h))
-        .rounded(px(12.))
-        .overflow_hidden()
-        .bg(theme.background_secondary)
-        .cursor_pointer()
+    voice_call_view::apply_lk_participant_tile_data_source_screen_share(
+        voice_call_view::apply_lk_participant_tile(
+            div()
+                .id("voice-stage-local-screen")
+                .debug_selector(|| "voice-stage-local-screen".to_owned()),
+            theme,
+        ),
+        theme,
+    )
+    .flex_none()
+    .w(theme.scaled_px(tile_w))
+    .h(theme.scaled_px(tile_h))
+    .cursor_pointer()
         .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::LocalScreenTile, cx))
         .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
             this.focus_stage_tile(StageTile::Local, window, cx);
@@ -558,8 +552,6 @@ fn render_participant_tile(
     } else {
         (224., 164., 68.)
     };
-    let mut pill_bg: Hsla = rgb(0x000000).into();
-    pill_bg.a = 0.55;
 
     let stream_in_tile = grid_frame.is_some();
     let stream_ended = !participant.streaming && view.stream_ended.is_some_and(|(owner, _)| owner == uid);
@@ -574,24 +566,21 @@ fn render_participant_tile(
     }
     .or_else(|| (!remote_video_disabled).then_some(grid_frame).flatten());
 
-    let mut tile = div()
-        .id(("voice-stage-tile", uid.0))
-        .debug_selector(move || format!("voice-stage-tile-{}", uid.0))
-        .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ParticipantTile(uid), cx))
-        .relative()
-        .w(px(tile_w))
-        .h(px(tile_h))
-        .rounded(px(12.))
-        .overflow_hidden()
-        .border_2()
-        .border_color(border_color)
-        .flx_text("voice.voice-stage.participant-speaking", speaking_meta)
-        .bg(theme.background_secondary)
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_2()
+    let mut tile = voice_call_view::apply_lk_participant_tile(
+        div()
+            .id(("voice-stage-tile", uid.0))
+            .debug_selector(move || format!("voice-stage-tile-{}", uid.0))
+            .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ParticipantTile(uid), cx)),
+        theme,
+    )
+    .w(theme.scaled_px(tile_w))
+    .h(theme.scaled_px(tile_h))
+    .border_2()
+    .border_color(border_color)
+    .flx_text("voice.voice-stage.participant-speaking", speaking_meta)
+    .items_center()
+    .justify_center()
+    .gap_2()
         .when(local_cam_frame.is_none(), |d| {
             d.p_3().child(render_avatar(
                 AvatarSpec {
@@ -685,19 +674,13 @@ fn render_participant_tile(
             )
         })
         .child(
-            div()
+            voice_call_view::apply_lk_participant_metadata_item(div(), theme)
                 .absolute()
                 .left_2()
                 .right_2()
                 .bottom_2()
-                .px_2()
-                .py_1()
-                .rounded(px(6.))
-                .bg(pill_bg)
                 .opacity(hud_opacity)
-                .flex()
                 .flex_row()
-                .items_center()
                 .justify_between()
                 .gap_1()
                 .child(
@@ -706,7 +689,6 @@ fn render_participant_tile(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.on_fill)
                         .flx("voice.voice-participant-tile.voice-participant-tile-inner.tooltip--5")
@@ -724,21 +706,20 @@ fn render_participant_tile(
                     let conn_label = format!("({conn_id})");
                     let conn_tip: SharedString = format!("Connection: {conn_id}").into();
                     d.child(
-                        div()
-                            .id(("voice-tile-conn", uid.0))
-                            .text_xs()
-                            .text_color(theme.on_fill)
-                            .flx("voice.voice-participant-tile.voice-participant-tile-inner.tooltip--6")
-                            .tooltip(move |window, cx| Tooltip::new(conn_tip.clone()).build(window, cx))
-                            .child(conn_label),
+                        voice_call_view::apply_participant_conn(
+                            div()
+                                .id(("voice-tile-conn", uid.0))
+                                .text_xs()
+                                .text_color(theme.on_fill)
+                                .flx("voice.voice-participant-tile.voice-participant-tile-inner.tooltip--6")
+                                .tooltip(move |window, cx| Tooltip::new(conn_tip.clone()).build(window, cx))
+                                .child(conn_label),
+                            theme,
+                        ),
                     )
                 })
                 .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
+                    voice_call_view::apply_lk_participant_icons(div().flex_row(), theme)
                         .when(participant.muted, |d| {
                             let mute_tip: SharedString = if participant.moderator_muted {
                                 l10n::tr("Muted by moderators").into()
@@ -865,75 +846,64 @@ fn split_control_group(
     on_main_right_click: impl Fn(&MouseDownEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     on_caret_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
 ) -> AnyElement {
-    let (bg, fg): (Hsla, Hsla) = if active_danger {
-        let mut danger_bg: Hsla = rgb(0xff453a).into();
-        danger_bg.a = 0.16;
-        (danger_bg, rgb(0xff453a).into())
+    let icon_fg = if active_danger {
+        theme.danger
     } else if active_online {
-        let mut success_bg: Hsla = rgb(0x30d158).into();
-        success_bg.a = 0.16;
-        (success_bg, rgb(0x30d158).into())
+        theme.status_online
     } else {
-        (gpui_kit::hsla(0., 0., 1., 0.06), gpui_kit::hsla(0., 0., 1., 0.90))
+        theme.vc_control_fg
     };
     let main_tip = main_label.clone();
     let caret_tip = caret_label.clone();
 
-    div()
-        .relative()
-        .size(px(44.))
-        .flex_none()
+    let mut main_btn = voice_control_bar::apply_button(
+        div()
+            .id(main_id)
+            .role(Role::Button)
+            .aria_label(main_label)
+            .tooltip(move |window, cx| Tooltip::new(main_tip.clone()).build(window, cx))
+            .debug_selector(move || main_id.to_owned()),
+        theme,
+    );
+    if active_danger {
+        main_btn = voice_control_bar::apply_button_muted(main_btn, theme);
+    } else if active_online {
+        main_btn = voice_control_bar::apply_button_camera_on(main_btn, theme);
+    }
+    if disabled {
+        main_btn = voice_control_bar::apply_button_disabled(main_btn, theme);
+    } else {
+        main_btn = main_btn.hover(|s| s.opacity(0.88)).on_click(on_main_click);
+    }
+    if !disabled || right_click_when_disabled {
+        main_btn = main_btn.on_mouse_down(MouseButton::Right, on_main_right_click);
+    }
+
+    voice_control_bar::apply_button_container(div(), theme)
         .flx(container_flx)
         .child(
-            div()
-                .id(main_id)
-                .role(Role::Button)
-                .aria_label(main_label)
-                .tooltip(move |window, cx| Tooltip::new(main_tip.clone()).build(window, cx))
-                .debug_selector(move || main_id.to_owned())
-                .size(px(44.))
-                .rounded(px(16.))
-                .bg(bg)
-                .text_color(fg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(disabled, |d| d.opacity(0.45))
-                .when(!disabled, |d| {
-                    d.cursor_pointer()
-                        .hover(|s| s.opacity(0.88))
-                        .on_click(on_main_click)
-                })
-                .when(!disabled || right_click_when_disabled, |d| {
-                    d.on_mouse_down(MouseButton::Right, on_main_right_click)
-                })
+            main_btn
                 .flx(button_flx)
-                .child(Icon::new(icon).with_size(px(22.)).text_color(fg)),
+                .child(Icon::new(icon).with_size(theme.scaled_px(voice_control_bar::ICON_WIDTH)).text_color(icon_fg)),
         )
         .child(
-            div()
-                .id(caret_id)
-                .role(Role::Button)
-                .aria_label(caret_label)
-                .tooltip(move |window, cx| Tooltip::new(caret_tip.clone()).build(window, cx))
-                .debug_selector(move || caret_id.to_owned())
-                .absolute()
-                .top(px(-2.))
-                .right(px(-2.))
-                .size(px(17.))
-                .rounded(px(7.))
-                .border_1()
-                .border_color(theme.vc_settings_border)
-                .bg(rgb(0x000000))
-                .text_color(gpui_kit::hsla(0., 0., 1., 0.88))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.border_color(gpui_kit::hsla(0., 0., 1., 0.40)))
-                .on_click(on_caret_click)
-                .flx(caret_flx)
-                .child(Icon::new(AppIcon::CaretDown).with_size(px(10.)).text_color(gpui_kit::hsla(0., 0., 1., 0.88))),
+            voice_control_bar::apply_settings_button(
+                div()
+                    .id(caret_id)
+                    .role(Role::Button)
+                    .aria_label(caret_label)
+                    .tooltip(move |window, cx| Tooltip::new(caret_tip.clone()).build(window, cx))
+                    .debug_selector(move || caret_id.to_owned()),
+                theme,
+            )
+            .hover(|s| s.border_color(theme.vc_corner_hover_border))
+            .on_click(on_caret_click)
+            .flx(caret_flx)
+            .child(
+                Icon::new(AppIcon::CaretDown)
+                    .with_size(theme.scaled_px(voice_control_bar::ICON_SMALL_WIDTH))
+                    .text_color(theme.vc_control_fg),
+            ),
         )
         .into_any_element()
 }
@@ -946,36 +916,34 @@ fn single_control_button(
     label: String,
     active_danger: bool,
     disabled: bool,
-    _theme: &Theme,
+    theme: &Theme,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
 ) -> AnyElement {
-    let (bg, fg): (Hsla, Hsla) = if active_danger {
-        (rgb(0xff3b30).into(), gpui_kit::white())
+    let icon_fg = if active_danger {
+        gpui_kit::white()
     } else {
-        (gpui_kit::hsla(0., 0., 1., 0.06), gpui_kit::hsla(0., 0., 1., 0.90))
+        theme.vc_control_fg
     };
     let tip = label.clone();
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label)
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .debug_selector(move || id.to_owned())
-        .size(px(44.))
-        .rounded(px(16.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(bg)
-        .text_color(fg)
-        .when(disabled, |d| d.opacity(0.45))
-        .when(!disabled, |d| {
-            d.cursor_pointer()
-                .hover(|s| s.opacity(0.88))
-                .on_click(on_click)
-        })
-        .flx(flx)
-        .child(Icon::new(icon).with_size(px(22.)).text_color(fg))
+    let mut btn = voice_control_bar::apply_button(
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label)
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .debug_selector(move || id.to_owned()),
+        theme,
+    );
+    if active_danger {
+        btn = voice_control_bar::apply_button_disconnect(btn, theme);
+    }
+    if disabled {
+        btn = voice_control_bar::apply_button_disabled(btn, theme);
+    } else {
+        btn = btn.hover(|s| s.opacity(0.88)).on_click(on_click);
+    }
+    btn.flx(flx)
+        .child(Icon::new(icon).with_size(theme.scaled_px(voice_control_bar::ICON_WIDTH)).text_color(icon_fg))
         .into_any_element()
 }
 
@@ -1082,8 +1050,8 @@ fn render_camera_popout(
         )
 }
 
-/// Corner controls (`VoiceCallCornerControls.tsx`): the fullscreen toggle fades with the HUD.
-#[inline(never)]
+/// Corner controls (`VoiceCallCornerControls.tsx`): pop-out and fullscreen toggles grouped in
+/// bottom-right `.fullscreenButtonWrap`, fading with the HUD.
 #[inline(never)]
 fn render_corner_controls(
     is_split_view: bool,
@@ -1092,72 +1060,60 @@ fn render_corner_controls(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    let popout_label = l10n::tr("Pop out call");
     let fs_label = if fullscreen { l10n::tr("Exit fullscreen") } else { l10n::tr("Enter fullscreen") };
-    let corner_top = if is_split_view { 12. } else { theme.sizes.header_height + 12. };
-    div()
-        .id("voice-stage-fullscreen-btn")
-        .role(Role::Button)
-        .aria_label(fs_label.clone())
-        .tooltip({
-            let tip = fs_label.clone();
-            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-        })
-        .debug_selector(|| "voice-stage-fullscreen-btn".to_owned())
-        .absolute()
-        .top(px(corner_top))
-        .right_3()
-        .size(px(36.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(theme.vc_separator_bg)
-        .bg(theme.vc_surface_bg)
-        .opacity(visible)
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(|s| s.border_color(theme.vc_corner_hover_border))
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_voice_call_fullscreen(window, cx)))
-        .flx("voice.voice-call-view.voice-call-corner-controls.fullscreen-button")
+    let icon_size = theme.rem(1.3);
+    let wrap = if is_split_view {
+        compact_voice_call_view::apply_fullscreen_button_wrap(div(), theme)
+            .right(theme.rem(0.75))
+            .bottom(theme.rem(0.75))
+    } else {
+        voice_call_view::apply_fullscreen_button_wrap(div(), theme)
+            .right(theme.rem(1.0))
+            .bottom(theme.rem(0.75))
+    };
+    wrap.opacity(visible)
+        .flx("voice.voice-call-corner-controls.wrap")
         .child(
-            Icon::new(if fullscreen { AppIcon::CornersInBold } else { AppIcon::CornersOutBold })
-                .with_size(px(18.))
-                .text_color(theme.vc_control_fg),
+            compact_voice_call_view::apply_height_toggle_pill(
+                div()
+                    .id("voice-stage-popout-btn")
+                    .role(Role::Button)
+                    .aria_label(popout_label.clone())
+                    .tooltip({
+                        let tip = popout_label.clone();
+                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .debug_selector(|| "voice-stage-popout-btn".to_owned()),
+                theme,
+            )
+            .hover(|s| compact_voice_call_view::apply_height_toggle_pill_hover(s, theme))
+            .on_click(cx.listener(|this, _, _, cx| this.open_call_popout(cx)))
+            .flx("voice.voice-call-corner-controls.channel-header-icon.pop-out")
+            .child(Icon::new(AppIcon::ArrowSquareOut).with_size(icon_size).text_color(theme.vc_control_fg)),
         )
-        .into_any_element()
-}
-
-/// Pop out button of `VoiceCallCornerControls.tsx` (`Pop out call`), left of the fullscreen toggle.
-#[inline(never)]
-fn render_popout_button(is_split_view: bool, visible: f32, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let label = l10n::tr("Pop out call");
-    let corner_top = if is_split_view { 12. } else { theme.sizes.header_height + 12. };
-    div()
-        .id("voice-stage-popout-btn")
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .tooltip({
-            let tip = label.clone();
-            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-        })
-        .debug_selector(|| "voice-stage-popout-btn".to_owned())
-        .absolute()
-        .top(px(corner_top))
-        .right(px(56.))
-        .size(px(36.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(theme.vc_separator_bg)
-        .bg(theme.vc_surface_bg)
-        .opacity(visible)
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(|s| s.border_color(theme.vc_corner_hover_border))
-        .on_click(cx.listener(|this, _, _, cx| this.open_call_popout(cx)))
-        .flx("voice.voice-call-view.voice-call-corner-controls.popout-button")
-        .child(Icon::new(AppIcon::ArrowSquareOut).with_size(px(18.)).text_color(theme.vc_control_fg))
+        .child(
+            compact_voice_call_view::apply_height_toggle_pill(
+                div()
+                    .id("voice-stage-fullscreen-btn")
+                    .role(Role::Button)
+                    .aria_label(fs_label.clone())
+                    .tooltip({
+                        let tip = fs_label.clone();
+                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .debug_selector(|| "voice-stage-fullscreen-btn".to_owned()),
+                theme,
+            )
+            .hover(|s| compact_voice_call_view::apply_height_toggle_pill_hover(s, theme))
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_voice_call_fullscreen(window, cx)))
+            .flx("voice.voice-call-corner-controls.channel-header-icon.toggle-fullscreen")
+            .child(
+                Icon::new(if fullscreen { AppIcon::CornersInBold } else { AppIcon::CornersOutBold })
+                    .with_size(icon_size)
+                    .text_color(theme.vc_control_fg),
+            ),
+        )
         .into_any_element()
 }
 
@@ -1165,116 +1121,110 @@ fn render_popout_button(is_split_view: bool, visible: f32, theme: &Theme, cx: &m
 #[inline(never)]
 fn render_pin_button(pinned: bool, visible: f32, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let label = if pinned { l10n::tr("Remove from top") } else { l10n::tr("Stay on top") };
-    div()
-        .id("voice-popout-pin-btn")
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .tooltip({
-            let tip = label.clone();
-            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-        })
-        .debug_selector(|| "voice-popout-pin-btn".to_owned())
-        .absolute()
-        .top(px(12.))
-        .right(px(12.))
-        .size(px(36.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(if pinned { theme.vc_corner_hover_border } else { theme.vc_separator_bg })
-        .bg(theme.vc_surface_bg)
-        .opacity(visible)
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(|s| s.border_color(theme.vc_corner_hover_border))
-        .on_click(cx.listener(|this, _, _, cx| this.toggle_call_popout_on_top(cx)))
-        .flx("voice.popout-titlebar.always-on-top-button")
-        .child(Icon::new(AppIcon::PushPin).with_size(px(18.)).text_color(theme.vc_control_fg))
-        .into_any_element()
+    compact_voice_call_view::apply_height_toggle_pill(
+        div()
+            .id("voice-popout-pin-btn")
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .tooltip({
+                let tip = label.clone();
+                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+            })
+            .debug_selector(|| "voice-popout-pin-btn".to_owned()),
+        theme,
+    )
+    .absolute()
+    .top(theme.rem(0.75))
+    .right(theme.rem(0.75))
+    .when(pinned, |d| d.border_color(theme.vc_corner_hover_border))
+    .opacity(visible)
+    .hover(|s| compact_voice_call_view::apply_height_toggle_pill_hover(s, theme))
+    .on_click(cx.listener(|this, _, _, cx| this.toggle_call_popout_on_top(cx)))
+    .flx("voice.popout-titlebar.always-on-top-button")
+    .child(Icon::new(AppIcon::PushPin).with_size(theme.rem(1.125)).text_color(theme.vc_control_fg))
+    .into_any_element()
 }
 
 /// `PoppedOutOverlay.tsx` for the call: covers the original call view while its pop-out window is open.
 #[inline(never)]
-#[inline(never)]
 fn render_popped_out_overlay(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let back_label = l10n::tr("Pop back in");
-    div()
-        .id("voice-popped-out-overlay")
-        .debug_selector(|| "voice-popped-out-overlay".to_owned())
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .bg(theme.vc_surface_bg)
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_3()
-        .flx("voice.popped-out-overlay.root")
-        .child(Icon::new(AppIcon::ArrowSquareOut).with_size(px(32.)).text_color(theme.vc_control_fg))
-        .child(
+    popped_out_overlay::apply_overlay_call(
+        popped_out_overlay::apply_overlay(
             div()
-                .text_size(px(15.))
-                .text_color(theme.vc_control_fg)
-                .child(l10n::tr("Call is popped out")),
-        )
-        .child(
-            div()
-                .id("voice-popped-out-focus")
-                .role(Role::Button)
-                .debug_selector(|| "voice-popped-out-focus".to_owned())
-                .px_4()
-                .h(px(36.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(theme.vc_separator_bg)
-                .bg(theme.vc_surface_bg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.border_color(theme.vc_corner_hover_border))
-                .text_size(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.vc_control_fg)
-                .on_click(cx.listener(|this, _, _, cx| this.focus_call_popout(cx)))
-                .flx("voice.popped-out-overlay.focus-button")
-                .child(l10n::tr("Focus window")),
-        )
-        .child(
-            div()
-                .id("voice-popped-out-close")
-                .role(Role::Button)
-                .aria_label(back_label.clone())
-                .tooltip({
-                    let tip = back_label.clone();
-                    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-                })
-                .debug_selector(|| "voice-popped-out-close".to_owned())
-                .absolute()
-                .top(px(12.))
-                .right(px(12.))
-                .size(px(36.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(theme.vc_separator_bg)
-                .bg(theme.vc_surface_bg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.border_color(theme.vc_corner_hover_border))
-                .on_click(cx.listener(|this, _, _, cx| this.close_call_popout(cx)))
-                .flx("voice.popped-out-overlay.pop-back-in-button")
-                .child(Icon::new(AppIcon::X).with_size(px(18.)).text_color(theme.vc_control_fg)),
-        )
-        .into_any_element()
+                .id("voice-popped-out-overlay")
+                .debug_selector(|| "voice-popped-out-overlay".to_owned()),
+            theme,
+        ),
+        theme,
+    )
+    .flx("voice.popped-out-overlay.overlay")
+    .child(
+        popped_out_overlay::apply_content(div(), theme)
+            .flx("voice.popped-out-overlay.content")
+            .child(
+                popped_out_overlay::apply_icon(div(), theme)
+                    .child(Icon::new(AppIcon::ArrowSquareOut).with_size(theme.scaled_px(32.)).text_color(theme.vc_control_fg)),
+            )
+            .child(
+                popped_out_overlay::apply_message(div(), theme)
+                    .flx("voice.popped-out-overlay.message")
+                    .child(l10n::tr("Call is popped out")),
+            )
+            .child(
+                popped_out_overlay::apply_actions(div(), theme)
+                    .flx("voice.popped-out-overlay.actions")
+                    .child(
+                        div()
+                            .id("voice-popped-out-close")
+                            .role(Role::Button)
+                            .aria_label(back_label.clone())
+                            .debug_selector(|| "voice-popped-out-close".to_owned())
+                            .px_4()
+                            .h(theme.rem(2.25))
+                            .rounded(theme.rem(0.5))
+                            .bg(gpui_kit::white())
+                            .text_color(gpui_kit::black())
+                            .text_size(theme.rem(0.875))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.opacity(0.9))
+                            .on_click(cx.listener(|this, _, _, cx| this.close_call_popout(cx)))
+                            .flx("voice.popped-out-overlay.button.pop-back-in")
+                            .child(back_label),
+                    )
+                    .child(
+                        div()
+                            .id("voice-popped-out-focus")
+                            .role(Role::Button)
+                            .debug_selector(|| "voice-popped-out-focus".to_owned())
+                            .px_4()
+                            .h(theme.rem(2.25))
+                            .rounded(theme.rem(0.5))
+                            .border_1()
+                            .border_color(theme.vc_separator_bg)
+                            .bg(theme.vc_surface_bg)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.border_color(theme.vc_corner_hover_border))
+                            .text_size(theme.rem(0.875))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.vc_control_fg)
+                            .on_click(cx.listener(|this, _, _, cx| this.focus_call_popout(cx)))
+                            .flx("voice.popped-out-overlay.button.focus-window")
+                            .child(l10n::tr("Focus window")),
+                    ),
+            ),
+    )
+    .into_any_element()
 }
 
 /// `PoppedOutOverlay.tsx` for a single participant/stream tile.
-#[inline(never)]
 #[inline(never)]
 fn render_tile_popped_out_overlay(
     key: crate::ui::call_popout::TilePopoutKey,
@@ -1284,92 +1234,93 @@ fn render_tile_popped_out_overlay(
 ) -> AnyElement {
     let back_label = l10n::tr("Pop back in");
     let uid = key.user_id.0;
-    div()
-        .id(("voice-tile-popped-out-overlay", uid))
-        .debug_selector(move || format!("voice-tile-popped-out-overlay-{uid}"))
-        .absolute()
-        .inset_0()
-        .bg(theme.vc_surface_bg)
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(if compact { px(4.) } else { px(8.) })
-        .on_click(|_, _, cx| cx.stop_propagation())
-        .flx("voice.popped-out-overlay.tile-root")
+    let content = popped_out_overlay::apply_content(div(), theme)
+        .when(compact, |d| {
+            d.gap(theme.scaled_px(popped_out_overlay::OVERLAY_COMPACT_CONTENT_GAP))
+                .p(theme.scaled_px(popped_out_overlay::OVERLAY_COMPACT_CONTENT_PADDING))
+        })
+        .flx("voice.popped-out-overlay.content")
         .child(
-            Icon::new(AppIcon::ArrowSquareOut)
-                .with_size(px(if compact { 18. } else { 24. }))
-                .text_color(theme.vc_control_fg),
+            popped_out_overlay::apply_icon(div(), theme).child(
+                Icon::new(AppIcon::ArrowSquareOut)
+                    .with_size(theme.scaled_px(if compact { 18. } else { 22. }))
+                    .text_color(theme.vc_control_fg),
+            ),
         )
         .child(
-            div()
-                .text_size(px(if compact { 11. } else { 13. }))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.vc_control_fg)
+            popped_out_overlay::apply_message(div(), theme)
+                .when(compact, |d| {
+                    d.text_size(theme.scaled_px(popped_out_overlay::OVERLAY_COMPACT_MESSAGE_FONT_SIZE))
+                })
+                .flx("voice.popped-out-overlay.message")
                 .child(l10n::tr("Popped out")),
         )
         .child(
-            div()
-                .id(("voice-tile-popped-out-focus", uid))
-                .role(Role::Button)
-                .debug_selector(move || format!("voice-tile-popped-out-focus-{uid}"))
-                .px(if compact { px(8.) } else { px(12.) })
-                .h(px(if compact { 24. } else { 30. }))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(theme.vc_separator_bg)
-                .bg(theme.vc_surface_bg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.border_color(theme.vc_corner_hover_border))
-                .text_size(px(if compact { 11. } else { 12. }))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.vc_control_fg)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.focus_tile_popout(key, cx);
-                }))
-                .flx("voice.popped-out-overlay.focus-button")
-                .child(l10n::tr("Focus window")),
-        )
-        .child(
-            div()
-                .id(("voice-tile-popped-out-close", uid))
-                .role(Role::Button)
-                .aria_label(back_label.clone())
-                .tooltip({
-                    let tip = back_label.clone();
-                    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-                })
-                .debug_selector(move || format!("voice-tile-popped-out-close-{uid}"))
-                .absolute()
-                .top(px(6.))
-                .right(px(6.))
-                .size(px(if compact { 22. } else { 28. }))
-                .rounded(px(7.))
-                .border_1()
-                .border_color(theme.vc_separator_bg)
-                .bg(theme.vc_surface_bg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.border_color(theme.vc_corner_hover_border))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.close_tile_popout(key, cx);
-                }))
-                .flx("voice.popped-out-overlay.pop-back-in-button")
+            popped_out_overlay::apply_actions(div(), theme)
+                .flx("voice.popped-out-overlay.actions")
                 .child(
-                    Icon::new(AppIcon::X)
-                        .with_size(px(if compact { 12. } else { 15. }))
-                        .text_color(theme.vc_control_fg),
+                    div()
+                        .id(("voice-tile-popped-out-close", uid))
+                        .role(Role::Button)
+                        .aria_label(back_label.clone())
+                        .debug_selector(move || format!("voice-tile-popped-out-close-{uid}"))
+                        .px(theme.scaled_px(if compact { 8. } else { 12. }))
+                        .h(theme.scaled_px(if compact { 24. } else { 28. }))
+                        .rounded(theme.rem(0.5))
+                        .bg(gpui_kit::white())
+                        .text_color(gpui_kit::black())
+                        .text_size(theme.scaled_px(if compact { 11. } else { 12. }))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.9))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.close_tile_popout(key, cx);
+                        }))
+                        .flx("voice.popped-out-overlay.button.pop-back-in")
+                        .child(back_label),
+                )
+                .child(
+                    div()
+                        .id(("voice-tile-popped-out-focus", uid))
+                        .role(Role::Button)
+                        .debug_selector(move || format!("voice-tile-popped-out-focus-{uid}"))
+                        .px(theme.scaled_px(if compact { 8. } else { 12. }))
+                        .h(theme.scaled_px(if compact { 24. } else { 28. }))
+                        .rounded(theme.rem(0.5))
+                        .border_1()
+                        .border_color(theme.vc_separator_bg)
+                        .bg(theme.vc_surface_bg)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|s| s.border_color(theme.vc_corner_hover_border))
+                        .text_size(theme.scaled_px(if compact { 11. } else { 12. }))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.vc_control_fg)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.focus_tile_popout(key, cx);
+                        }))
+                        .flx("voice.popped-out-overlay.button.focus-window")
+                        .child(l10n::tr("Focus window")),
                 ),
-        )
-        .into_any_element()
+        );
+
+    popped_out_overlay::apply_overlay(
+        div()
+            .id(("voice-tile-popped-out-overlay", uid))
+            .debug_selector(move || format!("voice-tile-popped-out-overlay-{uid}"))
+            .on_click(|_, _, cx| cx.stop_propagation()),
+        theme,
+    )
+    .flx("voice.popped-out-overlay.tile-root")
+    .child(content)
+    .into_any_element()
 }
 
 #[inline(never)]
@@ -1469,75 +1420,84 @@ fn render_stage(
         l10n::tr("Expand Call View")
     };
 
-    let header = div()
-        .h(px(theme.sizes.header_height))
-        .flex_none()
-        .px_4()
-        .border_b_1()
-        .border_color(theme.border)
-        .bg(theme.background_secondary)
-        .opacity(hud_opacity)
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .min_w_0()
-                .child(Icon::new(AppIcon::SpeakerHigh).small().text_color(status_color))
-                .child(div().truncate().font_weight(FontWeight::BOLD).child(channel_name))
-                .child(
+    let back_label = l10n::tr("Back to Chat");
+    let header = voice_call_view::apply_voice_header(
+        channel_header::apply_header_container(div(), theme),
+        theme,
+    )
+    .h(px(theme.sizes.header_height))
+    .flex_none()
+    .opacity(hud_opacity)
+    .flx("voice.voice-call-view.voice-call-view-inner.voice-chrome")
+    .child(
+        channel_header::apply_header_left_section(div(), theme)
+            .gap_2()
+            .child(
+                voice_call_view::apply_voice_header_back_button(
                     div()
-                        .px_2()
-                        .py_0p5()
-                        .rounded(px(999.))
-                        .bg(theme.background)
-                        .border_1()
-                        .border_color(theme.border)
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(status_color)
-                        .child(status_text),
+                        .id("voice-stage-back-btn")
+                        .role(Role::Button)
+                        .aria_label(back_label.clone())
+                        .tooltip({
+                            let tip = back_label.clone();
+                            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                        })
+                        .debug_selector(|| "voice-stage-back-btn".to_owned()),
+                    theme,
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("{participant_count}")),
-                ),
-        )
-        .child(
-            div()
                 .flex()
-                .flex_row()
                 .items_center()
-                .gap_2()
-                .child(
-                    div().debug_selector(|| "voice-stage-expand-btn".to_owned()).child(
-                        Button::new("voice-stage-expand-btn")
-                            .ghost()
-                            .small()
-                            .label(expand_label.clone())
-                            .accessibility_label(expand_label.clone())
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_voice_stage_expanded(cx))),
-                    ),
-                )
-                .child(
-                    div().debug_selector(|| "voice-stage-back-btn".to_owned()).child(
-                        Button::new("voice-stage-back-btn")
-                            .ghost()
-                            .small()
-                            .label(l10n::tr("Back to Chat"))
-                            .accessibility_label(l10n::tr("Back to Chat"))
-                            .on_click(cx.listener(|this, _, _, cx| this.close_voice_stage(cx))),
-                    ),
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| voice_call_view::apply_voice_header_back_button_hover(s, theme))
+                .on_click(cx.listener(|this, _, _, cx| this.close_voice_stage(cx)))
+                .flx("voice.voice-call-view.voice-call-view-inner.button.back-click--2")
+                .child(Icon::new(AppIcon::ArrowLeftBold).with_size(theme.rem(1.125)).text_color(theme.vc_control_fg)),
+            )
+            .child(
+                channel_header::apply_left_content_container(div(), theme).child(
+                    channel_header::apply_channel_info_container(div(), theme)
+                        .child(Icon::new(AppIcon::SpeakerHigh).small().text_color(status_color))
+                        .child(
+                            channel_header::apply_channel_name(div(), theme)
+                                .text_color(gpui_kit::white())
+                                .child(channel_name),
+                        ),
                 ),
-        );
+            ),
+    )
+    .child(
+        channel_header::apply_header_right_section(div(), theme)
+            .gap_2()
+            .child(
+                voice_call_view::apply_connection_status_container(div(), theme)
+                    .border_color(status_color.opacity(0.18))
+                    .text_color(status_color)
+                    .flx("voice.voice-call-view.voice-call-view-inner.connection-status-container")
+                    .child(
+                        voice_call_view::apply_connection_status_dot(div(), theme)
+                            .bg(status_color)
+                            .flx("voice.voice-call-view.voice-call-view-inner.connection-status-dot"),
+                    )
+                    .child(status_text),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(format!("{participant_count}")),
+            )
+            .child(
+                div().debug_selector(|| "voice-stage-expand-btn".to_owned()).child(
+                    Button::new("voice-stage-expand-btn")
+                        .ghost()
+                        .small()
+                        .label(expand_label.clone())
+                        .accessibility_label(expand_label.clone())
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_voice_stage_expanded(cx))),
+                ),
+            ),
+    );
 
     let focus_has_participants = has_main && !participants.is_empty();
     let focus_participants_expanded = focus_has_participants && view.voice_focus_participants_expanded;
@@ -1593,25 +1553,28 @@ fn render_stage(
             ));
         }
     } else {
-        // Official `VoiceParticipantWrappedAvatarList` presentation when audio-only.
-        let mut avatar_list = div()
-            .id("voice-stage-avatar-list")
-            .debug_selector(|| "voice-stage-avatar-list".to_owned())
-            .w_full()
-            .max_w(px(780.))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_center()
-            .gap_x(px(0.))
-            .gap_y(px(12.))
-            .flx("voice.voice-participant-avatar-list.voice-participant-wrapped-avatar-list.wrap-container");
+        // Official `VoiceCallView.tsx` `.audioAvatarFallback` + `VoiceParticipantWrappedAvatarList` when audio-only.
+        let mut avatar_list = voice_call_view::apply_audio_avatar_fallback_list(
+            voice_participant_avatar_list::apply_wrap_container(
+                div()
+                    .id("voice-stage-avatar-list")
+                    .debug_selector(|| "voice-stage-avatar-list".to_owned()),
+                theme,
+            ),
+            theme,
+        )
+        .w_full()
+        .flex_row()
+        .flx("voice.voice-participant-avatar-list.voice-participant-wrapped-avatar-list.wrap-container");
         for p in &participants {
             let popout_key = view.tile_popout_for_user(p.user_id).map(|h| h.key);
             avatar_list = avatar_list.child(render_audio_avatar_slot(p, is_connected, popout_key, theme, cx));
         }
-        tiles_grid = tiles_grid.child(avatar_list);
+        tiles_grid = tiles_grid.child(
+            voice_call_view::apply_audio_avatar_fallback(div(), theme)
+                .flx("voice.voice-call-view.voice-call-view-inner.audio-avatar-fallback")
+                .child(avatar_list),
+        );
     }
 
     let speaking_entries: Vec<String> = view
@@ -1626,17 +1589,16 @@ fn render_stage(
         speaking_entries.join(",")
     );
 
-    let mut stage_body = div()
-        .id("voice-stage-body")
-        .flx_text("voice.voice-stage.speaking-state", speaking_summary)
-        .flex_1()
-        .min_h_0()
-        .when(!compact_tiles, |d| d.overflow_y_scroll().gap_3())
-        .when(!compact_tiles && !focus_participants_expanded, |d| d.justify_center())
-        .when(compact_tiles, |d| d.overflow_hidden().justify_between().gap_2())
-        .flex()
-        .flex_col()
-        .bg(rgb(0x000000));
+    let mut stage_body = compact_voice_call_view::apply_content_area(
+        div()
+            .id("voice-stage-body")
+            .flx_text("voice.voice-stage.speaking-state", speaking_summary),
+        theme,
+    )
+    .flex_1()
+    .when(!compact_tiles, |d| d.overflow_y_scroll().gap_3())
+    .when(!compact_tiles && !focus_participants_expanded, |d| d.justify_center())
+    .when(compact_tiles, |d| d.overflow_hidden().justify_between().gap_2());
 
     if let Some(track) = &main_track {
         let label = video_viewer::participant_display_name(view, track);
@@ -1709,20 +1671,11 @@ fn render_stage(
     };
 
     // Official `VoiceControlBar.tsx` + `VoiceControlBar.module.css`:
-    // black floating capsule (`--vc-control-material-bg: #000`, `border-radius: 24px`, `padding: 6px`, `gap: 4px`).
-    let control_pill = div()
-        .h(px(58.))
-        .p(px(6.))
-        .rounded(px(24.))
-        .border_1()
-        .border_color(gpui_kit::hsla(0., 0., 1., 0.10))
-        .bg(rgb(0x000000))
+    // black floating capsule (`apply_container`: `border-radius: 1.5rem`, `padding: 0.375rem`, `gap: 0.25rem`).
+    let control_pill = voice_control_bar::apply_container(div(), theme)
         .flex()
         .flex_row()
         .flex_wrap()
-        .items_center()
-        .justify_center()
-        .gap_1()
         .flx("voice.voice-control-bar.voice-control-bar-inner.container")
         .child(split_control_group(
             "voice-stage-mute-btn",
@@ -1843,13 +1796,13 @@ fn render_stage(
             cx.listener(|this, _, window, cx| this.open_voice_settings(window, cx)),
         ))
         .child(
-            div()
-                .id("voice-stage-control-separator")
-                .debug_selector(|| "voice-stage-control-separator".to_owned())
-                .w(px(1.))
-                .h(px(22.))
-                .bg(theme.vc_separator_bg)
-                .flx("voice.voice-control-bar.voice-control-bar-inner.button-separator"),
+            voice_control_bar::apply_button_separator(
+                div()
+                    .id("voice-stage-control-separator")
+                    .debug_selector(|| "voice-stage-control-separator".to_owned()),
+                theme,
+            )
+            .flx("voice.voice-control-bar.voice-control-bar-inner.button-separator"),
         )
         .child(single_control_button(
             "voice-stage-disconnect-btn",
@@ -2187,32 +2140,26 @@ fn render_stage(
         _ => None,
     };
 
-    let controls = div()
-        .id("voice-stage-controls")
-        .debug_selector(|| "voice-stage-controls".to_owned())
-        .flex_none()
-        .pt(px(16.))
-        .pb(px(12.))
-        .px(px(16.))
-        .bg(rgb(0x000000))
-        .opacity(hud_opacity)
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.control-bar-section")
-        .children(control_popout)
-        .child(
-            div()
-                .w_full()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.control-bar-inner")
-                .child(control_pill),
-        );
+    let controls = voice_call_view::apply_control_bar_container(
+        div()
+            .id("voice-stage-controls")
+            .debug_selector(|| "voice-stage-controls".to_owned()),
+        theme,
+    )
+    .flex_none()
+    .pb(theme.rem(0.75))
+    .bg(gpui_kit::black())
+    .opacity(hud_opacity)
+    .flex_col()
+    .items_center()
+    .gap_2()
+    .flx("voice.voice-call-view.voice-call-view-inner.control-bar-container")
+    .children(control_popout)
+    .child(
+        compact_voice_call_view::apply_control_bar_inner(div(), theme)
+            .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.control-bar-inner")
+            .child(control_pill),
+    );
 
     let is_split_view = !in_popout && !view.voice_stage_expanded && !fullscreen && view.selected_channel.is_some();
     let pill_opacity = if matches!(
@@ -2228,13 +2175,27 @@ fn render_stage(
 
     let corner_visible = hud_opacity;
     let corner_controls = (!in_popout).then(|| render_corner_controls(is_split_view, fullscreen, corner_visible, theme, cx));
-    let popout_button = (!in_popout).then(|| render_popout_button(is_split_view, corner_visible, theme, cx));
     let pin_button = in_popout.then(|| {
         render_pin_button(view.call_popout.as_ref().is_some_and(|p| p.always_on_top), corner_visible, theme, cx)
     });
     let popped_out_overlay = (!in_popout && view.call_popout.is_some()).then(|| render_popped_out_overlay(theme, cx));
 
-    let stage = div()
+    let stage_root = if is_split_view {
+        compact_voice_call_view::apply_container(div(), theme)
+            .bg(gpui_kit::black())
+            .w_full()
+            .h(px(split_height))
+            .flex_none()
+    } else {
+        voice_call_view::apply_voice_root(voice_call_view::apply_root(div(), theme), theme)
+            .flex()
+            .flex_col()
+            .flex_1()
+            .mr(px(-1.))
+            .min_w_0()
+    };
+
+    let stage = stage_root
         .id(if in_popout { "voice-popout-stage" } else { "voice-stage" })
         .when(!in_popout, |d| {
             d.track_focus(&view.voice_tile_focus).on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
@@ -2254,85 +2215,71 @@ fn render_stage(
         .role(Role::Region)
         .aria_label(l10n::tr("Voice call stage"))
         .debug_selector(|| "voice-stage".to_owned())
-        .flex()
-        .flex_col()
-        .relative()
-        .w_full()
-        .when(!is_split_view, |d| d.flex_1().h_full().mr(px(-1.)))
-        .when(is_split_view, |d| d.h(px(split_height)).flex_none())
-        .min_w_0()
-        .bg(rgb(0x000000))
         .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.section.voice-root-pointer-activity")
         .when(!is_split_view && !in_popout, |d| d.child(header))
         .child(stage_body)
         .child(controls)
         .children(corner_controls)
-        .children(popout_button)
         .children(pin_button)
         .children(focus_toggles)
         .children(popped_out_overlay)
         .when(is_split_view, |d| {
             d.child(
-                div()
-                    .id("voice-split-resize-handle")
-                    .debug_selector(|| "voice-split-resize-handle".to_owned())
-                    .aria_label(l10n::tr("Resize call view"))
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(16.))
-                    .cursor_ns_resize()
-                    .track_focus(&view.voice_resize_focus)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        this.set_voice_resize_hover(*hovered, cx);
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.begin_voice_height_resize(ev, window, cx);
-                        }),
-                    )
-                    .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                        this.handle_voice_resize_key(ev, window, cx);
-                    }))
-                    .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.resize-handle.resize-key-down")
-                    .child(
-                        div()
-                            .w(px(36.))
-                            .h(px(4.))
-                            .rounded_full()
-                            .bg(rgb(0x69686d))
-                            .opacity(pill_opacity)
-                            .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.resize-pill"),
-                    ),
+                compact_voice_call_view::apply_resize_handle(
+                    div()
+                        .id("voice-split-resize-handle")
+                        .debug_selector(|| "voice-split-resize-handle".to_owned())
+                        .aria_label(l10n::tr("Resize call view")),
+                    theme,
+                )
+                .cursor_ns_resize()
+                .track_focus(&view.voice_resize_focus)
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    this.set_voice_resize_hover(*hovered, cx);
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.begin_voice_height_resize(ev, window, cx);
+                    }),
+                )
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    this.handle_voice_resize_key(ev, window, cx);
+                }))
+                .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.resize-handle.resize-key-down")
+                .child(
+                    div()
+                        .w(theme.rem(2.25))
+                        .h(theme.rem(0.25))
+                        .rounded_full()
+                        .bg(theme.muted_foreground)
+                        .opacity(pill_opacity)
+                        .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.resize-pill"),
+                ),
             )
             .child(
-                div()
-                    .id("voice-stage-expand-btn")
-                    .role(Role::Button)
-                    .aria_label(expand_label)
-                    .debug_selector(|| "voice-stage-expand-btn".to_owned())
-                    .absolute()
-                    .left(px(12.))
-                    .bottom(px(12.))
-                    .size(px(42.))
-                    .rounded(px(14.))
-                    .border_1()
-                    .border_color(theme.vc_separator_bg)
-                    .bg(theme.vc_surface_bg)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(|s| s.border_color(theme.vc_corner_hover_border))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_voice_stage_expanded(cx)))
-                    .flx("voice.compact-voice-call-view.compact-call-height-toggle-button.height-toggle-pill")
-                    .child(Icon::new(AppIcon::ChatTeardropFill).with_size(px(20.)).text_color(theme.vc_control_fg)),
+                compact_voice_call_view::apply_height_toggle_button_wrap(div(), theme)
+                    .left(theme.rem(0.75))
+                    .bottom(theme.rem(0.75))
+                    .child(
+                        compact_voice_call_view::apply_height_toggle_pill(
+                            div()
+                                .id("voice-stage-expand-btn")
+                                .role(Role::Button)
+                                .aria_label(expand_label)
+                                .debug_selector(|| "voice-stage-expand-btn".to_owned()),
+                            theme,
+                        )
+                        .hover(|s| compact_voice_call_view::apply_height_toggle_pill_hover(s, theme))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_voice_stage_expanded(cx)))
+                        .flx("voice.compact-voice-call-view.compact-call-height-toggle-button.height-toggle-pill")
+                        .child(
+                            Icon::new(AppIcon::ChatTeardropFill)
+                                .with_size(theme.rem(1.3))
+                                .text_color(theme.vc_control_fg),
+                        ),
+                    ),
             )
         });
 

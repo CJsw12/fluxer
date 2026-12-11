@@ -6,10 +6,11 @@
 
 use std::sync::Arc;
 
+use fluxer_client_theme::css_generated::{popout_titlebar, voice_popout_host};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, Context, Entity, FontWeight, ImageSource, IntoElement, ObjectFit, Render,
+    AnyElement, Context, Entity, ImageSource, IntoElement, ObjectFit, Render,
     RenderImage, Role, Subscription, Window, div, img, prelude::*, px,
 };
 
@@ -124,162 +125,133 @@ fn render_tile_popout(
     };
     let back_label = l10n::tr("Pop back in");
 
-    let header = div()
-        .id(("tile-popout-header", uid.0))
-        .flex_none()
-        .h(px(40.))
-        .px_3()
-        .border_b_1()
-        .border_color(theme.vc_separator_bg)
-        .bg(theme.vc_surface_bg)
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .flx("voice.popout-titlebar.root")
-        .child(
+    let header = popout_titlebar::apply_titlebar(
+        div().id(("tile-popout-header", uid.0)),
+        theme,
+    )
+    .border_b_1()
+    .border_color(theme.border)
+    .flx("voice.popout-titlebar.titlebar")
+    .child(
+        popout_titlebar::apply_title(div(), theme)
+            .flx("voice.popout-titlebar.title")
+            .child(display_name.clone()),
+    )
+    .child(
+        popout_titlebar::apply_actions(div(), theme)
+            .flx("voice.popout-titlebar.actions")
+            .child(
+                div()
+                    .id(("tile-popout-pin", uid.0))
+                    .role(Role::Button)
+                    .aria_label(pin_label.clone())
+                    .tooltip({
+                        let tip = pin_label.clone();
+                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .debug_selector(|| "tile-popout-pin-btn".to_owned())
+                    .w(theme.scaled_px(popout_titlebar::TITLEBAR_HEIGHT))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(theme.muted_foreground)
+                    .when(pinned, |d| popout_titlebar::apply_action_button_active(d, theme))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme.hover_bg).text_color(theme.foreground))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_tile_popout_on_top(key, cx);
+                    }))
+                    .flx("voice.popout-titlebar.control-button.toggle-always-on-top")
+                    .child(
+                        Icon::new(AppIcon::PushPin)
+                            .with_size(theme.scaled_px(15.))
+                            .text_color(if pinned { theme.foreground } else { theme.muted_foreground }),
+                    ),
+            )
+            .child(
+                div()
+                    .id(("tile-popout-close", uid.0))
+                    .role(Role::Button)
+                    .aria_label(back_label.clone())
+                    .tooltip({
+                        let tip = back_label.clone();
+                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .debug_selector(|| "tile-popout-close-btn".to_owned())
+                    .w(theme.scaled_px(popout_titlebar::TITLEBAR_HEIGHT))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(theme.muted_foreground)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme.hover_bg).text_color(theme.foreground))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_tile_popout(key, cx);
+                    }))
+                    .flx("voice.popout-titlebar.control-button.restore")
+                    .child(
+                        Icon::new(AppIcon::X)
+                            .with_size(theme.scaled_px(15.))
+                            .text_color(theme.muted_foreground),
+                    ),
+            ),
+    );
+
+    let body = voice_popout_host::apply_tile_content(div(), theme)
+        .size_full()
+        .flx("voice.voice-tile-popout-content.tile-content")
+        .child(if let Some(frame) = frame {
             div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.vc_control_fg)
-                .flx("voice.popout-titlebar.title")
-                .child(display_name.clone()),
-        )
-        .child(
-            div()
+                .flex_1()
+                .min_h_0()
+                .size_full()
                 .flex()
-                .flex_row()
                 .items_center()
-                .gap_1p5()
+                .justify_center()
+                .flx("voice.voice-tile-popout-content.media")
+                .child(img(ImageSource::Render(frame)).object_fit(object_fit).size_full())
+        } else {
+            let avatar_ring = if speaking {
+                theme.status_online
+            } else {
+                theme.vc_separator_bg
+            };
+            voice_popout_host::apply_standalone_user_content(div(), theme)
+                .size_full()
+                .flx("voice.popout.voice-tile-popout-content.voice-tile-popout-content-base.standalone-user-content")
                 .child(
                     div()
-                        .id(("tile-popout-pin", uid.0))
-                        .role(Role::Button)
-                        .aria_label(pin_label.clone())
-                        .tooltip({
-                            let tip = pin_label.clone();
-                            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-                        })
-                        .debug_selector(|| "tile-popout-pin-btn".to_owned())
-                        .size(px(28.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(if pinned {
-                            theme.vc_corner_hover_border
-                        } else {
-                            theme.vc_separator_bg
-                        })
-                        .bg(theme.vc_surface_bg)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(|s| s.border_color(theme.vc_corner_hover_border))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_tile_popout_on_top(key, cx);
-                        }))
-                        .flx("voice.popout-titlebar.always-on-top-button")
-                        .child(
-                            Icon::new(AppIcon::PushPin)
-                                .with_size(px(15.))
-                                .text_color(theme.vc_control_fg),
-                        ),
+                        .p(px(3.))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(avatar_ring)
+                        .child(render_avatar(
+                            AvatarSpec {
+                                user_id: uid,
+                                avatar_url,
+                                display_name: display_name.clone(),
+                                size: 128.,
+                                status: None,
+                                status_border_bg: None,
+                            },
+                            theme,
+                        )),
                 )
                 .child(
-                    div()
-                        .id(("tile-popout-close", uid.0))
-                        .role(Role::Button)
-                        .aria_label(back_label.clone())
-                        .tooltip({
-                            let tip = back_label.clone();
-                            move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-                        })
-                        .debug_selector(|| "tile-popout-close-btn".to_owned())
-                        .size(px(28.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(theme.vc_separator_bg)
-                        .bg(theme.vc_surface_bg)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(|s| s.border_color(theme.vc_corner_hover_border))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.close_tile_popout(key, cx);
-                        }))
-                        .flx("voice.popout-titlebar.restore-button")
-                        .child(
-                            Icon::new(AppIcon::X)
-                                .with_size(px(15.))
-                                .text_color(theme.vc_control_fg),
-                        ),
-                ),
-        );
-
-    let body = if let Some(frame) = frame {
-        div()
-            .flex_1()
-            .min_h_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme.vc_surface_bg)
-            .flx("voice.voice-tile-popout-content.media")
-            .child(img(ImageSource::Render(frame)).object_fit(object_fit).size_full())
-    } else {
-        let avatar_ring = if speaking {
-            theme.status_online
-        } else {
-            theme.vc_separator_bg
-        };
-        div()
-            .flex_1()
-            .min_h_0()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .bg(theme.vc_surface_bg)
-            .flx("voice.voice-tile-popout-content.avatar-fallback")
-            .child(
-                div()
-                    .p(px(3.))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(avatar_ring)
-                    .child(render_avatar(
-                        AvatarSpec {
-                            user_id: uid,
-                            avatar_url,
-                            display_name: display_name.clone(),
-                            size: 128.,
-                            status: None,
-                            status_border_bg: None,
-                        },
-                        theme,
-                    )),
-            )
-            .child(
-                div()
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.vc_control_fg)
-                    .child(display_name),
-            )
-    };
+                    voice_popout_host::apply_standalone_user_name(div(), theme)
+                        .max_w(theme.scaled_px(480.))
+                        .text_color(theme.vc_control_fg)
+                        .child(display_name),
+                )
+        });
 
     div()
         .size_full()
         .flex()
         .flex_col()
-        .bg(theme.vc_surface_bg)
+        .bg(gpui_kit::black())
         .flx("voice.voice-tile-popout-content.root")
         .child(header)
         .child(body)

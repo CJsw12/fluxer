@@ -4195,6 +4195,620 @@ pub mod user_area {
     //   .userInfo -> unsupported isolation:isolate
 }
 
+// features/app/components/layout/ChannelListContent.module.css
+pub mod channel_list_content {
+    use super::{Styled, Theme};
+
+    pub const BOTTOM_DROP_ZONE_HEIGHT: f32 = 10.0;
+    pub const BOTTOM_SPACER_HEIGHT: f32 = 8.0;
+    pub const CHANNEL_GROUPS_CONTAINER_GAP: f32 = 0.0;
+    pub const CHANNEL_GROUPS_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_GROUP_GAP: f32 = 0.0;
+    pub const CHANNEL_GROUP_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_LIST_SCROLLER_WRAPPER_MIN_HEIGHT: f32 = 0.0;
+    pub const CHANNEL_LIST_SCROLLER_WRAPPER_MIN_WIDTH: f32 = 0.0;
+    pub const MEMBERS_SECTION_PADDING_BOTTOM: f32 = 2.0;
+    pub const MEMBERS_SECTION_PADDING_LEFT: f32 = 0.0;
+    pub const MEMBERS_SECTION_PADDING_RIGHT: f32 = 0.0;
+    pub const MEMBERS_SECTION_PADDING_TOP: f32 = 0.0;
+    pub const MEMBERS_SEPARATOR_HEIGHT: f32 = 1.0;
+    pub const MEMBERS_SEPARATOR_MARGIN_BOTTOM: f32 = 6.0;
+    pub const MEMBERS_SEPARATOR_MARGIN_LEFT: f32 = 12.0;
+    pub const MEMBERS_SEPARATOR_MARGIN_RIGHT: f32 = 12.0;
+    pub const MEMBERS_SEPARATOR_MARGIN_TOP: f32 = 6.0;
+    pub const NAVIGATION_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const NAVIGATION_CONTAINER_PADDING_INLINE_END: f32 = 8.0;
+    pub const TOP_DROP_ZONE_HEIGHT: f32 = 10.0;
+
+    pub fn apply_banner_spacer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .w_full()
+    }
+
+    pub fn apply_bottom_drop_zone<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .h(theme.rem(0.625))
+    }
+
+    pub fn apply_bottom_spacer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.5))
+            .flex_none()
+    }
+
+    pub fn apply_channel_group<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .flex_col()
+            .gap(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_channel_groups_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .flex_col()
+            .gap(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_channel_list_scroller<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.background_secondary)
+    }
+
+    pub fn apply_channel_list_scroller_over_banner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_channel_list_scroller_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .flex_col()
+            .h_full()
+            .w_full()
+            .min_h(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
+            .max_h_full()
+            .overflow_hidden()
+    }
+
+    pub fn apply_members_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(gpui_kit::px(0.0))
+            .px(gpui_kit::px(0.0))
+            .pb(theme.rem(0.125))
+    }
+
+    pub fn apply_members_separator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.0625))
+            .my(theme.rem(0.375))
+            .mx(theme.rem(0.75))
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_navigation_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .min_h_full()
+            .pr(theme.rem(0.5))
+    }
+
+    pub fn apply_top_drop_zone<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .h(theme.rem(0.625))
+    }
+
+    // Unresolved dim: .bannerSpacer { width: 100%; }
+    // Unresolved dim: .channelGroup { width: 100%; }
+    // Unresolved dim: .channelGroupsContainer { width: 100%; }
+    // Unresolved dim: .channelListScrollerWrapper { height: 100%; }
+    // Unresolved dim: .channelListScrollerWrapper { max-height: 100%; }
+    // Unresolved dim: .channelListScrollerWrapper { width: 100%; }
+    // Unresolved dim: .navigationContainer { min-height: 100%; }
+    // Unresolved dim: .navigationContainer { width: 100%; }
+    // Unsupported GPUI style declarations (1):
+    //   .channelListScroller -> unsupported overflow-anchor:none
+}
+
+// features/app/components/layout/ChannelItem.module.css
+pub mod channel_item {
+    use super::{Styled, Theme};
+
+    pub const ACTIONS_CONTAINER_MARGIN_INLINE_START: f32 = 8.0;
+    pub const CATEGORY_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const CATEGORY_CONTENT_GAP: f32 = 4.0;
+    pub const CATEGORY_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const CATEGORY_ICON_HEIGHT: f32 = 12.0;
+    pub const CATEGORY_ICON_WIDTH: f32 = 12.0;
+    pub const CATEGORY_NAME_FONT_SIZE: f32 = 14.0;
+    pub const CATEGORY_NAME_FONT_WEIGHT: f32 = 600.0;
+    pub const CATEGORY_NAME_LINE_HEIGHT: f32 = 20.0;
+    pub const CATEGORY_NAME_MAX_HEIGHT: f32 = 20.0;
+    pub const CATEGORY_NAME_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_CATEGORY_REORDER_TARGET_PADDING_TOP: f32 = 4.0;
+    pub const CHANNEL_ITEM_ACTIONS_GAP: f32 = 4.0;
+    pub const CHANNEL_ITEM_BORDER_RADIUS: f32 = 6.0;
+    pub const CHANNEL_ITEM_CATEGORY_GAP: f32 = 4.0;
+    pub const CHANNEL_ITEM_CATEGORY_MARGIN_BOTTOM: f32 = 0.0;
+    pub const CHANNEL_ITEM_CATEGORY_MARGIN_TOP: f32 = 0.0;
+    pub const CHANNEL_ITEM_CATEGORY_PADDING_BOTTOM: f32 = 6.0;
+    pub const CHANNEL_ITEM_CATEGORY_PADDING_TOP: f32 = 6.0;
+    pub const CHANNEL_ITEM_CORE_BORDER_RADIUS: f32 = 6.0;
+    pub const CHANNEL_ITEM_CORE_GAP: f32 = 6.0;
+    pub const CHANNEL_ITEM_CORE_MARGIN_INLINE_END: f32 = 0.0;
+    pub const CHANNEL_ITEM_CORE_MARGIN_INLINE_START: f32 = 8.0;
+    pub const CHANNEL_ITEM_CORE_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_ITEM_CORE_PADDING_BOTTOM: f32 = 6.0;
+    pub const CHANNEL_ITEM_CORE_PADDING_INLINE_END: f32 = 8.0;
+    pub const CHANNEL_ITEM_CORE_PADDING_INLINE_START: f32 = 8.0;
+    pub const CHANNEL_ITEM_CORE_PADDING_TOP: f32 = 6.0;
+    pub const CHANNEL_ITEM_ICON_HEIGHT: f32 = 20.0;
+    pub const CHANNEL_ITEM_ICON_WIDTH: f32 = 20.0;
+    pub const CHANNEL_ITEM_LABEL_FONT_SIZE: f32 = 16.0;
+    pub const CHANNEL_ITEM_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const CHANNEL_ITEM_LABEL_LINE_HEIGHT: f32 = 20.0;
+    pub const CHANNEL_ITEM_LABEL_MAX_HEIGHT: f32 = 20.0;
+    pub const CHANNEL_ITEM_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_ITEM_MARGIN_INLINE_END: f32 = 0.0;
+    pub const CHANNEL_ITEM_MARGIN_INLINE_START: f32 = 8.0;
+    pub const CHANNEL_ITEM_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_ITEM_PADDING_INLINE_END: f32 = 8.0;
+    pub const CHANNEL_ITEM_PADDING_INLINE_START: f32 = 8.0;
+    pub const CHANNEL_ITEM_REGULAR_GAP: f32 = 6.0;
+    pub const CHANNEL_ITEM_REGULAR_PADDING_BOTTOM: f32 = 6.0;
+    pub const CHANNEL_ITEM_REGULAR_PADDING_TOP: f32 = 6.0;
+    pub const CHANNEL_NAME_FONT_SIZE: f32 = 16.0;
+    pub const CHANNEL_NAME_FONT_WEIGHT: f32 = 500.0;
+    pub const CHANNEL_NAME_LINE_HEIGHT: f32 = 20.0;
+    pub const CHANNEL_NAME_MAX_HEIGHT: f32 = 20.0;
+    pub const CHANNEL_NAME_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_REORDER_TARGET_PADDING_TOP: f32 = 1.0;
+    pub const CHANNEL_TYPING_INDICATOR_GAP: f32 = 2.0;
+    pub const CHANNEL_TYPING_INDICATOR_HEIGHT: f32 = 20.0;
+    pub const CHANNEL_TYPING_INDICATOR_LINE_HEIGHT: f32 = 20.0;
+    pub const CHANNEL_TYPING_INDICATOR_MIN_WIDTH: f32 = 20.0;
+    pub const CREATE_CHANNEL_BUTTON_BORDER_RADIUS: f32 = 9999.0;
+    pub const CREATE_CHANNEL_BUTTON_HEIGHT: f32 = 16.0;
+    pub const CREATE_CHANNEL_BUTTON_PADDING: f32 = 0.0;
+    pub const CREATE_CHANNEL_BUTTON_WIDTH: f32 = 16.0;
+    pub const CREATE_CHANNEL_ICON_HEIGHT: f32 = 16.0;
+    pub const CREATE_CHANNEL_ICON_WIDTH: f32 = 16.0;
+    pub const ICON_CONTAINER_MARGIN_INLINE_END: f32 = 8.0;
+    pub const TYPING_AVATARS_HEIGHT: f32 = 20.0;
+    pub const TYPING_INDICATOR_ICON_HEIGHT: f32 = 20.0;
+    pub const TYPING_INDICATOR_ICON_WIDTH: f32 = 20.0;
+    pub const TYPING_TOOLTIP_MAX_WIDTH: f32 = 512.0;
+    pub const UNREAD_INDICATOR_BORDER_BOTTOM_LEFT_RADIUS: f32 = 0.0;
+    pub const UNREAD_INDICATOR_BORDER_BOTTOM_RIGHT_RADIUS: f32 = 9999.0;
+    pub const UNREAD_INDICATOR_BORDER_TOP_LEFT_RADIUS: f32 = 0.0;
+    pub const UNREAD_INDICATOR_BORDER_TOP_RIGHT_RADIUS: f32 = 9999.0;
+    pub const UNREAD_INDICATOR_HEIGHT: f32 = 8.0;
+    pub const UNREAD_INDICATOR_WIDTH: f32 = 8.0;
+    pub const VOICE_USER_COUNT_MARGIN_INLINE_END: f32 = 8.0;
+
+    pub fn apply_actions_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .ml(theme.rem(0.5))
+    }
+
+    pub fn apply_category_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_category_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .items_center()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_category_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.75))
+            .w(theme.rem(0.75))
+            .flex_shrink_0()
+            .text_color(theme.text_tertiary_muted)
+    }
+
+    pub fn apply_category_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .text_ellipsis()
+            .overflow_hidden()
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .max_h(theme.rem(1.25))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_channel_category_reorder_target<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(theme.rem(0.25))
+    }
+
+    pub fn apply_channel_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .ml(theme.rem(0.5))
+            .mr(gpui_kit::px(0.0))
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .cursor_pointer()
+            .items_center()
+            .overflow_hidden()
+            .text_ellipsis()
+            .rounded(theme.rem(0.375))
+            .pl(theme.rem(0.5))
+            .pr(theme.rem(0.5))
+    }
+
+    pub fn apply_channel_item_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_channel_item_category<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(gpui_kit::px(0.0))
+            .mb(gpui_kit::px(0.0))
+            .gap(theme.rem(0.25))
+            .pt(theme.rem(0.375))
+            .pb(theme.rem(0.375))
+            .text_color(theme.text_tertiary_muted)
+            .cursor_pointer()
+    }
+
+    pub fn apply_channel_item_category_context_menu<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_channel_item_context_menu<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+            .text_color(theme.text_chat)
+    }
+
+    pub fn apply_channel_item_core<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .ml(theme.rem(0.5))
+            .mr(gpui_kit::px(0.0))
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+            .cursor_pointer()
+            .items_center()
+            .overflow_hidden()
+            .text_ellipsis()
+            .rounded(theme.rem(0.375))
+            .pl(theme.rem(0.5))
+            .pr(theme.rem(0.5))
+            .gap(theme.rem(0.375))
+            .pt(theme.rem(0.375))
+            .pb(theme.rem(0.375))
+    }
+
+    pub fn apply_channel_item_core_hovered<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_channel_item_core_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.accent)
+    }
+
+    pub fn apply_channel_item_core_unselected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary_muted)
+            .cursor_pointer()
+    }
+
+    pub fn apply_channel_item_dimmed<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.6)
+    }
+
+    pub fn apply_channel_item_dragging<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.3)
+    }
+
+    pub fn apply_channel_item_highlight<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_channel_item_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+    }
+
+    pub fn apply_channel_item_icon_highlight<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_channel_item_icon_unselected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary_muted)
+    }
+
+    pub fn apply_channel_item_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .overflow_hidden()
+            .text_ellipsis()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(1.0))
+            .line_height(theme.rem(1.25))
+            .max_h(theme.rem(1.25))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_channel_item_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary_muted)
+    }
+
+    pub fn apply_channel_item_muted_state<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary_muted)
+            .opacity(0.5)
+    }
+
+    pub fn apply_channel_item_over<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+            .text_color(theme.text_chat)
+    }
+
+    pub fn apply_channel_item_pressed<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+            .text_color(theme.text_chat)
+    }
+
+    pub fn apply_channel_item_regular<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap(theme.rem(0.375))
+            .pt(theme.rem(0.375))
+            .pb(theme.rem(0.375))
+            .text_color(theme.text_tertiary_muted)
+    }
+
+    pub fn apply_channel_item_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.accent)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_channel_item_selected_with_unread<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_channel_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .overflow_hidden()
+            .text_ellipsis()
+            .flex_auto()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(1.0))
+            .line_height(theme.rem(1.25))
+            .max_h(theme.rem(1.25))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_channel_reorder_target<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(theme.rem(0.0625))
+    }
+
+    pub fn apply_channel_typing_indicator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(theme.rem(0.125))
+            .text_color(theme.foreground)
+            .flex_shrink_0()
+            .min_w(theme.rem(1.25))
+            .h(theme.rem(1.25))
+            .line_height(theme.rem(1.25))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_full()
+    }
+
+    pub fn apply_create_channel_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+            .cursor_pointer()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .text_color(theme.text_tertiary_muted)
+    }
+
+    pub fn apply_create_channel_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    pub fn apply_hover_affordance<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_icon_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mr(theme.rem(0.5))
+            .flex()
+            .items_center()
+    }
+
+    pub fn apply_typing_avatars<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+    }
+
+    pub fn apply_typing_indicator_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.25))
+            .h(theme.rem(1.25))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_typing_tooltip<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(32.0))
+            .text_color(theme.text_chat)
+    }
+
+    pub fn apply_unread_indicator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::relative(0.5))
+            .left(theme.rem(-0.25))
+            .h(theme.rem(0.5))
+            .w(theme.rem(0.5))
+            .rounded_tl(gpui_kit::px(0.0))
+            .rounded_tr(theme.rem(624.9375))
+            .rounded_br(theme.rem(624.9375))
+            .rounded_bl(gpui_kit::px(0.0))
+            .bg(theme.foreground)
+    }
+
+    pub fn apply_unread_indicator_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.4)
+    }
+
+    pub fn apply_voice_user_count<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_shrink_0()
+            .mr(theme.rem(0.5))
+    }
+
+    // Unresolved dim: .channelItemActions { margin-inline-start: auto; }
+    // Unresolved dim: .container { width: 100%; }
+    // Unresolved dim: .createChannelButton { border: none; }
+    // Unsupported GPUI style declarations (7):
+    //   .categoryName -> unsupported overflow:'hidden'
+    //   .channelItemActions -> unsupported margin-inline-start:auto
+    //   .channelItemAutocompleteHighlight -> unsupported box-shadow:0 0 0 0.125rem var(--brand-primary-foreground)
+    //   .channelItemCoreSelected -> unmapped color color:var(--surface-interactive-selected-color)
+    //   .channelItemIconSelected -> unmapped color color:var(--surface-interactive-selected-color)
+    //   .typingTooltip -> unsupported word-break:break-word
+    //   .unreadIndicator -> unsupported transform:translateY(-50%)
+}
+
+// features/app/components/layout/ChannelItemSurface.module.css
+pub mod channel_item_surface {
+    use super::{Styled, Theme};
+
+    pub const CHANNEL_ITEM_FOCUS_RING_BORDER_RADIUS: f32 = 8.0;
+
+    pub fn apply_channel_item_focus_ring<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded(theme.rem(0.5))
+    }
+
+    // Unsupported GPUI style declarations (1):
+    //   .channelItemSurfaceSelected -> unmapped color color:var(--surface-interactive-selected-color)
+}
+
+// features/app/components/layout/ChannelItemIcon.module.css
+pub mod channel_item_icon {
+    use super::{Styled, Theme};
+
+    pub const ICON_BUTTON_BORDER_RADIUS: f32 = 9999.0;
+    pub const ICON_BUTTON_HEIGHT: f32 = 16.0;
+    pub const ICON_BUTTON_PADDING: f32 = 0.0;
+    pub const ICON_BUTTON_WIDTH: f32 = 16.0;
+    pub const ICON_FOCUS_RING_BORDER_RADIUS: f32 = 9999.0;
+    pub const ICON_HEIGHT: f32 = 16.0;
+    pub const ICON_WIDTH: f32 = 16.0;
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    pub fn apply_icon_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+            .cursor_pointer()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_icon_button_default<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .cursor_pointer()
+    }
+
+    pub fn apply_icon_button_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_pointer()
+    }
+
+    pub fn apply_icon_focus_ring<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_full()
+    }
+
+    // Unresolved dim: .iconButton { border: none; }
+    // Unsupported GPUI style declarations (2):
+    //   .iconButtonSelected -> unmapped color color:var(--surface-interactive-selected-color)
+    //   .iconButtonSelected:hover -> unmapped color color:var(--surface-interactive-selected-color)
+}
+
 // features/channel/components/MemberListContainer.module.css
 pub mod member_list_container {
     use super::{Styled, Theme};

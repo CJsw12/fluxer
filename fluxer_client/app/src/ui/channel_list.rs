@@ -19,6 +19,7 @@ use super::avatar::{AvatarSpec, render_avatar, render_group_dm_avatar};
 use super::{access::Scope, badge};
 use crate::client_view::ClientView;
 use crate::css_generated::checkbox as checkbox_css;
+use crate::css_generated::{channel_item as channel_item_css, channel_item_icon as channel_item_icon_css, channel_list_content as channel_list_css};
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
@@ -895,6 +896,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
         }))
         .overflow_y_scroll();
     let mut list = div()
+        .when(view.place != Place::Home, |d| channel_list_css::apply_channel_groups_container(d, theme))
         .flex()
         .flex_col()
         .w_full()
@@ -1519,11 +1521,11 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         return div()
             .id(("category-row", cat_id.0))
             .group(row_group.clone())
+            .when(true, |d| channel_item_css::apply_channel_item_category(d, theme))
             .relative()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(4.))
             .mx_2()
             .px_2()
             .mt(px(3.))
@@ -1728,6 +1730,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
     let mut row = div()
         .id(("channel", c.id.0))
         .group(row_group.clone())
+        .when(!is_dm, |d| channel_item_css::apply_channel_item_regular(d, theme))
         .role(Role::Button)
         .aria_label(channel_aria_label)
         .aria_selected(selected)
@@ -1740,7 +1743,7 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         .pl_2()
         .pr_2()
         .when(is_dm, |d| d.h(px(42.)).flex_none())
-        .when(!is_dm, |d| d.min_h(px(32.)).py(px(6.)))
+        .when(!is_dm, |d| d.min_h(px(32.)))
         .text_size(px(16.))
         .line_height(px(20.))
         .font_weight(FontWeight::MEDIUM)
@@ -2108,16 +2111,11 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                     d.child(
                         div()
                             .id(("invite-channel", ch_id.0))
+                            .when(true, |d| channel_item_icon_css::apply_icon_button(d, theme))
                             .role(Role::Button)
                             .aria_label(l10n::tr("Invite members"))
                             .debug_selector(move || invite_sel.clone())
-                            .size(px(16.))
                             .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .cursor_pointer()
                             .text_color(if selected { hover_fg } else { rest_fg })
                             .hover(move |s| s.text_color(hover_fg))
                             .when(selected, |d| d.flx("app.channel-item.hover-affordance"))

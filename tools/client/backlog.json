@@ -174,12 +174,13 @@
       "id": "t3-notify-overrides",
       "title": "Review and verify notification override persistence (T3)",
       "tier": "T3",
-      "status": "pending",
+      "status": "parked",
       "scope": [
         "fluxer_client/core/src/state/notify.rs",
         "fluxer_client/app/src/ui/settings/notifications.rs"
       ],
-      "acceptance": "Independent cross-family review PASS before commit; core and app notify tests pass; dev.py check passes."
+      "acceptance": "Independent cross-family review PASS before commit; core and app notify tests pass; dev.py check passes.",
+      "park_reason": "Cross-model review (agy) did not pass:\nxt>`)와 `channel_overrides`·`mute_config.end_time` 파싱 형식 모두 기존과 호환됩니다.\n- **권한·보안 불변 조건:** `is_safe_sound_id`, 허용 확장자 화이트리스트, 2 MB 크기 제한, 디코드 선검증이 유지되며 비밀 정보나 인증 경"
     },
     {
       "id": "t3-screen-share-prefs",

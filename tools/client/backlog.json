@@ -127,12 +127,13 @@
       "id": "t3-screen-share-prefs",
       "title": "Verify screen-share audio/quality preference persistence and schema safety (T3)",
       "tier": "T3",
-      "status": "pending",
+      "status": "parked",
       "scope": [
         "fluxer_client/app/src/prefs.rs",
         "fluxer_client/app/src/ui/screen_share_modal.rs"
       ],
-      "acceptance": "Independent cross-family review PASS before commit; prefs and voice share tests pass; dev.py check passes."
+      "acceptance": "Independent cross-family review PASS before commit; prefs and voice share tests pass; dev.py check passes.",
+      "park_reason": "Cross-model review (agy) did not pass:\njetski: no output produced — a tool required the \"command\" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permis"
     }
   ]
 }

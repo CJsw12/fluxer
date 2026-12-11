@@ -5,10 +5,15 @@
 //! to additional primitives (`Checkbox`, `RadioGroup`, `Slider`, `Modal`, `Tooltip`,
 //! `ContextMenu`) as screens are touched.
 
-use fluxer_client_theme::css_generated::{button as button_css, checkbox as checkbox_css, form_switch as form_switch_css};
+use fluxer_client_theme::css_generated::{button as button_css, checkbox as checkbox_css, form_switch as form_switch_css, modal as modal_css};
 use fluxer_client_theme::{CssStyleExt as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful, Styled as _, div};
+
+/// Fullscreen modal root, with dimensions supplied by the caller.
+pub fn modal_shell(theme: &Theme) -> Div {
+    div().css(modal_css::apply_root, theme).css(modal_css::apply_root_fullscreen, theme)
+}
 
 /// Visual tone matching `Button.module.css` variant classes.
 #[allow(dead_code)]

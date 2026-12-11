@@ -566,17 +566,13 @@ pub fn settings_modal_with_preview(
                 ),
         );
 
-    let panel = div()
+    let panel = crate::ui::primitives::modal_shell(theme)
         .w_full()
         .max_w(px(theme.sizes.settings_modal_max_width))
         .h_full()
         .max_h(px(1248.))
         .mx(px(1.))
-        .rounded(px(12.))
-        .border_1()
-        .border_color(theme.background_header_secondary)
-        .bg(modal_bg)
-        .overflow_hidden()
+        .rounded(theme.rem(0.75))
         .shadow_lg()
         .flex()
         .flex_row()

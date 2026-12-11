@@ -55,6 +55,9 @@ MODULES: dict[str, str] = {
     "member_list_container": "features/channel/components/MemberListContainer.module.css",
     "member_list_item": "features/channel/components/MemberListItem.module.css",
     "channel_members": "features/channel/components/ChannelMembers.module.css",
+    "message_action_bar": "features/channel/components/MessageActionBar.module.css",
+    "message_reactions": "features/channel/components/MessageReactions.module.css",
+    "message_attachments": "features/channel/components/MessageAttachments.module.css",
 }
 
 INHERITED_SELECTORS = {

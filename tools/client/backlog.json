@@ -220,7 +220,7 @@
       "id": "css-message-actions-reactions",
       "title": "Add MessageActionBar, MessageReactions, and MessageAttachments CSS modules to codegen and adopt in message UI",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "tools/client/codegen_css.py",
         "fluxer_client/theme/src/css_generated.rs",

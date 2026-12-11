@@ -8,6 +8,7 @@ use crate::ui::alert_center::alert_margin_top;
 use std::rc::Rc;
 
 use fluxer_client_core::state::{ClientState, Message, MessageState, PartialEmoji, Snowflake, bits};
+use fluxer_client_theme::css_generated::message_action_bar as css;
 use crate::icons::AppIcon;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
@@ -400,8 +401,7 @@ pub fn action_bar(
                     .tooltip(move |window, cx| Tooltip::new(quick_tip.clone()).build(window, cx))
                     .on_click(move |_, window, cx| on_react(emoji.clone(), window, cx))
                     .child(
-                        div()
-                            .size(px(20.))
+                        css::apply_emoji_image(div(), theme)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -458,18 +458,15 @@ pub fn action_bar(
                         })
                     })
                     .child(
-                        div()
+                        css::apply_action_bar_icon(div(), theme)
                             .flx("channel.message-action-bar.message-action-bar-button.action-bar-icon")
                             .when_some(bar_icon_flx(action), |d, id| d.flx(id))
-                            .flex()
-                            .items_center()
-                            .justify_center()
                             .child(Icon::new(icon(action, target)).with_size(px(20.)).text_color(btn_icon_color)),
                     ),
             )
             .into_any_element()
     });
-    div()
+    css::apply_action_bar(div(), theme)
         .h(px(34.))
         .flex()
         .flex_row()

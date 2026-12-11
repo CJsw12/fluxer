@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use fluxer_client_core::state::{PartialEmoji, Reaction};
+use fluxer_client_theme::css_generated::message_reactions as css;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{AnyElement, AnyView, App, ObjectFit, Pixels, Point, SharedString, StyledImage as _, Window, div, hsla, img, prelude::*, px};
 
@@ -118,11 +119,9 @@ pub fn reaction_bar(
                 .child(pill.label.clone())
                 .into_any_element(),
         };
-        let glyph = div().my(px(2.)).flex_none().child(glyph).flx("channel.message-reactions.message-reaction-item.emoji");
+        let glyph = css::apply_emoji(div(), theme).child(glyph).flx("channel.message-reactions.message-reaction-item.emoji");
         // `.countWrapper`: 1em tall, 0.75rem min width, 0.375rem start margin.
-        let count = div()
-            .ml(px(6.))
-            .min_w(px(12.))
+        let count = css::apply_count_wrapper(div(), theme)
             .h(px(16.))
             .flex()
             .justify_center()
@@ -140,19 +139,15 @@ pub fn reaction_bar(
                     .child(crate::format::localized_count(u64::from(pill.count))),
             )
             .flx("channel.message-reactions.message-reaction-item.count-wrapper");
-        let inner = div()
-            .flex()
+        let inner = css::apply_reaction_inner(div(), theme)
             .flex_row()
-            .items_center()
-            .px(px(6.))
-            .py(px(2.))
             .child(glyph)
             .child(count)
             .flx("channel.message-reactions.message-reaction-item.reaction-inner");
         let key = (message_key, ix);
         let make_tip: Rc<dyn Fn(&mut App) -> AnyView> = Rc::new(move |cx| on_tooltip(&tip_pill, cx));
         let anim_hover = interaction.then(|| super::attachments::animation_hover_handler(id.clone(), view.clone()));
-        let button = div()
+        let button = css::apply_reaction_button(div(), theme)
             .id(id.clone())
             .on_hover(move |hovered, window, cx| {
                 if let Some(anim) = &anim_hover {
@@ -162,8 +157,6 @@ pub fn reaction_bar(
                 let _ = tip_view.update(cx, |v, cx| v.reaction_pill_hover(key, *hovered, make, cx));
             })
             .debug_selector(|| format!("reaction-{message_key}-{ix}"))
-            .rounded(px(8.))
-            .border_1()
             .border_color(border)
             .bg(bg)
             .cursor_pointer()
@@ -172,24 +165,16 @@ pub fn reaction_bar(
             .child(super::reaction_tooltip::track_pill(key))
             .on_click(move |_, window, cx| on_toggle(&emoji, window, cx))
             .flx("channel.message-reactions.message-reaction-item.reaction-button.click");
-        div()
-            .mr(px(4.))
-            .rounded(px(8.))
+        css::apply_reaction_container(div(), theme)
             .child(button)
             .flx("channel.message-reactions.message-reaction-item.div--3")
     });
     // `.reactionPickerButton`: 0.25rem 0.375rem padding, 1.875rem tall
     // (`uniformRows`), tertiary text, hover fill.
-    let add = div()
+    let add = css::apply_reaction_picker_button(div(), theme)
         .id(SharedString::from(format!("reaction-add-{message_key}")))
         .debug_selector(|| format!("reaction-add-{message_key}"))
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(px(30.))
-        .px(px(6.))
-        .py(px(4.))
-        .rounded(px(8.))
+        .h(theme.rem(1.875))
         .cursor_pointer()
         .hover(|s| s.bg(theme.hover_bg))
         .child(
@@ -199,15 +184,10 @@ pub fn reaction_bar(
         )
         .on_click(move |ev, window, cx| on_add(ev.position(), window, cx))
         .flx("channel.message-reactions.add-reaction-button");
-    div()
-        .flex()
+    css::apply_reactions_grid(div(), theme)
         .flex_row()
-        .flex_wrap()
-        .items_center()
         // Shrink-to-fit like the official grid inside the message column.
         .self_start()
-        // `.reactionsGrid` padding-top.
-        .pt(px(4.))
         .children(pill_els)
         .child(add)
         .flx("channel.message-reactions.reactions-grid")

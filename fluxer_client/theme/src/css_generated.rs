@@ -5131,3 +5131,463 @@ pub mod channel_members {
     //   .virtualRow -> unsupported height:var(--member-list-item-height)
     //   .virtualRow -> unsupported min-height:var(--member-list-item-height)
 }
+
+// features/channel/components/MessageActionBar.module.css
+pub mod message_action_bar {
+    use super::{Styled, Theme};
+
+    pub const ACTION_BAR_CONTAINER_PADDING_BLOCK_END: f32 = 6.0;
+    pub const ACTION_BAR_CONTAINER_PADDING_BLOCK_START: f32 = 0.0;
+    pub const ACTION_BAR_CONTAINER_PADDING_INLINE_END: f32 = 14.0;
+    pub const ACTION_BAR_CONTAINER_PADDING_INLINE_START: f32 = 32.0;
+    pub const ACTION_BAR_ICON_HEIGHT: f32 = 20.0;
+    pub const ACTION_BAR_ICON_LINE_HEIGHT: f32 = 0.0;
+    pub const ACTION_BAR_ICON_SVG_HEIGHT: f32 = 20.0;
+    pub const ACTION_BAR_ICON_SVG_WIDTH: f32 = 20.0;
+    pub const ACTION_BAR_ICON_WIDTH: f32 = 20.0;
+    pub const EMOJI_IMAGE_HEIGHT: f32 = 20.0;
+    pub const EMOJI_IMAGE_WIDTH: f32 = 20.0;
+    pub const TOOLTIP_CONTENT_GAP: f32 = 4.0;
+    pub const TOOLTIP_HINT_FONT_SIZE: f32 = 12.0;
+
+    pub fn apply_action_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+    }
+
+    pub fn apply_action_bar_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .right(gpui_kit::px(0.0))
+            .pt(gpui_kit::px(0.0))
+            .pb(theme.rem(0.375))
+            .pl(theme.rem(2.0))
+            .pr(theme.rem(0.875))
+            .opacity(0.0)
+    }
+
+    pub fn apply_action_bar_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.25))
+            .h(theme.rem(1.25))
+            .flex()
+            .items_center()
+            .justify_center()
+            .line_height(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_button_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_default()
+    }
+
+    pub fn apply_button_hidden<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_emoji_image<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+    }
+
+    pub fn apply_tooltip_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_tooltip_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.75))
+    }
+
+    // Unsupported GPUI style declarations (11):
+    //   .actionBar -> unsupported composes:toolbar from '@app/features/ui/action_toolbar/ActionToolbar.module.css'
+    //   .actionBarContainer -> unsupported bottom:calc(100% - 0.25rem - 12px)
+    //   .actionBarContainer -> unsupported visibility:hidden
+    //   .actionBarContainer -> unsupported z-index:var(--z-index-elevated-1)
+    //   .button -> unsupported composes:item from '@app/features/ui/action_toolbar/ActionToolbar.module.css'
+    //   .button.active -> unsupported background:var(--message-action-bar-selected-background)
+    //   .button.danger -> unmapped color color:var(--message-action-bar-danger-text)
+    //   .button.danger.active -> unsupported background:var(--message-action-bar-danger-background)
+    //   .button.danger.active -> unmapped color color:var(--message-action-bar-danger-text)
+    //   .button.disabled -> unmapped color color:var(--text-chat-muted)
+    //   img.emojiImage -> unsupported object-fit:contain
+}
+
+// features/channel/components/MessageReactions.module.css
+pub mod message_reactions {
+    use super::{Styled, Theme};
+
+    pub const COUNT_WRAPPER_FONT_WEIGHT: f32 = 600.0;
+    pub const COUNT_WRAPPER_MARGIN_INLINE_START: f32 = 6.0;
+    pub const COUNT_WRAPPER_MIN_WIDTH: f32 = 12.0;
+    pub const EMOJI_HEIGHT: f32 = 20.0;
+    pub const EMOJI_MARGIN_BOTTOM: f32 = 2.0;
+    pub const EMOJI_MARGIN_LEFT: f32 = 0.0;
+    pub const EMOJI_MARGIN_RIGHT: f32 = 0.0;
+    pub const EMOJI_MARGIN_TOP: f32 = 2.0;
+    pub const EMOJI_WIDTH: f32 = 20.0;
+    pub const REACTIONS_GRID_PADDING_TOP: f32 = 4.0;
+    pub const REACTION_BUTTON_BORDER_RADIUS: f32 = 8.0;
+    pub const REACTION_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const REACTION_BUTTON_PADDING: f32 = 0.0;
+    pub const REACTION_CONTAINER_BORDER_RADIUS: f32 = 8.0;
+    pub const REACTION_CONTAINER_MARGIN_BOTTOM: f32 = 0.0;
+    pub const REACTION_CONTAINER_MARGIN_INLINE_END: f32 = 4.0;
+    pub const REACTION_INNER_PADDING_BOTTOM: f32 = 2.0;
+    pub const REACTION_INNER_PADDING_LEFT: f32 = 6.0;
+    pub const REACTION_INNER_PADDING_RIGHT: f32 = 6.0;
+    pub const REACTION_INNER_PADDING_TOP: f32 = 2.0;
+    pub const REACTION_PICKER_BUTTON_BORDER_RADIUS: f32 = 8.0;
+    pub const REACTION_PICKER_BUTTON_PADDING_BOTTOM: f32 = 4.0;
+    pub const REACTION_PICKER_BUTTON_PADDING_LEFT: f32 = 6.0;
+    pub const REACTION_PICKER_BUTTON_PADDING_RIGHT: f32 = 6.0;
+    pub const REACTION_PICKER_BUTTON_PADDING_TOP: f32 = 4.0;
+    pub const UNIFORM_ROWS_REACTION_PICKER_BUTTON_HEIGHT: f32 = 30.0;
+
+    pub fn apply_count_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .min_w(theme.rem(0.75))
+            .relative()
+            .overflow_hidden()
+            .ml(theme.rem(0.375))
+            .text_center()
+    }
+
+    pub fn apply_emoji<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+            .my(theme.rem(0.125))
+            .mx(gpui_kit::px(0.0))
+            .block()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_reaction_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.background_secondary)
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .rounded(theme.rem(0.5))
+            .cursor_pointer()
+            .p(gpui_kit::px(0.0))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_reaction_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .bg(crate::mix_srgb(theme.background, 0.82, theme.background_modifier_accent))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_reaction_button_disabled_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .bg(crate::mix_srgb(theme.background, 0.82, theme.background_modifier_accent))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_reaction_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .rounded(theme.rem(0.5))
+            .mb(gpui_kit::px(0.0))
+            .mr(theme.rem(0.25))
+    }
+
+    pub fn apply_reaction_container_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.5)
+    }
+
+    pub fn apply_reaction_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .py(theme.rem(0.125))
+            .px(theme.rem(0.375))
+    }
+
+    pub fn apply_reaction_picker_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .py(theme.rem(0.25))
+            .px(theme.rem(0.375))
+            .rounded(theme.rem(0.5))
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .text_color(theme.text_tertiary)
+            .cursor_pointer()
+    }
+
+    pub fn apply_reaction_picker_button_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_reaction_picker_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_reactions_grid<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .pt(theme.rem(0.25))
+    }
+
+    // Unresolved dim: .countWrapper { height: 1em; }
+    // Unresolved dim: .countWrapper { line-height: 1; }
+    // Unresolved dim: .emoji { min-height: auto; }
+    // Unresolved dim: .emoji { min-width: auto; }
+    // Unresolved dim: .reactionPickerButton { border: none; }
+    // Unresolved dim: .reactionPickerButton { height: auto; }
+    // Unsupported GPUI style declarations (6):
+    //   .countWrapper -> unsupported height:1em
+    //   .countWrapper -> unsupported line-height:1
+    //   .emoji -> unsupported min-height:auto
+    //   .emoji -> unsupported min-width:auto
+    //   .emoji -> unsupported object-fit:contain
+    //   .reactionPickerButton -> unsupported height:auto
+}
+
+// features/channel/components/MessageAttachments.module.css
+pub mod message_attachments {
+    use super::{Styled, Theme};
+
+    pub const ATTACHMENTS_CONTAINER_GAP: f32 = 8.0;
+    pub const ATTACHMENTS_CONTAINER_MARGIN_TOP: f32 = 4.0;
+    pub const DIV_URL_EMBED_SPOILER_MAX_WIDTH: f32 = 360.0;
+    pub const FORWARDED_BAR_BORDER_RADIUS: f32 = 4.0;
+    pub const FORWARDED_BAR_MARGIN_INLINE_END: f32 = 12.0;
+    pub const FORWARDED_BAR_WIDTH: f32 = 4.0;
+    pub const FORWARDED_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const FORWARDED_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const FORWARDED_CONTENT_PADDING_BOTTOM: f32 = 4.0;
+    pub const FORWARDED_CONTENT_PADDING_TOP: f32 = 4.0;
+    pub const FORWARDED_HEADER_FONT_SIZE: f32 = 12.0;
+    pub const FORWARDED_HEADER_GAP: f32 = 4.0;
+    pub const FORWARDED_HEADER_LINE_HEIGHT: f32 = 16.0;
+    pub const FORWARDED_HEADER_MARGIN_BOTTOM: f32 = 4.0;
+    pub const FORWARDED_ICON_HEIGHT: f32 = 12.0;
+    pub const FORWARDED_ICON_WIDTH: f32 = 12.0;
+    pub const FORWARDED_SOURCE_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const FORWARDED_SOURCE_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const FORWARDED_SOURCE_BUTTON_FONT_SIZE: f32 = 12.0;
+    pub const FORWARDED_SOURCE_BUTTON_GAP: f32 = 6.0;
+    pub const FORWARDED_SOURCE_BUTTON_LINE_HEIGHT: f32 = 16.0;
+    pub const FORWARDED_SOURCE_BUTTON_MARGIN_TOP: f32 = 8.0;
+    pub const FORWARDED_SOURCE_BUTTON_PADDING_BOTTOM: f32 = 6.0;
+    pub const FORWARDED_SOURCE_BUTTON_PADDING_LEFT: f32 = 8.0;
+    pub const FORWARDED_SOURCE_BUTTON_PADDING_RIGHT: f32 = 8.0;
+    pub const FORWARDED_SOURCE_BUTTON_PADDING_TOP: f32 = 6.0;
+    pub const FORWARDED_SOURCE_GUILD_ICON_BORDER_RADIUS: f32 = 4.0;
+    pub const FORWARDED_SOURCE_ICON_HEIGHT: f32 = 16.0;
+    pub const FORWARDED_SOURCE_ICON_WIDTH: f32 = 16.0;
+    pub const FORWARDED_SOURCE_INFO_GAP: f32 = 4.0;
+    pub const FORWARDED_SOURCE_INFO_MIN_WIDTH: f32 = 0.0;
+    pub const FORWARDED_SOURCE_NAME_FONT_WEIGHT: f32 = 500.0;
+    pub const FORWARDED_SOURCE_NAME_MIN_WIDTH: f32 = 0.0;
+    pub const STICKERS_CONTAINER_GAP: f32 = 8.0;
+    pub const STICKERS_CONTAINER_MARGIN_TOP: f32 = 4.0;
+    pub const STICKER_WRAPPER_HEIGHT: f32 = 160.0;
+    pub const STICKER_WRAPPER_WIDTH: f32 = 160.0;
+
+    pub fn apply_attachments_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+            .items_start()
+            .mt(theme.rem(0.25))
+    }
+
+    pub fn apply_div_url_embed_spoiler<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .max_w(theme.rem(22.5))
+    }
+
+    pub fn apply_forwarded_bar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(0.25))
+            .flex_shrink_0()
+            .rounded(theme.rem(0.25))
+            .mr(theme.rem(0.75))
+    }
+
+    pub fn apply_forwarded_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_forwarded_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .pt(theme.rem(0.25))
+            .pb(theme.rem(0.25))
+    }
+
+    pub fn apply_forwarded_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .mb(theme.rem(0.25))
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_forwarded_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.75))
+            .w(theme.rem(0.75))
+    }
+
+    pub fn apply_forwarded_source_avatar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_forwarded_source_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.5))
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+            .py(theme.rem(0.375))
+            .px(theme.rem(0.5))
+            .rounded(theme.rem(0.375))
+            .bg(theme.background_secondary)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+            .cursor_pointer()
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .justify_start()
+            .max_w_full()
+    }
+
+    pub fn apply_forwarded_source_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.background_secondary_alt)
+    }
+
+    pub fn apply_forwarded_source_chevron<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .flex_shrink_0()
+    }
+
+    pub fn apply_forwarded_source_guild_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .rounded(theme.rem(0.25))
+    }
+
+    pub fn apply_forwarded_source_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.0))
+            .h(theme.rem(1.0))
+            .flex_shrink_0()
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_forwarded_source_info<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .flex_auto()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+    }
+
+    pub fn apply_forwarded_source_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+    }
+
+    pub fn apply_forwarded_source_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_sticker_image<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h_full()
+            .w_full()
+    }
+
+    pub fn apply_sticker_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .h(theme.rem(10.0))
+            .w(theme.rem(10.0))
+    }
+
+    pub fn apply_sticker_wrapper_interactive<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_pointer()
+    }
+
+    pub fn apply_stickers_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .gap(theme.rem(0.5))
+            .mt(theme.rem(0.25))
+    }
+
+    // Unresolved dim: .forwardedContainer { width: 100%; }
+    // Unresolved dim: .forwardedSourceButton { max-width: 100%; }
+    // Unresolved dim: .forwardedSourceButton { width: fit-content; }
+    // Unresolved dim: .stickerImage { height: 100%; }
+    // Unresolved dim: .stickerImage { width: 100%; }
+    // Unresolved dim: div.urlEmbedSpoiler { width: 100%; }
+    // Unsupported GPUI style declarations (9):
+    //   .forwardedBar -> unmapped color background-color:var(--interactive-muted)
+    //   .forwardedHeader -> unmapped color color:var(--text-chat-muted)
+    //   .forwardedLabel -> unsupported font-style:italic
+    //   .forwardedSourceButton -> unsupported align-self:flex-start
+    //   .forwardedSourceButton -> unsupported width:fit-content
+    //   .forwardedSourceLabel -> unmapped color color:var(--text-chat-muted)
+    //   .forwardedSourceName -> unsupported overflow-wrap:normal
+    //   .forwardedSourceName -> unsupported word-break:normal
+    //   .stickerImage -> unsupported object-fit:contain
+}

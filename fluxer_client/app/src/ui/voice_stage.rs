@@ -23,7 +23,7 @@ use gpui_kit::{
 
 use super::avatar::{AvatarSpec, render_avatar};
 use super::voice_panel::{VoiceMenuKind, open_context_menu};
-use super::{l10n, video_viewer};
+use super::{l10n, primitives, video_viewer};
 use crate::backend::voice::{
     TrackSubscriptionKey, VoiceConnectionState, VoiceTrackSource, parse_participant_user_id,
 };
@@ -518,18 +518,10 @@ fn render_local_screen_tile(view: &ClientView, compact: bool, theme: &Theme, cx:
                 )
         })
         .child(
-            div()
+            primitives::live_badge(theme, true)
                 .absolute()
                 .top_2()
-                .right_2()
-                .px_1p5()
-                .py_0p5()
-                .rounded(px(4.))
-                .bg(theme.danger)
-                .text_color(theme.on_fill)
-                .text_size(px(10.))
-                .font_weight(FontWeight::BOLD)
-                .child("LIVE"),
+                .right_2(),
         )
         .into_any_element()
 }
@@ -683,21 +675,13 @@ fn render_participant_tile(
         })
         .when(participant.streaming && !participant.is_self, |d| {
             d.child(
-                div()
+                primitives::live_badge(theme, true)
                     .id(("voice-stage-live", uid.0))
                     .debug_selector(move || format!("voice-stage-live-{}", uid.0))
                     .absolute()
                     .top_2()
                     .right_2()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded(px(4.))
-                    .bg(theme.danger)
-                    .text_color(theme.on_fill)
-                    .text_size(px(10.))
-                    .font_weight(FontWeight::BOLD)
-                    .when_some(stream_preview, |badge, preview| badge.hoverable_tooltip(preview))
-                    .child("LIVE"),
+                    .when_some(stream_preview, |badge, preview| badge.hoverable_tooltip(preview)),
             )
         })
         .child(

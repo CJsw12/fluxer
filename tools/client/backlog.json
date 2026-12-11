@@ -162,7 +162,7 @@
       "id": "prim-tabs-badges-adopt",
       "title": "Adopt generated Tabs, LiveBadge, and MentionBadge primitives in voice_stage, guild_rail, and settings",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "fluxer_client/app/src/ui/primitives.rs",
         "fluxer_client/app/src/ui/guild_rail.rs",

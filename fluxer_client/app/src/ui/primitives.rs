@@ -33,14 +33,12 @@ pub fn tab(label: impl Into<SharedString>, selected: bool, theme: &Theme) -> Div
         .child(label.into())
 }
 
-#[allow(dead_code)]
 pub fn live_badge(theme: &Theme, voice_tile: bool) -> Div {
     div().css(live_badge_css::apply_live_badge, theme)
         .css_when(voice_tile, live_badge_css::apply_live_badge_on_voice_tile, theme)
         .child("LIVE")
 }
 
-#[allow(dead_code)]
 pub fn mention_badge(label: impl Into<SharedString>, medium: bool, theme: &Theme) -> Div {
     div().css(mention_badge_css::apply_badge, theme)
         .css_when(medium, mention_badge_css::apply_badge_medium, theme)

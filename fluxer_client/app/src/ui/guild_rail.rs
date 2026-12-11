@@ -15,7 +15,7 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, Hsla, MouseButton, Window, ElementId, FontWeight, ObjectFit, PathBuilder, Role, SharedString, Stateful, canvas, div, img, point, prelude::*, px,
 };
 
-use super::{badge, l10n, rail_tooltip};
+use super::{l10n, primitives, rail_tooltip};
 use crate::client_view::{ClientView, RailHoverTarget};
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
@@ -612,7 +612,7 @@ fn rail_button_content(
         .when(unread.unread, |d| d.font_weight(FontWeight::BOLD))
         .child(content)
         .when(unread.mention_count > 0, |d| {
-            d.child(div().absolute().right(px(-4.)).bottom(px(-4.)).child(badge(unread.mention_count, theme)))
+            d.child(div().absolute().right(px(-4.)).bottom(px(-4.)).child(primitives::mention_badge(unread.mention_count.to_string(), false, theme)))
         })
 }
 

@@ -68,7 +68,6 @@ THEME_COLOR_MAP: dict[str, str] = {
     "--background-modifier-accent": "theme.background_modifier_accent",
     "--border-color": "theme.border",
     "--brand-primary": "theme.brand",
-    "--brand-primary-light": "crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_LIGHT_RGBA)",
     "--brand-primary-fill": "theme.on_fill",
     "--focus-primary": "theme.focus_primary",
     "--form-surface-background": "theme.form_surface_background",
@@ -102,12 +101,20 @@ EXACT_COLOR_EXPR_MAP: dict[str, str] = {
     "transparent": "gpui_kit::transparent_black()",
 }
 
-# Only collapse theme tokens to white while every generated palette agrees.
+# Auto-map tokens whose generated RGBA is identical across all 4 theme palettes.
 _tokens = (REPO / "fluxer_client/theme/src/theme_tokens_generated.rs").read_text(encoding="utf-8")
-for _name in ("BUTTON_DANGER_TEXT", "BUTTON_INVERTED_FILL", "BUTTON_PRIMARY_TEXT"):
-    _values = re.findall(rf"pub const {_name}_RGBA: u32 = (0x[0-9A-Fa-f]+);", _tokens)
-    if len(_values) == 4 and all(int(value, 16) == 0xFFFFFFFF for value in _values):
-        EXACT_COLOR_EXPR_MAP[f"var(--{_name.lower().replace('_', '-')})"] = "gpui_kit::white()"
+_token_values: dict[str, list[int]] = {}
+for _name, _hex in re.findall(r"pub const ([A-Z0-9_]+)_RGBA: u32 = (0x[0-9A-Fa-f]+);", _tokens):
+    _token_values.setdefault(_name, []).append(int(_hex, 16))
+for _name, _vals in _token_values.items():
+    if len(_vals) == 4 and len(set(_vals)) == 1:
+        _var = f"--{_name.lower().replace('_', '-')}"
+        if _var not in THEME_COLOR_MAP:
+            THEME_COLOR_MAP[_var] = (
+                "gpui_kit::white()"
+                if _vals[0] == 0xFFFFFFFF
+                else f"crate::rgba_u32(crate::generated_tokens::dark::{_name}_RGBA)"
+            )
 
 # Web-only properties that are intentionally no-ops in GPUI (not reported as gaps).
 WEB_ONLY_PROPS = {
@@ -284,8 +291,25 @@ def length_expr(token: str) -> str | None:
     return None
 
 
+def _parse_mix_stop(part: str) -> tuple[str, Decimal | None] | None:
+    tokens = [t for t in split(part, " ") if t]
+    if not tokens:
+        return None
+    pct: Decimal | None = None
+    color_tokens: list[str] = []
+    for tok in tokens:
+        m_pct = re.fullmatch(rf"({NUMBER})%", tok)
+        if m_pct and pct is None:
+            pct = Decimal(m_pct.group(1))
+        else:
+            color_tokens.append(tok)
+    if not color_tokens:
+        return None
+    return " ".join(color_tokens), pct
+
+
 def color_expr(raw_value: str) -> str | None:
-    """Map CSS color value or var(--...) to a Theme field or GPUI color expression."""
+    """Map CSS color value, hex/rgb(a), var(--...), or color-mix(in srgb, ...) to GPUI color."""
     v = " ".join(raw_value.strip().split())
     low = v.lower()
     if low in EXACT_COLOR_EXPR_MAP:
@@ -299,6 +323,61 @@ def color_expr(raw_value: str) -> str | None:
             return THEME_COLOR_MAP[var_name]
         if fallback is not None:
             return color_expr(fallback)
+        return None
+    m_hex = re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", v)
+    if m_hex:
+        hx = m_hex.group(1)
+        if len(hx) == 3:
+            hx = "".join(ch * 2 for ch in hx) + "FF"
+        elif len(hx) == 6:
+            hx = hx + "FF"
+        return f"crate::rgba_u32(0x{hx.upper()})"
+    m_rgba = re.fullmatch(
+        rf"rgba?\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)\s*(?:[,/]\s*({NUMBER})(%?)\s*)?\)",
+        low,
+    )
+    if m_rgba:
+        r, g, b = (int(m_rgba.group(i)) for i in (1, 2, 3))
+        if all(0 <= ch <= 255 for ch in (r, g, b)):
+            if m_rgba.group(4) is None:
+                a = 255
+            else:
+                alpha = Decimal(m_rgba.group(4))
+                if m_rgba.group(5) == "%":
+                    alpha /= Decimal(100)
+                if not (Decimal(0) <= alpha <= Decimal(1)):
+                    return None
+                a = int((alpha * Decimal(255)).to_integral_value())
+            return f"crate::rgba_u32(0x{r:02X}{g:02X}{b:02X}{a:02X})"
+    if low.startswith("color-mix(") and v.endswith(")"):
+        args = list(split(v[len("color-mix(") : -1], ","))
+        if len(args) == 3 and " ".join(args[0].lower().split()) == "in srgb":
+            s1 = _parse_mix_stop(args[1])
+            s2 = _parse_mix_stop(args[2])
+            if s1 and s2:
+                raw1, p1 = s1
+                raw2, p2 = s2
+                if p1 is not None and p2 is not None:
+                    if p1 + p2 != Decimal(100):
+                        return None
+                    w1, w2 = p1 / Decimal(100), p2 / Decimal(100)
+                elif p1 is not None:
+                    w1 = p1 / Decimal(100)
+                    w2 = Decimal(1) - w1
+                elif p2 is not None:
+                    w2 = p2 / Decimal(100)
+                    w1 = Decimal(1) - w2
+                else:
+                    w1 = w2 = Decimal("0.5")
+                if Decimal(0) <= w1 <= Decimal(1) and Decimal(0) <= w2 <= Decimal(1):
+                    c1 = color_expr(raw1)
+                    c2 = color_expr(raw2)
+                    if c1 and c2:
+                        if raw2.lower() == "transparent" and raw1.lower() != "transparent":
+                            return f"({c1}).opacity({format_f32(w1)})"
+                        if raw1.lower() == "transparent" and raw2.lower() != "transparent":
+                            return f"({c2}).opacity({format_f32(w2)})"
+                        return f"crate::mix_srgb({c1}, {format_f32(w1)}, {c2})"
     return None
 
 
@@ -430,6 +509,14 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [f"{fn}({c})"], None
         return [], f"unmapped color {prop}:{raw_value}"
 
+    if prop == "background":
+        if val.lower() in ("none", "transparent"):
+            return [".bg(gpui_kit::transparent_black())"], None
+        c = color_expr(raw_value) or color_expr(val)
+        if c:
+            return [f".bg({c})"], None
+        return [], f"unsupported background:{raw_value}"
+
     if prop == "font-weight":
         weights = {
             "400": "gpui_kit::FontWeight::NORMAL",
@@ -498,10 +585,17 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
         return [], f"unsupported border-radius:{val}"
 
     if prop == "border":
+        raw_clean = re.sub(r"\s*!important$", "", raw_value.strip())
         parts = list(split(val, " "))
+        raw_parts = list(split(raw_clean, " "))
         calls: list[str] = []
         width_expr = None
         col_expr = None
+        for part in raw_parts:
+            if part in ("solid", "dashed", "dotted", "none"):
+                continue
+            if col_expr is None and length_expr(part) is None and (ce := color_expr(part)):
+                col_expr = ce
         for part in parts:
             if part in ("solid", "dashed", "dotted", "none"):
                 continue

@@ -83,12 +83,17 @@ pub mod tooltip {
             .border(gpui_kit::px(0.0))
     }
 
+    pub fn apply_tooltips<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+    }
+
     pub fn apply_trigger_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex()
     }
 
-    // Unsupported GPUI style declarations (22):
+    // Unsupported GPUI style declarations (21):
     //   .hoverFloatingTooltipSurface -> unsupported left:var(--hover-floating-tooltip-left)
     //   .hoverFloatingTooltipSurface -> unsupported position:fixed
     //   .hoverFloatingTooltipSurface -> unsupported top:var(--hover-floating-tooltip-top)
@@ -107,7 +112,6 @@ pub mod tooltip {
     //   .tooltipRed -> unmapped color color:var(--tooltip-danger-text)
     //   .tooltipRight -> unsupported transform-origin:0% 50%
     //   .tooltipTop -> unsupported transform-origin:50% 100%
-    //   .tooltips -> unsupported background:none
     //   .tooltips -> unsupported inset:0
     //   .tooltips -> unsupported position:fixed
     //   .tooltips -> unsupported z-index:var(--z-index-tooltip)
@@ -234,6 +238,8 @@ pub mod button {
 
     pub fn apply_button_danger<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .bg(crate::mix_srgb(crate::rgba_u32(crate::generated_tokens::dark::BUTTON_DANGER_FILL_RGBA), 0.92, theme.background))
+            .border_color((crate::rgba_u32(crate::generated_tokens::dark::BUTTON_DANGER_FILL_RGBA)).opacity(0.7))
             .text_color(gpui_kit::white())
     }
 
@@ -277,6 +283,7 @@ pub mod button {
         el
             .bg(gpui_kit::transparent_black())
             .text_color(gpui_kit::white())
+            .border_color((gpui_kit::white()).opacity(0.78))
     }
 
     pub fn apply_button_match_skeleton_height<E: Styled>(el: E, theme: &Theme) -> E {
@@ -295,6 +302,8 @@ pub mod button {
 
     pub fn apply_button_recording<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .bg(crate::rgba_u32(0x16A34AFF))
+            .border_color(crate::mix_srgb(crate::rgba_u32(0x16A34AFF), 0.8, gpui_kit::white()))
             .text_color(gpui_kit::white())
     }
 
@@ -434,15 +443,10 @@ pub mod button {
     // Unresolved dim: .spinnerWrapper { height: 100%; }
     // Unresolved dim: .spinnerWrapper { width: 100%; }
     // Unresolved dim: :global(html:not(.auth-page):not(.mobile-layout)) .button:not(.square):not(.fitContainer):not(.matchSkeletonHeight) { width: fit-content; }
-    // Unsupported GPUI style declarations (18):
-    //   .button.danger -> unmapped color background-color:color-mix(in srgb, var(--button-danger-fill) 92%, var(--background-primary))
-    //   .button.danger -> unmapped color border-color:color-mix(in srgb, var(--button-danger-fill) 70%, transparent)
+    // Unsupported GPUI style declarations (13):
     //   .button.ghost -> unmapped color color:inherit
     //   .button.inverted -> unmapped color color:var(--button-inverted-text)
-    //   .button.invertedOutline -> unmapped color border-color:color-mix(in srgb, white 78%, transparent)
     //   .button.recording -> unsupported animation:buttonRecordingPulse 1.1s infinite
-    //   .button.recording -> unmapped color background-color:var(--accent-success, #16a34a)
-    //   .button.recording -> unmapped color border-color:color-mix(in srgb, var(--accent-success, #16a34a) 80%, white 20%)
     //   .button.secondary -> unmapped color color:var(--button-secondary-text)
     //   .grid -> unsupported display:grid
     //   .spinnerInner -> unsupported height:auto
@@ -510,6 +514,11 @@ pub mod modal {
     pub const SCREEN_READER_LABEL_PADDING: f32 = 0.0;
     pub const SCREEN_READER_LABEL_WIDTH: f32 = 1.0;
     pub const SURFACE_MIN_HEIGHT: f32 = 0.0;
+
+    pub fn apply_backdrop_centered<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x00000059))
+    }
 
     pub fn apply_backdrop_slot<E: Styled>(el: E, theme: &Theme) -> E {
         el
@@ -596,6 +605,8 @@ pub mod modal {
             .h(theme.rem(2.5))
             .rounded_full()
             .border(theme.rem(0.0625))
+            .border_color((theme.background_modifier_accent).opacity(0.7))
+            .bg((theme.background_secondary).opacity(0.55))
             .text_color(theme.foreground)
             .cursor_pointer()
     }
@@ -703,6 +714,7 @@ pub mod modal {
             .border(theme.rem(0.0625))
             .border_color(theme.background_header_secondary)
             .p(gpui_kit::px(0.0))
+            .bg(theme.background_secondary)
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -783,10 +795,9 @@ pub mod modal {
     // Unresolved dim: :global(html.mobile-layout) .layout.footer > * { width: 100% !important; }
     // Unresolved dim: :global(html.mobile-layout) .layout.footer button { width: 100% !important; }
     // Unresolved dim: :global(html.platform-native.platform-macos) .root { max-height: calc(100svh - 3rem - var(--native-titlebar-height, 2rem)); }
-    // Unsupported GPUI style declarations (49):
+    // Unsupported GPUI style declarations (46):
     //   .backdropCentered -> unsupported -webkit-backdrop-filter:blur(0.5rem)
     //   .backdropCentered -> unsupported backdrop-filter:blur(0.5rem)
-    //   .backdropCentered -> unsupported background:rgba(0, 0, 0, 0.35)
     //   .backdropSlot -> unsupported inset:0
     //   .content -> unsupported -webkit-overflow-scrolling:touch
     //   .content -> unsupported flex:1 1 auto
@@ -797,7 +808,6 @@ pub mod modal {
     //   .insetCloseButton -> unsupported -webkit-app-region:no-drag
     //   .insetCloseButton -> unsupported -webkit-tap-highlight-color:transparent
     //   .insetCloseButton -> unsupported backdrop-filter:blur(0.625rem)
-    //   .insetCloseButton -> unsupported background:color-mix(in srgb, var(--background-secondary) 55%, transparent)
     //   .insetCloseButtonContainer -> unsupported inset-inline-end:calc(0.75rem + var(--safe-area-inset-inline-end))
     //   .insetCloseButtonContainer -> unsupported top:calc(0.75rem + env(safe-area-inset-top, 0px))
     //   .insetCloseButtonContainer -> unsupported z-index:10
@@ -819,7 +829,6 @@ pub mod modal {
     //   .root -> unsupported margin:0 auto
     //   .root -> unsupported max-height:calc(100svh - 3rem)
     //   .root.centeredOnMobile -> unsupported max-width:min(25rem, calc(100vw - 2rem))
-    //   .root.fullscreen -> unsupported background:var(--background-secondary)
     //   .root.fullscreen -> unsupported border-radius:clamp(0.5rem, 1vw, 0.75rem)
     //   .root.fullscreen -> unsupported box-shadow:0 0 0 0.0625rem hsla(223, 7%, 20%, 0.08), 0 0.5rem 1.5rem -0.25rem rgba(0, 0, 0, 0.25), 0 1.25rem 3rem -0.5rem rgba(0, 0, 0, 0.2)
     //   .root.fullscreen -> unsupported flex:1 1 auto
@@ -1044,6 +1053,7 @@ pub mod checkbox {
         el
             .bg(theme.brand)
             .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_FOREGROUND_RGBA))
     }
 
     pub fn apply_disabled<E: Styled>(el: E, theme: &Theme) -> E {
@@ -1075,11 +1085,13 @@ pub mod checkbox {
     pub fn apply_menu_checked<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(theme.brand)
+            .border_color(crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_FOREGROUND_RGBA))
     }
 
     pub fn apply_menu_checked_hover<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(theme.brand)
+            .border_color(crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_FOREGROUND_RGBA))
     }
 
     pub fn apply_menu_disabled<E: Styled>(el: E, theme: &Theme) -> E {
@@ -1097,11 +1109,9 @@ pub mod checkbox {
     // Unresolved dim: .checkboxIndicator { width: 100%; }
     // Unresolved dim: .label { margin-top: calc((var(--checkbox-size, 1.5rem) - 1.25rem) / 2 - 0.0625rem); }
     // Unresolved dim: .round { border-radius: 50%; }
-    // Unsupported GPUI style declarations (4):
+    // Unsupported GPUI style declarations (2):
     //   .checkboxIndicator -> unsupported cursor:inherit
     //   .label -> unsupported margin-top:calc((1.5rem - 1.25rem) / 2 - 0.0625rem)
-    //   .menuChecked -> unmapped color border-color:var(--brand-primary-foreground)
-    //   .menuChecked:hover -> unmapped color border-color:var(--brand-primary-foreground)
 }
 
 // features/ui/radio_group/RadioGroup.module.css
@@ -1305,6 +1315,7 @@ pub mod slider {
     pub fn apply_grabber<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .border(theme.rem(0.125))
+            .border_color(crate::mix_srgb(theme.background, 0.8, theme.brand))
             .rounded_full()
             .block()
             .h(theme.rem(1.0))
@@ -1323,6 +1334,7 @@ pub mod slider {
 
     pub fn apply_mark_dash<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .bg(crate::mix_srgb(crate::rgba_u32(0xDCDDDEFF), 0.78, crate::rgba_u32(0x72767DFF)))
             .rounded_full()
             .h(theme.rem(0.5))
             .w(theme.rem(0.125))
@@ -1448,6 +1460,7 @@ pub mod slider {
 
     pub fn apply_track<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .bg(crate::mix_srgb(crate::rgba_u32(0xDCDDDEFF), 0.82, theme.background_tertiary))
             .rounded_full()
             .h(theme.rem(0.375))
             .relative()
@@ -1473,7 +1486,7 @@ pub mod slider {
     // Unresolved dim: .vertical .sliderControl { height: 100%; }
     // Unresolved dim: .vertical .sliderControl { width: 100%; }
     // Unresolved dim: .vertical .track { height: 100%; }
-    // Unsupported GPUI style declarations (23):
+    // Unsupported GPUI style declarations (21):
     //   .barFill -> unsupported background:linear-gradient( 90deg, var(--brand-primary-foreground, #5865f2), color-mix(in srgb, var(--brand-primary-light, #7983f5) 84%, #fff 16%) )
     //   .barFill -> unsupported border-radius:inherit
     //   .barFill -> unsupported box-shadow:inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.12)
@@ -1482,7 +1495,6 @@ pub mod slider {
     //   .grabber -> unsupported cursor:grab
     //   .mark -> unsupported top:0
     //   .mark -> unsupported transform:translateX(calc(-50% * var(--slider-mark-direction, 1)))
-    //   .markDash -> unmapped color background-color:color-mix(in srgb, var(--interactive-muted, #dcddde) 78%, var(--text-muted, #72767d))
     //   .markEndpointEnd -> unsupported transform:translateX(calc(-100% * var(--slider-mark-direction, 1)))
     //   .markEndpointStart -> unsupported transform:translateX(0)
     //   .markValue -> unsupported text-overflow:ellipsis
@@ -1495,7 +1507,6 @@ pub mod slider {
     //   .sliderControl -> unsupported padding-inline:calc(var(--slider-thumb-size) / 2)
     //   .sliderControl -> unsupported z-index:1
     //   .sliderResetSlot -> unsupported flex:0 0 1.5rem
-    //   .track -> unmapped color background-color:color-mix(in srgb, var(--interactive-muted, #dcddde) 82%, var(--background-tertiary, #202225))
     //   .track -> unsupported box-shadow:inset 0 0 0 0.0625rem color-mix(in srgb, var(--background-primary, #000) 20%, transparent)
 }
 
@@ -1635,6 +1646,7 @@ pub mod form_combobox {
             .justify_center()
             .border(gpui_kit::px(0.0))
             .rounded(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
             .text_color(theme.text_tertiary)
             .cursor_pointer()
     }
@@ -1696,6 +1708,7 @@ pub mod form_combobox {
             .min_w(gpui_kit::px(0.0))
             .w_full()
             .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
             .text_color(theme.foreground)
             .overflow_hidden()
     }
@@ -1944,6 +1957,7 @@ pub mod form_combobox {
             .justify_center()
             .border(gpui_kit::px(0.0))
             .rounded(theme.rem(0.375))
+            .bg(gpui_kit::transparent_black())
             .text_color(theme.text_tertiary)
             .cursor_pointer()
     }
@@ -1998,10 +2012,8 @@ pub mod form_combobox {
     // Unresolved dim: .listScroller { max-height: inherit; }
     // Unresolved dim: .popup { max-width: var(--available-width); }
     // Unresolved dim: .popup { width: max-content; }
-    // Unsupported GPUI style declarations (30):
+    // Unsupported GPUI style declarations (27):
     //   .actionButtons -> unsupported z-index:1
-    //   .clearButton -> unsupported background:transparent
-    //   .input -> unsupported background:transparent
     //   .input -> unsupported text-overflow:ellipsis
     //   .inputGroupCompactOverlay -> unsupported border-width:0
     //   .inputGroupOpen -> unmapped color border-color:var(--background-modifier-accent-focus)
@@ -2019,7 +2031,6 @@ pub mod form_combobox {
     //   .popup -> unsupported max-width:var(--available-width)
     //   .popup -> unsupported width:max-content
     //   .positioner -> unsupported z-index:99999
-    //   .triggerButton -> unsupported background:transparent
     //   .valueOverlay -> unsupported inset-inline-end:2.25rem
     //   .valueOverlay -> unsupported inset-inline-start:1rem
     //   .valueOverlay -> unsupported text-overflow:ellipsis
@@ -2120,6 +2131,11 @@ pub mod context_menu {
     pub const SUBMENU_POPOVER_PADDING: f32 = 6.0;
     pub const SUBMENU_SCROLLER_MIN_HEIGHT: f32 = 0.0;
 
+    pub fn apply_backdrop<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+    }
+
     pub fn apply_checkbox<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .w(theme.rem(1.0))
@@ -2137,6 +2153,7 @@ pub mod context_menu {
     pub fn apply_checkbox_checked<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(theme.brand)
+            .border_color(crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_FOREGROUND_RGBA))
     }
 
     pub fn apply_checkbox_indicator<E: Styled>(el: E, theme: &Theme) -> E {
@@ -2416,12 +2433,10 @@ pub mod context_menu {
     // Unresolved dim: .submenuPopover { max-width: min(21.5rem, var(--available-width, 21.5rem)); }
     // Unresolved dim: .submenuPopover { width: max-content; }
     // Unresolved dim: .submenuScroller { max-height: inherit; }
-    // Unsupported GPUI style declarations (44):
-    //   .backdrop -> unsupported background:transparent
+    // Unsupported GPUI style declarations (42):
     //   .backdrop -> unsupported inset:0
     //   .backdrop -> unsupported position:fixed
     //   .backdrop -> unsupported z-index:calc(var(--z-index-contextmenu) - 1)
-    //   .checkboxChecked -> unmapped color border-color:var(--brand-primary-foreground)
     //   .checkboxIndicator -> unsupported grid-column:2
     //   .checkboxItem -> unsupported display:grid
     //   .checkboxItem -> unsupported grid-template-columns:1fr auto !important
@@ -2578,6 +2593,7 @@ pub mod tabs {
             .mb(theme.rem(-0.0625))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(theme.muted_foreground)
+            .bg(gpui_kit::transparent_black())
             .cursor_pointer()
     }
 
@@ -2593,10 +2609,9 @@ pub mod tabs {
     // Unresolved dim: .tab { border-top: none; }
     // Unresolved dim: .tab { font-size: calc(0.875rem * var(--tabs-scale, 1)); }
     // Unresolved dim: .tab { padding: 0.5rem calc(1rem * var(--tabs-scale, 1)); }
-    // Unsupported GPUI style declarations (11):
+    // Unsupported GPUI style declarations (10):
     //   .container -> unsupported border-bottom:0.0625rem solid var(--background-modifier-accent)
     //   .container -> unsupported min-width:max-content
-    //   .tab -> unsupported background:none
     //   .tab -> unsupported border-bottom:0.125rem solid transparent
     //   .tab -> unsupported border-inline-end:none
     //   .tab -> unsupported border-inline-start:none

@@ -20,7 +20,7 @@ fn accessibility_switch_row(
 use gpui_kit::base::{Slider, SliderIndicator, SliderThumb, SliderTrack, slider::SliderState};
 use gpui_kit::{App, FocusHandle, IntoElement, RenderOnce};
 
-use crate::css_generated::{form_combobox as form_combobox_css, radio_group as radio_group_css, slider as slider_css};
+use crate::css_generated::{accessibility_tab as accessibility_css, form_combobox as form_combobox_css, radio_group as radio_group_css, slider as slider_css};
 
 const TTS_RATE_ID: &str = "settings-accessibility-tts-rate";
 const TTS_RATE_LABELS: [&str; 5] = ["x0.1", "x0.5", "x1.0", "x1.5", "x2.0"];
@@ -278,25 +278,17 @@ fn screen_reader_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElem
 
 /// Official `AccessibilityTtsTabContent`: speech speed combobox row plus the sample playback row.
 fn tts_content(rate_open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    div()
+    accessibility_css::apply_tts_section(div(), theme)
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(16.))
         .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-section")
         .child(tts_rate_row(rate_open, theme, cx))
         .child(
-            div()
+            accessibility_css::apply_tts_preview_row(div(), theme)
                 .w_full()
-                .flex()
                 .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap(px(16.))
                 .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-preview-row")
                 .child(
-                    div()
-                        .min_w(px(114.))
+                    accessibility_css::apply_tts_preview_button(div(), theme)
                         .h(px(34.))
                         .flex_none()
                         .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-preview-button.preview-toggle")
@@ -306,7 +298,7 @@ fn tts_content(rate_open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> 
                             Button::new("settings-accessibility-tts-sample")
                                 .primary()
                                 .small()
-                                .min_w(px(114.))
+                                .min_w(theme.rem(7.5))
                                 .h(px(34.))
                                 .rounded(px(8.))
                                 .label(l10n::tr("Play sample"))

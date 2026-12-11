@@ -1,6 +1,7 @@
 use super::advanced_modals::{PopupOption, combobox_trigger, combobox_with_popup};
 use super::advanced_rows::{AdvControl, AdvRow, AdvSection, GroupItem, SelectOption, advanced_sections};
 use super::*;
+use crate::css_generated::advanced_settings_tab as advanced_css;
 
 /// `SettingsStatusBadge` ("Experimental") next to a row title.
 fn status_badge(label: String, theme: &Theme) -> AnyElement {
@@ -228,14 +229,11 @@ fn setting_row(
                 )
         }
     };
-    div()
+    advanced_css::apply_setting_row(div(), theme)
         .w_full()
-        .py(px(16.))
         .flex()
-        .when(full_width, |d| d.flex_col().items_start().gap(px(16.)))
-        .when(!full_width, |d| d.flex_row().items_center().gap(px(12.)))
-        .border_b_1()
-        .border_color(theme.border)
+        .when(full_width, |d| advanced_css::apply_setting_row_full_width(d.flex_col(), theme))
+        .when(!full_width, |d| d.flex_row())
         .flx("user.advanced-settings-tab.setting-row")
         .child(main)
         .child(action)
@@ -266,20 +264,13 @@ fn section_block(
     };
     let href = format!("fluxer://settings/user?tab=advanced_settings#{id}");
     let rows: Vec<AnyElement> = rows.into_iter().map(|row| setting_row(row, open_select, theme, cx)).collect();
-    div()
+    advanced_css::apply_section(div(), theme)
         .id(("advanced-section", ix))
         .anchor_scroll(anchor)
         .w_full()
-        .pt(px(4.))
-        .flex()
-        .flex_col()
-        .gap(px(16.))
         .flx("user.advanced-settings-tab.section")
         .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
+            advanced_css::apply_section_header(div(), theme)
                 .flx("user.advanced-settings-tab.section-header--2")
                 .child(
                     div()
@@ -304,11 +295,7 @@ fn section_block(
                 ),
         )
         .child(
-            div()
-                .flex()
-                .flex_col()
-                .border_t_1()
-                .border_color(theme.border)
+            advanced_css::apply_item_list(div(), theme)
                 .flx("user.advanced-settings-tab.item-list")
                 .children(rows),
         )

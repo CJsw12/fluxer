@@ -393,7 +393,7 @@
       "id": "audit-settings-advanced-keybinds-a11y",
       "title": "Re-audit and align settings/advanced.rs, keybinds.rs, and accessibility.rs against official blueprints",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/tabs/AdvancedSettingsTab.tsx",
         "fluxer_app/src/features/user/components/modals/tabs/KeybindsTab.tsx",

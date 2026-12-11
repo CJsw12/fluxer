@@ -6,9 +6,10 @@
 ## Baseline (2026-12-12)
 - **브랜치:** `desktop-rs` (`origin/desktop-rs` 동기화 완료) · **최신 릴리스:** `v0.1.4` (`013a41957`)
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
-- **코드젠 규모:** 공식 CSS 모듈 **71종** → 타입 안전 줌·테마 연동 GPUI 스타일 함수 **1,098개** 자동 생성
+- **코드젠 규모:** 공식 CSS 모듈 **91종** → 타입 안전 줌·테마 연동 GPUI 스타일 함수 **1,354개** 자동 생성
 
 ## Done (밤샘 자율 실행 1~3차 완료)
+- **고급·단축키·접근성 설정 재감사:** 공식 CSS 모듈 3개와 설정 행·음성 미리보기 스타일을 정렬하고 정적 검사 및 설정 테스트 52건을 통과했다 (`audit-settings-advanced-keybinds-a11y`, 러너 커밋 대기).
 - **알림 설정 재감사:** 공식 CSS 모듈 4개와 섹션·소리 행을 정렬하고 정적 검사 및 설정 테스트 52건을 통과했다 (`audit-settings-notifications`, 러너 커밋 대기).
 - **파이프라인 개선 (`meta-improve-35`, 커밋 대기):** 미지원 CSS 선언을 속성별 빈도로 요약하여 검토 출력량을 줄였다. 정적 검사, 코드젠 테스트 9건과 테마 테스트 14건이 통과했다.
 - **기반 전환:** `core95`·`core98` 통합, 레거시 122파일(64,178줄)·여분 워크트리 3개·`target/` ~35GB·`FluxerEnvBroker.cmd` 제거, 소스 기반 4테마 토큰 생성·`dev.py`·4도구(`opencode`·`codex`·`claude`·`agy`) 자율 루프 구축
@@ -35,6 +36,6 @@
 
 ## Next Steps
 1. 모양·채팅 설정의 메시지 그룹 간격 슬라이더와 테마 카드를 완성하고 재검증한다.
-1. `core95`·`core98`·밤샘 CSS/프리미티브 전환분 실기 스모크(`dev.py smoke`) 확인 후 `v0.1.4` 릴리스 게시 검토.
-2. `Logs/auto/parked_t3-notify-overrides.patch` 검토 후 `t3-notify-overrides` 마무리.
-3. `message_row.rs`·`emoji_picker`·나머지 화면 구조 재감사 및 CSS 적용 확대.
+2. `core95`·`core98`·밤샘 CSS/프리미티브 전환분 실기 스모크(`dev.py smoke`) 확인 후 `v0.1.4` 릴리스 게시 검토.
+3. `Logs/auto/parked_t3-notify-overrides.patch` 검토 후 `t3-notify-overrides` 마무리.
+4. `message_row.rs`·`emoji_picker`·나머지 화면 구조 재감사 및 CSS 적용 확대.

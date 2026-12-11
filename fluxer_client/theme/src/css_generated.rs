@@ -12838,6 +12838,727 @@ pub mod tab_inline {
 
 }
 
+// features/user/components/modals/tabs/AdvancedSettingsTab.module.css
+pub mod advanced_settings_tab {
+    use super::{Styled, Theme};
+
+    pub const CONTROL_STACK_COMPACT_GAP: f32 = 12.0;
+    pub const EMPTY_STATE_FONT_SIZE: f32 = 14.0;
+    pub const EMPTY_STATE_PADDING_BOTTOM: f32 = 12.0;
+    pub const EMPTY_STATE_PADDING_LEFT: f32 = 0.0;
+    pub const EMPTY_STATE_PADDING_RIGHT: f32 = 0.0;
+    pub const EMPTY_STATE_PADDING_TOP: f32 = 12.0;
+    pub const ITEM_LIST_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const SECTION_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const SECTION_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const SECTION_GAP: f32 = 16.0;
+    pub const SECTION_HEADER_GAP: f32 = 4.0;
+    pub const SECTION_PADDING_TOP: f32 = 4.0;
+    pub const SECTION_TITLE_FONT_SIZE: f32 = 18.0;
+    pub const SECTION_TITLE_FONT_WEIGHT: f32 = 700.0;
+    pub const SECTION_TITLE_MARGIN: f32 = 0.0;
+    pub const SECTION_TITLE_ROW_GAP: f32 = 6.0;
+    pub const SETTING_ACTION_FULL_WIDTH_GAP: f32 = 12.0;
+    pub const SETTING_ACTION_FULL_WIDTH_MIN_WIDTH: f32 = 0.0;
+    pub const SETTING_ACTION_MIN_WIDTH: f32 = 0.0;
+    pub const SETTING_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const SETTING_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const SETTING_MAIN_GAP: f32 = 8.0;
+    pub const SETTING_MAIN_INTERACTIVE_BORDER_WIDTH: f32 = 0.0;
+    pub const SETTING_MAIN_INTERACTIVE_MARGIN: f32 = 0.0;
+    pub const SETTING_MAIN_INTERACTIVE_PADDING: f32 = 0.0;
+    pub const SETTING_MAIN_MIN_WIDTH: f32 = 0.0;
+    pub const SETTING_ROW_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const SETTING_ROW_FULL_WIDTH_ROW_GAP: f32 = 16.0;
+    pub const SETTING_ROW_GAP: f32 = 12.0;
+    pub const SETTING_ROW_PADDING_BOTTOM: f32 = 16.0;
+    pub const SETTING_ROW_PADDING_LEFT: f32 = 0.0;
+    pub const SETTING_ROW_PADDING_RIGHT: f32 = 0.0;
+    pub const SETTING_ROW_PADDING_TOP: f32 = 16.0;
+    pub const SETTING_TITLE_FONT_SIZE: f32 = 14.0;
+    pub const SETTING_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const SETTING_TITLE_ROW_GAP: f32 = 6.0;
+    pub const SETTING_TITLE_ROW_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_control_stack_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_empty_state<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .py(theme.rem(0.75))
+            .px(gpui_kit::px(0.0))
+            .text_center()
+            .text_color(theme.text_secondary)
+            .text_size(theme.rem(0.875))
+    }
+
+    pub fn apply_item_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.border)
+    }
+
+    pub fn apply_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+            .pt(theme.rem(0.25))
+    }
+
+    pub fn apply_section_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.text_secondary)
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.35))
+    }
+
+    pub fn apply_section_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_section_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.foreground)
+            .text_size(theme.rem(1.125))
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .line_height(gpui_kit::relative(1.4))
+    }
+
+    pub fn apply_section_title_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+    }
+
+    pub fn apply_setting_action<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_end()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_setting_action_full_width<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_col()
+            .items_stretch()
+            .justify_start()
+            .gap(theme.rem(0.75))
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_setting_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.text_secondary)
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+    }
+
+    pub fn apply_setting_main<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_setting_main_interactive<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .text_left()
+            .cursor_pointer()
+    }
+
+    pub fn apply_setting_main_interactive_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_default()
+    }
+
+    pub fn apply_setting_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_center()
+            .gap(theme.rem(0.75))
+            .py(theme.rem(1.0))
+            .px(gpui_kit::px(0.0))
+            .border_b(theme.rem(0.0625))
+            .border_color(theme.border)
+    }
+
+    pub fn apply_setting_row_full_width<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_start()
+            .gap_y(theme.rem(1.0))
+    }
+
+    pub fn apply_setting_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(gpui_kit::relative(1.35))
+    }
+
+    pub fn apply_setting_title_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .gap(theme.rem(0.375))
+            .flex_wrap()
+    }
+
+    pub fn apply_toolbar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+    }
+
+    // Unresolved dim: .controlStackCompact { width: 100%; }
+    // Unresolved dim: .sectionDescription { line-height: 1.35; }
+    // Unresolved dim: .sectionTitle { line-height: 1.4; }
+    // Unresolved dim: .settingActionFullWidth > * { width: 100%; }
+    // Unresolved dim: .settingActionFullWidth { width: 100%; }
+    // Unresolved dim: .settingDescription { line-height: 1.4; }
+    // Unresolved dim: .settingTitle { line-height: 1.35; }
+    // Unsupported GPUI style declarations (7):
+    //   .controlStackCompact -> unsupported display:grid
+    //   .settingMainInteractive -> unsupported -webkit-appearance:none
+    //   .settingMainInteractive -> unmapped color color:inherit
+    //   .settingMainInteractive -> unsupported font:inherit
+    //   .settingRow -> unsupported display:grid
+    //   .settingRow -> unsupported grid-template-columns:minmax(0, 1fr) auto
+    //   .settingRowFullWidth -> unsupported grid-template-columns:minmax(0, 1fr)
+}
+
+// features/user/components/modals/tabs/KeybindsTab.module.css
+pub mod keybinds_tab {
+    use super::{Styled, Theme};
+
+    pub const CONFLICT_WARNING_FONT_SIZE: f32 = 12.0;
+    pub const CONFLICT_WARNING_GAP: f32 = 4.0;
+    pub const CONFLICT_WARNING_MARGIN_TOP: f32 = 4.0;
+    pub const CONTAINER_COMPACT_GAP: f32 = 16.0;
+    pub const CONTAINER_GAP: f32 = 16.0;
+    pub const CUSTOM_CONTROLS_GAP: f32 = 8.0;
+    pub const CUSTOM_CONTROLS_MIN_HEIGHT: f32 = 34.0;
+    pub const CUSTOM_FIELD_GAP: f32 = 4.0;
+    pub const CUSTOM_FIELD_LABEL_FONT_SIZE: f32 = 12.0;
+    pub const CUSTOM_FIELD_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const CUSTOM_FIELD_LABEL_LETTER_SPACING: f32 = 0.0;
+    pub const CUSTOM_FIELD_MIN_WIDTH: f32 = 0.0;
+    pub const CUSTOM_HEADER_ACTIONS_GAP: f32 = 8.0;
+    pub const CUSTOM_HEADER_GAP: f32 = 12.0;
+    pub const CUSTOM_HEADER_TEXT_GAP: f32 = 2.0;
+    pub const CUSTOM_HEADER_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const CUSTOM_HINT_FONT_SIZE: f32 = 12.0;
+    pub const CUSTOM_HINT_PADDING_INLINE_START: f32 = 2.0;
+    pub const CUSTOM_LIST_GAP: f32 = 8.0;
+    pub const CUSTOM_ROW_BORDER_RADIUS: f32 = 6.0;
+    pub const CUSTOM_ROW_BORDER_WIDTH: f32 = 1.0;
+    pub const CUSTOM_ROW_GAP: f32 = 8.0;
+    pub const CUSTOM_ROW_MAIN_COLUMN_GAP: f32 = 12.0;
+    pub const CUSTOM_ROW_MAIN_ROW_GAP: f32 = 8.0;
+    pub const CUSTOM_ROW_PADDING_BOTTOM: f32 = 10.0;
+    pub const CUSTOM_ROW_PADDING_LEFT: f32 = 12.0;
+    pub const CUSTOM_ROW_PADDING_RIGHT: f32 = 12.0;
+    pub const CUSTOM_ROW_PADDING_TOP: f32 = 10.0;
+    pub const CUSTOM_SECTION_GAP: f32 = 12.0;
+    pub const CUSTOM_SUBTITLE_FONT_SIZE: f32 = 12.0;
+    pub const CUSTOM_SUBTITLE_LINE_HEIGHT: f32 = 16.0;
+    pub const CUSTOM_SUBTITLE_MARGIN: f32 = 0.0;
+    pub const CUSTOM_TITLE_FONT_SIZE: f32 = 15.0;
+    pub const CUSTOM_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const CUSTOM_TITLE_LINE_HEIGHT: f32 = 20.0;
+    pub const CUSTOM_TITLE_MARGIN: f32 = 0.0;
+    pub const DEFAULTS_LIST_GAP: f32 = 16.0;
+    pub const DEFAULTS_LIST_MARGIN_BOTTOM: f32 = 8.0;
+    pub const DEFAULTS_SECTION_GAP: f32 = 8.0;
+    pub const DEFAULTS_SECTION_ROWS_BORDER_RADIUS: f32 = 8.0;
+    pub const DEFAULTS_SECTION_ROWS_BORDER_WIDTH: f32 = 1.0;
+    pub const DEFAULTS_SECTION_TITLE_FONT_SIZE: f32 = 14.0;
+    pub const DEFAULTS_SECTION_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const DEFAULT_CHIPS_EMPTY_FONT_SIZE: f32 = 12.0;
+    pub const DEFAULT_CHIPS_GAP: f32 = 4.0;
+    pub const DEFAULT_CHIPS_MERGED_GAP: f32 = 12.0;
+    pub const DEFAULT_CHIP_BORDER_RADIUS: f32 = 4.0;
+    pub const DEFAULT_CHIP_BORDER_WIDTH: f32 = 1.0;
+    pub const DEFAULT_CHIP_FONT_SIZE: f32 = 12.0;
+    pub const DEFAULT_CHIP_FONT_WEIGHT: f32 = 500.0;
+    pub const DEFAULT_CHIP_HEIGHT: f32 = 22.0;
+    pub const DEFAULT_CHIP_MIN_WIDTH: f32 = 24.0;
+    pub const DEFAULT_CHIP_PADDING_BOTTOM: f32 = 0.0;
+    pub const DEFAULT_CHIP_PADDING_LEFT: f32 = 6.0;
+    pub const DEFAULT_CHIP_PADDING_RIGHT: f32 = 6.0;
+    pub const DEFAULT_CHIP_PADDING_TOP: f32 = 0.0;
+    pub const DEFAULT_LABEL_FONT_SIZE: f32 = 14.0;
+    pub const DEFAULT_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const DEFAULT_ROW_ACTIONS_GAP: f32 = 8.0;
+    pub const DEFAULT_ROW_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const DEFAULT_ROW_GAP: f32 = 12.0;
+    pub const DEFAULT_ROW_MIN_HEIGHT: f32 = 44.0;
+    pub const DEFAULT_ROW_PADDING: f32 = 12.0;
+    pub const DOTS_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const DOTS_BUTTON_HEIGHT: f32 = 28.0;
+    pub const DOTS_BUTTON_PADDING: f32 = 0.0;
+    pub const DOTS_BUTTON_WIDTH: f32 = 28.0;
+    pub const EMPTY_STATE_BORDER_RADIUS: f32 = 0.0;
+    pub const EMPTY_STATE_FONT_SIZE: f32 = 13.0;
+    pub const EMPTY_STATE_PADDING_BOTTOM: f32 = 8.0;
+    pub const EMPTY_STATE_PADDING_LEFT: f32 = 0.0;
+    pub const EMPTY_STATE_PADDING_RIGHT: f32 = 0.0;
+    pub const EMPTY_STATE_PADDING_TOP: f32 = 8.0;
+    pub const PERMISSION_SECTION_HELPER_FONT_SIZE: f32 = 13.0;
+    pub const PERMISSION_SECTION_HELPER_MARGIN: f32 = 0.0;
+    pub const SHORTCUT_OPTIONS_BORDER_RADIUS: f32 = 6.0;
+    pub const SHORTCUT_OPTIONS_BORDER_WIDTH: f32 = 1.0;
+    pub const SHORTCUT_OPTIONS_GAP: f32 = 8.0;
+    pub const SHORTCUT_OPTIONS_PADDING_BOTTOM: f32 = 10.0;
+    pub const SHORTCUT_OPTIONS_PADDING_LEFT: f32 = 12.0;
+    pub const SHORTCUT_OPTIONS_PADDING_RIGHT: f32 = 12.0;
+    pub const SHORTCUT_OPTIONS_PADDING_TOP: f32 = 10.0;
+    pub const SHORTCUT_OPTION_MIN_WIDTH: f32 = 0.0;
+    pub const SYSTEM_SHORTCUTS_COMMANDS_FONT_SIZE: f32 = 12.0;
+    pub const SYSTEM_SHORTCUTS_COMMANDS_MARGIN: f32 = 0.0;
+
+    pub fn apply_conflict_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_conflict_warning<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .text_size(theme.rem(0.75))
+            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::ACCENT_WARNING_RGBA, crate::generated_tokens::light::ACCENT_WARNING_RGBA, crate::generated_tokens::coal::ACCENT_WARNING_RGBA, crate::generated_tokens::dark_legacy::ACCENT_WARNING_RGBA))
+            .mt(theme.rem(0.25))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+    }
+
+    pub fn apply_container_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap(theme.rem(1.0))
+    }
+
+    pub fn apply_custom_controls<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .justify_end()
+            .min_h(theme.rem(2.125))
+    }
+
+    pub fn apply_custom_field<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_custom_field_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_custom_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(0.75))
+            .flex_wrap()
+    }
+
+    pub fn apply_custom_header_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_custom_header_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.125))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_custom_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .text_color(theme.muted_foreground)
+            .pl(theme.rem(0.125))
+    }
+
+    pub fn apply_custom_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_custom_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+            .py(theme.rem(0.625))
+            .px(theme.rem(0.75))
+            .rounded(theme.rem(0.375))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.background_secondary)
+    }
+
+    pub fn apply_custom_row_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.62)
+    }
+
+    pub fn apply_custom_row_main<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap_x(theme.rem(0.75))
+            .gap_y(theme.rem(0.5))
+            .items_end()
+    }
+
+    pub fn apply_custom_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_custom_subtitle<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+    }
+
+    pub fn apply_custom_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.9375))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.25))
+    }
+
+    pub fn apply_default_chip<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(theme.rem(1.5))
+            .h(theme.rem(1.375))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.375))
+            .rounded(theme.rem(0.25))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+    }
+
+    pub fn apply_default_chips<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_default_chips_empty<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .text_color(theme.muted_foreground)
+            .italic()
+    }
+
+    pub fn apply_default_chips_merged<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.rem(0.75))
+            .flex_shrink_0()
+            .flex_wrap()
+            .justify_end()
+    }
+
+    pub fn apply_default_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+            .text_color(theme.foreground)
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_default_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(0.75))
+            .p(theme.rem(0.75))
+            .min_h(theme.rem(2.75))
+            .border_b(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_default_row_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_defaults_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+            .mb(theme.rem(0.5))
+    }
+
+    pub fn apply_defaults_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_defaults_section_rows<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.background_textarea)
+            .overflow_hidden()
+    }
+
+    pub fn apply_defaults_section_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_dots_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.75))
+            .h(theme.rem(1.75))
+            .rounded(theme.rem(0.375))
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.muted_foreground)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_dots_button_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_dots_button_focus_visible<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_dots_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_empty_state<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .py(theme.rem(0.5))
+            .px(gpui_kit::px(0.0))
+            .text_center()
+            .text_size(theme.rem(0.8125))
+            .text_color(theme.muted_foreground)
+            .border(gpui_kit::px(0.0))
+            .rounded(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_permission_section_helper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_search_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_shortcut_option<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_shortcut_options<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap(theme.rem(0.5))
+            .py(theme.rem(0.625))
+            .px(theme.rem(0.75))
+            .rounded(theme.rem(0.375))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .bg(theme.background_secondary)
+    }
+
+    pub fn apply_system_shortcuts_commands<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.75))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.foreground)
+    }
+
+    // Unresolved dim: .defaultsSectionRows .defaultRow:last-child { border-bottom: none; }
+    // Unresolved dim: .dotsButton { border: none; }
+    // Unresolved dim: .emptyState { border: none; }
+    // Unresolved dim: .permissionSectionHelper { line-height: 1.4; }
+    // Unresolved dim: .systemShortcutsCommands { line-height: 1.4; }
+    // Unsupported GPUI style declarations (9):
+    //   .customFieldLabel -> unsupported letter-spacing:0
+    //   .customRowMain -> unsupported display:grid
+    //   .customRowMain -> unsupported grid-template-columns:minmax(10rem, 1fr) minmax(12rem, 1.35fr) auto
+    //   .defaultChip -> unsupported box-shadow:inset 0 -0.0625rem 0 var(--background-modifier-accent)
+    //   .defaultChip -> unsupported font-family:var(--font-keybind)
+    //   .shortcutOptions -> unsupported display:grid
+    //   .shortcutOptions -> unsupported grid-template-columns:1fr
+    //   .systemShortcutsCommands -> unsupported font-family:var(--font-mono)
+    //   .systemShortcutsCommands -> unsupported overflow-x:auto
+}
+
+// features/user/components/modals/tabs/AccessibilityTab.module.css
+pub mod accessibility_tab {
+    use super::{Styled, Theme};
+
+    pub const PREVIEW_ACTIONS_ROW_GAP: f32 = 12.0;
+    pub const PREVIEW_AVATARS_ROW_GAP: f32 = 12.0;
+    pub const PREVIEW_CONTAINER_BORDER_RADIUS: f32 = 8.0;
+    pub const PREVIEW_CONTAINER_BORDER_WIDTH: f32 = 1.0;
+    pub const PREVIEW_CONTAINER_PADDING: f32 = 16.0;
+    pub const PREVIEW_MESSAGE_CONTAINER_MARGIN_TOP: f32 = 12.0;
+    pub const TTS_PREVIEW_BUTTON_MIN_WIDTH: f32 = 120.0;
+    pub const TTS_PREVIEW_DESCRIPTION_FONT_SIZE: f32 = 13.0;
+    pub const TTS_PREVIEW_DESCRIPTION_MARGIN: f32 = 0.0;
+    pub const TTS_PREVIEW_ROW_GAP: f32 = 16.0;
+    pub const TTS_SECTION_GAP: f32 = 16.0;
+
+    pub fn apply_preview_actions_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_preview_avatars_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_preview_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(theme.rem(1.0))
+            .rounded(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_preview_message_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.75))
+    }
+
+    pub fn apply_preview_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.background_secondary_lighter)
+    }
+
+    pub fn apply_tts_preview_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(theme.rem(7.5))
+    }
+
+    pub fn apply_tts_preview_description<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.8125))
+            .line_height(gpui_kit::relative(1.4))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_tts_preview_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(1.0))
+            .flex_wrap()
+    }
+
+    pub fn apply_tts_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+    }
+
+    // Unresolved dim: .ttsPreviewDescription { line-height: 1.4; }
+}
+
 // features/user/components/modals/tabs/notifications_tab/Notifications.module.css
 pub mod notifications_tab_notifications {
     use super::{Styled, Theme};

@@ -1,4 +1,5 @@
 use super::*;
+use crate::css_generated::keybinds_tab as keybinds_css;
 
 pub(super) fn render_keybind_chip_list(
     chips: &[String],
@@ -179,18 +180,9 @@ pub(super) fn render_custom_keybind_row(
             }))
     });
 
-    div()
+    keybinds_css::apply_custom_row(div(), theme)
         .debug_selector(move || format!("settings-keybind-custom-row-{id_sel}"))
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .px(px(12.))
-        .py(px(10.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(border_col)
-        .bg(settings_card_bg(theme))
-        .when(!entry.enabled, |d| d.opacity(0.62))
+        .when(!entry.enabled, |d| keybinds_css::apply_custom_row_disabled(d, theme))
         .flx("user.keybinds-tab.custom-keybind-row.custom-row")
         .child(
             div()
@@ -622,14 +614,9 @@ pub(super) fn render_default_shortcut_row(
         .when(is_last, |d| d.border_b_0())
         .flx(row_flx)
         .child(
-            div()
-                .min_h(px(44.))
-                .p(px(12.))
-                .flex()
+            keybinds_css::apply_default_row(div(), theme)
+                .border_b_0()
                 .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
                 .child(
                     div()
                         .flex_1()
@@ -1106,14 +1093,7 @@ pub(super) fn render_keybinds_tab(
                             .child(l10n::tr(section.label())),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(border_col)
-                            .bg(theme.background_secondary_lighter)
-                            .overflow_hidden()
+                        keybinds_css::apply_defaults_section_rows(div(), theme)
                             .flx("user.keybinds-tab.default-keybinds-list.defaults-section-rows")
                             .children(rows.iter().enumerate().map(|(idx, row)| {
                                 render_default_shortcut_row(row, idx + 1 == count, view, modal, theme, cx)
@@ -1122,11 +1102,8 @@ pub(super) fn render_keybinds_tab(
             }))
     };
 
-    div()
+    keybinds_css::apply_container(div(), theme)
         .debug_selector(|| "settings-keybinds-list".to_owned())
-        .flex()
-        .flex_col()
-        .gap(px(16.))
         .flx("user.keybinds-tab.container")
         .child(search_row)
         .child(custom_section)

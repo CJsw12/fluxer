@@ -14,6 +14,7 @@ use fluxer_client_core::state::{
     ATTACHMENT_FLAG_ANIMATED, Channel, ChannelKind, ClientState, Message, Snowflake,
 };
 use fluxer_client_markdown::{Document, LowerOptions, MarkdownContext, MessageMarkdown, TimeFormat, parse};
+use fluxer_client_theme::css_generated::channel_search_results as search_css;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::{Selectable as _, Sizable as _};
@@ -35,7 +36,6 @@ use crate::ui::reply::{excerpt, member_name};
 use crate::view_model::{ImagePreview, StateMentions, avatar_url, channel_name, opens_message_pane, render_embeds};
 
 pub const CONTEXT: &str = "SearchPanel";
-pub const PANEL_WIDTH: f32 = 340.;
 const MAX_HAS_TOKENS: usize = 20;
 const MAX_SEARCH_PAGE: u32 = 400;
 const EXCERPT_LIMIT: usize = 140;
@@ -874,16 +874,14 @@ pub fn render(view: &ClientView, theme: &Theme, window: &Window, cx: &mut Contex
                 .on_click(cx.listener(|v, _, _, cx| v.search_set_sort(MessageSearchSortBy::Relevance, cx))),
         );
 
-    let mut body = div()
+    let mut body = search_css::apply_results_scroller(div(), theme)
         .id("search-results")
         .flex()
         .flex_col()
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
-        .track_scroll(&panel.scroll)
-        .p_3()
-        .gap_2();
+        .track_scroll(&panel.scroll);
 
     if let Some(err) = panel.error.clone() {
         body = body.child(
@@ -1046,15 +1044,11 @@ pub fn render(view: &ClientView, theme: &Theme, window: &Window, cx: &mut Contex
                 }));
             }
 
-            let mut card = div()
+            let mut card = search_css::apply_message_item(div(), theme)
                 .id(("search-hit", message_id.0))
                 .group(hit_group)
                 .debug_selector(|| "search-hit".to_owned())
                 .p_2()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -1156,7 +1150,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &Window, cx: &mut Contex
         );
     }
 
-    div()
+    search_css::apply_container(div(), theme)
         .id("search-panel")
         .debug_selector(|| "search-panel".to_owned())
         .key_context(CONTEXT)
@@ -1167,22 +1161,11 @@ pub fn render(view: &ClientView, theme: &Theme, window: &Window, cx: &mut Contex
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(PANEL_WIDTH))
-        .h_full()
         .border_l_1()
-        .border_color(theme.border)
-        .bg(theme.background_secondary)
+        .border_color(theme.hover_bg)
         .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .px_3()
-                .py_2()
-                .border_b_1()
-                .border_color(theme.border)
-                .child(div().text_sm().font_weight(FontWeight::BOLD).child(l10n::tr("Search")))
+            search_css::apply_header(div(), theme)
+                .child(search_css::apply_header_title(div(), theme).child(l10n::tr("Search")))
                 .child(
                     Button::new("close-search")
                         .ghost()

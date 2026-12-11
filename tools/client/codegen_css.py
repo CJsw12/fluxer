@@ -57,6 +57,8 @@ MODULES: dict[str, str] = {
     "member_list_container": "features/channel/components/MemberListContainer.module.css",
     "member_list_item": "features/channel/components/MemberListItem.module.css",
     "channel_members": "features/channel/components/ChannelMembers.module.css",
+    "channel_search_results": "features/channel/components/ChannelSearchResults.module.css",
+    "search_filter_chip": "features/search/components/search/SearchFilterChip.module.css",
     "friends_list": "features/channel/components/friends/views/FriendsList.module.css",
     "friends_list_section": "features/channel/components/friends/FriendsListSection.module.css",
     "direct_message_list": "features/channel/components/direct_message/DirectMessageList.module.css",

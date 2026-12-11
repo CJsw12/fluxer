@@ -22,7 +22,7 @@ use super::avatar::{AvatarSpec, render_avatar};
 use super::{l10n, overlay};
 use crate::backend::voice::VoiceConnectionState;
 use crate::client_view::{ClientView, VoicePopoutKind};
-use crate::css_generated::{modal as modal_css, slider as slider_css};
+use crate::css_generated::{modal as modal_css, slider as slider_css, voice_connection_status as voice_css};
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::settings_model::SettingsEffect;
@@ -1125,22 +1125,13 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .border_color(theme.border)
             .flx("app.user-area.user-area-inner.voice-connection-wrapper")
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .gap(px(12.))
-                    .p(px(8.))
+                voice_css::apply_voice_connection_container(div(), theme)
                     .flx("voice.voice-connection-status.voice-connection-status-inner.voice-connection-container")
                     // Row 1: `.statusRow` — Signal icon + status button on left, audio processing + disconnect icon buttons on right.
                     .child(
-                        div()
+                        voice_css::apply_status_row(div(), theme)
                             .h(px(32.))
-                            .flex()
-                            .flex_row()
-                            .items_center()
                             .justify_between()
-                            .gap(px(8.))
                             .flx("voice.voice-connection-status.voice-connection-status-inner.status-row")
                             .child(render_signal_strength_icon(status_color).when(is_connected, |d| {
                                 d.tooltip(move |window, cx| {
@@ -1148,18 +1139,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                 })
                             }))
                             .child(
-                                div()
+                                voice_css::apply_status_button(div(), theme)
                                     .id("voice-panel-open-stage")
                                     .debug_selector(|| "voice-panel-open-stage".to_owned())
-                                    .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| this.open_voice_stage(cx)))
-                                    .flex_1()
-                                    .min_w_0()
                                     .h(px(18.))
                                     .truncate()
-                                    .text_size(px(14.))
-                                    .line_height(px(18.))
-                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(status_color)
                                     .when(!is_failed, |d| {
                                         d.on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::Connection, cx))
@@ -1169,28 +1154,17 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                     .child(status_text),
                             )
                             .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .flex_none()
+                                voice_css::apply_controls(div(), theme)
                                     .flx("voice.voice-connection-status.voice-connection-status-inner.controls")
                                     .when(!is_failed, |d| {
                                         let details_open = view.voice_popout == Some(VoicePopoutKind::Details);
                                         d.child(
-                                            div()
+                                            voice_css::apply_control_button(div(), theme)
                                                 .id("voice-noise-suppression-btn")
                                                 .role(Role::Button)
                                                 .aria_label(processing_label.clone())
                                                 .tooltip(move |window, cx| Tooltip::new(processing_label.clone()).build(window, cx))
                                                 .debug_selector(|| "voice-noise-suppression-btn".to_owned())
-                                                .size(px(32.))
-                                                .rounded(px(6.))
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .cursor_pointer()
                                                 .when(details_open, |b| b.bg(theme.control_hover_bg))
                                                 .hover(|s| s.bg(theme.control_hover_bg))
                                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -1218,17 +1192,11 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                     Tooltip::new(SharedString::from(l10n::tr("Try again"))).build(window, cx)
                                                 })
                                                 .child(
-                                                    div()
+                                                    voice_css::apply_control_button(div(), theme)
                                                         .id("voice-retry-btn")
                                                         .role(Role::Button)
                                                         .aria_label(l10n::tr("Try again"))
                                                         .debug_selector(|| "voice-retry-btn".to_owned())
-                                                        .size(px(32.))
-                                                        .rounded(px(6.))
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .cursor_pointer()
                                                         .hover(|s| s.bg(theme.control_hover_bg))
                                                         .on_click(cx.listener(move |this, _, _, cx| {
                                                             if let Some(cid) = channel_id {
@@ -1258,7 +1226,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                 .build(window, cx)
                                             })
                                             .child(
-                                                div()
+                                                voice_css::apply_control_button(div(), theme)
                                                     .id("voice-disconnect-btn")
                                                     .role(Role::Button)
                                                     .aria_label(if is_failed {
@@ -1267,12 +1235,6 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                         l10n::tr("Disconnect")
                                                     })
                                                     .debug_selector(|| "voice-disconnect-btn".to_owned())
-                                                    .size(px(32.))
-                                                    .rounded(px(6.))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .cursor_pointer()
                                                     .hover(|s| s.bg(theme.control_hover_bg))
                                                     .on_click(cx.listener(|this, _, _, cx| this.leave_voice_channel(cx)))
                                                     .flx("voice.voice-connection-status.voice-connection-status-inner.control-button")
@@ -1291,10 +1253,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                     )
                     // Row 2: `.connectionInfo` — `{channelName} / {guildName}` + connection id + speaking avatar stack.
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(8.))
+                        voice_css::apply_connection_info(div(), theme)
                             .flx("voice.voice-connection-status.voice-connection-status-inner.connection-info")
                             .when(!channel_label.is_empty(), |d| {
                                 d.child(

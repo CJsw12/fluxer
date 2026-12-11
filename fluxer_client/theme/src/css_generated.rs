@@ -5602,3 +5602,1006 @@ pub mod message_attachments {
     //   .forwardedSourceName -> unsupported word-break:normal
     //   .stickerImage -> unsupported object-fit:contain
 }
+
+// features/voice/components/VoiceControlBar.module.css
+pub mod voice_control_bar {
+    use super::{Styled, Theme};
+
+    pub const BUTTON_BORDER_RADIUS: f32 = 16.0;
+    pub const BUTTON_CONTAINER_HEIGHT: f32 = 44.0;
+    pub const BUTTON_CONTAINER_WIDTH: f32 = 44.0;
+    pub const BUTTON_HEIGHT: f32 = 44.0;
+    pub const BUTTON_PADDING: f32 = 0.0;
+    pub const BUTTON_SEPARATOR_BORDER_RADIUS: f32 = 999.0;
+    pub const BUTTON_SEPARATOR_HEIGHT: f32 = 22.0;
+    pub const BUTTON_SEPARATOR_WIDTH: f32 = 1.0;
+    pub const BUTTON_WIDTH: f32 = 44.0;
+    pub const CONTAINER_BORDER_RADIUS: f32 = 24.0;
+    pub const CONTAINER_BORDER_WIDTH: f32 = 1.0;
+    pub const CONTAINER_GAP: f32 = 4.0;
+    pub const CONTAINER_PADDING: f32 = 6.0;
+    pub const ICON_HEIGHT: f32 = 22.0;
+    pub const ICON_SMALL_HEIGHT: f32 = 10.0;
+    pub const ICON_SMALL_WIDTH: f32 = 10.0;
+    pub const ICON_WIDTH: f32 = 22.0;
+    pub const SETTINGS_BUTTON_BORDER_RADIUS: f32 = 7.0;
+    pub const SETTINGS_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const SETTINGS_BUTTON_HEIGHT: f32 = 17.0;
+    pub const SETTINGS_BUTTON_PADDING: f32 = 0.0;
+    pub const SETTINGS_BUTTON_WIDTH: f32 = 17.0;
+    pub const STOP_WATCHING_BUTTON_BORDER_RADIUS: f32 = 16.0;
+    pub const STOP_WATCHING_BUTTON_HEIGHT: f32 = 44.0;
+    pub const STOP_WATCHING_BUTTON_MIN_WIDTH: f32 = 44.0;
+    pub const STOP_WATCHING_BUTTON_PADDING: f32 = 0.0;
+    pub const STOP_WATCHING_BUTTON_WIDTH: f32 = 44.0;
+
+    pub fn apply_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(2.75))
+            .h(theme.rem(2.75))
+            .rounded(theme.rem(1.0))
+            .border(gpui_kit::px(0.0))
+            .cursor_pointer()
+            .bg(crate::rgba_u32(0xFFFFFF0D))
+            .text_color(crate::rgba_u32(0xFFFFFFE6))
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_button_camera_off<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF0D))
+            .text_color(crate::rgba_u32(0xFFFFFFE6))
+    }
+
+    pub fn apply_button_camera_off_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF1F))
+    }
+
+    pub fn apply_button_camera_on<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x30D15829))
+            .text_color(crate::rgba_u32(0x30D158FF))
+    }
+
+    pub fn apply_button_camera_on_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x30D1583D))
+    }
+
+    pub fn apply_button_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(2.75))
+            .h(theme.rem(2.75))
+            .flex_none()
+    }
+
+    pub fn apply_button_deafened<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFF453A29))
+            .text_color(crate::rgba_u32(0xFF453AFF))
+    }
+
+    pub fn apply_button_deafened_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFF453A3D))
+    }
+
+    pub fn apply_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.45)
+    }
+
+    pub fn apply_button_disconnect<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .bg(crate::rgba_u32(0xFF3B30FF))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_button_more_options<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF0D))
+            .text_color(crate::rgba_u32(0xFFFFFFE6))
+    }
+
+    pub fn apply_button_more_options_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF1F))
+    }
+
+    pub fn apply_button_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFF453A29))
+            .text_color(crate::rgba_u32(0xFF453AFF))
+    }
+
+    pub fn apply_button_muted_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFF453A3D))
+    }
+
+    pub fn apply_button_screen_share_off<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF0D))
+            .text_color(crate::rgba_u32(0xFFFFFFE6))
+    }
+
+    pub fn apply_button_screen_share_off_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF1F))
+    }
+
+    pub fn apply_button_screen_share_on<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x30D15829))
+            .text_color(crate::rgba_u32(0x30D158FF))
+    }
+
+    pub fn apply_button_screen_share_on_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x30D1583D))
+    }
+
+    pub fn apply_button_separator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .self_center()
+            .w(theme.rem(0.0625))
+            .h(theme.rem(1.375))
+            .rounded_full()
+            .bg(crate::rgba_u32(0xFFFFFF1F))
+    }
+
+    pub fn apply_button_unmuted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF0D))
+            .text_color(crate::rgba_u32(0xFFFFFFE6))
+    }
+
+    pub fn apply_button_unmuted_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0xFFFFFF1F))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_center()
+            .justify_center()
+            .relative()
+            .gap(theme.rem(0.25))
+            .p(theme.rem(0.375))
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF1A))
+            .rounded(theme.rem(1.5))
+            .bg(gpui_kit::black())
+            .text_color(crate::rgba_u32(0xFFFFFFE6))
+    }
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.375))
+            .h(theme.rem(1.375))
+    }
+
+    pub fn apply_icon_small<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(0.625))
+            .h(theme.rem(0.625))
+    }
+
+    pub fn apply_settings_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(-0.125))
+            .right(theme.rem(-0.125))
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(1.0625))
+            .h(theme.rem(1.0625))
+            .rounded(theme.rem(0.4375))
+            .text_color(crate::rgba_u32(0xFFFFFFE0))
+            .bg(gpui_kit::black())
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF24))
+            .cursor_pointer()
+            .p(gpui_kit::px(0.0))
+            .opacity(1.0)
+    }
+
+    pub fn apply_settings_button_data_context_menu_open_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_settings_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_not_allowed()
+            .opacity(0.45)
+    }
+
+    pub fn apply_stop_watching_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(2.75))
+            .h(theme.rem(2.75))
+            .min_w(theme.rem(2.75))
+            .p(gpui_kit::px(0.0))
+            .rounded(theme.rem(1.0))
+            .border(gpui_kit::px(0.0))
+            .cursor_pointer()
+            .bg(crate::rgba_u32(0xFF453A29))
+            .text_color(crate::rgba_u32(0xFF453AFF))
+    }
+
+    // Unresolved dim: .button { border: none; }
+    // Unresolved dim: .container { max-width: calc(100vw - 2rem); }
+    // Unresolved dim: .stopWatchingButton { border: none; }
+    // Unsupported GPUI style declarations (20):
+    //   .button -> unsupported box-shadow:inset 0 0.0625rem 0 rgba(255, 255, 255, 0.045)
+    //   .button:active -> unsupported transform:translateY(0.0625rem)
+    //   .button:disabled -> unsupported transform:none
+    //   .container -> unsupported -webkit-backdrop-filter:var(--vc-control-material-filter)
+    //   .container -> unsupported backdrop-filter:var(--vc-control-material-filter)
+    //   .container -> unsupported box-shadow:0 0.5rem 1.5rem rgba(0, 0, 0, 0.45)
+    //   .container -> unsupported display:grid
+    //   .container -> unsupported grid-auto-columns:max-content
+    //   .container -> unsupported grid-auto-flow:column
+    //   .container -> unsupported isolation:isolate
+    //   .container -> unsupported max-width:calc(100vw - 2rem)
+    //   .container -> unsupported overflow:visible
+    //   .settingsButton -> unsupported -webkit-backdrop-filter:var(--vc-settings-material-filter)
+    //   .settingsButton -> unsupported backdrop-filter:var(--vc-settings-material-filter)
+    //   .settingsButton -> unsupported box-shadow:0 0.375rem 1rem rgba(0, 0, 0, 0.5)
+    //   .settingsButton:active -> unsupported transform:translateY(0.0625rem)
+    //   .settingsButton:disabled -> unsupported filter:none
+    //   .settingsButton:disabled -> unsupported transform:none
+    //   .settingsButton[data-context-menu-open='true'] -> unsupported filter:brightness(1.12)
+    //   .stopWatchingButton:active -> unsupported transform:translateY(0.0625rem)
+}
+
+// features/voice/components/VoiceConnectionStatus.module.css
+pub mod voice_connection_status {
+    use super::{Styled, Theme};
+
+    pub const CHANNEL_AVATAR_STACK_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_SOURCE_CHANNEL_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_SOURCE_LINK_FONT_SIZE: f32 = 12.0;
+    pub const CHANNEL_SOURCE_LINK_LINE_HEIGHT: f32 = 16.0;
+    pub const CHANNEL_SOURCE_LINK_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_SOURCE_LINK_PADDING: f32 = 0.0;
+    pub const CHANNEL_SOURCE_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const CHANNEL_SOURCE_SEPARATOR_MARGIN_BOTTOM: f32 = 0.0;
+    pub const CHANNEL_SOURCE_SEPARATOR_MARGIN_LEFT: f32 = 2.0;
+    pub const CHANNEL_SOURCE_SEPARATOR_MARGIN_RIGHT: f32 = 2.0;
+    pub const CHANNEL_SOURCE_SEPARATOR_MARGIN_TOP: f32 = 0.0;
+    pub const CHANNEL_SOURCE_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const CHART_CONTAINER_GAP: f32 = 8.0;
+    pub const CONNECTION_ID_ICON_HEIGHT: f32 = 16.0;
+    pub const CONNECTION_ID_ICON_WIDTH: f32 = 16.0;
+    pub const CONNECTION_ID_ROW_FONT_SIZE: f32 = 12.0;
+    pub const CONNECTION_ID_ROW_GAP: f32 = 8.0;
+    pub const CONNECTION_ID_ROW_LINE_HEIGHT: f32 = 16.0;
+    pub const CONNECTION_ID_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const CONNECTION_ID_VALUE_MIN_WIDTH: f32 = 0.0;
+    pub const CONNECTION_INFO_GAP: f32 = 8.0;
+    pub const CONTROLS_GAP: f32 = 8.0;
+    pub const CONTROL_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const CONTROL_BUTTON_HEIGHT: f32 = 32.0;
+    pub const CONTROL_BUTTON_PADDING: f32 = 0.0;
+    pub const CONTROL_BUTTON_WIDTH: f32 = 32.0;
+    pub const DETAILED_STATS_ACCORDION_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const DETAILED_STATS_ACCORDION_GAP: f32 = 8.0;
+    pub const DETAILED_STATS_ACCORDION_MIN_WIDTH: f32 = 0.0;
+    pub const DETAILED_STATS_ACCORDION_PADDING_TOP: f32 = 12.0;
+    pub const DETAILED_STATS_BUTTON_GAP: f32 = 8.0;
+    pub const DETAILED_STATS_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const DETAILED_STATS_BUTTON_PADDING: f32 = 0.0;
+    pub const DETAILED_STATS_BUTTON_TEXT_FONT_SIZE: f32 = 11.0;
+    pub const DETAILED_STATS_BUTTON_TEXT_FONT_WEIGHT: f32 = 700.0;
+    pub const DETAILED_STATS_BUTTON_TEXT_LETTER_SPACING: f32 = 0.0;
+    pub const DETAILED_STATS_BUTTON_TEXT_LINE_HEIGHT: f32 = 14.0;
+    pub const DETAILED_STATS_BUTTON_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const DETAILED_STATS_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const DETAILED_STATS_INNER_GAP: f32 = 12.0;
+    pub const DETAILED_STATS_INNER_MIN_WIDTH: f32 = 0.0;
+    pub const DETAILED_STATS_INNER_PADDING_TOP: f32 = 4.0;
+    pub const DEVICE_BADGE_GAP: f32 = 4.0;
+    pub const DEVICE_BADGE_MIN_WIDTH: f32 = 0.0;
+    pub const DEVICE_BADGE_TEXT_FONT_SIZE: f32 = 12.0;
+    pub const DEVICE_BADGE_TEXT_FONT_WEIGHT: f32 = 600.0;
+    pub const DEVICE_ICON_HEIGHT: f32 = 14.0;
+    pub const DEVICE_ICON_WIDTH: f32 = 14.0;
+    pub const ENDPOINT_BADGE_BORDER_RADIUS: f32 = 4.0;
+    pub const ENDPOINT_BADGE_GAP: f32 = 4.0;
+    pub const ENDPOINT_BADGE_MIN_WIDTH: f32 = 0.0;
+    pub const ENDPOINT_BADGE_PADDING_BOTTOM: f32 = 2.0;
+    pub const ENDPOINT_BADGE_PADDING_LEFT: f32 = 4.0;
+    pub const ENDPOINT_BADGE_PADDING_RIGHT: f32 = 4.0;
+    pub const ENDPOINT_BADGE_PADDING_TOP: f32 = 2.0;
+    pub const ENDPOINT_BADGE_TEXT_FONT_SIZE: f32 = 12.0;
+    pub const ENDPOINT_BADGE_TEXT_FONT_WEIGHT: f32 = 700.0;
+    pub const ENDPOINT_BADGE_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const GRID_TEXT_FONT_SIZE: f32 = 10.0;
+    pub const ICON_HEIGHT: f32 = 20.0;
+    pub const ICON_SMALL_HEIGHT: f32 = 16.0;
+    pub const ICON_SMALL_WIDTH: f32 = 16.0;
+    pub const ICON_WIDTH: f32 = 20.0;
+    pub const LOCK_ICON_HEIGHT: f32 = 12.0;
+    pub const LOCK_ICON_WIDTH: f32 = 12.0;
+    pub const MEDIA_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const MEDIA_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const MEDIA_BUTTON_HEIGHT: f32 = 32.0;
+    pub const MEDIA_BUTTON_PADDING: f32 = 0.0;
+    pub const MEDIA_ICON_HEIGHT: f32 = 20.0;
+    pub const MEDIA_ICON_WIDTH: f32 = 20.0;
+    pub const MEDIA_SECTION_GAP: f32 = 4.0;
+    pub const NS_MODAL_CONTENT_GAP: f32 = 16.0;
+    pub const NS_OPTIONS_BORDER_TOP_WIDTH: f32 = 1.0;
+    pub const NS_OPTIONS_GAP: f32 = 16.0;
+    pub const NS_OPTIONS_PADDING_TOP: f32 = 12.0;
+    pub const POPOUT_BODY_CONTENT_GAP: f32 = 12.0;
+    pub const POPOUT_BODY_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const POPOUT_CLOSE_BUTTON_BORDER_RADIUS: f32 = 4.0;
+    pub const POPOUT_CLOSE_BUTTON_HEIGHT: f32 = 24.0;
+    pub const POPOUT_CLOSE_BUTTON_PADDING: f32 = 0.0;
+    pub const POPOUT_CLOSE_BUTTON_WIDTH: f32 = 24.0;
+    pub const POPOUT_CONTAINER_BORDER_RADIUS: f32 = 8.0;
+    pub const POPOUT_CONTAINER_BORDER_WIDTH: f32 = 1.0;
+    pub const POPOUT_CONTAINER_GAP: f32 = 12.0;
+    pub const POPOUT_CONTAINER_PADDING: f32 = 12.0;
+    pub const POPOUT_CONTAINER_WIDTH: f32 = 320.0;
+    pub const POPOUT_HEADER_GAP: f32 = 4.0;
+    pub const POPOUT_STATS_GAP: f32 = 12.0;
+    pub const POPOUT_STATS_SECTION_GAP: f32 = 8.0;
+    pub const POPOUT_STATS_SECTION_MIN_WIDTH: f32 = 0.0;
+    pub const POPOUT_STATS_SECTION_ROWS_GAP: f32 = 4.0;
+    pub const POPOUT_STATS_SECTION_ROWS_MIN_WIDTH: f32 = 0.0;
+    pub const POPOUT_STATS_SECTION_TITLE_FONT_SIZE: f32 = 11.0;
+    pub const POPOUT_STATS_SECTION_TITLE_FONT_WEIGHT: f32 = 700.0;
+    pub const POPOUT_STATS_SECTION_TITLE_LETTER_SPACING: f32 = 0.0;
+    pub const POPOUT_STATS_SECTION_TITLE_LINE_HEIGHT: f32 = 14.0;
+    pub const POPOUT_STAT_LABEL_FONT_SIZE: f32 = 12.0;
+    pub const POPOUT_STAT_ROW_GAP: f32 = 8.0;
+    pub const POPOUT_STAT_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const POPOUT_STAT_TEXT_VALUE_MIN_WIDTH: f32 = 0.0;
+    pub const POPOUT_STAT_VALUE_FONT_SIZE: f32 = 12.0;
+    pub const POPOUT_STAT_VALUE_FONT_WEIGHT: f32 = 600.0;
+    pub const POPOUT_STAT_VALUE_MIN_WIDTH: f32 = 0.0;
+    pub const POPOUT_TITLE_FONT_SIZE: f32 = 14.0;
+    pub const POPOUT_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const SIGNAL_ICON_HEIGHT: f32 = 24.0;
+    pub const SIGNAL_ICON_WIDTH: f32 = 24.0;
+    pub const STATUS_BUTTON_FONT_SIZE: f32 = 14.0;
+    pub const STATUS_BUTTON_FONT_WEIGHT: f32 = 600.0;
+    pub const STATUS_BUTTON_LINE_HEIGHT: f32 = 18.0;
+    pub const STATUS_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const STATUS_BUTTON_PADDING: f32 = 0.0;
+    pub const STATUS_ROW_GAP: f32 = 8.0;
+    pub const STATUS_ROW_MIN_WIDTH: f32 = 0.0;
+    pub const VOICE_CONNECTION_CONTAINER_GAP: f32 = 12.0;
+    pub const VOICE_CONNECTION_CONTAINER_MARGIN: f32 = 0.0;
+    pub const VOICE_CONNECTION_CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const VOICE_CONNECTION_CONTAINER_PADDING_BOTTOM: f32 = 8.0;
+    pub const VOICE_CONNECTION_CONTAINER_PADDING_LEFT: f32 = 8.0;
+    pub const VOICE_CONNECTION_CONTAINER_PADDING_RIGHT: f32 = 8.0;
+    pub const VOICE_CONNECTION_CONTAINER_PADDING_TOP: f32 = 8.0;
+
+    pub fn apply_channel_avatar_stack<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .flex_shrink(1.0)
+            .self_start()
+    }
+
+    pub fn apply_channel_source_channel<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_ellipsis()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_channel_source_guild<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_channel_source_link<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+            .text_color(theme.text_secondary)
+            .cursor_pointer()
+    }
+
+    pub fn apply_channel_source_link_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_channel_source_link_visited<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_channel_source_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_channel_source_separator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .my(gpui_kit::px(0.0))
+            .mx(theme.rem(0.125))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_channel_source_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_chart_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_chart_svg<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .w_full()
+    }
+
+    pub fn apply_connection_id_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+            .text_color(theme.text_tertiary)
+            .flex_shrink_0()
+    }
+
+    pub fn apply_connection_id_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_connection_id_value<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_w(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+    }
+
+    pub fn apply_connection_id_value_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w_full()
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_connection_info<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_control_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w(theme.rem(2.0))
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+            .relative()
+            .p(gpui_kit::px(0.0))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_control_button_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.accent)
+    }
+
+    pub fn apply_controls<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_detailed_stats_accordion<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .pt(theme.rem(0.75))
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_detailed_stats_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(0.5))
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.text_tertiary)
+            .cursor_pointer()
+            .text_left()
+    }
+
+    pub fn apply_detailed_stats_button_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .text_size(theme.rem(0.6875))
+            .line_height(theme.rem(0.875))
+    }
+
+    pub fn apply_detailed_stats_caret<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+    }
+
+    pub fn apply_detailed_stats_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+    }
+
+    pub fn apply_detailed_stats_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .min_w(gpui_kit::px(0.0))
+            .pt(theme.rem(0.25))
+    }
+
+    pub fn apply_device_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+            .justify_end()
+            .flex_auto()
+    }
+
+    pub fn apply_device_badge_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_ellipsis()
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.75))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_device_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.875))
+            .w(theme.rem(0.875))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_endpoint_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+            .justify_end()
+            .flex_auto()
+            .max_w_full()
+            .cursor_pointer()
+            .py(theme.rem(0.125))
+            .px(theme.rem(0.25))
+            .rounded(theme.rem(0.25))
+    }
+
+    pub fn apply_endpoint_badge_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_ellipsis()
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .text_size(theme.rem(0.75))
+            .text_color(theme.status_online)
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .text_right()
+    }
+
+    pub fn apply_grid_line_horizontal<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.3)
+    }
+
+    pub fn apply_grid_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.625))
+    }
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+    }
+
+    pub fn apply_icon_small<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    pub fn apply_lock_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.75))
+            .w(theme.rem(0.75))
+            .flex_shrink_0()
+            .text_color(theme.status_online)
+    }
+
+    pub fn apply_media_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(2.0))
+            .w_full()
+            .bg((theme.hover_bg).opacity(0.7))
+            .border(theme.rem(0.0625))
+            .border_color(theme.hover_bg)
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+            .relative()
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_media_button_camera_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg((theme.status_online).opacity(0.15))
+            .text_color(theme.status_online)
+            .border_color((theme.status_online).opacity(0.3))
+    }
+
+    pub fn apply_media_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.5)
+            .cursor_not_allowed()
+    }
+
+    pub fn apply_media_button_screen_share_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg((theme.status_online).opacity(0.15))
+            .text_color(theme.status_online)
+            .border_color((theme.status_online).opacity(0.3))
+    }
+
+    pub fn apply_media_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+    }
+
+    pub fn apply_media_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_ns_modal_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+    }
+
+    pub fn apply_ns_options<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(1.0))
+            .pt(theme.rem(0.75))
+            .border_t(theme.rem(0.0625))
+            .border_color(theme.hover_bg)
+    }
+
+    pub fn apply_popout_body_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_popout_close_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.muted_foreground)
+            .border(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.25))
+            .cursor_pointer()
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_popout_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .w(theme.rem(20.0))
+            .p(theme.rem(0.75))
+            .bg(theme.form_surface_background)
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.5))
+            .text_color(theme.foreground)
+            .overflow_hidden()
+    }
+
+    pub fn apply_popout_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_popout_stat_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .text_color(theme.text_secondary)
+            .flex_none()
+    }
+
+    pub fn apply_popout_stat_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_start()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_popout_stat_text_value<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_popout_stat_value<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_end()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.75))
+            .text_color(theme.foreground)
+            .ml_auto()
+            .flex_auto()
+            .text_right()
+    }
+
+    pub fn apply_popout_stats<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_popout_stats_section<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_popout_stats_section_rows<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_popout_stats_section_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .text_size(theme.rem(0.6875))
+            .line_height(theme.rem(0.875))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_popout_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.875))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_signal_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+            .text_color(theme.text_tertiary)
+            .flex_shrink_0()
+    }
+
+    pub fn apply_status_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_pointer()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+            .text_left()
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.125))
+            .text_color(theme.foreground)
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_status_connected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.status_online)
+    }
+
+    pub fn apply_status_connecting<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.status_idle)
+    }
+
+    pub fn apply_status_disconnected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_status_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_text_background_modifier_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.hover_bg)
+    }
+
+    pub fn apply_text_green<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.status_online)
+    }
+
+    pub fn apply_voice_connection_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.75))
+            .m(gpui_kit::px(0.0))
+            .py(theme.rem(0.5))
+            .px(theme.rem(0.5))
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .flex_shrink_0()
+    }
+
+    // Unresolved dim: .channelSourceLink { border: none; }
+    // Unresolved dim: .channelSourceLink { max-width: 100%; }
+    // Unresolved dim: .chartSvg { width: 100%; }
+    // Unresolved dim: .connectionIdValueText { max-width: 100%; }
+    // Unresolved dim: .controlButton { border: none; }
+    // Unresolved dim: .detailedStatsButton { border: none; }
+    // Unresolved dim: .detailedStatsButton { width: 100%; }
+    // Unresolved dim: .endpointBadge { max-width: 100%; }
+    // Unresolved dim: .endpointBadgeText { max-width: 100%; }
+    // Unresolved dim: .mediaButton { width: 100%; }
+    // Unresolved dim: .popoutBodyScroller { max-height: calc(100vh - 5rem - 1.5rem - var(--spacing-3) - var(--spacing-3) - var(--spacing-3) - 0.125rem); }
+    // Unresolved dim: .popoutCloseButton { border: none; }
+    // Unresolved dim: .popoutContainer { max-height: calc(100vh - 5rem); }
+    // Unresolved dim: .popoutStatValue { margin-inline-start: auto; }
+    // Unresolved dim: .statusButton { border: none; }
+    // Unresolved dim: .voiceConnectionContainer { border: none; }
+    // Unresolved dim: .voiceConnectionContainer { width: 100%; }
+    // Unsupported GPUI style declarations (30):
+    //   .channelAvatarStack -> unsupported overflow:visible
+    //   .channelSourceChannel -> unmapped color color:inherit
+    //   .channelSourceGuild -> unmapped color color:inherit
+    //   .channelSourceLink -> unsupported text-decoration-color:currentColor
+    //   .channelSourceSeparator -> unmapped color color:inherit
+    //   .channelSourceText -> unmapped color color:inherit
+    //   .chartLine -> unsupported fill:none
+    //   .chartLine -> unsupported stroke:currentColor
+    //   .chartLine -> unsupported stroke-linecap:round
+    //   .chartLine -> unsupported stroke-linejoin:round
+    //   .chartLine -> unsupported stroke-width:0.125rem
+    //   .chartPoint -> unsupported fill:currentColor
+    //   .chartSvg -> unsupported overflow:visible
+    //   .connectionIdValueText -> unsupported display:inline-block
+    //   .controlButton -> unmapped color color:var(--control-button-normal-text)
+    //   .controlButton.selected -> unmapped color color:var(--surface-interactive-selected-color)
+    //   .detailedStatsButtonText -> unmapped color color:inherit
+    //   .detailedStatsButtonText -> unsupported letter-spacing:0
+    //   .detailedStatsCaret -> unmapped color color:inherit
+    //   .gridLine -> unsupported stroke:currentColor
+    //   .gridLine -> unsupported stroke-width:0.0625rem
+    //   .gridText -> unsupported dominant-baseline:middle
+    //   .gridText -> unsupported fill:var(--text-tertiary)
+    //   .gridText -> unsupported text-anchor:end
+    //   .mediaButton -> unmapped color color:var(--control-button-normal-text)
+    //   .mediaSection -> unsupported display:grid
+    //   .mediaSection -> unsupported grid-template-columns:repeat(2, 1fr)
+    //   .popoutBodyScroller -> unsupported max-height:calc(100vh - 5rem - 1.5rem - 0.75rem - 0.75rem - 0.75rem - 0.125rem)
+    //   .popoutContainer -> unsupported max-height:calc(100vh - 5rem)
+    //   .popoutStatsSectionTitle -> unsupported letter-spacing:0
+}

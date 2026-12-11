@@ -12,11 +12,15 @@ use gpui_kit::{
 };
 
 use super::l10n;
+use super::primitives::{self, FluxerButtonSize, FluxerButtonVariant};
 use crate::backend::voice::{CameraDeviceInfo, ScreenShareOptions, ScreenSourceInfo};
 use crate::client_view::ClientView;
+use crate::css_generated::{
+    screen_share_picker_modal as picker_css, stream_settings_menu_content as stream_menu_css,
+};
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
-use crate::theme::Theme;
+use crate::theme::{CssStyleExt as _, Theme};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenShareTab {
@@ -399,20 +403,16 @@ fn render_settings_menu(modal: &ScreenSharePickerModal, theme: &Theme, cx: &mut 
                     .flx("voice.stream-settings-menu-content.mode-item")
                     .child(div().flex().flex_col().flx("voice.stream-settings-menu-content.mode-label-column").child(
                         div()
-                            .h(px(18.))
-                            .text_size(px(14.))
-                            .text_color(theme.foreground)
+                            .css(stream_menu_css::apply_mode_title, theme)
+                            .h(theme.rem(1.125))
                             .flx("voice.stream-settings-menu-content.mode-title")
                             .child(l10n::tr(title)),
                     )
                     .child(
                         div()
-                            .mt(px(2.))
-                            .h(px(14.))
-                            .text_size(px(11.))
-                            .line_height(px(14.))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(theme.text_tertiary)
+                            .css(stream_menu_css::apply_mode_description, theme)
+                            .mt(theme.scaled_px(2.))
+                            .h(theme.scaled_px(14.))
                             .flx("voice.stream-settings-menu-content.mode-description")
                             .child(l10n::tr(desc)),
                     ))),
@@ -682,17 +682,13 @@ pub fn render(
             .on_click(cx.listener(move |this, _, _, cx| this.set_screen_share_picker_tab(tab, cx)))
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.))
+                    .css(picker_css::apply_tab_label, theme)
                     .flx(label_flx)
                     .child(
                         div()
-                            .size(px(18.))
-                            .flex_none()
+                            .css(picker_css::apply_tab_icon, theme)
                             .flx(icon_flx)
-                            .child(Icon::new(icon).with_size(px(18.))),
+                            .child(Icon::new(icon).with_size(theme.rem(1.125))),
                     )
                     .child(l10n::tr(label)),
             )
@@ -705,12 +701,8 @@ pub fn render(
         .flx("voice.screen-share-picker-modal.preloader.top-bar")
         .child(
             div()
-                .flex()
+                .css(picker_css::apply_tabs, theme)
                 .flex_row()
-                .p(px(4.))
-                .gap(px(0.))
-                .rounded(px(14.))
-                .bg(theme.background_tertiary)
                 .flx("ui.tabs.container")
                 .children(tabs),
         );
@@ -726,38 +718,24 @@ pub fn render(
         // `PickerEmptyState`: icon + heading + description, centered in the grid.
         grid = grid.child(
             div()
-                .min_h_full()
-                .p(px(32.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(12.))
-                .text_center()
+                .css(picker_css::apply_state, theme)
                 .flx("voice.screen-share-picker-modal.state--3")
                 .child(
                     div()
-                        .size(px(42.))
+                        .css(picker_css::apply_state_icon, theme)
                         .flex_none()
                         .flx("voice.screen-share-picker-modal.state-icon--2")
-                        .child(Icon::new(AppIcon::VideoCameraFill).with_size(px(42.)).text_color(theme.text_secondary)),
+                        .child(Icon::new(AppIcon::VideoCameraFill).with_size(theme.rem(2.625)).text_color(theme.text_secondary)),
                 )
                 .child(
                     div()
-                        .max_w(px(512.))
-                        .text_size(px(20.))
-                        .line_height(px(24.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(theme.foreground)
+                        .css(picker_css::apply_state_heading, theme)
                         .flx("voice.screen-share-picker-modal.state-heading--2")
                         .child(l10n::tr("No capture devices found")),
                 )
                 .child(
                     div()
-                        .max_w(px(512.))
-                        .text_size(px(14.))
-                        .line_height(px(20.3))
-                        .text_color(theme.text_secondary)
+                        .css(picker_css::apply_state_title, theme)
                         .flx("voice.screen-share-picker-modal.state-title--3")
                         .child(l10n::tr("Connect a camera or virtual capture device, then try again.")),
                 ),
@@ -802,85 +780,79 @@ pub fn render(
                     .flatten();
                 let idle_border = if device_selected { theme.brand_button_border } else { white_alpha(0.14) };
                 let hover_border = if device_selected { theme.brand_button_border } else { white_alpha(0.26) };
+                let preview_inner = if let Some(image) = thumbnail {
+                    div()
+                        .css(picker_css::apply_preview_image, theme)
+                        .overflow_hidden()
+                        .flx("voice.screen-share-picker-modal.preview-image")
+                        .child(img(ImageSource::Render(image)).object_fit(ObjectFit::Contain).size_full())
+                        .into_any_element()
+                } else {
+                    let placeholder_icon = if is_devices_tab {
+                        AppIcon::VideoCameraFill
+                    } else if is_screen {
+                        AppIcon::DesktopFill
+                    } else {
+                        AppIcon::AppWindowFill
+                    };
+                    div()
+                        .css(picker_css::apply_preview_placeholder, theme)
+                        .rounded(theme.rem(0.4375))
+                        .flx("voice.screen-share-picker-modal.preview-image")
+                        .child(
+                            div()
+                                .css(picker_css::apply_preview_icon, theme)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    Icon::new(placeholder_icon)
+                                        .with_size(theme.rem(2.625))
+                                        .text_color(white_alpha(0.72)),
+                                ),
+                        )
+                        .into_any_element()
+                };
                 let preview = div()
-                    .relative()
+                    .css(picker_css::apply_preview, theme)
+                    .css_when(is_devices_tab, picker_css::apply_preview_device, theme)
                     .w_full()
                     .h(px(preview_h))
-                    .border(px(2.))
                     .border_color(idle_border)
                     .group_hover(group.clone(), move |s| s.border_color(hover_border))
-                    .bg(Hsla::black())
-                    .rounded(px(12.))
-                    .p(px(if is_devices_tab { 0. } else { 4. }))
-                    .overflow_hidden()
                     .flx("voice.screen-share-picker-modal.preview")
+                    .child(preview_inner)
                     .child(
                         div()
-                            .size_full()
-                            .rounded(px(7.))
-                            .bg(Hsla::black())
-                            .overflow_hidden()
-                            .flx("voice.screen-share-picker-modal.preview-image")
-                            .children(thumbnail.map(|image| {
-                                img(ImageSource::Render(image)).object_fit(ObjectFit::Contain).size_full()
-                            })),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(10.))
-                            .bg(Hsla::black().opacity(0.52))
-                            .opacity(0.)
+                            .css(picker_css::apply_preview_overlay, theme)
                             .group_hover(group.clone(), |s| s.opacity(1.))
                             .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-preview.preview-overlay")
                             .child(
                                 div()
-                                    .px(px(24.))
-                                    .py(px(12.))
-                                    .rounded(px(10.))
-                                    .bg(Hsla::white())
-                                    .text_color(Hsla { h: 0., s: 0., l: 0.067, a: 1. })
-                                    .text_size(px(15.))
-                                    .line_height(px(20.))
-                                    .font_weight(FontWeight::BOLD)
+                                    .css(picker_css::apply_preview_action, theme)
                                     .shadow_md()
                                     .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-preview.preview-action")
                                     .child(l10n::tr(if is_devices_tab { "Select device" } else { "Share screen" })),
                             ),
                     );
                 let body = div()
-                    .flex()
+                    .css(picker_css::apply_card_body, theme)
                     .flex_row()
-                    .items_center()
-                    .gap(px(8.))
-                    .min_w_0()
-                    .px(px(4.))
-                    .pt(px(10.))
                     .flx("voice.screen-share-picker-modal.card-body")
                     .child(
                         div()
-                            .size(px(20.))
-                            .flex_none()
+                            .css(picker_css::apply_card_source_icon, theme)
                             .flx("voice.screen-share-picker-modal.picker-card-button.picker-card-body.card-source-icon")
                             .child(
                                 div()
-                                    .size(px(20.))
+                                    .css(picker_css::apply_card_source_icon_image, theme)
                                     .flx("voice.screen-share-picker-modal.card-source-icon-image")
                                     .child(source_icon_element(app_icon, is_devices_tab, is_screen, &theme)),
                             ),
                     )
                     .child(
                         div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(15.))
-                            .line_height(px(19.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
+                            .css(picker_css::apply_card_title, theme)
                             .flx("voice.screen-share-picker-modal.card-title")
                             .child(title.clone()),
                     );
@@ -923,55 +895,44 @@ pub fn render(
 
     let (summary_title, details) = summary_parts(modal);
     let mut details_row = div()
-        .flex()
+        .css(picker_css::apply_stream_summary_details, theme)
         .flex_row()
-        .items_center()
-        .h(px(18.))
-        .text_size(px(13.))
-        .line_height(px(18.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.text_secondary)
+        .h(theme.rem(1.125))
         .flx("voice.screen-share-picker-modal.stream-summary-details");
     for (i, detail) in details.into_iter().enumerate() {
         details_row = details_row.child(
             div()
+                .css(picker_css::apply_stream_summary_detail, theme)
                 .flex_none()
                 .flex()
                 .flex_row()
                 .items_center()
                 .flx("voice.screen-share-picker-modal.stream-summary-detail")
-                .when(i > 0, |d| d.child(div().w(px(22.)).flex_none().flex().justify_center().child("•")))
+                .when(i > 0, |d| d.child(div().w(theme.scaled_px(22.)).flex_none().flex().justify_center().child("•")))
                 .child(detail),
         );
     }
 
     let gear_active = modal.menu.is_some();
     let footer = div()
+        .css(picker_css::apply_footer, theme)
         .flex_none()
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(8.))
+        .gap(theme.rem(0.5))
         .px(px(pad))
-        .pt(px(14.))
         .pb(px(pad))
         .flx("voice.screen-share-picker-modal.footer")
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(3.))
+                .css(picker_css::apply_stream_summary, theme)
                 .flx("voice.screen-share-picker-modal.footer-start")
                 .flx("voice.screen-share-picker-modal.stream-summary")
                 .child(
                     div()
-                        .h(px(20.))
-                        .text_size(px(15.))
-                        .line_height(px(20.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(theme.foreground)
+                        .css(picker_css::apply_stream_summary_title, theme)
+                        .h(theme.rem(1.25))
                         .flx("voice.screen-share-picker-modal.stream-summary-title")
                         .child(summary_title),
                 )
@@ -982,29 +943,22 @@ pub fn render(
                 .selected_device_id
                 .as_ref()
                 .is_some_and(|id| view.voice.camera_devices.iter().any(|d| &d.id == id));
-            div()
-                .id("screen-share-stream-device-btn")
-                .debug_selector(|| "screen-share-stream-device-btn".to_owned())
-                .role(Role::Button)
-                .aria_label(l10n::tr("Stream"))
-                .h(px(36.))
-                .min_w(px(128.))
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .bg(theme.brand)
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(Hsla::white())
-                .flx("voice.screen-share-picker-modal.button.stream-device")
-                .when(!can_stream, |d| d.opacity(0.5))
-                .when(can_stream, |d| {
-                    d.cursor_pointer()
-                        .on_click(cx.listener(|this, _, window, cx| this.start_camera_from_picker(window, cx)))
-                })
-                .child(l10n::tr("Stream"))
+            primitives::button_shell(
+                "screen-share-stream-device-btn",
+                l10n::tr("Stream"),
+                FluxerButtonVariant::Primary,
+                FluxerButtonSize::Default,
+                !can_stream,
+                theme,
+            )
+            .debug_selector(|| "screen-share-stream-device-btn".to_owned())
+            .role(Role::Button)
+            .aria_label(l10n::tr("Stream"))
+            .min_w(theme.rem(8.0))
+            .flx("voice.screen-share-picker-modal.button.stream-device")
+            .when(can_stream, |d| {
+                d.on_click(cx.listener(|this, _, window, cx| this.start_camera_from_picker(window, cx)))
+            })
         }))
         .child(
             div()

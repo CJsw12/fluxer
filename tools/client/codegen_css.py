@@ -67,6 +67,8 @@ MODULES: dict[str, str] = {
     "message_attachments": "features/channel/components/MessageAttachments.module.css",
     "voice_control_bar": "features/voice/components/VoiceControlBar.module.css",
     "voice_connection_status": "features/voice/components/VoiceConnectionStatus.module.css",
+    "screen_share_picker_modal": "features/voice/components/modals/ScreenSharePickerModal.module.css",
+    "stream_settings_menu_content": "features/voice/components/StreamSettingsMenuContent.module.css",
 }
 
 INHERITED_SELECTORS = {
@@ -79,6 +81,7 @@ INHERITED_SELECTORS = {
     "channel_header": ".headerContainer",
     "input_wrapper": ".composerRoot",
     "voice_control_bar": ".container",
+    "screen_share_picker_modal": ".root[class]",
 }
 
 # CSS custom properties mapped to `fluxer_client_theme::Theme` fields.

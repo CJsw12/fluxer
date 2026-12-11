@@ -1,6 +1,7 @@
 //! Shared radio option (`RadioGroup.tsx` / `RadioGroup.module.css`): 18x18 indicator with a
 //! 7.2px dot, 15px/21px label and optional 14px/19.6px description.
 
+use fluxer_client_theme::CssStyleExt as _;
 use gpui_kit::{AnyElement, ClickEvent, Context, FontWeight, Hsla, Rgba, Window, div, prelude::*, px};
 
 use crate::client_view::ClientView;
@@ -58,12 +59,10 @@ pub(crate) struct RadioOption {
 }
 
 /// Vertical group (`.group`, gap 6) that stacks the options built by [`radio_option`].
-pub(crate) fn radio_group(options: impl IntoIterator<Item = AnyElement>) -> AnyElement {
+pub(crate) fn radio_group(options: impl IntoIterator<Item = AnyElement>, theme: &Theme) -> AnyElement {
     div()
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(radio_group_css::GROUP_GAP))
+        .css(radio_group_css::apply_group, theme)
         .flx("ui.radio-group.radio-group.group")
         .children(options)
         .into_any_element()
@@ -84,11 +83,7 @@ pub(crate) fn radio_option(
     } = option;
     let (unselected_stroke, unselected_fill) = unselected_indicator_colors(theme);
     let indicator = div()
-        .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
-        .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
-        .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
-        .flex_none()
-        .rounded_full()
+        .css(radio_group_css::apply_radio_indicator, theme)
         .border_2()
         .border_color(if selected { theme.brand } else { unselected_stroke })
         .when(!selected, |d| d.bg(unselected_fill))
@@ -107,14 +102,8 @@ pub(crate) fn radio_option(
         .role(gpui_kit::Role::Button)
         .aria_label(l10n::tr(title))
         .aria_selected(selected)
-        .w_full()
-        .pt(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_TOP))
-        .pb(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_BOTTOM))
-        .flex()
-        .flex_row()
-        .items_start()
-        .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
-        .when(disabled, |d| d.opacity(0.5).cursor_not_allowed())
+        .css(radio_group_css::apply_radio_group_option, theme)
+        .css_when(disabled, radio_group_css::apply_radio_group_option_data_disabled, theme)
         .when(!disabled, |d| d.cursor_pointer().on_click(cx.listener(on_click)))
         .flx("ui.radio-group.radio-group.radio-option-item.radio-group-option")
         .child(indicator)

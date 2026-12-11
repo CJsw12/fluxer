@@ -1,4 +1,5 @@
 use super::*;
+use fluxer_client_theme::CssStyleExt as _;
 
 use crate::css_generated::{
     form_combobox as form_combobox_css, form_switch as form_switch_css, radio_group as radio_group_css,
@@ -460,24 +461,15 @@ pub(super) fn settings_radio_option(
         .role(gpui_kit::Role::Button)
         .aria_label(title.clone())
         .aria_selected(selected)
-        .w_full()
-        .pt(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_TOP))
-        .pb(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_BOTTOM))
+        .css(radio_group_css::apply_radio_group_option, theme)
         .rounded(px(6.))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
-        .flex()
-        .flex_row()
-        .items_start()
-        .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
         .flx("ui.radio-group.radio-group.radio-option-item.radio-group-option")
         .on_click(cx.listener(on_click))
         .child(
             div()
-                .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
-                .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
-                .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
-                .flex_none()
+                .css(radio_group_css::apply_radio_indicator, theme)
                 .flx("ui.radio-group.radio-group.radio-option-item.radio-indicator")
                 .child(
                     div()
@@ -506,9 +498,7 @@ pub(super) fn settings_radio_option(
             div()
                 .flex_1()
                 .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(radio_group_css::LABEL_GAP))
+                .css(radio_group_css::apply_stack, theme)
                 .flx("ui.radio-group.radio-group.radio-option-item.stack")
                 .child(
                     div()
@@ -520,7 +510,7 @@ pub(super) fn settings_radio_option(
                         .flx("ui.radio-group.radio-group.radio-option-item.label")
                         .child(
                             div()
-                                .text_size(px(15.))
+                                .css(radio_group_css::apply_label_text, theme)
                                 .line_height(px(21.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.foreground)
@@ -530,7 +520,7 @@ pub(super) fn settings_radio_option(
                 )
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .css(radio_group_css::apply_description, theme)
                         .line_height(px(19.2))
                         .text_color(theme.muted_foreground)
                         .flx("ui.radio-group.radio-group.radio-option-item.description")

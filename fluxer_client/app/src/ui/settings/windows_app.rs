@@ -184,7 +184,7 @@ pub(super) fn render_windows_app_tab(
             },
             cx,
         )
-    }));
+    }), theme);
     let tray_icon_notice = colored_tray.then_some("Turn off the colored tray icon to choose a color here.");
 
     div()

@@ -8,6 +8,7 @@
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 
 ## Done (최근 핵심)
+- `prim-checkbox-radio`: 생성 CSS 기반 체크박스 프리미티브와 설정 라디오 스타일 적용; 정적 검사 및 관련 테스트 통과
 - `747a9c4f8` (`core95`), `ab6ff2af1` (`core98`): 오프라인 composer 가드·관계 알림 및 화면 공유 `capture_pacing`·`libyuv`·simulcast 통합
 - `87ad7bcad`: `fluxer_desktop_rs`·`tools/agents`·픽셀 래칫 48개·여분 워크트리·`target/` ~35GB·`FluxerEnvBroker.cmd` 제거
 - `910bf4d3b`: 소스 기반 4개 테마 토큰 생성(`codegen_tokens.py`), CSS→GPUI 스타일 생성(`codegen_css.py`, 179함수), `ui::primitives`(`Button`·`FormSwitch`), `upstream_diff.py`, 단일 CLI(`dev.py`)
@@ -19,11 +20,11 @@
 - 검증 기본값: `dev.py check` + 관련 `dev.py test`, 릴리스는 `fluxer-release-wt` + `smoke` 스위트 통과
 
 ## Blockers / WIP
-- 미커밋 WIP 없음 (깨끗한 상태)
+- `prim-checkbox-radio` 변경은 검증 완료; 실행 환경의 `.git` 쓰기 제한으로 커밋 대기
 - 미검증: 전체 워크스페이스 748건 전수 테스트, 실기 스모크(`dev.py smoke`), `origin/desktop-rs` push
 
 ## Next Steps
-1. `origin/desktop-rs` push 및 `core95`·`core98` 포함 `v0.1.4` 릴리스 검토(스모크 통과 후 게시).
-2. 수정하는 화면부터 공용 프리미티브 확대(`Checkbox`·`RadioGroup`·`Slider`·`Modal`·`Tooltip`·`ContextMenu`).
+1. `prim-checkbox-radio` 검증 변경을 커밋한 뒤 `origin/desktop-rs` push 및 `core95`·`core98` 포함 `v0.1.4` 릴리스 검토(스모크 통과 후 게시).
+2. 수정하는 화면부터 공용 프리미티브 확대(`Slider`·`Modal`·`Tooltip`·`ContextMenu`).
 3. P0·P1 일상 기능 및 사용자 제보 대응(`docs/UI_PARITY_ROADMAP.md`).
 4. T3 고위험 경로(알림 덮어쓰기·화면 공유 설정 영속화·개인정보 설정)는 다른 계열 독립 검토와 함께 진행.

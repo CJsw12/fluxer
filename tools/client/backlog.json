@@ -5,7 +5,7 @@
       "id": "prim-checkbox-radio",
       "title": "Add Checkbox and RadioGroup primitives backed by css_generated and adopt in settings",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "fluxer_client/app/src/ui/primitives.rs",
         "fluxer_client/app/src/ui/radio_group.rs",

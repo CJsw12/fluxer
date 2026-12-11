@@ -5,8 +5,9 @@
 //! to additional primitives (`Checkbox`, `RadioGroup`, `Slider`, `Modal`, `Tooltip`,
 //! `ContextMenu`) as screens are touched.
 
-use fluxer_client_theme::css_generated::{button as button_css, form_switch as form_switch_css};
+use fluxer_client_theme::css_generated::{button as button_css, checkbox as checkbox_css, form_switch as form_switch_css};
 use fluxer_client_theme::{CssStyleExt as _, Theme};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful, Styled as _, div};
 
 /// Visual tone matching `Button.module.css` variant classes.
@@ -125,6 +126,26 @@ pub fn form_switch_thumb(
     thumb.child(child)
 }
 
+/// Checkbox box with source-driven sizing and checked state. Callers supply the check icon.
+#[allow(dead_code)]
+pub fn checkbox_box(checked: bool, disabled: bool, theme: &Theme, icon: impl IntoElement) -> Div {
+    div()
+        .css(checkbox_css::apply_checkbox, theme)
+        .css(checkbox_css::apply_box, theme)
+        .css_when(checked, checkbox_css::apply_checked, theme)
+        .css_when(disabled, checkbox_css::apply_disabled, theme)
+        .border_color(if checked { theme.brand } else { theme.border })
+        .when(checked, |d| d.child(div().css(checkbox_css::apply_checkbox_indicator, theme).css(checkbox_css::apply_check_icon, theme).child(icon)))
+}
+
+/// Checkbox and label layout; callers attach interaction to the returned element.
+#[allow(dead_code)]
+pub fn checkbox_row(label: impl Into<SharedString>, control: impl IntoElement, theme: &Theme) -> Div {
+    div().css(checkbox_css::apply_checkbox_wrapper, theme).child(control).child(
+        div().css(checkbox_css::apply_label, theme).child(div().css(checkbox_css::apply_label_text, theme).child(label.into())),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,6 +172,11 @@ mod tests {
                 &theme,
             );
             let _thumb = form_switch_thumb(true, None, &theme, div());
+            for checked in [false, true] {
+                for disabled in [false, true] {
+                    let _checkbox = checkbox_row("Option", checkbox_box(checked, disabled, &theme, div()), &theme);
+                }
+            }
         }
     }
 }

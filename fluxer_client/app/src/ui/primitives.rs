@@ -8,7 +8,7 @@
 use crate::parity_probe::FlxExt as _;
 use fluxer_client_theme::css_generated::{
     button as button_css, checkbox as checkbox_css, context_menu as context_menu_css,
-    form_switch as form_switch_css, menu_item as menu_item_css, modal as modal_css,
+    form_combobox as form_combobox_css, form_switch as form_switch_css, menu_item as menu_item_css, modal as modal_css,
     slider as slider_css, tooltip as tooltip_css,
 };
 use fluxer_client_theme::{CssStyleExt as _, Theme};
@@ -45,6 +45,36 @@ pub fn slider_mark_value(theme: &Theme) -> Div {
 
 pub fn slider_mark_dash(theme: &Theme) -> Div {
     div().css(slider_css::apply_mark_dash, theme)
+}
+
+/// Compact FormCombobox elements styled from the upstream CSS module.
+pub fn form_combobox_group(theme: &Theme) -> Div {
+    div().css(form_combobox_css::apply_input_group, theme)
+        .css(form_combobox_css::apply_input_group_compact, theme)
+}
+
+pub fn form_combobox_input(theme: &Theme) -> Div {
+    div().css(form_combobox_css::apply_input, theme)
+        .css(form_combobox_css::apply_input_compact, theme)
+}
+
+pub fn form_combobox_actions(theme: &Theme) -> Div {
+    div().css(form_combobox_css::apply_action_buttons, theme)
+}
+
+pub fn form_combobox_trigger(theme: &Theme) -> Div {
+    div().css(form_combobox_css::apply_trigger_button, theme)
+}
+
+pub fn form_combobox_popup(theme: &Theme) -> Div {
+    div().css(form_combobox_css::apply_popup, theme)
+        .css(form_combobox_css::apply_popup_compact, theme)
+        .css(form_combobox_css::apply_list, theme)
+}
+
+pub fn form_combobox_item(theme: &Theme, selected: bool) -> Div {
+    div().css(form_combobox_css::apply_item, theme)
+        .css_when(selected, form_combobox_css::apply_item_selected, theme)
 }
 
 /// Visual tone matching `Button.module.css` variant classes.

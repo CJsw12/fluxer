@@ -2,7 +2,7 @@ use super::*;
 use fluxer_client_theme::CssStyleExt as _;
 
 use crate::css_generated::{
-    form_combobox as form_combobox_css, form_switch as form_switch_css, radio_group as radio_group_css,
+    form_switch as form_switch_css, radio_group as radio_group_css,
 };
 
 pub(super) fn settings_sidebar_bg(theme: &Theme) -> Hsla {
@@ -670,46 +670,20 @@ pub(super) fn settings_combobox_row(
         }))
         .child(
             div().w_full().flx("ui.form.combobox.control-wrap").child(
-                div()
-                    .w_full()
-                    .min_h(px(form_combobox_css::INPUT_GROUP_COMPACT_MIN_HEIGHT))
-                    .pl(px(form_combobox_css::INPUT_GROUP_COMPACT_PADDING_INLINE_START))
-                    .rounded(px(form_combobox_css::INPUT_GROUP_BORDER_RADIUS))
-                    .border(px(form_combobox_css::INPUT_GROUP_BORDER_WIDTH))
-                    .border_color(settings_border(theme))
-                    .bg(theme.background_textarea)
-                    .flex()
-                    .flex_row()
-                    .items_center()
+                crate::ui::primitives::form_combobox_group(theme)
                     .justify_between()
                     .flx("ui.form.combobox.input-group")
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
+                        crate::ui::primitives::form_combobox_input(theme)
                             .truncate()
-                            .py(px(form_combobox_css::INPUT_COMPACT_PADDING_TOP))
-                            .text_size(px(form_combobox_css::INPUT_COMPACT_FONT_SIZE))
-                            .line_height(px(form_combobox_css::INPUT_COMPACT_LINE_HEIGHT))
-                            .text_color(theme.foreground)
                             .flx("ui.form.combobox.input")
                             .child(selected_label),
                     )
                     .child(
-                        div()
-                            .w(px(34.))
-                            .h(px(28.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_end()
+                        crate::ui::primitives::form_combobox_actions(theme)
                             .flx("ui.form.combobox.action-buttons")
                             .child(
-                                div()
-                                    .size(px(28.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
+                                crate::ui::primitives::form_combobox_trigger(theme)
                                     .flx("ui.form.combobox.trigger-button")
                                     .child(
                                         div()
@@ -729,16 +703,8 @@ pub(super) fn settings_combobox_row(
             ),
         );
     let menu = open.then(|| {
-        div()
+        crate::ui::primitives::form_combobox_popup(theme)
             .w(px(width))
-            .p_1()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(settings_border(theme))
-            .bg(theme.background_secondary)
-            .flex()
-            .flex_col()
-            .gap(px(2.))
             .children(options.into_iter().enumerate().map(|(ix, option)| {
                 let PickOption {
                     label,
@@ -746,16 +712,8 @@ pub(super) fn settings_combobox_row(
                     selector,
                     on_pick,
                 } = option;
-                let el = div()
+                let el = crate::ui::primitives::form_combobox_item(theme, selected)
                     .id((id, ix))
-                    .px_3()
-                    .py(px(6.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .text_size(px(13.))
-                    .line_height(px(18.))
-                    .text_color(theme.foreground)
-                    .when(selected, |d| d.bg(theme.accent))
                     .hover(move |s| s.bg(hover_bg))
                     .flx("ui.select.option")
                     .on_click(cx.listener(move |this, _, window, cx| {

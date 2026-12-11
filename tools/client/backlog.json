@@ -79,7 +79,7 @@
       "id": "prim-combobox-adopt",
       "title": "Add FormCombobox style primitive backed by css_generated::form_combobox and adopt in settings",
       "tier": "T1",
-      "status": "pending",
+      "status": "done",
       "scope": [
         "fluxer_client/app/src/ui/primitives.rs",
         "fluxer_client/app/src/ui/settings/common.rs",

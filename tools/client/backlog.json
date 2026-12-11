@@ -297,7 +297,7 @@
       "id": "audit-settings-shell-sidebar",
       "title": "Re-audit and align settings/mod.rs and settings/sidebar.rs against UserSettingsModal and DesktopSettingsView blueprints",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/UserSettingsModal.tsx",
         "fluxer_app/src/features/app/components/dialogs/components/DesktopSettingsView.tsx"

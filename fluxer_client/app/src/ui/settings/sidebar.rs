@@ -1,3 +1,10 @@
+use fluxer_client_theme::CssStyleExt as _;
+
+use crate::css_generated::{
+    desktop_settings_view as dsv_css, settings_modal_layout as layout_css, settings_search as search_css,
+    user_settings_modal as user_settings_css,
+};
+
 use super::*;
 
 pub(super) fn render_tab_body(
@@ -40,9 +47,8 @@ pub(super) fn render_sidebar_tab(
 ) -> Vec<AnyElement> {
     let sel_id = tab.debug_selector();
     let sections = tab.sections();
-    let selected_bg = settings_sub_selected_bg(theme);
     let active_text = theme.foreground;
-    let idle_text = theme.muted_foreground;
+    let secondary_text = theme.text_secondary;
     let sub_idle_text = theme.text_tertiary;
     let hover_bg = theme.hover_bg;
     let has_sections = sections.len() > 1;
@@ -52,20 +58,9 @@ pub(super) fn render_sidebar_tab(
         .id(sel_id)
         .group(sel_id)
         .debug_selector(move || sel_id.to_owned())
-        .w_full()
-        .h(px(34.))
-        .px(px(10.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
-        .cursor_pointer()
-        .flex()
+        .css(layout_css::apply_sidebar_item, theme)
         .flex_row()
-        .items_center()
-        .gap(px(8.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(if selected { active_text } else { idle_text })
-        .when(selected, |d| d.bg(selected_bg))
+        .when(selected, |d| d.css(layout_css::apply_sidebar_item_selected, theme))
         .when(!selected, |d| {
             d.hover(move |s| s.bg(hover_bg).text_color(active_text))
         })
@@ -75,44 +70,33 @@ pub(super) fn render_sidebar_tab(
         }))
         .child(
             div()
-                .size(px(20.))
-                .flex_none()
+                .css(layout_css::apply_sidebar_item_icon, theme)
                 .flex()
                 .items_center()
                 .justify_center()
+                .when(selected, |d| d.text_color(active_text))
+                .when(!selected, |d| d.group_hover(sel_id, move |s| s.text_color(active_text)))
                 .flx("app.settings-modal-layout.settings-modal-sidebar-item.sidebar-item-icon")
-                .child(Icon::new(tab.icon()).with_size(px(20.))),
+                .child(Icon::new(tab.icon()).with_size(theme.rem(1.25))),
         )
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .h(px(18.))
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .truncate()
+                .css(layout_css::apply_sidebar_item_label, theme)
+                .css(dsv_css::apply_tab_label, theme)
                 .flx("app.settings-modal-layout.settings-modal-sidebar-item.sidebar-item-label")
-                .child(tab.label()),
+                .child(div().min_w_0().truncate().child(tab.label())),
         )
         .when(has_sections, |d| {
             d.child(
                 div()
-                    .size(px(16.))
-                    .ml(px(4.))
-                    .flex_none()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .css(layout_css::apply_sidebar_item_trailing, theme)
                     .flx("app.settings-modal-layout.settings-modal-sidebar-item.sidebar-item-trailing")
                     .when(attention, |d| {
                         // `NotificationDot` (`--status-danger`), hidden while the item is selected, expanded or hovered.
                         d.child(
                             div()
-                                .absolute()
-                                .left(px(4.))
-                                .top(px(4.))
-                                .size(px(8.))
+                                .css(layout_css::apply_sidebar_item_attention_dot, theme)
+                                .size(theme.rem(0.5))
                                 .rounded_full()
                                 .bg(theme.danger)
                                 .when(selected || has_tree, |d| d.opacity(0.))
@@ -122,11 +106,13 @@ pub(super) fn render_sidebar_tab(
                     })
                     .child(
                         div()
-                            .size(px(16.))
+                            .css(layout_css::apply_sidebar_item_chevron, theme)
+                            .size(theme.rem(1.0))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .opacity(if selected || has_tree { 1. } else { 0. })
+                            .when(selected || has_tree, |d| d.opacity(1.))
+                            .when(selected, |d| d.text_color(active_text))
                             .when(!selected && !has_tree, |d| {
                                 d.group_hover(sel_id, |s| s.opacity(1.))
                             })
@@ -137,8 +123,8 @@ pub(super) fn render_sidebar_tab(
                                 } else {
                                     AppIcon::CaretRight
                                 })
-                                .with_size(px(16.))
-                                .text_color(sub_idle_text),
+                                .with_size(theme.rem(1.0))
+                                .text_color(if selected { active_text } else { sub_idle_text }),
                             ),
                     ),
             )
@@ -149,59 +135,31 @@ pub(super) fn render_sidebar_tab(
     if show_sections && has_sections && tab != SettingsTab::Profile {
         // Collapsed tabs keep their rows inside zero-height wrappers like the
         // official sidebar; only the selected tab's list is visible.
-        let mut sub_list = if has_tree {
-            div()
-                .ml(px(21.))
-                .pl(px(6.))
-                .border_l_1()
-                .border_color(settings_border(theme))
-        } else {
-            div().ml(px(21.)).pl(px(6.)).h(px(0.)).overflow_hidden().opacity(0.)
-        }
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .flx("app.settings-modal-layout.settings-modal-sidebar-sub-items.sidebar-sub-items");
+        let mut sub_list = div()
+            .css(layout_css::apply_sidebar_sub_items, theme)
+            .when(has_tree, |d| {
+                d.opacity(1.0).border_l_1().border_color(settings_border(theme))
+            })
+            .when(!has_tree, |d| d.h(px(0.)))
+            .flx("app.settings-modal-layout.settings-modal-sidebar-sub-items.sidebar-sub-items");
         for &(sec_id, sec_label) in sections.iter() {
             let is_active_sec = active_section == Some(sec_id);
             let sub_sel = format!("settings-subitem-{sec_id}");
             let sub_id = SharedString::from(format!("settings-subitem-{}-{sec_id}", tab.debug_selector()));
             let label_el = div()
-                .flex_1()
-                .min_w_0()
-                .h(px(18.))
-                .line_height(px(18.))
-                .truncate()
+                .css(layout_css::apply_sidebar_sub_item_label, theme)
                 .flx("app.settings-modal-layout.settings-modal-sidebar-sub-item.sidebar-sub-item-label")
                 .child(l10n::tr(sec_label));
             // Tagged before `.id(..)` so the probe can scope the row's children.
             let row = div()
                 .debug_selector(move || sub_sel.clone())
-                .w_full()
-                .h(px(30.))
+                .css(layout_css::apply_sidebar_sub_item, theme)
                 .flex_none()
-                .px(px(10.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(gpui_kit::transparent_black())
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .text_color(if is_active_sec { active_text } else { sub_idle_text })
-                .font_weight(if is_active_sec {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::MEDIUM
-                })
-                .bg(if is_active_sec {
-                    selected_bg
-                } else {
-                    gpui_kit::transparent_black()
+                .when(is_active_sec, |d| {
+                    d.css(layout_css::apply_sidebar_sub_item_active, theme)
                 })
                 .when(!is_active_sec, |d| {
-                    d.hover(move |s| s.bg(hover_bg).text_color(active_text))
+                    d.hover(move |s| s.bg(hover_bg).text_color(secondary_text))
                 })
                 .flx("app.settings-modal-layout.settings-modal-sidebar-sub-item.sidebar-sub-item.click.button")
                 .id(sub_id)
@@ -211,14 +169,16 @@ pub(super) fn render_sidebar_tab(
                 .child(label_el);
             sub_list = sub_list.child(row);
         }
-        let mut wrap = if has_tree {
-            div().w_full().mt(px(3.)).mb(px(4.))
-        } else {
-            div().w_full().h(px(0.)).overflow_hidden()
-        }
-        .relative()
-        .flx("app.settings-modal-layout.settings-modal-sidebar-sub-items.sidebar-sub-items-wrap")
-        .child(sub_list);
+        let mut wrap = div()
+            .w_full()
+            .css(layout_css::apply_sidebar_sub_items_wrap, theme)
+            .when(has_tree, |d| {
+                d.css(layout_css::apply_sidebar_sub_items_wrap_data_expanded_true, theme)
+            })
+            .when(!has_tree, |d| d.h(px(0.)).overflow_hidden())
+            .relative()
+            .flx("app.settings-modal-layout.settings-modal-sidebar-sub-items.sidebar-sub-items-wrap")
+            .child(sub_list);
         if has_tree {
             if let Some(index) = sections
                 .iter()
@@ -227,10 +187,11 @@ pub(super) fn render_sidebar_tab(
                 wrap = wrap.child(
                     div()
                         .absolute()
-                        .left(px(21.))
-                        .top(px(index as f32 * 32.))
-                        .w(px(1.))
-                        .h(px(30.))
+                        .left(theme.rem(1.3125))
+                        .top(theme.rem(index as f32 * 2.0))
+                        .w(theme.rem(0.0625))
+                        .h(theme.rem(1.875))
+                        .rounded_full()
                         .bg(theme.foreground),
                 );
             }
@@ -241,6 +202,41 @@ pub(super) fn render_sidebar_tab(
     out
 }
 
+fn render_sidebar_category(
+    title: String,
+    tabs: &[SettingsTab],
+    view: &ClientView,
+    modal: &SettingsModal,
+    show_sections: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    div()
+        .w_full()
+        .css(layout_css::apply_sidebar_category, theme)
+        .flx("app.settings-modal-layout.settings-modal-sidebar-category.sidebar-category")
+        .child(
+            div()
+                .w_full()
+                .css(layout_css::apply_sidebar_category_title, theme)
+                .flx("app.settings-modal-layout.settings-modal-sidebar-category-title.sidebar-category-title")
+                .child(title),
+        )
+        .children(tabs.iter().flat_map(|&tab| {
+            render_sidebar_tab(
+                tab,
+                modal.active_tab == tab,
+                modal.active_section,
+                show_sections,
+                modal.active_tab == tab && modal.tree_collapsed,
+                tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
+                theme,
+                cx,
+            )
+        }))
+        .into_any_element()
+}
+
 pub(super) fn render_sidebar(
     view: &ClientView,
     modal: &SettingsModal,
@@ -248,10 +244,11 @@ pub(super) fn render_sidebar(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let sidebar_bg = settings_sidebar_bg(theme);
+    let sidebar_bg = theme.form_surface_background;
     let hover_bg = theme.hover_bg;
     let foreground = theme.foreground;
     let danger_hover = theme.danger.opacity(0.10);
+    let has_query = !query_lower.is_empty();
     let (avatar_el, user_name) = match &view.user {
         Some(user) => (
             div()
@@ -271,7 +268,11 @@ pub(super) fn render_sidebar(
             user.name.clone(),
         ),
         None => (
-            div().size(px(40.)).rounded_full().bg(theme.muted).into_any_element(),
+            div()
+                .size(theme.rem(2.5))
+                .rounded_full()
+                .bg(theme.muted)
+                .into_any_element(),
             SharedString::new_static("…"),
         ),
     };
@@ -291,7 +292,7 @@ pub(super) fn render_sidebar(
         .copied()
         .filter(|t| t.matches_query(query_lower))
         .collect();
-    let show_sections = query_lower.is_empty();
+    let show_sections = !has_query;
     let profile_selected = modal.active_tab == SettingsTab::Profile;
 
     let footer = if modal.confirm_logout {
@@ -337,7 +338,7 @@ pub(super) fn render_sidebar(
             )
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(theme.rem(0.6875))
                     .text_color(theme.muted_foreground)
                     .opacity(0.65)
                     .child(format!("Fluxer Rust v{CURRENT_VERSION}")),
@@ -345,61 +346,56 @@ pub(super) fn render_sidebar(
             .into_any_element()
     } else {
         div()
-            .flex_none()
-            .w_full()
-            .py(px(16.))
+            .css(dsv_css::apply_footer_content, theme)
+            .flx("app.desktop-settings-view.footer-content")
             .child(
                 div()
                     .w_full()
-                    .min_h(px(74.))
-                    .pl(px(12.))
                     .flex()
                     .flex_col()
-                    .justify_between()
+                    .gap(theme.rem(0.25))
+                    .when(view.accounts_enabled, |d| {
+                        let switch_label = if view.saved_accounts.len() > 1 {
+                            format!("{} ({})", l10n::tr("Switch accounts"), view.saved_accounts.len())
+                        } else {
+                            l10n::tr("Switch accounts")
+                        };
+                        d.child(
+                            div()
+                                .id("settings-switch-accounts")
+                                .debug_selector(|| "settings-switch-accounts".to_owned())
+                                .h(theme.rem(2.0))
+                                .px_2p5()
+                                .rounded(theme.rem(0.5))
+                                .cursor_pointer()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2p5()
+                                .text_color(theme.muted_foreground)
+                                .hover(move |s| s.bg(hover_bg).text_color(foreground))
+                                .flx("app.desktop-settings-view.sidebar.switch-accounts")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.apply_settings_effect(SettingsEffect::OpenAccountSwitcher, window, cx);
+                                }))
+                                .child(Icon::new(AppIcon::Users).with_size(theme.rem(1.0)))
+                                .child(div().text_size(theme.rem(0.8125)).truncate().child(switch_label)),
+                        )
+                    })
                     .child(
                         div()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .when(view.accounts_enabled, |d| {
-                                let switch_label = if view.saved_accounts.len() > 1 {
-                                    format!("{} ({})", l10n::tr("Switch accounts"), view.saved_accounts.len())
-                                } else {
-                                    l10n::tr("Switch accounts")
-                                };
-                                d.child(
-                                    div()
-                                        .id("settings-switch-accounts")
-                                        .debug_selector(|| "settings-switch-accounts".to_owned())
-                                        .h(px(32.))
-                                        .px_2p5()
-                                        .rounded(px(8.))
-                                        .cursor_pointer()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_2p5()
-                                        .text_color(theme.muted_foreground)
-                                        .hover(move |s| s.bg(hover_bg).text_color(foreground))
-                                        .flx("app.desktop-settings-view.sidebar.switch-accounts")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.apply_settings_effect(SettingsEffect::OpenAccountSwitcher, window, cx);
-                                        }))
-                                        .child(Icon::new(AppIcon::Users).with_size(px(16.)))
-                                        .child(div().text_size(px(13.)).truncate().child(switch_label)),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .line_height(px(14.))
-                                    .text_color(theme.muted_foreground)
-                                    .opacity(0.65)
-                                    .child(format!("Fluxer Rust v{CURRENT_VERSION}")),
-                            ),
-                    )
-                    .child(div().h(px(12.))),
+                            .text_size(theme.rem(0.6875))
+                            .line_height(theme.rem(0.875))
+                            .text_color(theme.muted_foreground)
+                            .opacity(0.65)
+                            .flx("app.desktop-settings-view.client-info")
+                            .child(format!("Fluxer Rust v{CURRENT_VERSION}")),
+                    ),
+            )
+            .child(
+                div()
+                    .css(dsv_css::apply_footer_spacer, theme)
+                    .flx("app.desktop-settings-view.footer-spacer"),
             )
             .into_any_element()
     };
@@ -409,107 +405,119 @@ pub(super) fn render_sidebar(
         div()
             .id("settings-logout")
             .debug_selector(|| "settings-logout".to_owned())
-            .w_full()
-            .h(px(34.))
-            .px(px(10.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(gpui_kit::transparent_black())
-            .cursor_pointer()
-            .flex()
+            .css(layout_css::apply_sidebar_item, theme)
+            .css(layout_css::apply_sidebar_item_danger, theme)
             .flex_row()
-            .items_center()
-            .gap(px(8.))
-            .text_color(theme.settings_danger_text)
-            .text_size(px(13.))
-            .line_height(px(18.))
-            .font_weight(FontWeight::MEDIUM)
             .hover(move |s| s.bg(danger_hover))
             .flx("app.settings-modal-layout.settings-modal-sidebar-item.button--2")
             .on_click(cx.listener(|this, _, _, cx| this.settings_prompt_logout(true, cx)))
             .child(
                 div()
-                    .size(px(20.))
-                    .flex_none()
+                    .css(layout_css::apply_sidebar_item_icon, theme)
+                    .css(layout_css::apply_sidebar_item_danger, theme)
                     .flex()
                     .items_center()
                     .justify_center()
                     .flx("app.settings-modal-layout.settings-modal-sidebar-item.sidebar-item-icon")
-                    .child(Icon::new(AppIcon::SignOutFill).with_size(px(20.)).text_color(theme.danger)),
+                    .child(
+                        Icon::new(AppIcon::SignOutFill)
+                            .with_size(theme.rem(1.25))
+                            .text_color(theme.settings_danger_text),
+                    ),
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(18.))
-                    .line_height(px(18.))
-                    .truncate()
+                    .css(layout_css::apply_sidebar_item_label, theme)
                     .flx("app.settings-modal-layout.settings-modal-sidebar-item.sidebar-item-label")
                     .child(l10n::tr("Sign out")),
             )
     });
 
+    let clear_hover_bg = theme.hover_bg;
+    let clear_hover_fg = theme.foreground;
+
     div()
-        .flex_1()
-        .min_h_0()
+        .css(layout_css::apply_desktop_sidebar_inner, theme)
         .w_full()
-        .px(px(12.))
-        .pt(px(16.))
-        .flex()
-        .flex_col()
+        .min_h_0()
         .child(
             div()
                 .w_full()
-                .h(px(106.))
-                .pb(px(8.))
-                .flex_none()
+                .css(layout_css::apply_sidebar_header, theme)
                 .flex()
                 .flex_col()
-                .gap(px(10.))
                 .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-header")
                 .child(
                     div()
                         .w_full()
-                        .h(px(34.))
-                        .flex_none()
-                        .flx("app.settings-search.container")
+                        .css(dsv_css::apply_search_container, theme)
+                        .flx("app.desktop-settings-view.search-container")
                         .child(
                             div()
-                                .relative()
-                                .w_full()
-                                .h(px(34.))
-                                .flx("app.settings-search.input-container")
+                                .css(search_css::apply_container, theme)
+                                .flx("app.settings-search.container")
                                 .child(
                                     div()
-                                        .debug_selector(|| "settings-search".to_owned())
-                                        .w_full()
-                                        .h(px(34.))
-                                        .rounded(px(8.))
-                                        .bg(sidebar_bg)
-                                        .border_1()
-                                        .border_color(settings_border(theme))
-                                        .pl(px(36.))
-                                        .pr(px(16.))
-                                        .flex()
-                                        .items_center()
-                                        .flx("app.settings-search.input.query-change.text")
-                                        .child(Input::new(&modal.search).appearance(false).small()),
-                                )
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .left(px(12.))
-                                        .top(px(9.))
-                                        .size(px(16.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .flx("app.settings-search.magnifying-glass-icon")
+                                        .css(search_css::apply_input_container, theme)
+                                        .flx("app.settings-search.input-container")
                                         .child(
-                                            Icon::new(AppIcon::MagnifyingGlass)
-                                                .with_size(px(16.))
-                                                .text_color(theme.muted_foreground),
-                                        ),
+                                            div()
+                                                .debug_selector(|| "settings-search".to_owned())
+                                                .w_full()
+                                                .min_h(theme.rem(2.125))
+                                                .rounded(theme.rem(0.5))
+                                                .bg(sidebar_bg)
+                                                .border_1()
+                                                .border_color(settings_border(theme))
+                                                .pl(theme.rem(2.25))
+                                                .pr(if has_query { theme.rem(2.25) } else { theme.rem(1.0) })
+                                                .text_size(theme.rem(0.8125))
+                                                .line_height(theme.rem(1.125))
+                                                .flex()
+                                                .items_center()
+                                                .flx("app.settings-search.input.query-change.text")
+                                                .child(Input::new(&modal.search).appearance(false).small()),
+                                        )
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .left(theme.rem(0.75))
+                                                .top(theme.rem(0.5625))
+                                                .size(theme.rem(1.0))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .flx("app.settings-search.magnifying-glass-icon")
+                                                .child(
+                                                    Icon::new(AppIcon::MagnifyingGlass)
+                                                        .with_size(theme.rem(1.0))
+                                                        .text_color(theme.muted_foreground),
+                                                ),
+                                        )
+                                        .when(has_query, |d| {
+                                            d.child(
+                                                div()
+                                                    .id("settings-search-clear")
+                                                    .debug_selector(|| "settings-search-clear".to_owned())
+                                                    .absolute()
+                                                    .right(theme.rem(0.1875))
+                                                    .top(theme.rem(0.1875))
+                                                    .css(search_css::apply_clear_button, theme)
+                                                    .hover(move |s| s.bg(clear_hover_bg).text_color(clear_hover_fg))
+                                                    .flx("app.settings-search.clear-button")
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.settings_clear_search(window, cx);
+                                                    }))
+                                                    .child(
+                                                        div()
+                                                            .flex()
+                                                            .items_center()
+                                                            .justify_center()
+                                                            .flx("app.settings-search.x-icon")
+                                                            .child(Icon::new(AppIcon::X).with_size(theme.rem(0.875))),
+                                                    ),
+                                            )
+                                        }),
                                 ),
                         ),
                 )
@@ -517,44 +525,56 @@ pub(super) fn render_sidebar(
                     div()
                         .id("settings-profile-card")
                         .debug_selector(|| "settings-profile-card".to_owned())
-                        .w_full()
-                        .h(px(54.))
-                        .flex_none()
-                        .px(px(9.))
-                        .py(px(7.))
-                        .rounded(px(8.))
-                        .bg(if profile_selected {
-                            settings_sub_selected_bg(theme)
-                        } else {
-                            gpui_kit::transparent_black()
+                        .css(user_settings_css::apply_user_profile, theme)
+                        .when(profile_selected, |d| {
+                            d.css(user_settings_css::apply_user_profile_selected, theme)
                         })
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover_bg))
+                        .when(!profile_selected, |d| {
+                            d.hover(move |s| s.bg(hover_bg).text_color(foreground))
+                        })
+                        .flx("app.desktop-settings-view.user-profile.profile-tab-select")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.select_settings_tab(SettingsTab::Profile, cx);
                         }))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2p5()
-                        .child(div().flex_none().child(avatar_el))
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).truncate().child(user_name))
+                                .css(user_settings_css::apply_user_profile_info, theme)
+                                .flx("app.desktop-settings-view.div--3")
+                                .child(div().flex_none().child(avatar_el))
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_1()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(Icon::new(AppIcon::PencilBold).with_size(px(12.)))
-                                        .child(div().truncate().child(l10n::tr("Edit your profile"))),
+                                        .css(user_settings_css::apply_user_profile_text, theme)
+                                        .flx("app.desktop-settings-view.user-profile-text")
+                                        .child(
+                                            div()
+                                                .css(user_settings_css::apply_user_profile_name, theme)
+                                                .flx("app.desktop-settings-view.div--4")
+                                                .child(user_name),
+                                        )
+                                        .child(
+                                            div()
+                                                .css(user_settings_css::apply_user_profile_hint, theme)
+                                                .when(profile_selected, |d| d.text_color(theme.text_secondary))
+                                                .flx("app.desktop-settings-view.user-profile-hint")
+                                                .child(
+                                                    div()
+                                                        .css(
+                                                            user_settings_css::apply_user_profile_hint_icon,
+                                                            theme,
+                                                        )
+                                                        .flx("app.desktop-settings-view.user-profile-hint-icon")
+                                                        .child(Icon::new(AppIcon::PencilBold).with_size(theme.rem(0.75))),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .css(
+                                                            user_settings_css::apply_user_profile_hint_text,
+                                                            theme,
+                                                        )
+                                                        .flx("app.desktop-settings-view.user-profile-hint-text")
+                                                        .child(l10n::tr("Edit your profile")),
+                                                ),
+                                        ),
                                 ),
                         ),
                 ),
@@ -562,27 +582,19 @@ pub(super) fn render_sidebar(
         .child(
             div()
                 .w_full()
-                .mt(px(4.))
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
+                .css(layout_css::apply_sidebar_nav_wrapper, theme)
                 .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-wrapper")
                 .relative()
                 .child(
                     div()
-                        .absolute()
-                        .left(px(-1.))
-                        .top(px(-1.))
-                        .w(px(1.))
-                        .h(px(1.))
-                        .overflow_hidden()
+                        .css(layout_css::apply_sr_only, theme)
+                        .left(theme.rem(-0.0625))
+                        .top(theme.rem(-0.0625))
                         .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-instructions"),
                 )
                 .child(
                     div()
-                        .mr(px(-8.))
-                        .flex_1()
+                        .css(layout_css::apply_sidebar_nav, theme)
                         .min_h_0()
                         .flex()
                         .flex_col()
@@ -592,152 +604,73 @@ pub(super) fn render_sidebar(
                             div()
                                 .id("settings-sidebar-scroll")
                                 .w_full()
-                                .pr(px(8.))
+                                .css(layout_css::apply_sidebar_nav_content, theme)
                                 .flex_1()
                                 .min_h_0()
                                 .overflow_y_scroll()
                                 .track_scroll(&modal.sidebar_scroll)
-                                .flex()
-                                .flex_col()
                                 .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-content")
                                 .child(
                                     div()
                                         .w_full()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(3.))
+                                        .css(layout_css::apply_sidebar_nav_list, theme)
                                         .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-list.sidebar-nav-key-down")
                                         .children(crate::parity_probe::scroll_anchor(
-                                            "app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-content", 0,
+                                            "app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-content",
+                                            0,
                                         ))
                                         .when(!account_tabs.is_empty(), |d| {
-                                            d.child(
-                                                div()
-                                                    .w_full()
-                                                    .mb(px(8.))
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(3.))
-                                                    .flx("app.settings-modal-layout.settings-modal-sidebar-category.sidebar-category")
-                                                    .child(
-                                                        div()
-                                                            .w_full()
-                                                            .px(px(10.))
-                                                            .pt(px(4.))
-                                                            .pb(px(3.))
-                                                            .mb(px(1.))
-                                                            .flx("app.settings-modal-layout.settings-modal-sidebar-category-title.sidebar-category-title")
-                                                            .child(sidebar_section_heading(
-                                                                l10n::tr("Your account"),
-                                                                theme,
-                                                            )),
-                                                    )
-                                                    .children(account_tabs.iter().flat_map(|&tab| {
-                                                        render_sidebar_tab(
-                                                            tab,
-                                                            modal.active_tab == tab,
-                                                            modal.active_section,
-                                                            show_sections,
-                                                            modal.active_tab == tab && modal.tree_collapsed,
-                                                            tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
-                                                            theme,
-                                                            cx,
-                                                        )
-                                                    })),
-                                            )
+                                            d.child(render_sidebar_category(
+                                                l10n::tr("Your account"),
+                                                &account_tabs,
+                                                view,
+                                                modal,
+                                                show_sections,
+                                                theme,
+                                                cx,
+                                            ))
                                         })
                                         .when(!app_tabs.is_empty(), |d| {
-                                            d.child(
-                                                div()
-                                                    .w_full()
-                                                    .mb(px(8.))
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(3.))
-                                                    .flx("app.settings-modal-layout.settings-modal-sidebar-category.sidebar-category")
-                                                    .child(
-                                                        div()
-                                                            .w_full()
-                                                            .px(px(10.))
-                                                            .pt(px(4.))
-                                                            .pb(px(3.))
-                                                            .mb(px(1.))
-                                                            .flx("app.settings-modal-layout.settings-modal-sidebar-category-title.sidebar-category-title")
-                                                            .child(sidebar_section_heading(
-                                                                l10n::tr("App settings"),
-                                                                theme,
-                                                            )),
-                                                    )
-                                                    .children(app_tabs.iter().flat_map(|&tab| {
-                                                        render_sidebar_tab(
-                                                            tab,
-                                                            modal.active_tab == tab,
-                                                            modal.active_section,
-                                                            show_sections,
-                                                            modal.active_tab == tab && modal.tree_collapsed,
-                                                            tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
-                                                            theme,
-                                                            cx,
-                                                        )
-                                                    })),
-                                            )
+                                            d.child(render_sidebar_category(
+                                                l10n::tr("App settings"),
+                                                &app_tabs,
+                                                view,
+                                                modal,
+                                                show_sections,
+                                                theme,
+                                                cx,
+                                            ))
                                         })
                                         .when(!developer_tabs.is_empty(), |d| {
-                                            d.child(
-                                                div()
-                                                    .w_full()
-                                                    .mb(px(8.))
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(3.))
-                                                    .flx("app.settings-modal-layout.settings-modal-sidebar-category.sidebar-category")
-                                                    .child(
-                                                        div()
-                                                            .w_full()
-                                                            .px(px(10.))
-                                                            .pt(px(4.))
-                                                            .pb(px(3.))
-                                                            .mb(px(1.))
-                                                            .flx("app.settings-modal-layout.settings-modal-sidebar-category-title.sidebar-category-title")
-                                                            .child(sidebar_section_heading(
-                                                                l10n::tr("Developer"),
-                                                                theme,
-                                                            )),
-                                                    )
-                                                    .children(developer_tabs.iter().flat_map(|&tab| {
-                                                        render_sidebar_tab(
-                                                            tab,
-                                                            modal.active_tab == tab,
-                                                            modal.active_section,
-                                                            show_sections,
-                                                            modal.active_tab == tab && modal.tree_collapsed,
-                                                            tab == SettingsTab::PrivacySafety && privacy_review_pending(view),
-                                                            theme,
-                                                            cx,
-                                                        )
-                                                    })),
-                                            )
+                                            d.child(render_sidebar_category(
+                                                l10n::tr("Developer"),
+                                                &developer_tabs,
+                                                view,
+                                                modal,
+                                                show_sections,
+                                                theme,
+                                                cx,
+                                            ))
                                         })
                                         .children(sign_out_item)
                                         .when(no_tabs_found, |d| {
                                             d.child(
                                                 div()
-                                                    .px_2()
-                                                    .py_2()
-                                                    .text_xs()
-                                                    .text_color(theme.muted_foreground)
-                                                    .child(l10n::tr("No results")),
+                                                    .css(dsv_css::apply_no_results, theme)
+                                                    .flx("app.desktop-settings-view.no-results")
+                                                    .child(l10n::tr("No settings found")),
                                             )
                                         }),
                                 )
                                 .child(
                                     div()
                                         .w_full()
-                                        .mt_auto()
+                                        .css(layout_css::apply_sidebar_nav_footer, theme)
                                         .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav-footer")
                                         .child(
                                             div()
                                                 .w_full()
+                                                .css(layout_css::apply_sidebar_footer, theme)
                                                 .flx("app.settings-modal-layout.settings-modal-sidebar-footer.sidebar-footer")
                                                 .child(footer),
                                         ),
@@ -748,19 +681,69 @@ pub(super) fn render_sidebar(
         .into_any_element()
 }
 
+fn render_breadcrumb_title(
+    parent_label: String,
+    current_label: String,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let hover_color = theme.text_secondary;
+    div()
+        .css(dsv_css::apply_breadcrumb_title, theme)
+        .flx("app.desktop-settings-view.breadcrumb-title")
+        .child(
+            div()
+                .id("settings-breadcrumb-applications")
+                .debug_selector(|| "settings-breadcrumb-applications".to_owned())
+                .css(dsv_css::apply_breadcrumb_button, theme)
+                .hover(move |s| s.text_color(hover_color))
+                .flx("app.desktop-settings-view.breadcrumb-button.applications")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.settings_back_to_applications(cx);
+                }))
+                .child(parent_label),
+        )
+        .child(
+            div()
+                .css(dsv_css::apply_breadcrumb_chevron, theme)
+                .flex()
+                .items_center()
+                .justify_center()
+                .flx("app.desktop-settings-view.breadcrumb-chevron")
+                .child(Icon::new(AppIcon::CaretRight).with_size(theme.rem(1.0))),
+        )
+        .child(
+            div()
+                .css(dsv_css::apply_breadcrumb_current, theme)
+                .flx("app.desktop-settings-view.breadcrumb-current")
+                .child(current_label),
+        )
+        .into_any_element()
+}
+
 pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let query = modal.search.read(cx).value().trim().to_owned();
     let query_lower = query.to_lowercase();
 
     let sidebar = render_sidebar(view, modal, &query_lower, theme, cx);
 
-    let (title, page_link, body): (SharedString, Option<String>, AnyElement) = if query_lower.is_empty() {
-        let link = modal
-            .selected_application_id
-            .is_none()
-            .then(|| modal.active_tab.deep_link_url().to_owned());
+    let (title_el, page_link, body): (AnyElement, Option<String>, AnyElement) = if query_lower.is_empty() {
+        let is_app_detail = modal.active_tab == SettingsTab::Applications && modal.selected_application_id.is_some();
+        let link = (!is_app_detail).then(|| modal.active_tab.deep_link_url().to_owned());
+        let title_el = if is_app_detail {
+            render_breadcrumb_title(
+                modal.active_tab.label(),
+                modal
+                    .selected_application_name()
+                    .unwrap_or_else(|| l10n::tr("Application details")),
+                theme,
+                cx,
+            )
+        } else {
+            SharedString::from(modal.active_tab.label()).into_any_element()
+        };
         (
-            SharedString::from(modal.active_tab.label()),
+            title_el,
             link,
             render_tab_body(modal.active_tab, view, modal, theme, cx),
         )
@@ -772,10 +755,8 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
             .collect();
         let search_body = if matching.is_empty() {
             div()
-                .py_6()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(l10n::tr("No results"))
+                .css(dsv_css::apply_no_results, theme)
+                .child(l10n::tr("No settings found"))
                 .into_any_element()
         } else {
             div()
@@ -792,7 +773,11 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
                 }))
                 .into_any_element()
         };
-        (SharedString::from(l10n::tr("Search results")), None, search_body)
+        (
+            SharedString::from(l10n::tr("Search results")).into_any_element(),
+            None,
+            search_body,
+        )
     };
 
     let preview = if !query_lower.is_empty() {
@@ -823,7 +808,7 @@ pub fn render(view: &ClientView, modal: &SettingsModal, theme: &Theme, cx: &mut 
         }))
         .child(overlay::settings_modal_with_preview(
             sidebar,
-            title,
+            title_el,
             page_link,
             preview,
             Some(modal.content_scroll.clone()),

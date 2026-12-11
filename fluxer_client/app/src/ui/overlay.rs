@@ -5,11 +5,15 @@ use std::rc::Rc;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    Anchor, AnyElement, App, ClipboardItem, FontWeight, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    Anchor, AnyElement, App, ClipboardItem, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ScrollHandle, SharedString, Size, Window, anchored, div, prelude::*, px,
 };
 
-use crate::{css_generated::modal as modal_css, icons::AppIcon};
+use fluxer_client_theme::CssStyleExt as _;
+use crate::css_generated::{
+    modal as modal_css, settings_modal_header as settings_header_css, settings_modal_layout as settings_layout_css,
+};
+use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
@@ -364,7 +368,7 @@ pub fn settings_modal_with_link(
 /// content scroll position so sidebar sub-sections can scroll the page.
 pub fn settings_modal_with_preview(
     sidebar: impl IntoElement,
-    title: SharedString,
+    title: impl IntoElement,
     page_link: Option<String>,
     preview: Option<AnyElement>,
     scroll: Option<ScrollHandle>,
@@ -375,77 +379,47 @@ pub fn settings_modal_with_preview(
     let on_dismiss = Rc::new(on_dismiss);
     let on_dismiss_bg = on_dismiss.clone();
     let on_dismiss_btn = on_dismiss;
-    let modal_bg = theme.background_secondary;
-    let sidebar_bg = theme.form_surface_background;
     let modal_border = theme.background_modifier_accent;
+    let inner_radius = theme.rem(0.6875);
 
     let close_hover_bg = theme.hover_bg;
     let close_hover_fg = theme.foreground;
     let close_button = div()
         .id("settings-close")
         .debug_selector(|| "settings-close".to_owned())
-        .size(px(34.))
+        .css(settings_layout_css::apply_close_button, theme)
         .flex_none()
-        .rounded(px(8.))
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
-        .cursor_pointer()
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_color(theme.text_tertiary)
         .hover(move |s| s.bg(close_hover_bg).text_color(close_hover_fg))
         .tooltip(move |window, cx| Tooltip::new(l10n::tr("Close")).build(window, cx))
         .on_click(move |_, window, cx| on_dismiss_btn(window, cx))
         .flx("app.settings-modal-header.button.close")
         .child(
             div()
-                .size(px(16.))
+                .css(settings_header_css::apply_icon, theme)
                 .overflow_hidden()
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(theme.text_tertiary)
                 .flx("app.settings-modal-header.icon")
-                .child(Icon::new(AppIcon::X).with_size(px(16.))),
+                .child(Icon::new(AppIcon::X).with_size(theme.rem(1.0))),
         );
 
-    // `SettingsModalHeader`: 60px bar, 16px side padding, 18px/600 title + optional 28×28 copy button.
+    // `SettingsModalHeader`: 3.75rem bar, 1rem side padding, 1.125rem/600 title + optional copy button.
     let header = div()
-        .h(px(60.))
-        .flex_none()
-        .px(px(16.))
-        .border_b_1()
-        .border_color(modal_border)
-        .flex()
-        .flex_row()
-        .items_center()
+        .css(settings_layout_css::apply_desktop_header, theme)
+        .rounded_tr(inner_radius)
         .child(
             div()
-                .w_full()
-                .h(px(34.))
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
+                .css(settings_header_css::apply_title_content, theme)
                 .flx("app.settings-modal-header.title-content")
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .mr(px(16.))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.))
+                        .css(settings_header_css::apply_title_wrapper, theme)
                         .flx("app.settings-modal-header.title-wrapper")
                         .child(
                             div()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(18.))
-                                .line_height(px(24.))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .css(settings_header_css::apply_title, theme)
                                 .flx("app.settings-modal-header.title")
                                 .child(title),
                         )
@@ -456,33 +430,29 @@ pub fn settings_modal_with_preview(
                 .child(close_button),
         );
 
-    // `.desktopScroll`: 20px top spacer, content centred at <=740px, 32px bottom spacer; the tab
-    // container carries the 48px inline padding (740 - 96 = 644).
+    // `.desktopScroll`: top spacer, content centred at <=settings_content_max_width, bottom spacer.
     let content_scroll = div()
         .id("settings-content-scroll")
-        .flex_1()
-        .min_h_0()
+        .css(settings_layout_css::apply_desktop_scroll, theme)
         .overflow_y_scroll()
         .when_some(scroll.as_ref(), |d, handle| d.track_scroll(handle))
-        .pb(px(32.))
         .flx("app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll")
         .children(scroll.as_ref().and_then(crate::parity_probe::scroll_handle))
         .child(
             div()
                 .w_full()
-                .h(px(20.))
-                .flex_none()
+                .css(settings_layout_css::apply_desktop_scroll_spacer_top, theme)
                 .flx("app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll-spacer-top"),
         )
         .child(
             div()
-                .w_full()
+                .css(settings_layout_css::apply_desktop_scroll_inner, theme)
                 .max_w(px(theme.sizes.settings_content_max_width))
                 .mx_auto()
-                .px(px(48.))
+                .px(theme.rem(3.0))
                 .flex()
                 .flex_col()
-                .gap(px(20.))
+                .gap(theme.rem(1.25))
                 .flx("app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll-inner")
                 .children(crate::parity_probe::scroll_anchor(
                     "app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll",
@@ -493,7 +463,7 @@ pub fn settings_modal_with_preview(
                         .w_full()
                         .flex()
                         .flex_col()
-                        .gap(px(20.))
+                        .gap(theme.rem(1.25))
                         .flx("app.settings-tab-layout.settings-tab-container.container")
                         .when_some(preview, |d, el| d.child(el))
                         .child(
@@ -501,27 +471,32 @@ pub fn settings_modal_with_preview(
                                 .w_full()
                                 .flex()
                                 .flex_col()
-                                .gap(px(20.))
+                                .gap(theme.rem(1.25))
                                 .flx("app.settings-tab-layout.settings-tab-content.content")
                                 .child(body),
                         ),
                 ),
+        )
+        .child(
+            div()
+                .w_full()
+                .css(settings_layout_css::apply_desktop_scroll_spacer_bottom, theme)
+                .flx("app.settings-modal-layout.settings-modal-desktop-scroll.desktop-scroll-spacer-bottom"),
         );
 
     let sidebar_pane = div()
+        .css(settings_layout_css::apply_desktop_sidebar, theme)
         .flex_none()
         .min_w(px(theme.sizes.settings_sidebar_width))
         // `.desktopSidebar` flex-basis clamp(15.75rem, 24% of the modal layer, 20rem); the layer is
         // panel / 0.88 (6% padding each side), and the panel box is 1px narrower than the layer share.
         .w(gpui_kit::relative(0.2737))
-        .max_w(px(320.))
+        .max_w(theme.rem(20.0))
         .h_full()
-        .rounded_tl(px(11.))
-        .rounded_bl(px(11.))
-        .bg(sidebar_bg)
+        .rounded_tl(inner_radius)
+        .rounded_bl(inner_radius)
         .border_r_1()
         .border_color(modal_border)
-        .flex()
         .flex_col()
         .flx("app.settings-modal-layout.settings-modal-desktop-sidebar.desktop-sidebar")
         .child(
@@ -536,30 +511,20 @@ pub fn settings_modal_with_preview(
         );
 
     let content_pane = div()
-        .flex_1()
-        .min_w_0()
+        .css(settings_layout_css::apply_desktop_content, theme)
         .h_full()
-        .rounded_tr(px(11.))
-        .rounded_br(px(11.))
-        .bg(modal_bg)
-        .flex()
-        .flex_col()
+        .rounded_tr(inner_radius)
+        .rounded_br(inner_radius)
         .flx("app.settings-modal-layout.settings-modal-desktop-content-component.desktop-content")
         .child(
             div()
-                .flex_1()
-                .min_h_0()
+                .css(settings_layout_css::apply_desktop_content_pad, theme)
                 .w_full()
-                .flex()
-                .flex_col()
                 .flx("app.settings-modal-layout.settings-modal-desktop-content-component.desktop-content-pad")
                 .child(
                     div()
-                        .flex_1()
-                        .min_h_0()
+                        .css(settings_layout_css::apply_desktop_content_card, theme)
                         .w_full()
-                        .flex()
-                        .flex_col()
                         .flx("app.settings-modal-layout.settings-modal-desktop-content-component.desktop-content-card")
                         .child(header)
                         .child(content_scroll),
@@ -580,10 +545,7 @@ pub fn settings_modal_with_preview(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
+                .css(settings_layout_css::apply_container, theme)
                 .flex_row()
                 .flx("app.settings-modal-layout.settings-modal-container.container")
                 .child(sidebar_pane)

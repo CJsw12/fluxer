@@ -497,6 +497,21 @@ pub struct SettingsModal {
     pub spellcheck_personal_word: Entity<InputState>,
 }
 
+impl SettingsModal {
+    /// Display name for the currently selected developer application, matching
+    /// `DesktopSettingsView.tsx` (`selectedApplication?.name ?? "Application details"`).
+    pub fn selected_application_name(&self) -> Option<String> {
+        let id = self.selected_application_id.as_deref()?;
+        Some(
+            self.applications
+                .iter()
+                .find(|app| app.id == id)
+                .map(|app| app.name.clone())
+                .unwrap_or_else(|| l10n::tr("Application details")),
+        )
+    }
+}
+
 impl ClientView {
     pub(crate) fn favorites_visible(&self) -> bool {
         fluxer_client_core::rest::UserSettingsPatch::show_favorites(&self.backend.state().user_settings.raw)
@@ -986,6 +1001,16 @@ impl ClientView {
             modal.selected_application_id = None;
             modal.selected_application_loading = false;
             modal.applications_notice = None;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn settings_clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Overlay::Settings(modal) = &self.overlay {
+            let search = modal.search.clone();
+            search.update(cx, |input, cx| {
+                input.set_value("", window, cx);
+            });
             cx.notify();
         }
     }

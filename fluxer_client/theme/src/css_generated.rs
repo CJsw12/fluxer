@@ -10826,3 +10826,1038 @@ pub mod stream_settings_menu_content {
     //   .compactLiveGroupLabel -> unsupported letter-spacing:0
     //   .compactLiveGroupLabel -> unsupported text-transform:none
 }
+
+// features/app/components/dialogs/components/DesktopSettingsView.module.css
+pub mod desktop_settings_view {
+    use super::{Styled, Theme};
+
+    pub const BACK_BUTTON_CONTAINER_PADDING: f32 = 8.0;
+    pub const BACK_BUTTON_CONTAINER_PADDING_BOTTOM: f32 = 8.0;
+    pub const BACK_ICON_HEIGHT: f32 = 16.0;
+    pub const BACK_ICON_WIDTH: f32 = 16.0;
+    pub const BREADCRUMB_BUTTON_BORDER_WIDTH: f32 = 0.0;
+    pub const BREADCRUMB_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const BREADCRUMB_BUTTON_PADDING: f32 = 0.0;
+    pub const BREADCRUMB_CURRENT_MIN_WIDTH: f32 = 0.0;
+    pub const BREADCRUMB_TITLE_GAP: f32 = 6.0;
+    pub const BREADCRUMB_TITLE_MIN_WIDTH: f32 = 0.0;
+    pub const FOOTER_CONTENT_PADDING_INLINE_START: f32 = 12.0;
+    pub const FOOTER_SPACER_HEIGHT: f32 = 12.0;
+    pub const LEGAL_LINKS_FONT_SIZE: f32 = 11.0;
+    pub const LEGAL_LINKS_MARGIN_TOP: f32 = 12.0;
+    pub const NO_RESULTS_FONT_SIZE: f32 = 14.0;
+    pub const NO_RESULTS_LINE_HEIGHT: f32 = 20.0;
+    pub const NO_RESULTS_PADDING_BOTTOM: f32 = 16.0;
+    pub const NO_RESULTS_PADDING_LEFT: f32 = 8.0;
+    pub const NO_RESULTS_PADDING_RIGHT: f32 = 8.0;
+    pub const NO_RESULTS_PADDING_TOP: f32 = 16.0;
+    pub const SEARCH_CONTAINER_MARGIN_BOTTOM: f32 = 10.0;
+    pub const SECTION_LABEL_WITH_BADGE_GAP: f32 = 6.0;
+    pub const SECTION_LABEL_WITH_BADGE_MIN_WIDTH: f32 = 0.0;
+    pub const TAB_LABEL_GAP: f32 = 6.0;
+
+    pub fn apply_back_button_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .p(theme.rem(0.5))
+            .pb(theme.rem(0.5))
+    }
+
+    pub fn apply_back_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    pub fn apply_badge_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .flex_none()
+    }
+
+    pub fn apply_breadcrumb_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .text_color(theme.text_tertiary)
+            .min_w(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+            .cursor_pointer()
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_breadcrumb_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_secondary)
+    }
+
+    pub fn apply_breadcrumb_chevron<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_none()
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_breadcrumb_current<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_breadcrumb_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .gap(theme.rem(0.375))
+    }
+
+    pub fn apply_footer_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_start()
+            .pl(theme.rem(0.75))
+            .w_full()
+    }
+
+    pub fn apply_footer_spacer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.75))
+    }
+
+    pub fn apply_full_width<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+    }
+
+    pub fn apply_legal_link<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+            .text_color(theme.text_link)
+            .cursor_pointer()
+    }
+
+    pub fn apply_legal_links<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.75))
+            .text_size(theme.rem(0.6875))
+            .line_height(gpui_kit::relative(1.25))
+            .text_left()
+    }
+
+    pub fn apply_no_results<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .py(theme.rem(1.0))
+            .px(theme.rem(0.5))
+            .text_center()
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_search_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(0.625))
+    }
+
+    pub fn apply_section_label_with_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .gap(theme.rem(0.375))
+    }
+
+    pub fn apply_tab_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_full()
+            .items_center()
+            .justify_start()
+            .gap(theme.rem(0.375))
+    }
+
+    // Unresolved dim: .breadcrumbButton { font-weight: inherit; }
+    // Unresolved dim: .footerContent { width: 100%; }
+    // Unresolved dim: .fullWidth { width: 100%; }
+    // Unresolved dim: .legalLinks { line-height: 1.25; }
+    // Unresolved dim: .tabLabel { width: 100%; }
+    // Unsupported GPUI style declarations (2):
+    //   .breadcrumbButton -> unsupported font:inherit
+    //   .breadcrumbButton -> unsupported font-weight:inherit
+}
+
+// features/app/components/dialogs/components/SettingsModalHeader.module.css
+pub mod settings_modal_header {
+    use super::{Styled, Theme};
+
+    pub const BANNER_ACTIONS_GAP: f32 = 12.0;
+    pub const BANNER_TEXT_CONTAINER_GAP: f32 = 16.0;
+    pub const BANNER_TEXT_FONT_SIZE: f32 = 14.0;
+    pub const BANNER_TEXT_FONT_WEIGHT: f32 = 500.0;
+    pub const BANNER_TEXT_LINE_HEIGHT: f32 = 20.0;
+    pub const ICON_HEIGHT: f32 = 16.0;
+    pub const ICON_WIDTH: f32 = 16.0;
+    pub const TITLE_FONT_SIZE: f32 = 18.0;
+    pub const TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const TITLE_LINE_HEIGHT: f32 = 24.0;
+    pub const TITLE_MARGIN: f32 = 0.0;
+    pub const TITLE_MIN_WIDTH: f32 = 0.0;
+    pub const TITLE_WRAPPER_GAP: f32 = 8.0;
+    pub const TITLE_WRAPPER_MARGIN_INLINE_END: f32 = 16.0;
+    pub const TITLE_WRAPPER_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_banner_actions<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.75))
+    }
+
+    pub fn apply_banner_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+    }
+
+    pub fn apply_banner_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.875))
+            .line_height(theme.rem(1.25))
+    }
+
+    pub fn apply_banner_text_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(1.0))
+    }
+
+    pub fn apply_banner_text_flash<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_banner_text_normal<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    pub fn apply_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .m(gpui_kit::px(0.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(1.125))
+            .line_height(theme.rem(1.5))
+            .text_color(theme.foreground)
+            .flex_initial()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_title_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+    }
+
+    pub fn apply_title_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .items_center()
+            .gap(theme.rem(0.5))
+            .mr(theme.rem(1.0))
+    }
+
+    // Unresolved dim: .bannerContent { width: 100%; }
+    // Unresolved dim: .titleContent { width: 100%; }
+}
+
+// features/app/components/dialogs/components/SettingsSearch.module.css
+pub mod settings_search {
+    use super::{Styled, Theme};
+
+    pub const CLEAR_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const CLEAR_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const CLEAR_BUTTON_HEIGHT: f32 = 28.0;
+    pub const CLEAR_BUTTON_WIDTH: f32 = 28.0;
+    pub const INPUT_CONTAINER_SEARCH_INPUT_FONT_SIZE: f32 = 13.0;
+    pub const INPUT_CONTAINER_SEARCH_INPUT_LINE_HEIGHT: f32 = 18.0;
+    pub const INPUT_CONTAINER_SEARCH_INPUT_MIN_HEIGHT: f32 = 34.0;
+    pub const INPUT_CONTAINER_SEARCH_INPUT_PADDING_BOTTOM: f32 = 7.0;
+    pub const INPUT_CONTAINER_SEARCH_INPUT_PADDING_TOP: f32 = 7.0;
+
+    pub fn apply_clear_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(1.75))
+            .h(theme.rem(1.75))
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .rounded(theme.rem(0.375))
+            .text_color(theme.text_tertiary)
+            .bg(gpui_kit::transparent_black())
+            .cursor_pointer()
+    }
+
+    pub fn apply_clear_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .bg(theme.hover_bg)
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_full()
+    }
+
+    pub fn apply_input_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_full()
+    }
+
+    // Unresolved dim: .container { width: 100%; }
+    // Unresolved dim: .inputContainer { width: 100%; }
+    // Unsupported GPUI style declarations (1):
+    //   .clearButton:hover -> unmapped color border-color:var( --settings-hover-border-color, color-mix(in srgb, var(--background-modifier-accent) 72%, var(--text-tertiary)) )
+}
+
+// features/app/components/dialogs/shared/SettingsModalLayout.module.css
+pub mod settings_modal_layout {
+    use super::{Styled, Theme};
+
+    pub const CLOSE_BUTTON_BORDER_RADIUS: f32 = 8.0;
+    pub const CLOSE_BUTTON_BORDER_WIDTH: f32 = 1.0;
+    pub const CLOSE_BUTTON_HEIGHT: f32 = 34.0;
+    pub const CLOSE_BUTTON_WIDTH: f32 = 34.0;
+    pub const CONTAINER_FULLSCREEN_MAX_WIDTH: f32 = 1400.0;
+    pub const CONTAINER_MIN_HEIGHT: f32 = 0.0;
+    pub const CONTAINER_MIN_WIDTH: f32 = 0.0;
+    pub const DESKTOP_CONTENT_BORDER_END_END_RADIUS: f32 = 0.0;
+    pub const DESKTOP_CONTENT_BORDER_START_END_RADIUS: f32 = 0.0;
+    pub const DESKTOP_CONTENT_CARD_BORDER_RADIUS: f32 = 0.0;
+    pub const DESKTOP_CONTENT_CARD_MIN_HEIGHT: f32 = 0.0;
+    pub const DESKTOP_CONTENT_MIN_HEIGHT: f32 = 0.0;
+    pub const DESKTOP_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const DESKTOP_CONTENT_PAD_GAP: f32 = 0.0;
+    pub const DESKTOP_CONTENT_PAD_MIN_HEIGHT: f32 = 0.0;
+    pub const DESKTOP_CONTENT_PAD_PADDING: f32 = 0.0;
+    pub const DESKTOP_HEADER_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const DESKTOP_HEADER_BORDER_START_END_RADIUS: f32 = 0.0;
+    pub const DESKTOP_HEADER_HEIGHT: f32 = 60.0;
+    pub const DESKTOP_HEADER_PADDING_BOTTOM: f32 = 0.0;
+    pub const DESKTOP_HEADER_PADDING_LEFT: f32 = 16.0;
+    pub const DESKTOP_HEADER_PADDING_RIGHT: f32 = 16.0;
+    pub const DESKTOP_HEADER_PADDING_TOP: f32 = 0.0;
+    pub const DESKTOP_SCROLL_MIN_HEIGHT: f32 = 0.0;
+    pub const DESKTOP_SCROLL_SPACER_BOTTOM_HEIGHT: f32 = 32.0;
+    pub const DESKTOP_SCROLL_SPACER_TOP_HEIGHT: f32 = 20.0;
+    pub const DESKTOP_SIDEBAR_BORDER_END_START_RADIUS: f32 = 0.0;
+    pub const DESKTOP_SIDEBAR_BORDER_INLINE_END_WIDTH: f32 = 1.0;
+    pub const DESKTOP_SIDEBAR_BORDER_START_START_RADIUS: f32 = 0.0;
+    pub const DESKTOP_SIDEBAR_INNER_GAP: f32 = 4.0;
+    pub const DESKTOP_SIDEBAR_INNER_MIN_WIDTH: f32 = 0.0;
+    pub const DESKTOP_SIDEBAR_INNER_PADDING_BOTTOM: f32 = 0.0;
+    pub const DESKTOP_SIDEBAR_INNER_PADDING_LEFT: f32 = 12.0;
+    pub const DESKTOP_SIDEBAR_INNER_PADDING_RIGHT: f32 = 12.0;
+    pub const DESKTOP_SIDEBAR_INNER_PADDING_TOP: f32 = 16.0;
+    pub const DESKTOP_SIDEBAR_MIN_WIDTH: f32 = 0.0;
+    pub const EXTERNAL_TAB_LABEL_GAP: f32 = 6.0;
+    pub const EXTERNAL_TAB_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const EXTERNAL_TAB_LABEL_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const SIDEBAR_CATEGORY_GAP: f32 = 3.0;
+    pub const SIDEBAR_CATEGORY_MARGIN_BOTTOM: f32 = 8.0;
+    pub const SIDEBAR_CATEGORY_MIN_WIDTH: f32 = 0.0;
+    pub const SIDEBAR_CATEGORY_TITLE_FONT_SIZE: f32 = 12.0;
+    pub const SIDEBAR_CATEGORY_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const SIDEBAR_CATEGORY_TITLE_LINE_HEIGHT: f32 = 16.0;
+    pub const SIDEBAR_CATEGORY_TITLE_MARGIN_BOTTOM: f32 = 1.0;
+    pub const SIDEBAR_CATEGORY_TITLE_MARGIN_LEFT: f32 = 0.0;
+    pub const SIDEBAR_CATEGORY_TITLE_MARGIN_RIGHT: f32 = 0.0;
+    pub const SIDEBAR_CATEGORY_TITLE_MARGIN_TOP: f32 = 0.0;
+    pub const SIDEBAR_CATEGORY_TITLE_PADDING_BOTTOM: f32 = 3.0;
+    pub const SIDEBAR_CATEGORY_TITLE_PADDING_LEFT: f32 = 10.0;
+    pub const SIDEBAR_CATEGORY_TITLE_PADDING_RIGHT: f32 = 10.0;
+    pub const SIDEBAR_CATEGORY_TITLE_PADDING_TOP: f32 = 4.0;
+    pub const SIDEBAR_FOOTER_PADDING_BOTTOM: f32 = 16.0;
+    pub const SIDEBAR_FOOTER_PADDING_LEFT: f32 = 0.0;
+    pub const SIDEBAR_FOOTER_PADDING_RIGHT: f32 = 0.0;
+    pub const SIDEBAR_FOOTER_PADDING_TOP: f32 = 16.0;
+    pub const SIDEBAR_ITEM_BORDER_RADIUS: f32 = 8.0;
+    pub const SIDEBAR_ITEM_BORDER_WIDTH: f32 = 1.0;
+    pub const SIDEBAR_ITEM_FONT_SIZE: f32 = 13.0;
+    pub const SIDEBAR_ITEM_FONT_WEIGHT: f32 = 500.0;
+    pub const SIDEBAR_ITEM_GAP: f32 = 8.0;
+    pub const SIDEBAR_ITEM_ICON_FONT_SIZE: f32 = 16.0;
+    pub const SIDEBAR_ITEM_ICON_HEIGHT: f32 = 20.0;
+    pub const SIDEBAR_ITEM_ICON_WIDTH: f32 = 20.0;
+    pub const SIDEBAR_ITEM_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const SIDEBAR_ITEM_LINE_HEIGHT: f32 = 18.0;
+    pub const SIDEBAR_ITEM_MARGIN: f32 = 0.0;
+    pub const SIDEBAR_ITEM_MIN_HEIGHT: f32 = 34.0;
+    pub const SIDEBAR_ITEM_PADDING_BOTTOM: f32 = 5.0;
+    pub const SIDEBAR_ITEM_PADDING_LEFT: f32 = 10.0;
+    pub const SIDEBAR_ITEM_PADDING_RIGHT: f32 = 10.0;
+    pub const SIDEBAR_ITEM_PADDING_TOP: f32 = 5.0;
+    pub const SIDEBAR_ITEM_TRAILING_MARGIN_INLINE_START: f32 = 4.0;
+    pub const SIDEBAR_ITEM_TRAILING_MIN_HEIGHT: f32 = 16.0;
+    pub const SIDEBAR_ITEM_TRAILING_MIN_WIDTH: f32 = 16.0;
+    pub const SIDEBAR_NAV_CONTENT_PADDING_INLINE_END: f32 = 8.0;
+    pub const SIDEBAR_NAV_LIST_GAP: f32 = 3.0;
+    pub const SIDEBAR_NAV_LIST_MIN_WIDTH: f32 = 0.0;
+    pub const SIDEBAR_NAV_MARGIN_INLINE_END: f32 = -8.0;
+    pub const SIDEBAR_NAV_WRAPPER_MIN_HEIGHT: f32 = 0.0;
+    pub const SIDEBAR_SUB_ITEMS_AFTER_BORDER_RADIUS: f32 = 999.0;
+    pub const SIDEBAR_SUB_ITEMS_AFTER_WIDTH: f32 = 1.0;
+    pub const SIDEBAR_SUB_ITEMS_BEFORE_BORDER_RADIUS: f32 = 999.0;
+    pub const SIDEBAR_SUB_ITEMS_BEFORE_HEIGHT: f32 = 0.0;
+    pub const SIDEBAR_SUB_ITEMS_BEFORE_WIDTH: f32 = 1.0;
+    pub const SIDEBAR_SUB_ITEMS_GAP: f32 = 2.0;
+    pub const SIDEBAR_SUB_ITEMS_MARGIN_INLINE_END: f32 = 0.0;
+    pub const SIDEBAR_SUB_ITEMS_MARGIN_INLINE_START: f32 = 21.0;
+    pub const SIDEBAR_SUB_ITEMS_MIN_HEIGHT: f32 = 0.0;
+    pub const SIDEBAR_SUB_ITEMS_PADDING_INLINE_START: f32 = 7.0;
+    pub const SIDEBAR_SUB_ITEMS_WRAP_DATA_EXPANDED_TRUE_MARGIN_BLOCK_END: f32 = 4.0;
+    pub const SIDEBAR_SUB_ITEMS_WRAP_DATA_EXPANDED_TRUE_MARGIN_BLOCK_START: f32 = 3.0;
+    pub const SIDEBAR_SUB_ITEMS_WRAP_MARGIN_BLOCK: f32 = 0.0;
+    pub const SIDEBAR_SUB_ITEM_ACTIVE_FONT_WEIGHT: f32 = 600.0;
+    pub const SIDEBAR_SUB_ITEM_BORDER_RADIUS: f32 = 6.0;
+    pub const SIDEBAR_SUB_ITEM_BORDER_WIDTH: f32 = 1.0;
+    pub const SIDEBAR_SUB_ITEM_FONT_SIZE: f32 = 13.0;
+    pub const SIDEBAR_SUB_ITEM_FONT_WEIGHT: f32 = 500.0;
+    pub const SIDEBAR_SUB_ITEM_GAP: f32 = 8.0;
+    pub const SIDEBAR_SUB_ITEM_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const SIDEBAR_SUB_ITEM_LINE_HEIGHT: f32 = 18.0;
+    pub const SIDEBAR_SUB_ITEM_MIN_HEIGHT: f32 = 30.0;
+    pub const SIDEBAR_SUB_ITEM_PADDING_BOTTOM: f32 = 4.0;
+    pub const SIDEBAR_SUB_ITEM_PADDING_LEFT: f32 = 10.0;
+    pub const SIDEBAR_SUB_ITEM_PADDING_RIGHT: f32 = 10.0;
+    pub const SIDEBAR_SUB_ITEM_PADDING_TOP: f32 = 4.0;
+    pub const SR_ONLY_BORDER_WIDTH: f32 = 0.0;
+    pub const SR_ONLY_HEIGHT: f32 = 1.0;
+    pub const SR_ONLY_MARGIN: f32 = -1.0;
+    pub const SR_ONLY_PADDING: f32 = 0.0;
+    pub const SR_ONLY_WIDTH: f32 = 1.0;
+
+    pub fn apply_close_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.125))
+            .h(theme.rem(2.125))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme.rem(0.5))
+            .text_color(theme.text_tertiary)
+            .cursor_pointer()
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .bg(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
+            .h_full()
+            .max_h_full()
+            .w_full()
+            .relative()
+            .overflow_hidden()
+    }
+
+    pub fn apply_container_fullscreen<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(87.5))
+            .w_full()
+    }
+
+    pub fn apply_desktop_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .flex()
+            .flex_col()
+            .bg(theme.background_secondary)
+            .min_w(gpui_kit::px(0.0))
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_desktop_content_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .rounded(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_desktop_content_pad<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+            .flex_1()
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_desktop_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .top(gpui_kit::px(0.0))
+            .h(theme.rem(3.75))
+            .flex()
+            .items_center()
+            .justify_between()
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(1.0))
+            .flex_shrink_0()
+            .bg(theme.background_secondary)
+            .border_b(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+    }
+
+    pub fn apply_desktop_scroll<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_auto()
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_desktop_scroll_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+    }
+
+    pub fn apply_desktop_scroll_spacer_bottom<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(2.0))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_desktop_scroll_spacer_top<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_desktop_sidebar<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .bg(theme.form_surface_background)
+            .min_w(gpui_kit::px(0.0))
+            .relative()
+    }
+
+    pub fn apply_desktop_sidebar_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .pt(theme.rem(1.0))
+            .px(theme.rem(0.75))
+            .pb(gpui_kit::px(0.0))
+            .gap(theme.rem(0.25))
+            .h_full()
+            .flex_auto()
+            .min_w(gpui_kit::px(0.0))
+            .relative()
+            .overflow_hidden()
+    }
+
+    pub fn apply_external_tab_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .ml_auto()
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_external_tab_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_external_tab_label_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_sidebar_category<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.1875))
+            .mb(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_sidebar_category_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(gpui_kit::px(0.0))
+            .mx(gpui_kit::px(0.0))
+            .mb(theme.rem(0.0625))
+            .pt(theme.rem(0.25))
+            .px(theme.rem(0.625))
+            .pb(theme.rem(0.1875))
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(theme.rem(1.0))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_sidebar_footer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt_auto()
+            .pt(theme.rem(1.0))
+            .px(gpui_kit::px(0.0))
+            .pb(theme.rem(1.0))
+            .text_center()
+    }
+
+    pub fn apply_sidebar_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_sidebar_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .m(gpui_kit::px(0.0))
+            .py(theme.rem(0.3125))
+            .px(theme.rem(0.625))
+            .rounded(theme.rem(0.5))
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .cursor_pointer()
+            .w_full()
+            .min_h(theme.rem(2.125))
+            .text_left()
+    }
+
+    pub fn apply_sidebar_item_attention_dot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+    }
+
+    pub fn apply_sidebar_item_chevron<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .text_color(theme.text_tertiary)
+            .opacity(0.0)
+    }
+
+    pub fn apply_sidebar_item_danger<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(crate::mix_srgb(theme.danger, 0.78, theme.foreground))
+    }
+
+    pub fn apply_sidebar_item_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+            .w(theme.rem(1.25))
+            .h(theme.rem(1.25))
+            .text_size(theme.rem(1.0))
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_sidebar_item_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_sidebar_item_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_sidebar_item_trailing<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .ml(theme.rem(0.25))
+            .min_w(theme.rem(1.0))
+            .min_h(theme.rem(1.0))
+    }
+
+    pub fn apply_sidebar_nav<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .mr(theme.rem(-0.5))
+    }
+
+    pub fn apply_sidebar_nav_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .min_h_full()
+            .pr(theme.rem(0.5))
+    }
+
+    pub fn apply_sidebar_nav_footer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt_auto()
+    }
+
+    pub fn apply_sidebar_nav_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.1875))
+    }
+
+    pub fn apply_sidebar_nav_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .flex()
+            .flex_col()
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_sidebar_sub_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::transparent_black())
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .py(theme.rem(0.25))
+            .px(theme.rem(0.625))
+            .rounded(theme.rem(0.375))
+            .text_color(theme.text_tertiary)
+            .text_size(theme.rem(0.8125))
+            .line_height(theme.rem(1.125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .cursor_pointer()
+            .w_full()
+            .min_h(theme.rem(1.875))
+            .text_left()
+            .relative()
+    }
+
+    pub fn apply_sidebar_sub_item_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .bg(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA))
+    }
+
+    pub fn apply_sidebar_sub_item_indicator<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .hidden()
+    }
+
+    pub fn apply_sidebar_sub_item_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    pub fn apply_sidebar_sub_items<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.125))
+            .ml(theme.rem(1.3125))
+            .mr(gpui_kit::px(0.0))
+            .pl(theme.rem(0.4375))
+            .relative()
+            .overflow_hidden()
+            .min_h(gpui_kit::px(0.0))
+            .opacity(0.0)
+    }
+
+    pub fn apply_sidebar_sub_items_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .my(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_sidebar_sub_items_wrap_data_expanded_true<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mt(theme.rem(0.1875))
+            .mb(theme.rem(0.25))
+    }
+
+    pub fn apply_sr_only<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .w(theme.rem(0.0625))
+            .h(theme.rem(0.0625))
+            .p(gpui_kit::px(0.0))
+            .m(theme.rem(-0.0625))
+            .overflow_hidden()
+            .border(gpui_kit::px(0.0))
+    }
+
+    // Unresolved dim: .container { height: 100%; }
+    // Unresolved dim: .container { max-height: 100%; }
+    // Unresolved dim: .container { width: 100%; }
+    // Unresolved dim: .containerFullscreen { margin: 0 auto; }
+    // Unresolved dim: .containerFullscreen { width: 100%; }
+    // Unresolved dim: .desktopContentCard { border: none; }
+    // Unresolved dim: .desktopScrollInner { margin: 0 auto; }
+    // Unresolved dim: .desktopScrollInner { max-width: clamp(40rem, 90%, 50rem); }
+    // Unresolved dim: .desktopScrollInner { padding: 0 var(--settings-edge-gutter); }
+    // Unresolved dim: .desktopScrollInner { width: 100%; }
+    // Unresolved dim: .desktopSidebarInner { height: 100%; }
+    // Unresolved dim: .externalTabIcon { margin-inline-start: auto; }
+    // Unresolved dim: .externalTabLabel { width: 100%; }
+    // Unresolved dim: .sidebarFooter { margin-top: auto; }
+    // Unresolved dim: .sidebarItem { width: 100%; }
+    // Unresolved dim: .sidebarNavContent { min-height: 100%; }
+    // Unresolved dim: .sidebarNavFooter { margin-top: auto; }
+    // Unresolved dim: .sidebarSubItem { width: 100%; }
+    // Unsupported GPUI style declarations (25):
+    //   .containerFullscreen -> unsupported margin:0 auto
+    //   .desktopContent -> unsupported border-end-end-radius:var(--settings-modal-inner-radius, 0)
+    //   .desktopContent -> unsupported border-start-end-radius:var(--settings-modal-inner-radius, 0)
+    //   .desktopHeader -> unsupported border-start-end-radius:var(--settings-modal-inner-radius, 0)
+    //   .desktopHeader -> unsupported contain:layout style paint
+    //   .desktopHeader -> unsupported position:sticky
+    //   .desktopHeader -> unsupported z-index:10
+    //   .desktopScroll -> unsupported overflow-anchor:none
+    //   .desktopScroll -> unsupported scroll-padding-top:0
+    //   .desktopScrollInner -> unsupported margin:0 auto
+    //   .desktopScrollInner -> unsupported max-width:clamp(40rem, 90%, 50rem)
+    //   .desktopScrollInner -> unsupported padding:0 clamp(1rem, calc(100vw * 0.03), 1.5rem)
+    //   .desktopSidebar -> unsupported border-end-start-radius:var(--settings-modal-inner-radius, 0)
+    //   .desktopSidebar -> unsupported border-inline-end:0.0625rem solid var(--settings-border-color)
+    //   .desktopSidebar -> unsupported border-start-start-radius:var(--settings-modal-inner-radius, 0)
+    //   .desktopSidebar -> unsupported flex:0 0 clamp(15.75rem, calc(100svw * 0.24), 20rem)
+    //   .modalRoot.modalRoot.modalRoot -> unsupported overflow:visible
+    //   .sidebarItem -> unsupported -webkit-tap-highlight-color:transparent
+    //   .sidebarItemChevron -> unsupported transform:rotate(0deg)
+    //   .sidebarSubItem -> unsupported -webkit-tap-highlight-color:transparent
+    //   .sidebarSubItem -> unsupported z-index:2
+    //   .sidebarSubItemsWrap -> unsupported display:grid
+    //   .sidebarSubItemsWrap -> unsupported grid-template-rows:0fr
+    //   .sidebarSubItemsWrap[data-expanded='true'] -> unsupported grid-template-rows:1fr
+    //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
+}
+
+// features/user/components/modals/UserSettingsModal.module.css
+pub mod user_settings_modal {
+    use super::{Styled, Theme};
+
+    pub const MOBILE_CONTENT_INNER_MAX_WIDTH: f32 = 696.0;
+    pub const MOBILE_CONTENT_INNER_PADDING: f32 = 16.0;
+    pub const MOBILE_CONTENT_SCROLLER_MIN_HEIGHT: f32 = 0.0;
+    pub const USER_PROFILE_BORDER_RADIUS: f32 = 8.0;
+    pub const USER_PROFILE_BORDER_WIDTH: f32 = 1.0;
+    pub const USER_PROFILE_HINT_FONT_SIZE: f32 = 12.0;
+    pub const USER_PROFILE_HINT_FONT_WEIGHT: f32 = 500.0;
+    pub const USER_PROFILE_HINT_GAP: f32 = 4.0;
+    pub const USER_PROFILE_HINT_LINE_HEIGHT: f32 = 16.0;
+    pub const USER_PROFILE_HINT_MIN_WIDTH: f32 = 0.0;
+    pub const USER_PROFILE_HINT_TEXT_MIN_WIDTH: f32 = 0.0;
+    pub const USER_PROFILE_INFO_GAP: f32 = 10.0;
+    pub const USER_PROFILE_INFO_MIN_WIDTH: f32 = 0.0;
+    pub const USER_PROFILE_MARGIN_BOTTOM: f32 = 8.0;
+    pub const USER_PROFILE_MIN_HEIGHT: f32 = 44.0;
+    pub const USER_PROFILE_MIN_WIDTH: f32 = 0.0;
+    pub const USER_PROFILE_NAME_FONT_SIZE: f32 = 15.0;
+    pub const USER_PROFILE_NAME_FONT_WEIGHT: f32 = 600.0;
+    pub const USER_PROFILE_NAME_LINE_HEIGHT: f32 = 20.0;
+    pub const USER_PROFILE_NAME_MIN_WIDTH: f32 = 0.0;
+    pub const USER_PROFILE_PADDING_BOTTOM: f32 = 6.0;
+    pub const USER_PROFILE_PADDING_LEFT: f32 = 8.0;
+    pub const USER_PROFILE_PADDING_RIGHT: f32 = 8.0;
+    pub const USER_PROFILE_PADDING_TOP: f32 = 6.0;
+    pub const USER_PROFILE_TEXT_GAP: f32 = 2.0;
+    pub const USER_PROFILE_TEXT_MARGIN_INLINE_END: f32 = 8.0;
+    pub const USER_PROFILE_TEXT_MIN_WIDTH: f32 = 0.0;
+
+    pub fn apply_mobile_content_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex_auto()
+            .overflow_hidden()
+    }
+
+    pub fn apply_mobile_content_inner<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .max_w(theme.rem(43.5))
+            .p(theme.rem(1.0))
+    }
+
+    pub fn apply_mobile_content_pane<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w_full()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background_secondary)
+    }
+
+    pub fn apply_mobile_content_scroller<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_1()
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_mobile_header_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex_shrink_0()
+            .bg(theme.background)
+    }
+
+    pub fn apply_mobile_header_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+    }
+
+    pub fn apply_mobile_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .w_full()
+            .h_full()
+            .overflow_hidden()
+            .bg(theme.background_secondary)
+            .flex()
+            .flex_col()
+    }
+
+    pub fn apply_user_profile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .min_h(theme.rem(2.75))
+            .py(theme.rem(0.375))
+            .px(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+            .rounded(theme.rem(0.5))
+            .mb(theme.rem(0.5))
+            .min_w(gpui_kit::px(0.0))
+            .bg(theme.form_surface_background)
+            .text_left()
+            .cursor_pointer()
+    }
+
+    pub fn apply_user_profile_hint<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.25))
+            .min_w(gpui_kit::px(0.0))
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_user_profile_hint_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_user_profile_hint_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_ellipsis()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_user_profile_info<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.625))
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+    }
+
+    pub fn apply_user_profile_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_size(theme.rem(0.9375))
+            .line_height(theme.rem(1.25))
+            .overflow_hidden()
+            .text_ellipsis()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_user_profile_selected<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_user_profile_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .gap(theme.rem(0.125))
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+            .mr(theme.rem(0.5))
+    }
+
+    // Unresolved dim: .mobileContentInner { margin: 0 auto; }
+    // Unresolved dim: .mobileContentInner { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 1.25rem)); }
+    // Unresolved dim: .mobileContentInner { width: 100%; }
+    // Unresolved dim: .mobileContentPane { height: 100%; }
+    // Unresolved dim: .mobileContentPane { width: 100%; }
+    // Unresolved dim: .mobileHeaderContent { width: 100%; }
+    // Unresolved dim: .mobileWrapper { height: 100%; }
+    // Unresolved dim: .mobileWrapper { width: 100%; }
+    // Unresolved dim: .userProfile { width: 100%; }
+    // Unsupported GPUI style declarations (6):
+    //   .mobileContentInner -> unsupported margin:0 auto
+    //   .mobileContentInner -> unsupported padding-bottom:calc(1rem + env(safe-area-inset-bottom, 1.25rem))
+    //   .mobileContentPane -> unsupported contain:layout style paint
+    //   .mobileHeaderContainer -> unsupported z-index:10
+    //   .userProfile -> unmapped color color:inherit
+    //   .userProfileName -> unmapped color color:inherit
+}

@@ -75,6 +75,11 @@ MODULES: dict[str, str] = {
     "popout_titlebar": "features/ui/popout_window/PopoutTitlebar.module.css",
     "screen_share_picker_modal": "features/voice/components/modals/ScreenSharePickerModal.module.css",
     "stream_settings_menu_content": "features/voice/components/StreamSettingsMenuContent.module.css",
+    "desktop_settings_view": "features/app/components/dialogs/components/DesktopSettingsView.module.css",
+    "settings_modal_header": "features/app/components/dialogs/components/SettingsModalHeader.module.css",
+    "settings_search": "features/app/components/dialogs/components/SettingsSearch.module.css",
+    "settings_modal_layout": "features/app/components/dialogs/shared/SettingsModalLayout.module.css",
+    "user_settings_modal": "features/user/components/modals/UserSettingsModal.module.css",
 }
 
 INHERITED_SELECTORS = {
@@ -91,6 +96,7 @@ INHERITED_SELECTORS = {
     "compact_voice_call_view": ".container",
     "voice_participant_avatar_list": ".wrapContainer",
     "screen_share_picker_modal": ".root[class]",
+    "settings_modal_layout": ".container",
 }
 
 # CSS custom properties mapped to `fluxer_client_theme::Theme` fields.

@@ -412,7 +412,7 @@
       "id": "audit-profile-popout",
       "title": "Re-audit and align profile_popout.rs against UserProfilePopout.tsx blueprint",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "blueprints": [
         "fluxer_app/src/features/user/components/popouts/UserProfilePopout.tsx"
       ],

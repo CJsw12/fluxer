@@ -12530,6 +12530,48 @@ pub mod profile_preview {
     // Unresolved dim: .messageButtonWrapper { width: 100%; }
 }
 
+// features/user/components/popouts/UserProfilePopout.module.css
+pub mod user_profile_popout {
+    use super::{Styled, Theme};
+
+    pub const ICON_SMALL_HEIGHT: f32 = 16.0;
+    pub const ICON_SMALL_WIDTH: f32 = 16.0;
+    pub const PROFILE_CUSTOM_STATUS_GAP: f32 = 5.6;
+    pub const PROFILE_CUSTOM_STATUS_TEXT_FONT_SIZE: f32 = 12.0;
+    pub const PROFILE_CUSTOM_STATUS_TEXT_LINE_HEIGHT: f32 = 16.0;
+    pub const PROFILE_DATA_WARNING_MARGIN_BOTTOM: f32 = 8.0;
+    pub const ROLE_FIRST_CHILD_MARGIN_INLINE_START: f32 = 1.0;
+
+    pub fn apply_icon_small<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    pub fn apply_profile_custom_status<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.35))
+    }
+
+    pub fn apply_profile_custom_status_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .line_height(theme.rem(1.0))
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_profile_data_warning<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .mb(theme.rem(0.5))
+    }
+
+    // Unresolved dim: .profileDisplayName { font-size: clamp(1.0625rem, calc(30rem / var(--profile-display-name-length, 1)), 1.25rem); }
+    // Unsupported GPUI style declarations (1):
+    //   .profileDisplayName -> unsupported font-size:clamp(1.0625rem, calc(30rem / 1), 1.25rem)
+}
+
 // features/user/components/profile/profile_card/ProfileCardLayout.module.css
 pub mod profile_card_layout {
     use super::{Styled, Theme};

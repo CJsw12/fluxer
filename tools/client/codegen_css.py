@@ -90,6 +90,7 @@ MODULES: dict[str, str] = {
     "my_profile_tab": "features/user/components/modals/tabs/MyProfileTab.module.css",
     "avatar_uploader": "features/user/components/modals/tabs/my_profile_tab/AvatarUploader.module.css",
     "profile_preview": "features/user/components/profile/ProfilePreview.module.css",
+    "user_profile_popout": "features/user/components/popouts/UserProfilePopout.module.css",
     "profile_card_layout": "features/user/components/profile/profile_card/ProfileCardLayout.module.css",
     "profile_card_banner": "features/user/components/profile/profile_card/ProfileCardBanner.module.css",
     "profile_card_content": "features/user/components/profile/profile_card/ProfileCardContent.module.css",

@@ -3,6 +3,7 @@
 
 use crate::ui::alert_center::alert_margin_top;
 use fluxer_client_core::rest::UserProfileFull;
+use fluxer_client_theme::css_generated::{profile_card_banner, profile_card_content, profile_card_footer, user_profile_popout};
 use fluxer_client_core::state::{ChannelKind, ClientState, RelationshipKind, Snowflake};
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
@@ -429,15 +430,10 @@ impl ClientView {
 /// The custom status line under the name and tag (`UserProfilePopout.tsx` `CustomStatusDisplay`).
 #[inline(never)]
 pub(crate) fn profile_custom_status((text, emoji, url): (String, Option<String>, Option<String>), theme: &Theme) -> AnyElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(4.))
+    user_profile_popout::apply_profile_custom_status_text(
+        user_profile_popout::apply_profile_custom_status(div(), theme), theme,
+    )
         .min_w_0()
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(theme.text_secondary)
         .children(emoji.map(|emoji| {
             div()
                 .flex_none()
@@ -456,7 +452,7 @@ pub(crate) fn profile_custom_status((text, emoji, url): (String, Option<String>,
 
 pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let card = &pop.card;
-    let banner = div()
+    let banner = profile_card_banner::apply_banner_wrapper(div(), theme)
         .id("profile-banner")
         .relative()
         .w_full()
@@ -482,13 +478,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                 .object_fit(ObjectFit::Cover)
         }));
 
-    let avatar_el = div()
-        .absolute()
-        .left(px(12.))
-        .top(px(BANNER_HEIGHT - AVATAR_SIZE * 0.55 - 2.))
-        .p(px(6.))
-        .rounded_full()
-        .bg(theme.background_secondary)
+    let avatar_el = profile_card_banner::apply_avatar_button(div(), theme)
         .child(render_avatar(
             AvatarSpec {
                 user_id: card.user_id,
@@ -501,10 +491,8 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
             theme,
         ));
 
-    let header_block = div()
-        .relative()
+    let header_block = profile_card_banner::apply_header_section(div(), theme)
         .w_full()
-        .pb(px(AVATAR_SIZE * 0.45 + 8.))
         .child(banner)
         .child(avatar_el);
 
@@ -526,12 +514,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
             .child(content))
     }).collect();
     let user_id_text = card.user_id.to_string();
-    let mut body = div()
-        .px_4()
-        .pb_4()
-        .flex()
-        .flex_col()
-        .gap_3()
+    let mut body = profile_card_content::apply_content_section(div(), theme)
         .child(
             div()
                 .flex()
@@ -554,9 +537,6 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                                 .tooltip(move |window, cx| Tooltip::new(display_name_tip.clone()).build(window, cx))
                                 .child(card.display_name.clone()),
                         )
-                        .when(!badges.is_empty(), |d| {
-                            d.child(div().flex().items_center().gap_1().flx("profile-badges").children(badges))
-                        })
                         .when(card.bot, |d| {
                             d.child(
                                 div()
@@ -601,23 +581,11 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
 
     if !card.is_self {
         let user_id = card.user_id;
-        let label = if pop.confirm_blocked_dm {
-            l10n::tr("Open DM")
-        } else {
-            l10n::tr("Message")
-        };
         let mut actions = div()
             .flex()
             .flex_row()
             .flex_wrap()
             .gap_1()
-            .child(
-                Button::new("profile-message-btn")
-                    .primary()
-                    .small()
-                    .label(label)
-                    .on_click(cx.listener(|this, _, window, cx| this.profile_message(window, cx))),
-            )
             .when(!card.is_blocked, |d| d.child(
                 Button::new("profile-start-voice-call")
                     .ghost()
@@ -848,6 +816,31 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
         }
     }
 
+    if let Some(voice) = card.voice_activity.clone() {
+        let tip = l10n::tr("Currently in a voice channel");
+        let place = match &voice.guild_name {
+            Some(guild) => format!("{} / {guild}", voice.channel_name),
+            None => voice.channel_name.clone(),
+        };
+        body = body.child(
+            div()
+                .id("profile-voice-activity")
+                .flex()
+                .flex_col()
+                .gap_1()
+                .flx("voice-activity")
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("Voice Activity")),
+                )
+                .child(div().text_sm().truncate().child(place)),
+        );
+    }
+
     if let Some(bio) = card.bio.as_ref().filter(|b| !b.trim().is_empty()) {
         body = body.child(
             div()
@@ -862,6 +855,45 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                         .child(l10n::tr("About Me")),
                 )
                 .child(div().text_sm().child(bio.clone())),
+        );
+    }
+
+    if card.created_date.is_some() || card.joined_date.is_some() {
+        let mut rows = div().flex().flex_col().gap_1();
+        if let Some(created) = card.created_date.clone() {
+            let tip = l10n::tr("Account creation date");
+            rows = rows.child(
+                div()
+                    .id("profile-membership-created")
+                    .text_sm()
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(format!("{} {created}", l10n::tr("Member since"))),
+            );
+        }
+        if let Some(joined) = card.joined_date.clone() {
+            let tip = l10n::tr("Community join date");
+            rows = rows.child(
+                div()
+                    .id("profile-membership-joined")
+                    .text_sm()
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(format!("{} {joined}", l10n::tr("Joined this community"))),
+            );
+        }
+        body = body.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .flx("membership")
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(l10n::tr("Membership")),
+                )
+                .child(rows),
         );
     }
 
@@ -961,70 +993,6 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                             )),
                     )
                 }),
-        );
-    }
-
-    if card.created_date.is_some() || card.joined_date.is_some() {
-        let mut rows = div().flex().flex_col().gap_1();
-        if let Some(created) = card.created_date.clone() {
-            let tip = l10n::tr("Account creation date");
-            rows = rows.child(
-                div()
-                    .id("profile-membership-created")
-                    .text_sm()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(format!("{} {created}", l10n::tr("Member since"))),
-            );
-        }
-        if let Some(joined) = card.joined_date.clone() {
-            let tip = l10n::tr("Community join date");
-            rows = rows.child(
-                div()
-                    .id("profile-membership-joined")
-                    .text_sm()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(format!("{} {joined}", l10n::tr("Joined this community"))),
-            );
-        }
-        body = body.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .flx("membership")
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted_foreground)
-                        .child(l10n::tr("Membership")),
-                )
-                .child(rows),
-        );
-    }
-
-    if let Some(voice) = card.voice_activity.clone() {
-        let tip = l10n::tr("Currently in a voice channel");
-        let place = match &voice.guild_name {
-            Some(guild) => format!("{} / {guild}", voice.channel_name),
-            None => voice.channel_name.clone(),
-        };
-        body = body.child(
-            div()
-                .id("profile-voice-activity")
-                .flex()
-                .flex_col()
-                .gap_1()
-                .flx("voice-activity")
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted_foreground)
-                        .child(l10n::tr("Voice Activity")),
-                )
-                .child(div().text_sm().truncate().child(place)),
         );
     }
 
@@ -1205,7 +1173,20 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
             }
         }))
         .child(header_block)
-        .child(body);
+        .when(!badges.is_empty(), |d| {
+            d.child(div().flex().items_center().gap_1().px_4().flx("profile-badges").children(badges))
+        })
+        .child(body)
+        .when(!card.is_self, |d| {
+            let label = if pop.confirm_blocked_dm { l10n::tr("Open DM") } else { l10n::tr("Message") };
+            d.child(profile_card_footer::apply_footer_section(div(), theme).child(
+                Button::new("profile-message-btn")
+                    .primary()
+                    .small()
+                    .label(label)
+                    .on_click(cx.listener(|this, _, window, cx| this.profile_message(window, cx))),
+            ))
+        });
 
     let view = cx.weak_entity();
     let profile = overlay::popover(content, pop.anchor, theme, move |window, cx| {

@@ -92,6 +92,13 @@ EXACT_COLOR_EXPR_MAP: dict[str, str] = {
     "transparent": "gpui_kit::transparent_black()",
 }
 
+# Only collapse theme tokens to white while every generated palette agrees.
+_tokens = (REPO / "fluxer_client/theme/src/theme_tokens_generated.rs").read_text(encoding="utf-8")
+for _name in ("BUTTON_DANGER_TEXT", "BUTTON_INVERTED_FILL", "BUTTON_PRIMARY_TEXT"):
+    _values = re.findall(rf"pub const {_name}_RGBA: u32 = (0x[0-9A-Fa-f]+);", _tokens)
+    if len(_values) == 4 and all(int(value, 16) == 0xFFFFFFFF for value in _values):
+        EXACT_COLOR_EXPR_MAP[f"var(--{_name.lower().replace('_', '-')})"] = "gpui_kit::white()"
+
 # Web-only properties that are intentionally no-ops in GPUI (not reported as gaps).
 WEB_ONLY_PROPS = {
     "appearance",

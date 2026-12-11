@@ -825,23 +825,17 @@ pub(super) fn render_keybinds_tab(
                     )
                 })
                 .child(
-                    div()
-                        .id("settings-keybinds-add")
+                    crate::ui::primitives::button_shell(
+                        "settings-keybinds-add",
+                        "",
+                        crate::ui::primitives::FluxerButtonVariant::Primary,
+                        crate::ui::primitives::FluxerButtonSize::Small,
+                        false,
+                        theme,
+                    )
                         .debug_selector(|| "settings-keybinds-add".to_owned())
-                        .h(px(34.))
-                        .px(px(10.))
-                        .py(px(6.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(theme.brand_button_border)
-                        .bg(theme.brand)
                         .hover(|s| s.opacity(0.9))
-                        .cursor_pointer()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(6.))
+                        .gap(theme.rem(0.375))
                         .flx("user.keybinds-tab.custom-keybinds-list.button.add")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.settings_add_custom_keybind(None, cx);

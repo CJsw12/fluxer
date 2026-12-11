@@ -232,6 +232,11 @@ pub mod button {
             .px(theme.rem(0.625))
     }
 
+    pub fn apply_button_danger<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
+    }
+
     pub fn apply_button_data_disabled<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .cursor_not_allowed()
@@ -264,6 +269,7 @@ pub mod button {
 
     pub fn apply_button_inverted<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .bg(gpui_kit::white())
             .border_color(gpui_kit::transparent_black())
     }
 
@@ -285,6 +291,11 @@ pub mod button {
             .bg(theme.brand)
             .border_color(theme.brand_button_border)
             .text_color(theme.on_fill)
+    }
+
+    pub fn apply_button_recording<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
     }
 
     pub fn apply_button_secondary<E: Styled>(el: E, theme: &Theme) -> E {
@@ -423,18 +434,15 @@ pub mod button {
     // Unresolved dim: .spinnerWrapper { height: 100%; }
     // Unresolved dim: .spinnerWrapper { width: 100%; }
     // Unresolved dim: :global(html:not(.auth-page):not(.mobile-layout)) .button:not(.square):not(.fitContainer):not(.matchSkeletonHeight) { width: fit-content; }
-    // Unsupported GPUI style declarations (21):
+    // Unsupported GPUI style declarations (18):
     //   .button.danger -> unmapped color background-color:color-mix(in srgb, var(--button-danger-fill) 92%, var(--background-primary))
     //   .button.danger -> unmapped color border-color:color-mix(in srgb, var(--button-danger-fill) 70%, transparent)
-    //   .button.danger -> unmapped color color:var(--button-danger-text)
     //   .button.ghost -> unmapped color color:inherit
-    //   .button.inverted -> unmapped color background-color:var(--button-inverted-fill)
     //   .button.inverted -> unmapped color color:var(--button-inverted-text)
     //   .button.invertedOutline -> unmapped color border-color:color-mix(in srgb, white 78%, transparent)
     //   .button.recording -> unsupported animation:buttonRecordingPulse 1.1s infinite
     //   .button.recording -> unmapped color background-color:var(--accent-success, #16a34a)
     //   .button.recording -> unmapped color border-color:color-mix(in srgb, var(--accent-success, #16a34a) 80%, white 20%)
-    //   .button.recording -> unmapped color color:var(--button-primary-text)
     //   .button.secondary -> unmapped color color:var(--button-secondary-text)
     //   .grid -> unsupported display:grid
     //   .spinnerInner -> unsupported height:auto

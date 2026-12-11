@@ -37,26 +37,19 @@ fn configure_button(
 ) -> AnyElement {
     let hover_bg = theme.hover_bg;
     let text_color = if theme.background.l < 0.5 { theme.on_fill } else { theme.foreground };
-    div()
-        .id(id)
+    crate::ui::primitives::button_shell(
+        id,
+        "",
+        crate::ui::primitives::FluxerButtonVariant::Secondary,
+        crate::ui::primitives::FluxerButtonSize::Compact,
+        false,
+        theme,
+    )
         .debug_selector(move || id.to_owned())
-        .h(px(32.))
         .flex_none()
-        .px(px(10.))
-        .py(px(5.))
-        .rounded(px(8.))
-        .border_1()
         .border_color(settings_border(theme))
         .bg(theme.form_surface_background)
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap(px(6.))
-        .cursor_pointer()
-        .text_size(px(13.))
-        .line_height(px(18.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .gap(theme.rem(0.375))
         .text_color(text_color)
         .hover(move |s| s.bg(hover_bg))
         .on_click(cx.listener(move |this, _, _, cx| this.settings_open_advanced_modal(kind, cx)))

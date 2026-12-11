@@ -11,7 +11,7 @@ use futures::AsyncReadExt as _;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::http_client::{AsyncBody, HttpClient, Request};
 use gpui_kit::{
-    Anchor, AnyElement, App, ClipboardItem, FontWeight, Image, ImageFormat, MouseButton, Pixels, Point, Role,
+    Anchor, AnyElement, App, ClipboardItem, Image, ImageFormat, MouseButton, Pixels, Point, Role,
     SharedString, Size, Window, anchored, div, prelude::*, px,
 };
 
@@ -20,6 +20,7 @@ use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
+use crate::ui::primitives;
 
 /// Shared media right-click context menu (`MediaContextMenu.tsx`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -494,26 +495,13 @@ pub fn render_menu_body(
     on_select: impl Fn(&MediaMenuAction, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let on_select = std::rc::Rc::new(on_select);
-    let hover_bg = theme.hover_bg;
-    let border_color = theme.border;
-    let separator = move || {
-        div()
-            .mx(px(2.))
-            .my(px(4.))
-            .h(px(1.))
-            .w(px(190.))
-            .flex_none()
-            .bg(border_color)
-            .flx("ui.action-menu.context-menu.separator")
-    };
+    let separator = || primitives::context_menu_separator(theme).flx("ui.action-menu.context-menu.separator");
     let mut body = div().flex().flex_col().flx("ui.action-menu.context-menu.menu-scroller");
     for (gi, group) in menu_groups_for_target(target).into_iter().enumerate() {
         if gi > 0 {
             body = body.child(separator());
         }
-        let mut col = div()
-            .flex()
-            .flex_col()
+        let mut col = primitives::context_menu_group(theme)
             .flx("ui.action-menu.context-menu.menu-group.group");
         for action in group {
             let label = action_label_for_target(action, target);
@@ -521,7 +509,6 @@ pub fn render_menu_body(
             let flx_icon = action_flx(action);
             let is_danger = action == MediaMenuAction::DeleteAttachment;
             let is_active_favorite = action == MediaMenuAction::AddToFavorites && target.is_favorited;
-            let text_color = if is_danger { theme.danger } else { theme.foreground };
             let icon_color = if is_danger {
                 theme.danger
             } else if is_active_favorite {
@@ -532,48 +519,19 @@ pub fn render_menu_body(
             let on_select = on_select.clone();
             let id = format!("media-menu-{action:?}");
             let selector = id.clone();
-            let row = div()
-                .id(SharedString::from(id))
+            let row = primitives::context_menu_item_shell(SharedString::from(id), is_danger, false, theme)
                 .debug_selector(move || selector.clone())
                 .role(Role::Button)
-                .min_h(px(32.))
-                .px(px(8.))
-                .py(px(5.))
-                .border_1()
-                .border_color(gpui_kit::Hsla::transparent_black())
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(text_color)
                 .on_click(move |_, window, cx| on_select(&action, window, cx))
                 .flx_text("ui.action-menu.context-menu.menu-item.item", label.clone())
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(18.))
+                    primitives::context_menu_item_label(label, None, theme)
                         .flx("ui.action-menu.context-menu.menu-item.item-label")
-                        .child(label),
                 )
                 .child(
-                    div()
-                        .size(px(18.))
-                        .flex_none()
+                    primitives::context_menu_item_icon(theme,
+                        div().flx(flx_icon).child(Icon::new(icon).with_size(theme.rem(1.125)).text_color(icon_color)))
                         .flx("ui.action-menu.context-menu.menu-item.item-icon")
-                        .child(
-                            div()
-                                .size(px(18.))
-                                .flx(flx_icon)
-                                .child(Icon::new(icon).with_size(px(18.)).text_color(icon_color)),
-                        ),
                 );
             col = col.child(row);
         }
@@ -598,20 +556,14 @@ pub fn render_floating(
     let left = f32::from(anchor.x).clamp(12., (vw - width - 12.).max(12.));
     let top = f32::from(anchor.y).clamp(12., (vh - height - 12.).max(12.));
 
-    let panel = div()
+    let panel = primitives::context_menu_shell(theme)
         .id("media-context-menu-floating")
         .debug_selector(|| "media-context-menu".to_owned())
         .w(px(width))
         .min_h(px(height))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background_secondary)
+        .p_0()
         .shadow_lg()
         .occlude()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down_out(on_dismiss)
         .flx("ui.action-menu.context-menu.popup")

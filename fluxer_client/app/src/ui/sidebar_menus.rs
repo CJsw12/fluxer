@@ -17,6 +17,7 @@ use crate::icons::AppIcon;
 use crate::theme::Theme;
 use crate::ui::composer::ComposerMenuAction;
 use crate::ui::overlay::Overlay;
+use crate::ui::primitives;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SidebarMenuKind {
@@ -137,19 +138,9 @@ fn composer_spellcheck_rows(view: &ClientView, theme: &Theme, cx: &mut Context<C
     let prefs = fluxer_client_core::rest::UserSettingsPatch::spellcheck(&view.backend.state().user_settings.raw);
     let Some(miss) = crate::ui::spellcheck::misspelling_at(&text, cursor, &prefs) else { return Vec::new() };
     let item = |id: ElementId, tag: &'static str, label: String| {
-        div()
-            .id(id)
+        primitives::context_menu_item_shell(id, false, false, theme)
             .role(Role::Button)
             .aria_label(label.clone())
-            .min_h(px(30.))
-            .px_2()
-            .py_1()
-            .rounded(px(4.))
-            .flex()
-            .items_center()
-            .gap_2()
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.control_hover_bg))
             .flx(tag)
             .child(div().min_w_0().child(label))
     };
@@ -214,28 +205,17 @@ fn composer_spellcheck_rows(view: &ClientView, theme: &Theme, cx: &mut Context<C
 fn composer_spellcheck_submenu(view: &ClientView, content: gpui_kit::Stateful<gpui_kit::Div>, theme: &Theme, cx: &mut Context<ClientView>) -> gpui_kit::Stateful<gpui_kit::Div> {
     let prefs = fluxer_client_core::rest::UserSettingsPatch::spellcheck(&view.backend.state().user_settings.raw);
     let entry = |id: &'static str, tag: &'static str, label: String, checked: bool| {
-        div()
-            .id(id)
+        primitives::context_menu_item_shell(id, false, false, theme)
             .debug_selector(move || id.to_owned())
             .role(Role::Button)
             .aria_label(label.clone())
-            .min_h(px(30.))
-            .px_2()
-            .py_1()
-            .rounded(px(4.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.control_hover_bg))
             .flx(tag)
             .child(div().min_w_0().child(label))
             .child(div().flex_none().size(px(16.)).children(
                 checked.then(|| Icon::new(AppIcon::Check).size(px(16.)).text_color(theme.brand)),
             ))
     };
-    let separator = || div().mx_1().my_1().h(px(1.)).bg(theme.border);
+    let separator = || primitives::context_menu_separator(theme);
     let enabled = prefs.enabled;
     let auto_detect = prefs.auto_detect;
     let mut content = content
@@ -475,31 +455,21 @@ pub(crate) fn render_context_menu(
         let _ = handle.update(cx, close_context_menu);
     };
     let row = |id: &'static str, tag: &'static str, label: String| {
-        div()
-            .id(id)
+        primitives::context_menu_item_shell(id, false, false, theme)
             .debug_selector(move || id.to_owned())
             .role(Role::Button)
             .aria_label(label.clone())
-            .min_h(px(30.))
-            .px_2()
-            .py_1()
-            .rounded(px(4.))
-            .flex()
-            .items_center()
-            .gap_2()
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.control_hover_bg))
             .flx(tag)
             .child(div().min_w_0().child(label))
     };
 
-    let content = div()
+    let content = primitives::context_menu_shell(theme)
         .id("sidebar-context-menu")
         .debug_selector(|| "sidebar-context-menu".to_owned())
         .w(width)
         .max_h((viewport.height - px(18.)).max(px(1.)))
         .overflow_y_scroll()
-        .p_1()
+        .border_0()
         .text_sm()
         .text_color(theme.foreground);
 
@@ -1046,7 +1016,7 @@ pub(crate) fn render_context_menu(
                 )
             };
             let can_manage = view.can_manage_guild_channels;
-            let separator = || div().mx_1().my_1().h(px(1.)).bg(theme.border);
+            let separator = || primitives::context_menu_separator(theme);
             let mut content = content.flx("ui.action-menu.channel-list-context-menu.menu-group").child(
                 row("channel-list-menu-hide-muted", "ui.action-menu.channel-list-context-menu.checkbox-item", l10n::tr("Hide muted channels"))
                     .child(div().flex_none().size(px(16.)).children(
@@ -1379,7 +1349,7 @@ pub(crate) fn render_context_menu(
                 "voice.voice-settings-menus.voice-output-settings-menu.voice-device-settings-menu"
             });
             let heading = |label: String| div().px_2().pt_1().pb_1().text_xs().text_color(theme.muted_foreground).child(label);
-            let separator = || div().mx_1().my_1().h(px(1.)).bg(theme.border);
+            let separator = || primitives::context_menu_separator(theme);
             content = content.child(heading(l10n::tr(if input { "Input device" } else { "Output device" })));
             // A saved device that is no longer plugged in still shows as the selection.
             let mut options: Vec<(Option<String>, String)> = vec![(None, l10n::tr("Default"))];
@@ -1463,21 +1433,10 @@ pub(crate) fn render_context_menu(
 /// A menu row with a dynamic id: the label on the left and room for a trailing icon.
 fn menu_row(id: String, label: String, theme: &Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
     let selector = id.clone();
-    div()
-        .id(SharedString::from(id))
+    primitives::context_menu_item_shell(SharedString::from(id), false, false, theme)
         .debug_selector(move || selector.clone())
         .role(Role::Button)
         .aria_label(label.clone())
-        .min_h(px(30.))
-        .px_2()
-        .py_1()
-        .rounded(px(4.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.control_hover_bg))
         .child(div().min_w_0().truncate().child(label))
 }
 

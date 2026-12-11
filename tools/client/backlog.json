@@ -38,6 +38,32 @@
       "acceptance": "Reduce unmapped button colors in codegen_css.py --report-unsupported; migrate at least 2 settings tabs to button_shell; dev.py check and settings tests pass."
     },
     {
+      "id": "prim-switch-adopt-tabs",
+      "title": "Adopt primitives::form_switch_row across notifications, appearance, and accessibility settings tabs",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/ui/primitives.rs",
+        "fluxer_client/app/src/ui/settings/notifications.rs",
+        "fluxer_client/app/src/ui/settings/appearance.rs",
+        "fluxer_client/app/src/ui/settings/accessibility.rs"
+      ],
+      "acceptance": "Replace repeated manual FormSwitch row styling with primitives::form_switch_row; dev.py check and settings tests pass."
+    },
+    {
+      "id": "prim-tooltip-slider",
+      "title": "Add Tooltip and Slider style primitives backed by css_generated and adopt in rail/settings",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/ui/primitives.rs",
+        "fluxer_client/app/src/ui/rail_tooltip.rs",
+        "fluxer_client/app/src/ui/settings/voice_video.rs",
+        "fluxer_client/app/src/ui/settings/appearance.rs"
+      ],
+      "acceptance": "Tooltip/Slider helpers use css_generated::tooltip and css_generated::slider apply_* functions; dev.py check and related tests pass."
+    },
+    {
       "id": "css-context-menu",
       "title": "Add ContextMenu.module.css and MenuItem.module.css to codegen_css.py and build menu primitive",
       "tier": "T2",
@@ -47,7 +73,43 @@
         "fluxer_client/theme/src/css_generated.rs",
         "fluxer_client/app/src/ui/primitives.rs"
       ],
-      "acceptance": "ContextMenu and MenuItem CSS modules generate clean apply_* functions; dev.py check and primitives tests pass."
+      "acceptance": "ContextMenu and MenuItem CSS modules generate clean apply_* functions; menu primitive added with unit tests; dev.py check passes."
+    },
+    {
+      "id": "prim-combobox-adopt",
+      "title": "Add FormCombobox style primitive backed by css_generated::form_combobox and adopt in settings",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/ui/primitives.rs",
+        "fluxer_client/app/src/ui/settings/common.rs",
+        "fluxer_client/app/src/ui/settings/voice_video.rs"
+      ],
+      "acceptance": "FormCombobox styling uses css_generated::form_combobox apply_* functions; dev.py check and settings tests pass."
+    },
+    {
+      "id": "css-tabs-badges",
+      "title": "Add Tabs, LiveBadge, and MentionBadge CSS modules to codegen_css.py and build badge/tab primitives",
+      "tier": "T1",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/primitives.rs"
+      ],
+      "acceptance": "Upstream Tabs/LiveBadge/MentionBadge CSS modules compile to apply_* functions; badge/tab primitives have unit tests; dev.py check passes."
+    },
+    {
+      "id": "css-channel-header-composer",
+      "title": "Add ChannelHeader and Textarea/Composer CSS modules to codegen_css.py and audit gaps",
+      "tier": "T2",
+      "status": "pending",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs",
+        "fluxer_client/app/src/ui/header.rs"
+      ],
+      "acceptance": "Header CSS module generates apply_* functions and is applied cleanly to channel header shell without regressions; dev.py check and tests pass."
     },
     {
       "id": "t3-notify-overrides",
@@ -59,6 +121,17 @@
         "fluxer_client/app/src/ui/settings/notifications.rs"
       ],
       "acceptance": "Independent cross-family review PASS before commit; core and app notify tests pass; dev.py check passes."
+    },
+    {
+      "id": "t3-screen-share-prefs",
+      "title": "Verify screen-share audio/quality preference persistence and schema safety (T3)",
+      "tier": "T3",
+      "status": "pending",
+      "scope": [
+        "fluxer_client/app/src/prefs.rs",
+        "fluxer_client/app/src/ui/screen_share_modal.rs"
+      ],
+      "acceptance": "Independent cross-family review PASS before commit; prefs and voice share tests pass; dev.py check passes."
     }
   ]
 }

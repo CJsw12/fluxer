@@ -655,11 +655,20 @@ def main(argv: list[str] | None = None) -> int:
                 if args.push:
                     run_cmd(["git", "push", "origin", "desktop-rs"], timeout=60)
             else:
+                # Save failed diff as a patch and restore a clean tree so subsequent tasks can proceed.
+                _, patch_out, _ = run_cmd(["git", "diff"], timeout=30)
+                if patch_out.strip():
+                    (AUTO_LOG_DIR / f"parked_{item['id']}.patch").write_text(patch_out, encoding="utf-8", newline="\n")
+                run_cmd(["git", "checkout", "--", "."], timeout=30)
+                run_cmd(["git", "clean", "-fd"], timeout=30)
                 for b in backlog.get("items", []):
                     if b.get("id") == item["id"]:
                         b["status"] = "parked"
                         b["park_reason"] = (retry_err or "worker failed")[:200]
                 save_json(BACKLOG_PATH, backlog)
+                # Commit backlog park update so preflight sees a clean tree on next iteration.
+                run_cmd(["git", "add", "tools/client/backlog.json"], timeout=15)
+                run_cmd(["git", "commit", "-m", f"chore(client): park failed auto task {item['id']}"], timeout=15)
                 state["consecutive_failures"] = int(state.get("consecutive_failures", 0)) + 1
 
             save_json(STATE_PATH, state)

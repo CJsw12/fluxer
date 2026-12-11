@@ -10,6 +10,7 @@
 //! - Bottom `Discover` (`Globe`) and `Join a community` (`Plus`) buttons with hover morphing.
 
 use fluxer_client_core::state::Unread;
+use fluxer_client_theme::css_generated::{guild_list_action_button, guild_list_dm_item};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, Hsla, MouseButton, Window, ElementId, FontWeight, ObjectFit, PathBuilder, Role, SharedString, Stateful, canvas, div, img, point, prelude::*, px,
@@ -250,8 +251,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 }),
                 None,
                 |_, _, _| {},
-                div()
-                    .relative()
+                guild_list_dm_item::apply_relative(guild_list_dm_item::apply_button(div(), theme), theme)
                     .flex_none()
                     .size(px(theme.sizes.rail_button))
                     .child(rail_button_content(
@@ -386,7 +386,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     let join_hovered = view.hovered_rail_item == Some(RailHoverTarget::Join);
     let join_border = if join_hovered { theme.foreground } else { theme.background_modifier_accent };
 
-    rail.child(slot(2., 68., 44., "app.sidebar-nav.discovery-button.button.click", "app.sidebar-nav.discovery-button.div",
+    rail.child(slot(2., 68., 44., "app.sidebar-nav.discovery-button.button.click", "app.sidebar-nav.discovery-button.div", theme,
         div()
             .id("rail-discover-btn")
             .role(Role::Button)
@@ -427,17 +427,16 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                     .child(dashed_rail_outline(discover_hovered, color))
             })
             .child(
-                div()
+                guild_list_action_button::apply_icon_text(div(), theme)
                     .flex_none()
-                    .size(px(20.))
                     .flx("app.sidebar-nav.discovery-button.icon-text")
-                    .child(Icon::new(AppIcon::Compass).with_size(px(20.)).text_color(discover_fg)),
+                    .child(Icon::new(AppIcon::Compass).with_size(theme.rem(1.25)).text_color(discover_fg)),
             ),
         discover_hovered.then(|| {
             rail_tooltip::text(l10n::tr("Explore communities"), theme, 76., "app.sidebar-nav.discovery-button.div")
         }),
     ))
-    .child(slot(4., 68., 44., "app.sidebar-nav.add-guild-button.button.add-guild", "app.sidebar-nav.add-guild-button.div",
+    .child(slot(4., 68., 44., "app.sidebar-nav.add-guild-button.button.add-guild", "app.sidebar-nav.add-guild-button.div", theme,
         div()
             .id("join-guild-wrapper")
             .role(Role::Button)
@@ -473,11 +472,10 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
             .flx_painted_border("app.sidebar-nav.add-guild-button.div--2", join_border)
             .child(dashed_rail_outline(join_hovered, join_border))
             .child(
-                div()
+                guild_list_action_button::apply_icon_text(div(), theme)
                     .flex_none()
-                    .size(px(20.))
                     .flx("app.sidebar-nav.add-guild-button.icon-text")
-                    .child(Icon::new(AppIcon::Plus).with_size(px(20.)).text_color(if join_hovered { theme.foreground } else { theme.muted_foreground })),
+                    .child(Icon::new(AppIcon::Plus).with_size(theme.rem(1.25)).text_color(if join_hovered { theme.foreground } else { theme.muted_foreground })),
             ),
         join_hovered.then(|| {
             rail_tooltip::create_or_join(l10n::tr("Create or join a community"), theme, 76., "app.sidebar-nav.add-guild-button.tooltip-with-keybind")
@@ -486,7 +484,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
 }
 
 /// Full-width slot that carries the official click-area tag; hover and click live here.
-fn slot(mt: f32, w: f32, h: f32, flx: &'static str, outer_flx: &'static str, child: impl IntoElement, tooltip: Option<AnyElement>) -> impl IntoElement {
+fn slot(mt: f32, w: f32, h: f32, flx: &'static str, outer_flx: &'static str, theme: &Theme, child: impl IntoElement, tooltip: Option<AnyElement>) -> impl IntoElement {
     // Official `guildListItem` box: 72x48 wrapper with a 2px inset around the 68x44 click area.
     div()
         .relative()
@@ -497,12 +495,9 @@ fn slot(mt: f32, w: f32, h: f32, flx: &'static str, outer_flx: &'static str, chi
         .mb(px(-2.))
         .p(px(2.))
         .child(
-            div()
-                .relative()
+            guild_list_action_button::apply_button(div(), theme)
                 .size_full()
-                .flex()
                 .items_center()
-                .justify_center()
                 .child(child)
                 .children(tooltip)
                 .flx(flx),

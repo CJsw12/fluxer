@@ -4816,6 +4816,79 @@ pub mod channel_item_icon {
     //   .iconButtonSelected:hover -> unmapped color color:var(--surface-interactive-selected-color)
 }
 
+// features/app/components/layout/sidebar_nav/GuildListDMItem.module.css
+pub mod guild_list_dm_item {
+    use super::{Styled, Theme};
+
+    pub const BUTTON_PADDING: f32 = 0.0;
+
+    pub fn apply_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_full_size<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h_full()
+            .w_full()
+    }
+
+    pub fn apply_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary_muted)
+            .opacity(0.5)
+    }
+
+    pub fn apply_relative<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+    }
+
+    // Unresolved dim: .button { border: none; }
+    // Unresolved dim: .fullSize { height: 100%; }
+    // Unresolved dim: .fullSize { width: 100%; }
+}
+
+// features/app/components/layout/sidebar_nav/GuildListActionButton.module.css
+pub mod guild_list_action_button {
+    use super::{Styled, Theme};
+
+    pub const BUTTON_PADDING: f32 = 0.0;
+    pub const ICON_TEXT_HEIGHT: f32 = 20.0;
+    pub const ICON_TEXT_WIDTH: f32 = 20.0;
+    pub const MENU_ICON_HEIGHT: f32 = 16.0;
+    pub const MENU_ICON_WIDTH: f32 = 16.0;
+
+    pub fn apply_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .flex()
+            .w_full()
+            .justify_center()
+            .border(gpui_kit::px(0.0))
+            .bg(gpui_kit::transparent_black())
+            .p(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_icon_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .w(theme.rem(1.25))
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_menu_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    // Unresolved dim: .button { border: none; }
+    // Unresolved dim: .button { width: 100%; }
+}
+
 // features/channel/components/MemberListContainer.module.css
 pub mod member_list_container {
     use super::{Styled, Theme};

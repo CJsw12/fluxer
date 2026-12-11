@@ -52,6 +52,8 @@ MODULES: dict[str, str] = {
     "channel_item": "features/app/components/layout/ChannelItem.module.css",
     "channel_item_surface": "features/app/components/layout/ChannelItemSurface.module.css",
     "channel_item_icon": "features/app/components/layout/ChannelItemIcon.module.css",
+    "guild_list_dm_item": "features/app/components/layout/sidebar_nav/GuildListDMItem.module.css",
+    "guild_list_action_button": "features/app/components/layout/sidebar_nav/GuildListActionButton.module.css",
     "member_list_container": "features/channel/components/MemberListContainer.module.css",
     "member_list_item": "features/channel/components/MemberListItem.module.css",
     "channel_members": "features/channel/components/ChannelMembers.module.css",

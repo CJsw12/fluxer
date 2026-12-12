@@ -182,6 +182,10 @@ THEME_COLOR_MAP: dict[str, str] = {
     "--text-link": "theme.text_link",
     "--alert-warning-color": "theme.alert_warning",
     "--user-area-divider-color": "theme.user_area_divider",
+    "--text-muted": "theme.muted_foreground",
+    "--interactive-muted": "theme.muted_foreground",
+    "--tooltip-danger-text": "theme.on_fill",
+    "--brand-primary-light": "theme.brand",
 }
 
 # Exact compound color expressions mapped to Theme fields.
@@ -613,14 +617,15 @@ def color_expr(raw_value: str) -> str | None:
         return EXACT_COLOR_EXPR_MAP[low]
     if v in EXACT_COLOR_EXPR_MAP:
         return EXACT_COLOR_EXPR_MAP[v]
-    m_var = re.fullmatch(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)", v)
-    if m_var:
-        var_name, fallback = m_var.group(1), m_var.group(2)
-        if var_name in THEME_COLOR_MAP:
-            return THEME_COLOR_MAP[var_name]
-        if fallback is not None:
-            return color_expr(fallback)
-        return None
+    if low.startswith("var(") and v.endswith(")"):
+        var_args = list(split(v[4:-1], ","))
+        if var_args and re.fullmatch(r"--[\w-]+", var_args[0]):
+            var_name = var_args[0]
+            if var_name in THEME_COLOR_MAP:
+                return THEME_COLOR_MAP[var_name]
+            if len(var_args) >= 2:
+                return color_expr(",".join(var_args[1:]))
+            return None
     m_hex = re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", v)
     if m_hex:
         hx = m_hex.group(1)
@@ -678,6 +683,81 @@ def color_expr(raw_value: str) -> str | None:
     return None
 
 
+def _translate_box_shadow(raw_value: str, resolved_value: str) -> tuple[list[str], str | None]:
+    """Translate CSS box-shadow layer list into GPUI `.shadow(vec![BoxShadow { ... }])`."""
+    val = re.sub(r"\s*!important$", "", resolved_value.strip())
+    if val.lower() == "none":
+        return [".shadow(vec![])"], None
+    raw_clean = re.sub(r"\s*!important$", "", raw_value.strip())
+    raw_layers = [layer for layer in split(raw_clean, ",") if layer]
+    res_layers = [layer for layer in split(val, ",") if layer]
+    if not raw_layers or len(raw_layers) != len(res_layers):
+        return [], f"unsupported box-shadow:{raw_value}"
+    shadows: list[str] = []
+    for raw_layer, res_layer in zip(raw_layers, res_layers):
+        raw_tokens = [t for t in split(raw_layer, " ") if t]
+        res_tokens = [t for t in split(res_layer, " ") if t]
+        inset = False
+        lengths: list[str] = []
+        col: str | None = None
+        for tok in raw_tokens:
+            if tok.lower() == "inset":
+                inset = True
+                continue
+            if col is None and length_expr(tok) is None and (ce := color_expr(tok)):
+                col = ce
+        for tok in res_tokens:
+            if tok.lower() == "inset":
+                inset = True
+                continue
+            if (le := length_expr(tok)):
+                lengths.append(le)
+            elif col is None and (ce := color_expr(tok)):
+                col = ce
+        if not (2 <= len(lengths) <= 4) or col is None:
+            return [], f"unsupported box-shadow:{raw_value}"
+        ox, oy = lengths[0], lengths[1]
+        blur = lengths[2] if len(lengths) >= 3 else "gpui_kit::px(0.0)"
+        spread = lengths[3] if len(lengths) >= 4 else "gpui_kit::px(0.0)"
+        shadows.append(
+            f"gpui_kit::BoxShadow {{ color: {col}, offset: gpui_kit::point({ox}, {oy}), "
+            f"blur_radius: {blur}, spread_radius: {spread}, inset: {'true' if inset else 'false'} }}"
+        )
+    return [f".shadow(vec![{', '.join(shadows)}])"], None
+
+
+def _grid_track_count(val: str) -> int | None:
+    """Return fixed GPUI grid track count for repeat(N, ...) or explicit track lists."""
+    v = " ".join(val.strip().split())
+    m_rep = re.fullmatch(r"repeat\(\s*(\d+)\s*,.*\)", v)
+    if m_rep:
+        n = int(m_rep.group(1))
+        return n if 1 <= n <= 12 else None
+    tracks = [t for t in split(v, " ") if t]
+    if 1 <= len(tracks) <= 12 and not any(t.startswith("repeat(") for t in tracks):
+        return len(tracks)
+    return None
+
+
+def _translate_grid_placement(prop: str, val: str) -> tuple[list[str], str | None]:
+    axis = "col" if prop == "grid-column" else "row"
+    v = " ".join(val.strip().split())
+    if v == "1 / -1":
+        return [f".{axis}_span_full()"], None
+    if re.fullmatch(r"-?\d+", v):
+        return [f".{axis}_start({int(v)})"], None
+    m_span = re.fullmatch(r"span\s+(\d+)", v)
+    if m_span and int(m_span.group(1)) >= 1:
+        return [f".{axis}_span({int(m_span.group(1))})"], None
+    m_range = re.fullmatch(r"(-?\d+)\s*/\s*(-?\d+)", v)
+    if m_range:
+        return [f".{axis}_start({int(m_range.group(1))})", f".{axis}_end({int(m_range.group(2))})"], None
+    m_start_span = re.fullmatch(r"(-?\d+)\s*/\s*span\s+(\d+)", v)
+    if m_start_span and int(m_start_span.group(2)) >= 1:
+        return [f".{axis}_start({int(m_start_span.group(1))})", f".{axis}_span({int(m_start_span.group(2))})"], None
+    return [], f"unsupported {prop}:{val}"
+
+
 def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tuple[list[str], str | None]:
     """Translate one CSS declaration to GPUI Styled builder calls, or return an unsupported reason."""
     if prop.startswith("--") or prop in WEB_ONLY_PROPS:
@@ -687,11 +767,47 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
     if prop == "display":
         if val in ("flex", "inline-flex"):
             return [".flex()"], None
+        if val in ("grid", "inline-grid"):
+            return [".grid()"], None
         if val == "none":
             return [".hidden()"], None
-        if val == "block":
+        if val in ("block", "inline-block"):
             return [".block()"], None
         return [], f"unsupported display:{val}"
+
+    if prop == "grid-template-columns":
+        n = _grid_track_count(val)
+        if n is not None:
+            return [f".grid_cols({n})"], None
+        return [], f"unsupported grid-template-columns:{val}"
+
+    if prop == "grid-template-rows":
+        n = _grid_track_count(val)
+        if n is not None:
+            return [f".grid_rows({n})"], None
+        return [], f"unsupported grid-template-rows:{val}"
+
+    if prop in ("grid-column", "grid-row"):
+        return _translate_grid_placement(prop, val)
+
+    if prop == "box-shadow":
+        return _translate_box_shadow(raw_value, resolved_value)
+
+    if prop == "visibility":
+        if val == "hidden":
+            return [".invisible()"], None
+        if val == "visible":
+            return [".visible()"], None
+        return [], f"unsupported visibility:{val}"
+
+    if prop == "text-decoration-line":
+        if val == "underline":
+            return [".underline()"], None
+        if val == "line-through":
+            return [".line_through()"], None
+        if val == "none":
+            return [".text_decoration_none()"], None
+        return [], f"unsupported text-decoration-line:{val}"
 
     if prop == "flex-direction":
         mapping = {
@@ -783,14 +899,16 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
     if prop == "position":
         if val == "relative":
             return [".relative()"], None
-        if val == "absolute":
+        if val in ("absolute", "fixed"):
             return [".absolute()"], None
         return [], f"unsupported position:{val}"
 
     edges = {
         "top": ("top",), "right": ("right",), "bottom": ("bottom",), "left": ("left",),
         "inset-inline-start": ("left",), "inset-inline-end": ("right",),
-        "inset-inline": ("left", "right"), "inset": ("top", "right", "bottom", "left"),
+        "inset-block-start": ("top",), "inset-block-end": ("bottom",),
+        "inset-inline": ("left", "right"), "inset-block": ("top", "bottom"),
+        "inset": ("top", "right", "bottom", "left"),
     }
     if prop in edges:
         parts = list(split(val, " "))
@@ -800,11 +918,11 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
                 exprs.append(f"gpui_kit::relative({format_f32(Decimal(part[:-1]) / 100)})")
             else:
                 exprs.append(length_expr(part))
-        limit = 4 if prop == "inset" else 2 if prop == "inset-inline" else 1
+        limit = 4 if prop == "inset" else 2 if prop in ("inset-inline", "inset-block") else 1
         if 1 <= len(exprs) <= limit and all(expr is not None for expr in exprs):
             if prop == "inset":
                 exprs = {1: exprs * 4, 2: exprs * 2, 3: exprs + exprs[1:2], 4: exprs}[len(exprs)]
-            elif prop == "inset-inline" and len(exprs) == 1:
+            elif prop in ("inset-inline", "inset-block") and len(exprs) == 1:
                 exprs *= 2
             return [f".{edge}({expr})" for edge, expr in zip(edges[prop], exprs)], None
         return [], f"unsupported {prop}:{val}"
@@ -857,10 +975,18 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [mapping[val]], None
         return [], f"unsupported text-align:{val}"
 
-    if prop in ("color", "background-color", "border-color"):
+    if prop in (
+        "color",
+        "background-color",
+        "border-color",
+        "border-top-color",
+        "border-right-color",
+        "border-bottom-color",
+        "border-left-color",
+    ):
         c = color_expr(raw_value) or color_expr(val)
         if c:
-            fn = {"color": ".text_color", "background-color": ".bg", "border-color": ".border_color"}[prop]
+            fn = ".text_color" if prop == "color" else ".bg" if prop == "background-color" else ".border_color"
             return [f"{fn}({c})"], None
         return [], f"unmapped color {prop}:{raw_value}"
 
@@ -874,10 +1000,14 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
 
     if prop == "font-weight":
         weights = {
+            "300": "gpui_kit::FontWeight::LIGHT",
             "400": "gpui_kit::FontWeight::NORMAL",
+            "normal": "gpui_kit::FontWeight::NORMAL",
             "500": "gpui_kit::FontWeight::MEDIUM",
             "600": "gpui_kit::FontWeight::SEMIBOLD",
             "700": "gpui_kit::FontWeight::BOLD",
+            "bold": "gpui_kit::FontWeight::BOLD",
+            "800": "gpui_kit::FontWeight::EXTRA_BOLD",
         }
         if val in weights:
             return [f".font_weight({weights[val]})"], None
@@ -904,22 +1034,30 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [f".line_height({expr})"], None
         return [], f"unsupported line-height:{val}"
 
-    # Size properties with % / length / auto support
+    # Size properties (physical + CSS logical) with % / length / auto support
     size_methods = {
         "width": (".w", ".w_full()", ".w_auto()"),
+        "inline-size": (".w", ".w_full()", ".w_auto()"),
         "height": (".h", ".h_full()", ".h_auto()"),
+        "block-size": (".h", ".h_full()", ".h_auto()"),
         "min-width": (".min_w", ".min_w_full()", ".min_w(gpui_kit::auto())"),
+        "min-inline-size": (".min_w", ".min_w_full()", ".min_w(gpui_kit::auto())"),
         "min-height": (".min_h", ".min_h_full()", ".min_h(gpui_kit::auto())"),
+        "min-block-size": (".min_h", ".min_h_full()", ".min_h(gpui_kit::auto())"),
         "max-width": (".max_w", ".max_w_full()", None),
+        "max-inline-size": (".max_w", ".max_w_full()", None),
         "max-height": (".max_h", ".max_h_full()", None),
+        "max-block-size": (".max_h", ".max_h_full()", None),
     }
     if prop in size_methods:
         fn, full, auto_call = size_methods[prop]
         if val == "100%":
             return [full], None
+        if re.fullmatch(rf"{NUMBER}%", val):
+            return [f"{fn}(gpui_kit::relative({format_f32(Decimal(val[:-1]) / 100)}))"], None
         if val == "auto" and auto_call is not None:
             return [auto_call], None
-        if val == "unset" and prop == "min-height":
+        if val == "unset" and prop in ("min-height", "min-block-size"):
             return [".min_h(gpui_kit::px(0.0))"], None
         expr = length_expr(val)
         if expr:
@@ -957,12 +1095,47 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
                     zip(("tl", "tr", "br", "bl"), parts)], None
         return [], f"unsupported border-radius:{val}"
 
+    corner_radius_map = {
+        "border-top-left-radius": ".rounded_tl",
+        "border-start-start-radius": ".rounded_tl",
+        "border-top-right-radius": ".rounded_tr",
+        "border-start-end-radius": ".rounded_tr",
+        "border-bottom-right-radius": ".rounded_br",
+        "border-end-end-radius": ".rounded_br",
+        "border-bottom-left-radius": ".rounded_bl",
+        "border-end-start-radius": ".rounded_bl",
+    }
+    if prop in corner_radius_map:
+        if (expr := length_expr(val)):
+            return [f"{corner_radius_map[prop]}({expr})"], None
+        return [], f"unsupported {prop}:{val}"
+
+    border_width_map = {
+        "border-width": ".border",
+        "border-top-width": ".border_t",
+        "border-right-width": ".border_r",
+        "border-bottom-width": ".border_b",
+        "border-left-width": ".border_l",
+        "border-block-start-width": ".border_t",
+        "border-block-end-width": ".border_b",
+        "border-inline-start-width": ".border_l",
+        "border-inline-end-width": ".border_r",
+    }
+    if prop in border_width_map:
+        if (expr := length_expr(val)):
+            return [f"{border_width_map[prop]}({expr})"], None
+        return [], f"unsupported {prop}:{val}"
+
     border_side_methods = {
         "border": ".border",
         "border-top": ".border_t",
         "border-right": ".border_r",
         "border-bottom": ".border_b",
         "border-left": ".border_l",
+        "border-block-start": ".border_t",
+        "border-block-end": ".border_b",
+        "border-inline-start": ".border_l",
+        "border-inline-end": ".border_r",
     }
     if prop in border_side_methods:
         raw_clean = re.sub(r"\s*!important$", "", raw_value.strip())
@@ -1028,6 +1201,18 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
     if prop in logical_shorthand:
         both_fn, start_fn, end_fn = logical_shorthand[prop]
         parts = list(split(val, " "))
+        if prop.startswith("margin-") and parts == ["auto"]:
+            return [f"{both_fn}_auto()"], None
+        if prop.startswith("margin-") and len(parts) == 2 and any(p == "auto" for p in parts):
+            calls = []
+            for fn, p in zip((start_fn, end_fn), parts):
+                if p == "auto":
+                    calls.append(f"{fn}_auto()")
+                elif (e := length_expr(p)):
+                    calls.append(f"{fn}({e})")
+                else:
+                    return [], f"unsupported {prop}:{val}"
+            return calls, None
         exprs = [length_expr(p) for p in parts]
         if all(e is not None for e in exprs):
             if len(exprs) == 1:
@@ -1039,6 +1224,13 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
     if prop in ("padding", "margin"):
         prefix = "p" if prop == "padding" else "m"
         parts = list(split(val, " "))
+        if prop == "margin" and any(p == "auto" for p in parts) and 1 <= len(parts) <= 4:
+            if parts == ["auto"]:
+                return [".m_auto()"], None
+            if len(parts) == 2 and parts[1] == "auto" and (y_e := length_expr(parts[0])):
+                return [f".my({y_e})", ".mx_auto()"], None
+            if len(parts) == 3 and parts[1] == "auto" and (t_e := length_expr(parts[0])) and (b_e := length_expr(parts[2])):
+                return [f".mt({t_e})", ".mx_auto()", f".mb({b_e})"], None
         exprs = [length_expr(p) for p in parts]
         if all(e is not None for e in exprs):
             if len(exprs) == 1:

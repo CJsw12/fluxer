@@ -498,7 +498,10 @@ fn render_row(
             })
             .on_click(move |ev, window, cx| {
                 if !ev.modifiers().shift {
-                    let pos = ev.position();
+                    let vp_w = window.viewport_size().width;
+                    let anchor_x = (vp_w - px(252.)).max(px(320.));
+                    let anchor_y = (ev.position().y - px(20.)).max(px(48.));
+                    let pos = gpui_kit::point(anchor_x, anchor_y);
                     let _ = view.update(cx, |v, cx| v.open_profile(user_id, guild_id, pos, window, cx));
                 }
             })

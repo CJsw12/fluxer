@@ -3,15 +3,17 @@
 
 use crate::ui::alert_center::alert_margin_top;
 use fluxer_client_core::rest::UserProfileFull;
-use fluxer_client_theme::css_generated::{profile_card_banner, profile_card_content, profile_card_footer, user_profile_popout};
+use fluxer_client_theme::css_generated::{
+    profile_card_banner, profile_card_content, profile_card_footer, profile_card_layout, user_profile_popout,
+};
 use fluxer_client_core::state::{ChannelKind, ClientState, RelationshipKind, Snowflake};
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClipboardItem, Context, Entity, FontWeight, MouseButton, MouseDownEvent, ObjectFit,
-    Pixels, Point, Role, SharedString, Subscription, Window, div, img, prelude::*, px, rgb,
+    Anchor, AnyElement, AppContext as _, ClipboardItem, Context, Entity, FontWeight, MouseButton, MouseDownEvent,
+    ObjectFit, Pixels, Point, Role, SharedString, Subscription, Window, div, img, prelude::*, px, rgb,
 };
 
 use crate::client_view::ClientView;
@@ -457,8 +459,6 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
         .relative()
         .w_full()
         .h(px(BANNER_HEIGHT))
-        .rounded_t(px(8.))
-        .overflow_hidden()
         .bg(rgb(card.banner_color))
         .flx("user.profile.profile-card.profile-card-banner.banner-wrapper.banner-context-menu")
         .when_some(card.banner_url.clone(), |el, url| {
@@ -486,7 +486,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                 display_name: card.display_name.clone().into(),
                 size: AVATAR_SIZE,
                 status: None,
-                status_border_bg: Some(theme.background_secondary),
+                status_border_bg: Some(theme.background),
             },
             theme,
         ));
@@ -557,17 +557,51 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                         .child(div().text_xs().text_color(theme.muted_foreground).child(card.username_tag.clone()))
                         .child(
                             div()
-                                .id("profile-copy-user-id")
-                                .size(px(16.))
-                                .flex_none()
-                                .cursor_pointer()
-                                .aria_label(l10n::tr("Copy user ID"))
-                                .flx("user.profile.profile-card.profile-card-actions.tooltip--2")
-                                .tooltip(|window, cx| Tooltip::new(l10n::tr("Copy user ID")).build(window, cx))
-                                .on_click(move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(user_id_text.clone()));
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .when(card.is_self && pop.can_edit_nickname && pop.guild_id.is_some(), |row| {
+                                    let guild_id = pop.guild_id.unwrap();
+                                    let user_id = card.user_id;
+                                    row.child(
+                                        div()
+                                            .id("profile-nickname-btn")
+                                            .debug_selector(|| "profile-nickname-btn".to_owned())
+                                            .size(px(16.))
+                                            .flex_none()
+                                            .cursor_pointer()
+                                            .aria_label(l10n::tr("Change nickname"))
+                                            .tooltip(|window, cx| Tooltip::new(l10n::tr("Change nickname")).build(window, cx))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.open_member_moderation(
+                                                    guild_id,
+                                                    user_id,
+                                                    ModerationKind::Nickname {
+                                                        is_self: true,
+                                                        original_nick: String::new(),
+                                                    },
+                                                    window,
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(Icon::new(AppIcon::PencilSimple).with_size(px(14.)).text_color(theme.muted_foreground)),
+                                    )
                                 })
-                                .child(Icon::new(AppIcon::Snowflake).with_size(px(16.)).text_color(theme.muted_foreground)),
+                                .child(
+                                    div()
+                                        .id("profile-copy-user-id")
+                                        .size(px(16.))
+                                        .flex_none()
+                                        .cursor_pointer()
+                                        .aria_label(l10n::tr("Copy user ID"))
+                                        .flx("user.profile.profile-card.profile-card-actions.tooltip--2")
+                                        .tooltip(|window, cx| Tooltip::new(l10n::tr("Copy user ID")).build(window, cx))
+                                        .on_click(move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(user_id_text.clone()));
+                                        })
+                                        .child(Icon::new(AppIcon::Snowflake).with_size(px(16.)).text_color(theme.muted_foreground)),
+                                ),
                         ),
                 )
                 .children(
@@ -703,25 +737,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
 
     if let Some(guild_id) = pop.guild_id {
         let user_id = card.user_id;
-        if card.is_self && pop.can_edit_nickname {
-            body = body.child(
-                div().debug_selector(|| "profile-nickname-btn".to_owned()).child(
-                    Button::new("profile-nickname-btn")
-                        .ghost()
-                        .small()
-                        .label(l10n::tr("Change nickname"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_member_moderation(
-                                guild_id,
-                                user_id,
-                                ModerationKind::Nickname { is_self: true, original_nick: String::new() },
-                                window,
-                                cx,
-                            );
-                        })),
-                ),
-            );
-        } else if !card.is_self && (pop.can_edit_nickname || pop.can_timeout || pop.can_kick || pop.can_ban) {
+        if !card.is_self && (pop.can_edit_nickname || pop.can_timeout || pop.can_kick || pop.can_ban) {
             let mut mod_row = div().flex().flex_row().flex_wrap().gap_1();
             if pop.can_edit_nickname {
                 mod_row = mod_row.child(
@@ -859,25 +875,38 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
     }
 
     if card.created_date.is_some() || card.joined_date.is_some() {
-        let mut rows = div().flex().flex_col().gap_1();
+        let mut row = div().flex().flex_row().flex_wrap().items_center().gap_2();
         if let Some(created) = card.created_date.clone() {
             let tip = l10n::tr("Account creation date");
-            rows = rows.child(
+            row = row.child(
                 div()
                     .id("profile-membership-created")
-                    .text_sm()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(format!("{} {created}", l10n::tr("Member since"))),
+                    .child(created),
             );
+        }
+        if card.created_date.is_some() && card.joined_date.is_some() {
+            row = row.child(div().text_xs().text_color(theme.text_tertiary).child("·"));
         }
         if let Some(joined) = card.joined_date.clone() {
             let tip = l10n::tr("Community join date");
-            rows = rows.child(
+            row = row.child(
                 div()
                     .id("profile-membership-joined")
-                    .text_sm()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(format!("{} {joined}", l10n::tr("Joined this community"))),
+                    .child(joined),
             );
         }
         body = body.child(
@@ -885,15 +914,15 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                 .flex()
                 .flex_col()
                 .gap_1()
-                .flx("membership")
+                .flx("user.user-profile-popout.user-profile-membership-info")
                 .child(
                     div()
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted_foreground)
-                        .child(l10n::tr("Membership")),
+                        .text_color(theme.foreground)
+                        .child(l10n::tr("Member since")),
                 )
-                .child(rows),
+                .child(row),
         );
     }
 
@@ -1132,25 +1161,27 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
         );
     }
 
-    let note_tip = if pop.saved_note.is_empty() { l10n::tr("Add note") } else { pop.saved_note.clone() };
-    body = body.child(
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .id("profile-note-tooltip")
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted_foreground)
-                    .flx("user.profile.profile-card.profile-card-actions.focus-ring")
-                    .flx("user.profile.profile-card.profile-card-actions.tooltip")
-                    .tooltip(move |window, cx| Tooltip::new(note_tip.clone()).build(window, cx))
-                    .child(l10n::tr("Note")),
-            )
-            .child(Input::new(&pop.note_input)),
-    );
+    if !card.is_self || !pop.saved_note.is_empty() {
+        let note_tip = if pop.saved_note.is_empty() { l10n::tr("Add note") } else { pop.saved_note.clone() };
+        body = body.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .id("profile-note-tooltip")
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .flx("user.profile.profile-card.profile-card-actions.focus-ring")
+                        .flx("user.profile.profile-card.profile-card-actions.tooltip")
+                        .tooltip(move |window, cx| Tooltip::new(note_tip.clone()).build(window, cx))
+                        .child(l10n::tr("Note")),
+                )
+                .child(Input::new(&pop.note_input)),
+        );
+    }
 
     if !card.loaded {
         body = body.child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr("Loading…")));
@@ -1158,14 +1189,44 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
         body = body.child(div().text_xs().text_color(theme.danger).child(err.clone()));
     }
 
-    let content = div()
+    let footer = if card.is_self {
+        profile_card_footer::apply_footer_section(div(), theme)
+            .flx("user.user-profile-popout.profile-card-footer")
+            .child(
+                Button::new("profile-edit-btn")
+                    .primary()
+                    .small()
+                    .w_full()
+                    .icon(Icon::new(AppIcon::PencilSimple).with_size(px(14.)))
+                    .label(l10n::tr("Edit profile"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings(window, cx);
+                        this.select_settings_tab(crate::ui::settings::SettingsTab::Profile, cx);
+                    })),
+            )
+    } else {
+        let label = if pop.confirm_blocked_dm { l10n::tr("Open DM") } else { l10n::tr("Message") };
+        profile_card_footer::apply_footer_section(div(), theme)
+            .flx("user.user-profile-popout.profile-card-footer")
+            .child(
+                Button::new("profile-message-btn")
+                    .primary()
+                    .small()
+                    .w_full()
+                    .label(label)
+                    .on_click(cx.listener(|this, _, window, cx| this.profile_message(window, cx))),
+            )
+    };
+
+    let content = profile_card_layout::apply_profile_card(div(), theme)
         .id("profile-popout")
         .key_context(CONTEXT)
-        .w(px(POPOUT_WIDTH))
-        .max_h(px(540.))
+        .w(px(POPOUT_WIDTH + 5.))
+        .max_h(px(560.))
         .overflow_y_scroll()
-        .flex()
-        .flex_col()
+        .border_color(rgb(card.banner_color))
+        .shadow_lg()
+        .flx("user.user-profile-popout.profile-card-layout")
         .capture_action(cx.listener(|this, _: &Escape, window, cx| {
             cx.stop_propagation();
             if !this.close_profile_guild_menu(cx) {
@@ -1177,19 +1238,11 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
             d.child(div().flex().items_center().gap_1().px_4().flx("profile-badges").children(badges))
         })
         .child(body)
-        .when(!card.is_self, |d| {
-            let label = if pop.confirm_blocked_dm { l10n::tr("Open DM") } else { l10n::tr("Message") };
-            d.child(profile_card_footer::apply_footer_section(div(), theme).child(
-                Button::new("profile-message-btn")
-                    .primary()
-                    .small()
-                    .label(label)
-                    .on_click(cx.listener(|this, _, window, cx| this.profile_message(window, cx))),
-            ))
-        });
+        .child(footer);
 
     let view = cx.weak_entity();
-    let profile = overlay::popover(content, pop.anchor, theme, move |window, cx| {
+    let corner = if pop.anchor.x >= px(760.) { Anchor::TopRight } else { Anchor::TopLeft };
+    let profile = overlay::anchored_popout(content, pop.anchor, corner, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.dismiss_profile(window, cx));
     });
     if let Some((guild_id, anchor)) = pop.mutual_guild_menu {

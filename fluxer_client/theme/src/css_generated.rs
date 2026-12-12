@@ -61,6 +61,11 @@ pub mod tooltip {
     pub const TOOLTIP_TOP_TOOLTIP_POINTER_TOOLTIP_POINTER_BG_BORDER_BOTTOM_WIDTH: f32 = 1.0;
     pub const TOOLTIP_TOP_TOOLTIP_POINTER_TOOLTIP_POINTER_BG_BORDER_RIGHT_WIDTH: f32 = 1.0;
 
+    pub fn apply_hover_floating_tooltip_surface<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+    }
+
     pub fn apply_tooltip<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
@@ -73,6 +78,7 @@ pub mod tooltip {
             .text_size(theme.rem(0.8125))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .line_height(theme.rem(1.125))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000038), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.0), spread_radius: gpui_kit::px(0.0), inset: false }])
     }
 
     pub fn apply_tooltip_content<E: Styled>(el: E, theme: &Theme) -> E {
@@ -109,6 +115,11 @@ pub mod tooltip {
             .bg(theme.background_modifier_accent)
     }
 
+    pub fn apply_tooltip_red<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.on_fill)
+    }
+
     pub fn apply_tooltips<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(gpui_kit::transparent_black())
@@ -116,6 +127,7 @@ pub mod tooltip {
             .right(gpui_kit::px(0.0))
             .bottom(gpui_kit::px(0.0))
             .left(gpui_kit::px(0.0))
+            .absolute()
     }
 
     pub fn apply_trigger_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
@@ -123,23 +135,19 @@ pub mod tooltip {
             .flex()
     }
 
-    // Unsupported GPUI style declarations (17):
+    // Unsupported GPUI style declarations (13):
     //   .hoverFloatingTooltipSurface -> unsupported left:var(--hover-floating-tooltip-left)
-    //   .hoverFloatingTooltipSurface -> unsupported position:fixed
     //   .hoverFloatingTooltipSurface -> unsupported top:var(--hover-floating-tooltip-top)
     //   .hoverFloatingTooltipSurface -> unsupported visibility:var(--hover-floating-tooltip-visibility)
     //   .hoverFloatingTooltipSurface -> unsupported z-index:var(--z-index-tooltip)
-    //   .tooltip -> unsupported box-shadow:var(--tooltip-shadow)
     //   .tooltip -> unsupported word-wrap:break-word
     //   .tooltip -> unsupported z-index:var(--z-index-tooltip)
     //   .tooltipBottom -> unsupported transform-origin:50% 0%
     //   .tooltipContent -> unsupported word-break:break-word
     //   .tooltipLeft -> unsupported transform-origin:100% 50%
     //   .tooltipPointer.tooltipPointerBg -> unsupported transform:rotate(45deg)
-    //   .tooltipRed -> unmapped color color:var(--tooltip-danger-text)
     //   .tooltipRight -> unsupported transform-origin:0% 50%
     //   .tooltipTop -> unsupported transform-origin:50% 100%
-    //   .tooltips -> unsupported position:fixed
     //   .tooltips -> unsupported z-index:var(--z-index-tooltip)
 }
 
@@ -404,6 +412,7 @@ pub mod button {
 
     pub fn apply_grid<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
             .w_full()
             .h_full()
     }
@@ -443,6 +452,7 @@ pub mod button {
 
     pub fn apply_spinner_item<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .block()
             .w(theme.rem(0.3125))
             .h(theme.rem(0.3125))
             .mr(theme.rem(0.125))
@@ -474,13 +484,11 @@ pub mod button {
     // Unresolved dim: .spinnerWrapper { height: 100%; }
     // Unresolved dim: .spinnerWrapper { width: 100%; }
     // Unresolved dim: :global(html:not(.auth-page):not(.mobile-layout)) .button:not(.square):not(.fitContainer):not(.matchSkeletonHeight) { width: fit-content; }
-    // Unsupported GPUI style declarations (8):
+    // Unsupported GPUI style declarations (6):
     //   .button.ghost -> unmapped color color:inherit
     //   .button.recording -> unsupported animation:buttonRecordingPulse 1.1s infinite
-    //   .grid -> unsupported display:grid
     //   .spinnerItem -> unsupported animation:spinnerPulsingEllipsis 1.4s ease-in-out infinite
     //   .spinnerItem -> unmapped color background-color:currentColor
-    //   .spinnerItem -> unsupported display:inline-block
     //   .spinnerItem:nth-of-type(2) -> unsupported animation-delay:0.2s
     //   .spinnerItem:nth-of-type(3) -> unsupported animation-delay:0.4s
 }
@@ -657,6 +665,7 @@ pub mod modal {
 
     pub fn apply_layer<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .absolute()
             .top(gpui_kit::px(0.0))
             .right(gpui_kit::px(0.0))
             .bottom(gpui_kit::px(0.0))
@@ -733,6 +742,7 @@ pub mod modal {
             .right(gpui_kit::px(0.0))
             .bottom(gpui_kit::px(0.0))
             .left(gpui_kit::px(0.0))
+            .absolute()
     }
 
     pub fn apply_position_absolute_inset_zero<E: Styled>(el: E, theme: &Theme) -> E {
@@ -747,6 +757,8 @@ pub mod modal {
     pub fn apply_root<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .my(gpui_kit::px(0.0))
+            .mx_auto()
             .flex()
             .flex_col()
             .bg(theme.background_secondary)
@@ -775,6 +787,7 @@ pub mod modal {
             .overflow_hidden()
             .flex()
             .flex_col()
+            .m_auto()
     }
 
     pub fn apply_root_large<E: Styled>(el: E, theme: &Theme) -> E {
@@ -852,7 +865,7 @@ pub mod modal {
     // Unresolved dim: :global(html.mobile-layout) .layout.footer > * { width: 100% !important; }
     // Unresolved dim: :global(html.mobile-layout) .layout.footer button { width: 100% !important; }
     // Unresolved dim: :global(html.platform-native.platform-macos) .root { max-height: calc(100svh - 3rem - var(--native-titlebar-height, 2rem)); }
-    // Unsupported GPUI style declarations (33):
+    // Unsupported GPUI style declarations (29):
     //   .backdropCentered -> unsupported -webkit-backdrop-filter:blur(0.5rem)
     //   .backdropCentered -> unsupported backdrop-filter:blur(0.5rem)
     //   .content -> unsupported -webkit-overflow-scrolling:touch
@@ -863,21 +876,17 @@ pub mod modal {
     //   .insetCloseButtonContainer -> unsupported inset-inline-end:calc(0.75rem + var(--safe-area-inset-inline-end))
     //   .insetCloseButtonContainer -> unsupported top:calc(0.75rem + env(safe-area-inset-top, 0px))
     //   .insetCloseButtonContainer -> unsupported z-index:10
-    //   .layer -> unsupported position:fixed
     //   .layer.layerCentered -> unsupported padding:calc(1.5rem + env(safe-area-inset-top, 0px)) calc(1rem + env(safe-area-inset-right, 0px)) calc(1.5rem + env(safe-area-inset-bottom, 0px)) calc(1rem + env(safe-area-inset-left, 0px))
     //   .layer.layerFullscreen -> unsupported justify-content:stretch
     //   .layer.layerFullscreen -> unsupported padding:clamp(0.5rem, 1.5vh, 1rem) clamp(0.75rem, calc(var(--modal-layer-width) * 0.02), 1.5rem)
     //   .layout -> unsupported z-index:1
     //   .modalBackdrop -> unsupported background:hsl(0deg 0% 0%)
-    //   .modalBackdrop -> unsupported position:fixed
     //   .root -> unsupported box-shadow:0 0 0 0.0625rem hsla(223, 7%, 20%, 0.08), 0 0.5rem 1.5rem -0.25rem rgba(0, 0, 0, 0.25), 0 1.25rem 3rem -0.5rem rgba(0, 0, 0, 0.2)
-    //   .root -> unsupported margin:0 auto
     //   .root -> unsupported max-height:calc(100svh - 3rem)
     //   .root.centeredOnMobile -> unsupported max-width:min(25rem, calc(100vw - 2rem))
     //   .root.fullscreen -> unsupported border-radius:clamp(0.5rem, 1vw, 0.75rem)
     //   .root.fullscreen -> unsupported box-shadow:0 0 0 0.0625rem hsla(223, 7%, 20%, 0.08), 0 0.5rem 1.5rem -0.25rem rgba(0, 0, 0, 0.25), 0 1.25rem 3rem -0.5rem rgba(0, 0, 0, 0.2)
     //   .root.fullscreen -> unsupported height:calc(100% - 0.125rem)
-    //   .root.fullscreen -> unsupported margin:auto
     //   .root.fullscreen -> unsupported max-height:calc(var(--fullscreen-available-height) - 0.125rem)
     //   .root.fullscreen -> unsupported max-width:calc(clamp(60rem, 96vw, 87.5rem) - 0.125rem)
     //   .root.fullscreen -> unsupported width:calc(100% - 0.125rem)
@@ -996,12 +1005,14 @@ pub mod form_switch {
             .w(theme.rem(2.75))
             .rounded_full()
             .bg(theme.switch_off)
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000026), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.25), spread_radius: gpui_kit::px(0.0), inset: true }, gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF1A), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: false }])
             .cursor_pointer()
     }
 
     pub fn apply_switch_root_data_state_checked<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(theme.brand)
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000001A), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.25), spread_radius: gpui_kit::px(0.0), inset: true }, gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF26), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: false }])
     }
 
     pub fn apply_switch_root_disabled<E: Styled>(el: E, theme: &Theme) -> E {
@@ -1020,6 +1031,7 @@ pub mod form_switch {
             .justify_center()
             .rounded_full()
             .bg(gpui_kit::white())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000014), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(-0.0625)), blur_radius: theme.rem(0.125), spread_radius: gpui_kit::px(0.0), inset: true }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000026), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000033), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.25), spread_radius: theme.rem(-0.0625), inset: false }])
     }
 
     pub fn apply_switch_thumb_data_state_checked<E: Styled>(el: E, theme: &Theme) -> E {
@@ -1029,10 +1041,7 @@ pub mod form_switch {
 
     // Unresolved dim: .container.compact { min-height: unset; }
     // Unresolved dim: .label { max-width: 100%; }
-    // Unsupported GPUI style declarations (5):
-    //   .switchRoot -> unsupported box-shadow:inset 0 0.125rem 0.25rem 0 rgba(0, 0, 0, 0.15), 0 0.0625rem 0 0 var(--switch-highlight)
-    //   .switchRoot[data-state='checked'] -> unsupported box-shadow:inset 0 0.125rem 0.25rem 0 rgba(0, 0, 0, 0.1), 0 0.0625rem 0 0 rgba(255, 255, 255, 0.15)
-    //   .switchThumb -> unsupported box-shadow:inset 0 -0.0625rem 0.125rem 0 rgba(0, 0, 0, 0.08), 0 0.0625rem 0 0 rgba(0, 0, 0, 0.15), 0 0.125rem 0.25rem -0.0625rem rgba(0, 0, 0, 0.2)
+    // Unsupported GPUI style declarations (2):
     //   .switchThumb -> unsupported transform:translateX(calc(0.125rem * var(--switch-travel-sign, 1)))
     //   .switchThumb[data-state='checked'] -> unsupported transform:translateX(calc(1.375rem * var(--switch-travel-sign, 1)))
 }
@@ -1347,6 +1356,7 @@ pub mod slider {
 
     pub fn apply_bar_fill<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF1F), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.0625), inset: true }])
             .h_full()
     }
 
@@ -1362,6 +1372,7 @@ pub mod slider {
             .border(theme.rem(0.125))
             .border_color(crate::mix_srgb(theme.background, 0.8, theme.brand))
             .rounded_full()
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000038), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: theme.rem(0.125), spread_radius: gpui_kit::px(0.0), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000002E), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.375)), blur_radius: theme.rem(0.875), spread_radius: gpui_kit::px(0.0), inset: false }])
             .block()
             .h(theme.rem(1.0))
             .w(theme.rem(1.0))
@@ -1380,7 +1391,7 @@ pub mod slider {
 
     pub fn apply_mark_dash<E: Styled>(el: E, theme: &Theme) -> E {
         el
-            .bg(crate::mix_srgb(crate::rgba_u32(0xDCDDDEFF), 0.78, crate::rgba_u32(0x72767DFF)))
+            .bg(crate::mix_srgb(theme.muted_foreground, 0.78, theme.muted_foreground))
             .rounded_full()
             .h(theme.rem(0.5))
             .w(theme.rem(0.125))
@@ -1417,6 +1428,7 @@ pub mod slider {
 
     pub fn apply_reset_accessory<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .text_color(theme.muted_foreground)
             .text_size(theme.rem(0.875))
             .ml_auto()
     }
@@ -1523,8 +1535,9 @@ pub mod slider {
 
     pub fn apply_track<E: Styled>(el: E, theme: &Theme) -> E {
         el
-            .bg(crate::mix_srgb(crate::rgba_u32(0xDCDDDEFF), 0.82, theme.background_tertiary))
+            .bg(crate::mix_srgb(theme.muted_foreground, 0.82, theme.background_tertiary))
             .rounded_full()
+            .shadow(vec![gpui_kit::BoxShadow { color: (theme.background).opacity(0.2), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.0625), inset: true }])
             .h(theme.rem(0.375))
             .relative()
             .w_full()
@@ -1549,20 +1562,16 @@ pub mod slider {
     // Unresolved dim: .vertical .sliderControl { height: 100%; }
     // Unresolved dim: .vertical .sliderControl { width: 100%; }
     // Unresolved dim: .vertical .track { height: 100%; }
-    // Unsupported GPUI style declarations (13):
+    // Unsupported GPUI style declarations (9):
     //   .barFill -> unsupported background:linear-gradient( 90deg, var(--brand-primary-foreground, #5865f2), color-mix(in srgb, var(--brand-primary-light, #7983f5) 84%, #fff 16%) )
     //   .barFill -> unsupported border-radius:inherit
-    //   .barFill -> unsupported box-shadow:inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.12)
     //   .grabber -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(245, 246, 248, 0.92)), var(--background-primary, #fff)
-    //   .grabber -> unsupported box-shadow:0 0.0625rem 0.125rem rgba(0, 0, 0, 0.22), 0 0.375rem 0.875rem rgba(0, 0, 0, 0.18)
     //   .grabber -> unsupported cursor:grab
     //   .mark -> unsupported transform:translateX(calc(-50% * var(--slider-mark-direction, 1)))
     //   .markEndpointEnd -> unsupported transform:translateX(calc(-100% * var(--slider-mark-direction, 1)))
     //   .markEndpointStart -> unsupported transform:translateX(0)
     //   .marks -> unsupported z-index:0
-    //   .resetAccessory -> unmapped color color:var(--text-muted)
     //   .sliderControl -> unsupported z-index:1
-    //   .track -> unsupported box-shadow:inset 0 0 0 0.0625rem color-mix(in srgb, var(--background-primary, #000) 20%, transparent)
 }
 
 // features/ui/components/form/FormCombobox.module.css
@@ -1822,6 +1831,7 @@ pub mod form_combobox {
             .pl(gpui_kit::px(0.0))
             .bg(gpui_kit::transparent_black())
             .border_color(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
             .rounded(gpui_kit::px(0.0))
             .text_color(gpui_kit::white())
             .cursor_pointer()
@@ -1920,6 +1930,11 @@ pub mod form_combobox {
             .justify_center()
     }
 
+    pub fn apply_item_indicator_hidden<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .invisible()
+    }
+
     pub fn apply_item_rendered<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
@@ -1992,6 +2007,7 @@ pub mod form_combobox {
             .border(theme.rem(0.0625))
             .border_color(theme.background_modifier_accent)
             .rounded(theme.rem(0.5))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000003D), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.0), spread_radius: gpui_kit::px(0.0), inset: false }])
             .overflow_hidden()
             .text_color(theme.foreground)
     }
@@ -2089,17 +2105,14 @@ pub mod form_combobox {
     // Unresolved dim: .listScroller { max-height: inherit; }
     // Unresolved dim: .popup { max-width: var(--available-width); }
     // Unresolved dim: .popup { width: max-content; }
-    // Unsupported GPUI style declarations (14):
+    // Unsupported GPUI style declarations (11):
     //   .actionButtons -> unsupported z-index:1
-    //   .inputGroupCompactOverlay -> unsupported border-width:0
     //   .inputWithValueOverlay -> unsupported caret-color:transparent
     //   .itemIndicator -> unmapped color color:currentColor
-    //   .itemIndicatorHidden -> unsupported visibility:hidden
     //   .itemWrap -> unsupported overflow-wrap:anywhere
     //   .listScroller -> unsupported max-height:inherit
     //   .listScroller -> unsupported scroll-padding-block:var(--combobox-list-padding-block)
     //   .loadingIcon -> unsupported animation:combobox-spin 0.8s linear infinite
-    //   .popup -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
     //   .popup -> unsupported max-width:var(--available-width)
     //   .popup -> unsupported width:max-content
     //   .positioner -> unsupported z-index:99999
@@ -2198,6 +2211,7 @@ pub mod context_menu {
 
     pub fn apply_backdrop<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .absolute()
             .top(gpui_kit::px(0.0))
             .right(gpui_kit::px(0.0))
             .bottom(gpui_kit::px(0.0))
@@ -2233,10 +2247,13 @@ pub mod context_menu {
             .items_center()
             .justify_center()
             .flex_shrink_0()
+            .col_start(2)
     }
 
     pub fn apply_checkbox_item<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(2)
             .items_center()
             .gap(theme.rem(0.5))
     }
@@ -2248,6 +2265,7 @@ pub mod context_menu {
             .border(theme.rem(0.0625))
             .border_color(theme.background_modifier_accent)
             .rounded(theme.rem(0.5))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000003D), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.0), spread_radius: gpui_kit::px(0.0), inset: false }])
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -2294,6 +2312,8 @@ pub mod context_menu {
 
     pub fn apply_item<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(2)
             .items_center()
             .gap(theme.rem(0.5))
             .py(theme.rem(0.3125))
@@ -2319,6 +2339,7 @@ pub mod context_menu {
 
     pub fn apply_item_disabled<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .text_color(theme.muted_foreground)
             .cursor_not_allowed()
             .opacity(0.5)
     }
@@ -2340,10 +2361,12 @@ pub mod context_menu {
             .items_center()
             .justify_center()
             .flex_shrink_0()
+            .col_start(2)
     }
 
     pub fn apply_item_label<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(1)
             .flex()
             .items_center()
             .justify_between()
@@ -2355,6 +2378,7 @@ pub mod context_menu {
 
     pub fn apply_item_label_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(1)
             .flex()
             .flex_col()
             .min_w(gpui_kit::px(0.0))
@@ -2389,6 +2413,7 @@ pub mod context_menu {
 
     pub fn apply_item_with_shortcut<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid_cols(1)
             .gap(gpui_kit::px(0.0))
     }
 
@@ -2476,6 +2501,7 @@ pub mod context_menu {
             .h(theme.rem(0.875))
             .flex_shrink_0()
             .text_color(theme.text_tertiary)
+            .col_start(2)
             .flex()
             .items_center()
             .justify_center()
@@ -2490,6 +2516,7 @@ pub mod context_menu {
             .border(theme.rem(0.0625))
             .border_color(theme.background_modifier_accent)
             .rounded(theme.rem(0.5))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000003D), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.0), spread_radius: gpui_kit::px(0.0), inset: false }])
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -2511,13 +2538,8 @@ pub mod context_menu {
     // Unresolved dim: .submenuPopover { max-height: min(calc(100vh - 1.5rem), var(--available-height, calc(100vh - 1.5rem))); }
     // Unresolved dim: .submenuPopover { width: max-content; }
     // Unresolved dim: .submenuScroller { max-height: inherit; }
-    // Unsupported GPUI style declarations (33):
-    //   .backdrop -> unsupported position:fixed
+    // Unsupported GPUI style declarations (19):
     //   .backdrop -> unsupported z-index:calc(var(--z-index-contextmenu) - 1)
-    //   .checkboxIndicator -> unsupported grid-column:2
-    //   .checkboxItem -> unsupported display:grid
-    //   .checkboxItem -> unsupported grid-template-columns:1fr auto !important
-    //   .contextMenu -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
     //   .contextMenu -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
     //   .contextMenu -> unsupported max-width:min(21.5rem, calc(100vw - 1.5rem), 21.5rem)
     //   .contextMenu -> unsupported min-width:min(13rem, calc(100vw - 1.5rem))
@@ -2525,23 +2547,14 @@ pub mod context_menu {
     //   .contextMenuPositioner -> unsupported z-index:var(--z-index-contextmenu)
     //   .emojiSubmenuImg -> unsupported object-fit:contain
     //   .item -> unsupported all:unset
-    //   .item -> unsupported display:grid
-    //   .item -> unsupported grid-template-columns:1fr auto
-    //   .item.disabled -> unmapped color color:var(--interactive-muted)
     //   .itemHint -> unsupported overflow-wrap:anywhere
-    //   .itemIcon -> unsupported grid-column:2
-    //   .itemLabel -> unsupported grid-column:1
-    //   .itemLabelContainer -> unsupported grid-column:1
     //   .itemShortcut -> unsupported font-family:var(--font-keybind)
     //   .itemShortcutHidden -> unsupported clip:rect(0, 0, 0, 0)
-    //   .itemWithShortcut -> unsupported grid-template-columns:1fr
     //   .menuScroller -> unsupported max-height:inherit
     //   .quickReactionItem -> unsupported all:unset
     //   .quickReactionItem -> unsupported aspect-ratio:1
     //   .quickReactionShortcut -> unsupported font-family:var(--font-keybind)
     //   .selectableSection -> unsupported display:contents
-    //   .submenuCaret -> unsupported grid-column:2
-    //   .submenuPopover -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
     //   .submenuPopover -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
     //   .submenuPopover -> unsupported width:max-content
     //   .submenuScroller -> unsupported max-height:inherit
@@ -2607,6 +2620,7 @@ pub mod menu_item {
 
     pub fn apply_slider_item_disabled<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .text_color(theme.muted_foreground)
             .cursor_not_allowed()
             .opacity(0.5)
     }
@@ -2635,9 +2649,8 @@ pub mod menu_item {
 
     // Unresolved dim: .sliderContainer { width: calc(100% + var(--menu-slider-track-padding) * 2); }
     // Unresolved dim: .sliderHeader { width: 100%; }
-    // Unsupported GPUI style declarations (3):
+    // Unsupported GPUI style declarations (2):
     //   .sliderContainer -> unsupported width:calc(100% + 0.5rem * 2)
-    //   .sliderItem.disabled -> unmapped color color:var(--interactive-muted)
     //   .sliderLabel -> unmapped color color:currentColor
 }
 
@@ -2680,6 +2693,8 @@ pub mod tabs {
             .text_color(theme.muted_foreground)
             .bg(gpui_kit::transparent_black())
             .border_t(gpui_kit::px(0.0))
+            .border_l(gpui_kit::px(0.0))
+            .border_r(gpui_kit::px(0.0))
             .cursor_pointer()
             .rounded_tl(theme.rem(0.25))
             .rounded_tr(theme.rem(0.25))
@@ -2689,7 +2704,8 @@ pub mod tabs {
 
     pub fn apply_tab_selected<E: Styled>(el: E, theme: &Theme) -> E {
         el
-            .text_color(crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_LIGHT_RGBA))
+            .text_color(theme.brand)
+            .border_color(theme.brand)
     }
 
     // Unresolved dim: .container { min-width: max-content; }
@@ -2697,11 +2713,8 @@ pub mod tabs {
     // Unresolved dim: .tab { border-inline-end: none; }
     // Unresolved dim: .tab { border-inline-start: none; }
     // Unresolved dim: .tab { border-top: none; }
-    // Unsupported GPUI style declarations (4):
+    // Unsupported GPUI style declarations (1):
     //   .container -> unsupported min-width:max-content
-    //   .tab -> unsupported border-inline-end:none
-    //   .tab -> unsupported border-inline-start:none
-    //   .tab.selected -> unsupported border-bottom-color:var(--brand-primary-light)
 }
 
 // features/ui/components/LiveBadge.module.css
@@ -2797,6 +2810,7 @@ pub mod mention_badge {
             .text_center()
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(gpui_kit::white())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000001A), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.25)), blur_radius: theme.rem(0.375), spread_radius: theme.rem(-0.0625), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000001A), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.25), spread_radius: theme.rem(-0.125), inset: false }])
     }
 
     pub fn apply_badge_medium<E: Styled>(el: E, theme: &Theme) -> E {
@@ -2818,9 +2832,8 @@ pub mod mention_badge {
             .text_size(theme.rem(0.6875))
     }
 
-    // Unsupported GPUI style declarations (2):
+    // Unsupported GPUI style declarations (1):
     //   .animatedWrapper -> unsupported isolation:isolate
-    //   .badge -> unsupported box-shadow:0 0.25rem 0.375rem -0.0625rem rgb(0 0 0 / 0.1), 0 0.125rem 0.25rem -0.125rem rgb(0 0 0 / 0.1)
 }
 
 // features/channel/components/ChannelHeader.module.css
@@ -2952,6 +2965,7 @@ pub mod channel_header {
         el
             .h(theme.rem(1.5))
             .w(theme.rem(1.5))
+            .font_weight(gpui_kit::FontWeight::BOLD)
     }
 
     pub fn apply_button_icon<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3069,6 +3083,8 @@ pub mod channel_header {
 
     pub fn apply_header_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(2)
             .items_center()
             .gap(theme.rem(1.0))
             .h(theme.rem(3.5))
@@ -3084,8 +3100,14 @@ pub mod channel_header {
     pub fn apply_header_container_call_active<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(gpui_kit::transparent_black())
+            .border_color(gpui_kit::transparent_black())
             .text_color(gpui_kit::white())
             .relative()
+    }
+
+    pub fn apply_header_container_thread_panel_open<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .grid_cols(2)
     }
 
     pub fn apply_header_left_section<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3220,6 +3242,7 @@ pub mod channel_header {
 
     pub fn apply_topic_button<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .block()
             .w_auto()
             .min_w(gpui_kit::px(0.0))
             .max_w_full()
@@ -3328,17 +3351,11 @@ pub mod channel_header {
     // Unresolved dim: .topicButton { width: auto; }
     // Unresolved dim: .topicContainer { max-width: 100%; }
     // Unresolved dim: .voiceCallHeaderSupplement { max-width: min(50%, 26rem); }
-    // Unsupported GPUI style declarations (20):
-    //   .backIconBold -> unsupported font-weight:bold
+    // Unsupported GPUI style declarations (14):
     //   .groupDmHeaderInner -> unsupported z-index:1
-    //   .headerContainer -> unsupported display:grid
-    //   .headerContainer -> unsupported grid-template-columns:minmax(0, 1fr) minmax(0, auto)
     //   .headerContainer -> unsupported z-index:3
-    //   .headerContainerCallActive -> unsupported border-bottom-color:transparent
     //   .headerContainerCallActive -> unsupported isolation:isolate
     //   .headerContainerThreadPanelOpen -> unsupported container-type:inline-size
-    //   .headerContainerThreadPanelOpen -> unsupported grid-template-columns:minmax(0, max-content) minmax(min-content, 1fr)
-    //   .topicButton -> unsupported display:inline-block
     //   .topicButton -> unsupported overflow-wrap:normal !important
     //   .topicButton -> unsupported word-break:normal !important
     //   .topicButtonOverflow -> unsupported -webkit-mask-image:linear-gradient(90deg, #000 0%, #000 calc(100% - 2.5rem), transparent 100%)
@@ -3400,6 +3417,7 @@ pub mod textarea_input {
 
     pub fn apply_button_container_dense<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(3)
             .flex()
             .items_center()
             .gap(theme.rem(0.25))
@@ -3424,6 +3442,7 @@ pub mod textarea_input {
 
     pub fn apply_content_area_dense<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(2)
             .flex()
             .flex_col()
             .min_h(theme.rem(2.0))
@@ -3456,11 +3475,14 @@ pub mod textarea_input {
 
     pub fn apply_main_wrapper_bare<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid_cols(1)
             .gap_x(gpui_kit::px(0.0))
     }
 
     pub fn apply_main_wrapper_dense<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(3)
             .items_start()
             .relative()
             .min_h(theme.rem(3.625))
@@ -3543,6 +3565,7 @@ pub mod textarea_input {
 
     pub fn apply_upload_button_column<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(1)
             .flex()
             .items_center()
             .justify_center()
@@ -3555,16 +3578,10 @@ pub mod textarea_input {
     // Unresolved dim: .mainWrapperDense { width: 100%; }
     // Unresolved dim: .textareaOuter { max-width: 100%; }
     // Unresolved dim: .textareaOuterRow::after { border-radius: inherit; }
-    // Unsupported GPUI style declarations (9):
-    //   .buttonContainerDense -> unsupported grid-column:3
-    //   .contentAreaDense -> unsupported grid-column:2
-    //   .mainWrapperBare -> unsupported grid-template-columns:minmax(0, 1fr)
-    //   .mainWrapperDense -> unsupported display:grid
-    //   .mainWrapperDense -> unsupported grid-template-columns:minmax(0, auto) minmax(0, 1fr) minmax(0, auto)
+    // Unsupported GPUI style declarations (3):
     //   .plusButtonAboveBackdrop -> unsupported z-index:calc(var(--z-index-contextmenu) + 1)
     //   .textareaOuter -> unsupported contain:inline-size
     //   .textareaOuter -> unsupported overflow:visible
-    //   .uploadButtonColumn -> unsupported grid-column:1
 }
 
 // features/channel/components/textarea/TextareaButton.module.css
@@ -3669,7 +3686,9 @@ pub mod input_wrapper {
 
     pub fn apply_bar_inner<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
             .items_center()
+            .grid_cols(2)
             .pl(theme.rem(1.0))
             .pr(theme.rem(1.0))
             .w_full()
@@ -3700,7 +3719,7 @@ pub mod input_wrapper {
             .w_auto()
             .overflow_hidden()
             .border_b(theme.rem(0.0625))
-            .border_color(super::palette_rgba(theme, crate::generated_tokens::dark::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::light::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::coal::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::dark_legacy::FLOATING_SURFACE_RING_COLOR_RGBA))
+            .border_color(theme.background_modifier_accent)
             .rounded_tl(gpui_kit::px(0.0))
             .rounded_tr(gpui_kit::px(0.0))
             .rounded_br(gpui_kit::px(0.0))
@@ -3714,9 +3733,20 @@ pub mod input_wrapper {
             .cursor_not_allowed()
     }
 
+    pub fn apply_no_bottom_border<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .border_b(gpui_kit::px(0.0))
+    }
+
     pub fn apply_rounded_all<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .rounded(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_rounded_top<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_tl(gpui_kit::px(0.0))
+            .rounded_tr(gpui_kit::px(0.0))
     }
 
     pub fn apply_separator<E: Styled>(el: E, theme: &Theme) -> E {
@@ -3740,6 +3770,8 @@ pub mod input_wrapper {
             .left(theme.rem(0.625))
             .right(theme.rem(0.625))
             .bottom(gpui_kit::relative(1.0))
+            .grid()
+            .grid_cols(2)
             .items_center()
             .gap(theme.rem(0.5))
             .min_w(gpui_kit::px(0.0))
@@ -3790,14 +3822,7 @@ pub mod input_wrapper {
     // Unresolved dim: .statusTypingSlot > * { max-width: 100%; }
     // Unresolved dim: .statusTypingSlot { max-width: min(24rem, 100%); }
     // Unresolved dim: .wrapperSides { max-width: 100%; }
-    // Unsupported GPUI style declarations (11):
-    //   .barInner -> unsupported display:grid
-    //   .barInner -> unsupported grid-template-columns:minmax(0, 1fr) auto
-    //   .noBottomBorder -> unsupported border-bottom-width:0
-    //   .roundedTop -> unsupported border-start-end-radius:0
-    //   .roundedTop -> unsupported border-start-start-radius:0
-    //   .statusRail -> unsupported display:grid
-    //   .statusRail -> unsupported grid-template-columns:minmax(0, 1fr) minmax(0, auto)
+    // Unsupported GPUI style declarations (4):
     //   .statusRail -> unsupported z-index:3
     //   .statusSlowmodeSlot -> unsupported justify-self:end
     //   .statusSlowmodeSlot -> unsupported max-width:min(14rem, 35vw)
@@ -3855,6 +3880,7 @@ pub mod lexical_composer {
     pub fn apply_blockquote_line<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .block()
             .w_full()
             .min_h(theme.rem(1.375))
             .pl(theme.rem(1.0))
@@ -3888,6 +3914,11 @@ pub mod lexical_composer {
             .line_height(theme.rem(1.375))
     }
 
+    pub fn apply_emoji_host<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+    }
+
     pub fn apply_italic<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .italic()
@@ -3901,6 +3932,7 @@ pub mod lexical_composer {
     pub fn apply_marker_blockquote_marker<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .top(gpui_kit::px(0.0))
             .text_color(gpui_kit::transparent_black())
             .opacity(1.0)
     }
@@ -3959,6 +3991,7 @@ pub mod lexical_composer {
 
     pub fn apply_slash_slot_placeholder<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .block()
             .min_w(theme.rem(0.625))
             .self_center()
     }
@@ -3972,8 +4005,7 @@ pub mod lexical_composer {
     // Unresolved dim: .slashSlot { font-size: 0.8125em; }
     // Unresolved dim: .slashSlot { max-width: 100%; }
     // Unresolved dim: .slashSlot::before { font-size: 1em; }
-    // Unsupported GPUI style declarations (21):
-    //   .blockquoteLine -> unsupported display:inline-block
+    // Unsupported GPUI style declarations (17):
     //   .code -> unsupported font-family:var(--font-mono, ui-monospace, monospace)
     //   .editable -> unsupported caret-color:var(--text-chat)
     //   .editable -> unsupported max-height:50svh
@@ -3981,8 +4013,6 @@ pub mod lexical_composer {
     //   .editable -> unsupported overflow-y:auto
     //   .editable -> unsupported scrollbar-gutter:stable
     //   .editable -> unsupported word-break:break-word
-    //   .emojiHost -> unsupported display:inline-block
-    //   .marker.blockquoteMarker -> unsupported inset-block-start:0
     //   .marker.blockquoteMarker -> unsupported inset-inline-end:calc(100% - 1rem)
     //   .mentionHost -> unsupported display:inline
     //   .optionalHint -> unsupported display:inline
@@ -3993,7 +4023,6 @@ pub mod lexical_composer {
     //   .slashSlot -> unsupported font-size:0.8125em
     //   .slashSlot -> unsupported overflow-wrap:normal
     //   .slashSlot -> unsupported word-break:normal
-    //   .slashSlotPlaceholder -> unsupported display:inline-block
 }
 
 // features/app/components/layout/UserArea.module.css
@@ -4094,6 +4123,7 @@ pub mod user_area {
 
     pub fn apply_hover_roll<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .block()
             .relative()
             .w_full()
             .overflow_hidden()
@@ -4134,6 +4164,7 @@ pub mod user_area {
             .w_full()
             .bg(super::palette_rgba(theme, crate::generated_tokens::dark::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::light::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::coal::PANEL_CONTROL_BG_RGBA, crate::generated_tokens::dark_legacy::PANEL_CONTROL_BG_RGBA))
             .rounded(theme.rem(0.5))
+            .shadow(vec![gpui_kit::BoxShadow { color: super::palette_rgba(theme, crate::generated_tokens::dark::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::light::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::coal::FLOATING_SURFACE_RING_COLOR_RGBA, crate::generated_tokens::dark_legacy::FLOATING_SURFACE_RING_COLOR_RGBA), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.0625), inset: true }])
             .overflow_hidden()
             .relative()
     }
@@ -4223,14 +4254,12 @@ pub mod user_area {
     // Unresolved dim: .userAreaInnerWrapper { width: 100%; }
     // Unresolved dim: .userName { max-width: 100%; }
     // Unresolved dim: .userStatus { max-width: 100%; }
-    // Unsupported GPUI style declarations (8):
+    // Unsupported GPUI style declarations (6):
     //   .controlIconWithDot -> unsupported mask-image:radial-gradient(circle at 85% 15%, transparent 0.34375rem, #000 calc(0.34375rem + 0.03125rem))
     //   .defaultState -> unsupported transform-style:preserve-3d
     //   .hoverRoll -> unsupported contain:paint
-    //   .hoverRoll -> unsupported display:inline-block
     //   .hovered -> unsupported transform:translate3d(0, 107%, 0)
     //   .hovered -> unsupported transform-style:preserve-3d
-    //   .userAreaInnerWrapper -> unsupported box-shadow:inset 0 0 0 0.0625rem var(--floating-surface-ring-color)
     //   .userInfo -> unsupported isolation:isolate
 }
 
@@ -4510,6 +4539,11 @@ pub mod channel_item {
             .gap(theme.rem(0.25))
     }
 
+    pub fn apply_channel_item_autocomplete_highlight<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_FOREGROUND_RGBA), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.125), inset: false }])
+    }
+
     pub fn apply_channel_item_category<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .mt(gpui_kit::px(0.0))
@@ -4776,9 +4810,8 @@ pub mod channel_item {
     // Unresolved dim: .channelItemActions { margin-inline-start: auto; }
     // Unresolved dim: .container { width: 100%; }
     // Unresolved dim: .createChannelButton { border: none; }
-    // Unsupported GPUI style declarations (4):
+    // Unsupported GPUI style declarations (3):
     //   .categoryName -> unsupported overflow:'hidden'
-    //   .channelItemAutocompleteHighlight -> unsupported box-shadow:0 0 0 0.125rem var(--brand-primary-foreground)
     //   .typingTooltip -> unsupported word-break:break-word
     //   .unreadIndicator -> unsupported transform:translateY(-50%)
 }
@@ -5053,8 +5086,10 @@ pub mod member_list_item {
 
     pub fn apply_grid<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
             .min_h(theme.rem(2.0))
             .min_w(gpui_kit::px(0.0))
+            .grid_cols(2)
             .items_center()
             .gap(theme.rem(0.25))
             .pl(theme.rem(0.5))
@@ -5115,10 +5150,8 @@ pub mod member_list_item {
     // Unresolved dim: .button { width: 100%; }
     // Unresolved dim: .memberCustomStatus { max-width: 100%; }
     // Unresolved dim: .ownerIcon { margin-top: 0.1em; }
-    // Unsupported GPUI style declarations (5):
+    // Unsupported GPUI style declarations (3):
     //   .crownIcon -> unmapped color color:hsl(39, 57%, 64%)
-    //   .grid -> unsupported display:grid
-    //   .grid -> unsupported grid-template-columns:1fr auto
     //   .nameRoleColored -> unmapped color color:var(--member-role-color)
     //   .ownerIcon -> unsupported margin-top:0.1em
 }
@@ -5343,6 +5376,8 @@ pub mod channel_search_results {
             .min_h(gpui_kit::px(0.0))
             .w(theme.rem(26.25))
             .flex_col()
+            .border_l(theme.rem(0.0625))
+            .border_color(theme.hover_bg)
             .bg(theme.background_secondary)
     }
 
@@ -5580,8 +5615,7 @@ pub mod channel_search_results {
     // Unresolved dim: .container { height: 100%; }
     // Unresolved dim: .errorText { max-width: 100%; }
     // Unresolved dim: .resultsSpacer { width: 100%; }
-    // Unsupported GPUI style declarations (3):
-    //   .container -> unsupported border-inline-start:0.0625rem solid var(--background-modifier-hover)
+    // Unsupported GPUI style declarations (2):
     //   .errorText -> unsupported overflow-wrap:break-word
     //   .loadingIcon -> unsupported animation:spin 1s linear infinite
 }
@@ -5915,6 +5949,7 @@ pub mod direct_message_list {
             .text_left()
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .shadow(vec![])
     }
 
     pub fn apply_clickable_item_content<E: Styled>(el: E, theme: &Theme) -> E {
@@ -5958,6 +5993,7 @@ pub mod direct_message_list {
             .text_left()
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .shadow(vec![])
             .bg((super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA)).opacity(0.35))
             .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
@@ -6040,6 +6076,7 @@ pub mod direct_message_list {
             .h(theme.rem(2.625))
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .shadow(vec![])
     }
 
     pub fn apply_dm_item_avatar_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6225,6 +6262,7 @@ pub mod direct_message_list {
             .h(theme.rem(2.625))
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .shadow(vec![])
             .bg((super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_BG_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_BG_RGBA)).opacity(0.35))
             .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::light::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::coal::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA, crate::generated_tokens::dark_legacy::SURFACE_INTERACTIVE_SELECTED_COLOR_RGBA))
     }
@@ -6269,6 +6307,7 @@ pub mod direct_message_list {
             .h(theme.rem(2.625))
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .shadow(vec![])
             .bg(gpui_kit::transparent_black())
             .text_color(theme.foreground)
     }
@@ -6327,6 +6366,8 @@ pub mod direct_message_list {
 
     pub fn apply_dm_list_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_rows(3)
             .min_h(gpui_kit::px(0.0))
             .w(theme.rem(20.0))
             .min_w(gpui_kit::px(0.0))
@@ -6473,6 +6514,8 @@ pub mod direct_message_list {
     pub fn apply_mobile_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .grid()
+            .grid_rows(2)
             .h_full()
             .min_h(gpui_kit::px(0.0))
             .w_full()
@@ -6482,6 +6525,7 @@ pub mod direct_message_list {
 
     pub fn apply_mobile_fab<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .absolute()
             .right(theme.rem(1.0))
             .flex()
             .h(theme.rem(3.5))
@@ -6490,6 +6534,7 @@ pub mod direct_message_list {
             .justify_center()
             .rounded_full()
             .bg(theme.brand)
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000001A), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.625)), blur_radius: theme.rem(0.9375), spread_radius: theme.rem(-0.1875), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000001A), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.25)), blur_radius: theme.rem(0.375), spread_radius: theme.rem(-0.25), inset: false }])
             .border(gpui_kit::px(0.0))
             .cursor_pointer()
     }
@@ -6555,6 +6600,7 @@ pub mod direct_message_list {
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
             .bg(gpui_kit::transparent_black())
+            .shadow(vec![])
     }
 
     pub fn apply_mobile_personal_notes_button_selected<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6596,6 +6642,7 @@ pub mod direct_message_list {
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
             .bg(gpui_kit::transparent_black())
+            .shadow(vec![])
     }
 
     pub fn apply_mobile_scroller<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6632,6 +6679,7 @@ pub mod direct_message_list {
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
             .bg(gpui_kit::transparent_black())
+            .shadow(vec![])
     }
 
     pub fn apply_mobile_special_button_content<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6734,9 +6782,7 @@ pub mod direct_message_list {
     // Unresolved dim: .mobileHeader { border-bottom: var(--theme-border-width) solid var(--background-header-secondary); }
     // Unresolved dim: .mobileHeaderButton { border: none; }
     // Unresolved dim: .mobileSpecialButtonContent { width: 100%; }
-    // Unsupported GPUI style declarations (20):
-    //   .clickableItem -> unsupported box-shadow:none
-    //   .dmItem -> unsupported box-shadow:none
+    // Unsupported GPUI style declarations (11):
     //   .dmItemCloseButton -> unmapped color color:inherit
     //   .dmItemCloseButton -> unsupported font:inherit
     //   .dmItemCustomStatus -> unsupported width:fit-content
@@ -6745,16 +6791,9 @@ pub mod direct_message_list {
     //   .dmItemPreviewMarkdown -> unsupported display:inline
     //   .dmItemSubtextItalic -> unmapped color color:color-mix(in srgb, currentcolor 70%, transparent)
     //   .dmItemUnreadIndicatorContainer -> unsupported contain:layout size
-    //   .dmListContainer -> unsupported display:grid
-    //   .dmListContainer -> unsupported grid-template-rows:auto 1fr auto
     //   .dmListContainer -> unsupported height:calc(100% - 0.0px)
-    //   .mobileContainer -> unsupported display:grid
-    //   .mobileContainer -> unsupported grid-template-rows:auto 1fr
     //   .mobileFab -> unsupported bottom:calc(3.75rem + env(safe-area-inset-bottom, 0px) + 1rem)
-    //   .mobileFab -> unsupported box-shadow:0 0.625rem 0.9375rem -0.1875rem rgb(0 0 0 / 0.1), 0 0.25rem 0.375rem -0.25rem rgb(0 0 0 / 0.1)
-    //   .mobileFab -> unsupported position:fixed
     //   .mobileFab -> unsupported z-index:50
-    //   .mobileSpecialButton -> unsupported box-shadow:none
 }
 
 // features/channel/components/MessageActionBar.module.css
@@ -6789,6 +6828,7 @@ pub mod message_action_bar {
             .pl(theme.rem(2.0))
             .pr(theme.rem(0.875))
             .opacity(0.0)
+            .invisible()
     }
 
     pub fn apply_action_bar_icon<E: Styled>(el: E, theme: &Theme) -> E {
@@ -6837,10 +6877,9 @@ pub mod message_action_bar {
             .text_size(theme.rem(0.75))
     }
 
-    // Unsupported GPUI style declarations (10):
+    // Unsupported GPUI style declarations (9):
     //   .actionBar -> unsupported composes:toolbar from '@app/features/ui/action_toolbar/ActionToolbar.module.css'
     //   .actionBarContainer -> unsupported bottom:calc(100% - 0.25rem - 12px)
-    //   .actionBarContainer -> unsupported visibility:hidden
     //   .actionBarContainer -> unsupported z-index:var(--z-index-elevated-1)
     //   .button -> unsupported composes:item from '@app/features/ui/action_toolbar/ActionToolbar.module.css'
     //   .button.active -> unsupported background:var(--message-action-bar-selected-background)
@@ -7060,6 +7099,7 @@ pub mod message_attachments {
             .w(theme.rem(0.25))
             .flex_shrink_0()
             .rounded(theme.rem(0.25))
+            .bg(theme.muted_foreground)
             .mr(theme.rem(0.75))
     }
 
@@ -7213,8 +7253,7 @@ pub mod message_attachments {
     // Unresolved dim: .stickerImage { height: 100%; }
     // Unresolved dim: .stickerImage { width: 100%; }
     // Unresolved dim: div.urlEmbedSpoiler { width: 100%; }
-    // Unsupported GPUI style declarations (5):
-    //   .forwardedBar -> unmapped color background-color:var(--interactive-muted)
+    // Unsupported GPUI style declarations (4):
     //   .forwardedSourceButton -> unsupported width:fit-content
     //   .forwardedSourceName -> unsupported overflow-wrap:normal
     //   .forwardedSourceName -> unsupported word-break:normal
@@ -7265,6 +7304,7 @@ pub mod voice_control_bar {
             .cursor_pointer()
             .bg(crate::rgba_u32(0xFFFFFF0D))
             .text_color(crate::rgba_u32(0xFFFFFFE6))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF0B), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: true }])
             .p(gpui_kit::px(0.0))
     }
 
@@ -7392,6 +7432,7 @@ pub mod voice_control_bar {
 
     pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
             .items_center()
             .justify_center()
             .relative()
@@ -7401,6 +7442,7 @@ pub mod voice_control_bar {
             .border_color(crate::rgba_u32(0xFFFFFF1A))
             .rounded(theme.rem(1.5))
             .bg(gpui_kit::black())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000073), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.5), spread_radius: gpui_kit::px(0.0), inset: false }])
             .text_color(crate::rgba_u32(0xFFFFFFE6))
     }
 
@@ -7429,6 +7471,7 @@ pub mod voice_control_bar {
             .rounded(theme.rem(0.4375))
             .text_color(crate::rgba_u32(0xFFFFFFE0))
             .bg(gpui_kit::black())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000080), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.375)), blur_radius: theme.rem(1.0), spread_radius: gpui_kit::px(0.0), inset: false }])
             .border(theme.rem(0.0625))
             .border_color(crate::rgba_u32(0xFFFFFF24))
             .cursor_pointer()
@@ -7466,14 +7509,11 @@ pub mod voice_control_bar {
     // Unresolved dim: .button { border: none; }
     // Unresolved dim: .container { max-width: calc(100vw - 2rem); }
     // Unresolved dim: .stopWatchingButton { border: none; }
-    // Unsupported GPUI style declarations (20):
-    //   .button -> unsupported box-shadow:inset 0 0.0625rem 0 rgba(255, 255, 255, 0.045)
+    // Unsupported GPUI style declarations (16):
     //   .button:active -> unsupported transform:translateY(0.0625rem)
     //   .button:disabled -> unsupported transform:none
     //   .container -> unsupported -webkit-backdrop-filter:var(--vc-control-material-filter)
     //   .container -> unsupported backdrop-filter:var(--vc-control-material-filter)
-    //   .container -> unsupported box-shadow:0 0.5rem 1.5rem rgba(0, 0, 0, 0.45)
-    //   .container -> unsupported display:grid
     //   .container -> unsupported grid-auto-columns:max-content
     //   .container -> unsupported grid-auto-flow:column
     //   .container -> unsupported isolation:isolate
@@ -7481,7 +7521,6 @@ pub mod voice_control_bar {
     //   .container -> unsupported overflow:visible
     //   .settingsButton -> unsupported -webkit-backdrop-filter:var(--vc-settings-material-filter)
     //   .settingsButton -> unsupported backdrop-filter:var(--vc-settings-material-filter)
-    //   .settingsButton -> unsupported box-shadow:0 0.375rem 1rem rgba(0, 0, 0, 0.5)
     //   .settingsButton:active -> unsupported transform:translateY(0.0625rem)
     //   .settingsButton:disabled -> unsupported filter:none
     //   .settingsButton:disabled -> unsupported transform:none
@@ -7728,6 +7767,7 @@ pub mod voice_connection_status {
 
     pub fn apply_connection_id_value_text<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .block()
             .max_w_full()
             .overflow_hidden()
             .text_ellipsis()
@@ -7959,6 +7999,8 @@ pub mod voice_connection_status {
 
     pub fn apply_media_section<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(2)
             .gap(theme.rem(0.25))
     }
 
@@ -8194,7 +8236,7 @@ pub mod voice_connection_status {
     // Unresolved dim: .statusButton { border: none; }
     // Unresolved dim: .voiceConnectionContainer { border: none; }
     // Unresolved dim: .voiceConnectionContainer { width: 100%; }
-    // Unsupported GPUI style declarations (27):
+    // Unsupported GPUI style declarations (24):
     //   .channelAvatarStack -> unsupported overflow:visible
     //   .channelSourceChannel -> unmapped color color:inherit
     //   .channelSourceGuild -> unmapped color color:inherit
@@ -8208,7 +8250,6 @@ pub mod voice_connection_status {
     //   .chartLine -> unsupported stroke-width:0.125rem
     //   .chartPoint -> unsupported fill:currentColor
     //   .chartSvg -> unsupported overflow:visible
-    //   .connectionIdValueText -> unsupported display:inline-block
     //   .detailedStatsButtonText -> unmapped color color:inherit
     //   .detailedStatsButtonText -> unsupported letter-spacing:0
     //   .detailedStatsCaret -> unmapped color color:inherit
@@ -8217,8 +8258,6 @@ pub mod voice_connection_status {
     //   .gridText -> unsupported dominant-baseline:middle
     //   .gridText -> unsupported fill:var(--text-tertiary)
     //   .gridText -> unsupported text-anchor:end
-    //   .mediaSection -> unsupported display:grid
-    //   .mediaSection -> unsupported grid-template-columns:repeat(2, 1fr)
     //   .popoutBodyScroller -> unsupported max-height:calc(100vh - 5rem - 1.5rem - 0.75rem - 0.75rem - 0.75rem - 0.125rem)
     //   .popoutContainer -> unsupported max-height:calc(100vh - 5rem)
     //   .popoutStatsSectionTitle -> unsupported letter-spacing:0
@@ -8471,6 +8510,7 @@ pub mod voice_call_view {
             .cursor_pointer()
             .border(theme.rem(0.0625))
             .border_color(crate::rgba_u32(0xFFFFFF1A))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000003D), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.375), spread_radius: gpui_kit::px(0.0), inset: false }])
     }
 
     pub fn apply_carousel_toggle_focus_ring<E: Styled>(el: E, theme: &Theme) -> E {
@@ -8508,6 +8548,7 @@ pub mod voice_call_view {
             .pb(theme.rem(0.25))
             .border(theme.rem(0.0625))
             .bg(gpui_kit::black())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF0F), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: true }])
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_size(theme.rem(0.75))
             .line_height(theme.rem(1.0))
@@ -8561,6 +8602,7 @@ pub mod voice_call_view {
     pub fn apply_focus_expanded_toggle_row<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .max_w(theme.rem(105.0))
+            .mx_auto()
             .flex()
             .justify_center()
             .pt(theme.rem(0.125))
@@ -8605,6 +8647,7 @@ pub mod voice_call_view {
             .w_full()
             .h_auto()
             .overflow_hidden()
+            .mx_auto()
     }
 
     pub fn apply_focus_layout_main_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
@@ -8641,6 +8684,7 @@ pub mod voice_call_view {
             .flex_row()
             .items_center()
             .gap(theme.rem(0.5))
+            .mx_auto()
     }
 
     pub fn apply_focus_layout_members_row_tile<E: Styled>(el: E, theme: &Theme) -> E {
@@ -8709,6 +8753,7 @@ pub mod voice_call_view {
             .bg(gpui_kit::black())
             .text_color(gpui_kit::white())
             .cursor_pointer()
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000003D), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.375), spread_radius: gpui_kit::px(0.0), inset: false }])
     }
 
     pub fn apply_focus_members_toggle_focus_ring<E: Styled>(el: E, theme: &Theme) -> E {
@@ -8749,6 +8794,7 @@ pub mod voice_call_view {
     pub fn apply_focus_mini_grid_section<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .max_w(theme.rem(105.0))
+            .mx_auto()
             .flex_none()
     }
 
@@ -8850,6 +8896,7 @@ pub mod voice_call_view {
             .border_color(crate::rgba_u32(0xFFFFFF1A))
             .rounded(theme.rem(0.5625))
             .bg(gpui_kit::black())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000002E), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.375), spread_radius: gpui_kit::px(0.0), inset: false }])
             .text_color(gpui_kit::white())
             .text_size(theme.rem(0.75))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -8976,6 +9023,8 @@ pub mod voice_call_view {
     pub fn apply_root<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .grid()
+            .grid_rows(3)
             .h_full()
             .w_full()
             .bg(gpui_kit::black())
@@ -8998,6 +9047,7 @@ pub mod voice_call_view {
             .p(gpui_kit::px(0.0))
             .m(theme.rem(-0.0625))
             .overflow_hidden()
+            .border(gpui_kit::px(0.0))
     }
 
     pub fn apply_status_connected<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9085,6 +9135,7 @@ pub mod voice_call_view {
             .opacity(0.0)
             .border(theme.rem(0.0625))
             .border_color(crate::rgba_u32(0xFFFFFF1A))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000003D), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.375), spread_radius: gpui_kit::px(0.0), inset: false }])
             .overflow_hidden()
     }
 
@@ -9117,6 +9168,7 @@ pub mod voice_call_view {
 
     pub fn apply_voice_call_fullscreen<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .absolute()
             .top(gpui_kit::px(0.0))
             .right(gpui_kit::px(0.0))
             .bottom(gpui_kit::px(0.0))
@@ -9159,6 +9211,7 @@ pub mod voice_call_view {
         el
             .bg(gpui_kit::transparent_black())
             .border_b(gpui_kit::px(0.0))
+            .shadow(vec![])
             .text_color(gpui_kit::white())
             .relative()
     }
@@ -9171,6 +9224,7 @@ pub mod voice_call_view {
             .border_color(crate::rgba_u32(0xFFFFFF14))
             .rounded(theme.rem(0.8125))
             .bg(gpui_kit::black())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF0E), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: true }])
             .text_color(crate::rgba_u32(0xFFFFFFD6))
     }
 
@@ -9189,6 +9243,7 @@ pub mod voice_call_view {
             .border_color(crate::rgba_u32(0xFFFFFF14))
             .rounded(theme.rem(0.8125))
             .bg(gpui_kit::black())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF0E), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: true }])
             .text_color(crate::rgba_u32(0xFFFFFFD6))
     }
 
@@ -9328,13 +9383,11 @@ pub mod voice_call_view {
     // Unresolved dim: .voiceCallSheetCompact { width: 100%; }
     // Unresolved dim: .voiceEdgeFadeBottom::before { height: calc(100% + var(--voice-edge-gradient-extension)); }
     // Unresolved dim: .voiceHeader { border-bottom: none !important; }
-    // Unsupported GPUI style declarations (89):
+    // Unsupported GPUI style declarations (73):
     //   .audioAvatarFallback -> unsupported padding:0 clamp(1rem, 6vw, 4rem)
-    //   .carouselToggle -> unsupported box-shadow:var(--voice-hud-material-shadow)
     //   .carouselToggle -> unsupported z-index:1
     //   .carouselToggleWrap -> unsupported transform:translateX(-50%)
     //   .carouselToggleWrap -> unsupported z-index:60
-    //   .connectionStatusContainer -> unsupported box-shadow:inset 0 0.0625rem 0 rgba(255, 255, 255, 0.06)
     //   .connectionStatusDot -> unsupported animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite
     //   .connectionStatusDot -> unmapped color background-color:currentColor
     //   .controlBarContainer -> unsupported grid-area:footer
@@ -9344,11 +9397,9 @@ pub mod voice_call_view {
     //   .focusExpandedMainGridViewport -> unsupported max-height:var(--focus-expanded-main-max-height)
     //   .focusExpandedMainGridViewport -> unsupported min-height:min(180px, var(--focus-expanded-main-max-height))
     //   .focusExpandedMainGridViewport -> unsupported width:min(100%, calc(var(--focus-expanded-main-max-height) * 16 / 9))
-    //   .focusExpandedToggleRow -> unsupported margin-inline:auto
     //   .focusExpandedToggleRow -> unsupported width:min(96%, 105rem)
     //   .focusLayoutContent -> unsupported container-type:size
     //   .focusLayoutMain -> unsupported aspect-ratio:var(--focus-main-aspect-ratio-value)
-    //   .focusLayoutMain -> unsupported margin-inline:auto
     //   .focusLayoutMain -> unsupported max-height:min(76dvh, calc(100cqh - 3rem))
     //   .focusLayoutMain -> unsupported max-width:min(100%, calc(min(76dvh, calc(100cqh - 3rem)) * 1.7777777778))
     //   .focusLayoutMain -> unsupported z-index:1
@@ -9356,7 +9407,6 @@ pub mod voice_call_view {
     //   .focusLayoutMembersRow -> unsupported overflow-x:auto
     //   .focusLayoutMembersRow -> unsupported padding:0.375rem clamp(0.75rem, 2vw, 1.5rem)
     //   .focusLayoutMembersRow -> unsupported z-index:2
-    //   .focusLayoutMembersRowInner -> unsupported margin-inline:auto
     //   .focusLayoutMembersRowInner -> unsupported min-width:max-content
     //   .focusLayoutMembersRowTile -> unsupported aspect-ratio:16 / 9
     //   .focusMembersRowDivider -> unsupported bottom:calc(var(--voice-focus-members-row-bottom) + var(--voice-focus-members-row-height) - 0.25rem)
@@ -9365,11 +9415,9 @@ pub mod voice_call_view {
     //   .focusMembersRowDividerLine -> unsupported inset-inline-end:clamp(0.75rem, 2vw, 1.5rem)
     //   .focusMembersRowDividerLine -> unsupported inset-inline-start:clamp(0.75rem, 2vw, 1.5rem)
     //   .focusMembersRowDividerLine -> unsupported transform:translateY(-50%)
-    //   .focusMembersToggle -> unsupported box-shadow:var(--voice-hud-material-shadow)
     //   .focusMembersToggleWrap -> unsupported transform:translateX(-50%)
     //   .focusMembersToggleWrap -> unsupported z-index:40
     //   .focusMiniGrid -> unsupported align-content:flex-start
-    //   .focusMiniGridSection -> unsupported margin-inline:auto
     //   .focusMiniGridSection -> unsupported padding:0 clamp(0.5rem, 1.2vw, 1.25rem) 1rem
     //   .focusMiniGridSection -> unsupported width:min(96%, 105rem)
     //   .focusMiniGridTile -> unsupported max-width:min( calc((100% - (var(--focus-mini-columns) - 1) * var(--focus-mini-grid-gap)) / var(--focus-mini-columns)), var(--focus-mini-tile-max-width) )
@@ -9381,7 +9429,6 @@ pub mod voice_call_view {
     //   .gridLayoutWrapper -> unsupported overflow:visible
     //   .gridLayoutWrapperCompact -> unsupported padding:max(clamp(0.25rem, 1.6cqh, 0.4rem), 0px) 0 max(clamp(0.35rem, 2cqh, 0.65rem), 0px)
     //   .lkParticipantMetadata -> unsupported z-index:10
-    //   .lkParticipantMetadataItem -> unsupported box-shadow:0 0.125rem 0.375rem rgba(0, 0, 0, 0.18)
     //   .lkParticipantMetadataItem:first-child -> unsupported max-width:min(100%, calc(100cqw - 0.75rem))
     //   .lkParticipantTile -> unsupported aspect-ratio:16 / 9
     //   .lkParticipantTile -> unsupported container-type:size
@@ -9394,30 +9441,22 @@ pub mod voice_call_view {
     //   .mainContentFocusFullscreen -> unsupported inset:auto
     //   .mainContentFocusFullscreen -> unsupported z-index:1
     //   .participantMetadataLabel -> unsupported max-width:min(34ch, calc(100cqw - 1rem))
-    //   .root -> unsupported display:grid
     //   .root -> unsupported grid-template-areas:'header' 'main' 'footer'
-    //   .root -> unsupported grid-template-rows:auto minmax(0, 1fr) auto
-    //   .srOnly -> unsupported border-width:0
     //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
     //   .streamFocusTrackInfo -> unsupported transform:scale(0.92)
     //   .streamFocusTrackInfo -> unsupported transform-origin:left center
-    //   .tileControlPill -> unsupported box-shadow:var(--voice-hud-material-shadow)
     //   .tileControlPill -> unsupported z-index:10
     //   .tileControlPillSlot -> unmapped color color:inherit
     //   .tileControlPillSlot:hover -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.08) 100%)
     //   .tileControlPillViewerSlot -> unsupported font-variant-numeric:tabular-nums
     //   .tileControlPillViewerSlot:hover -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.08) 100%)
-    //   .voiceCallFullscreen -> unsupported position:fixed
     //   .voiceCallFullscreen -> unsupported z-index:39999
     //   .voiceCallPendingMain -> unsupported grid-area:main
     //   .voiceEdgeFadeBottom -> unsupported isolation:isolate
     //   .voiceEdgeFadeTop -> unsupported isolation:isolate
-    //   .voiceHeader -> unsupported box-shadow:none !important
     //   .voiceHeader -> unsupported grid-area:header
     //   .voiceHeader -> unsupported isolation:isolate
     //   .voiceHeader -> unsupported z-index:25
-    //   .voiceHeaderBackButton -> unsupported box-shadow:inset 0 0.0625rem 0 rgba(255, 255, 255, 0.055)
-    //   .voiceHeaderIconButton -> unsupported box-shadow:inset 0 0.0625rem 0 rgba(255, 255, 255, 0.055)
 }
 
 // features/voice/components/CompactVoiceCallView.module.css
@@ -9593,6 +9632,7 @@ pub mod compact_voice_call_view {
             .text_color(crate::rgba_u32(0xFFFFFFE6))
             .line_height(gpui_kit::relative(1.0))
             .cursor_pointer()
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000042), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.1875)), blur_radius: theme.rem(0.625), spread_radius: gpui_kit::px(0.0), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF14), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: true }])
     }
 
     pub fn apply_height_toggle_pill_hover<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9627,6 +9667,7 @@ pub mod compact_voice_call_view {
             .text_size(theme.rem(0.5625))
             .font_weight(gpui_kit::FontWeight::BOLD)
             .line_height(gpui_kit::relative(1.0))
+            .shadow(vec![gpui_kit::BoxShadow { color: gpui_kit::black(), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.09375), inset: false }])
     }
 
     pub fn apply_layout_host<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9697,7 +9738,7 @@ pub mod compact_voice_call_view {
     // Unresolved dim: .layoutHostFullHeight { padding-inline-start: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { width: 100%; }
     // Unresolved dim: .layoutHostFullHeightGrid { padding-bottom: var(--compact-call-content-safe-bottom); }
-    // Unsupported GPUI style declarations (28):
+    // Unsupported GPUI style declarations (26):
     //   .audioAvatarLayout -> unsupported padding:max( max( clamp(12px, calc(320px * 0.045), 24px), min(0px, calc(320px * 0.3)) ), min( clamp(18px, calc(320px * 0.065), 28px), calc(calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) * 0.34) ) ) max(clamp(12px, calc(320px * 0.045), 24px), env(safe-area-inset-right, 0px)) max( clamp(12px, calc(320px * 0.045), 24px), min(calc( calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) + clamp(14px, calc(320px * 0.052), 22px) ), calc(320px * 0.34)) ) max(clamp(12px, calc(320px * 0.045), 24px), env(safe-area-inset-left, 0px))
     //   .audioAvatarLayoutFullBleed -> unsupported justify-content:stretch
     //   .audioAvatarLayoutInner -> unsupported width:min(100%, 48rem)
@@ -9716,8 +9757,6 @@ pub mod compact_voice_call_view {
     //   .heightToggleButtonWrap -> unsupported bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
     //   .heightToggleButtonWrap -> unsupported inset-inline-start:max(0.75rem, var(--safe-area-inset-inline-start))
     //   .heightToggleButtonWrap -> unsupported z-index:13
-    //   .heightTogglePill -> unsupported box-shadow:0 0.1875rem 0.625rem rgba(0, 0, 0, 0.26), inset 0 0.0625rem 0 rgba(255, 255, 255, 0.08)
-    //   .heightToggleUnreadBadge -> unsupported box-shadow:0 0 0 0.09375rem #000
     //   .heightToggleUnreadBadge -> unsupported letter-spacing:0
     //   .heightToggleUnreadBadge -> unsupported z-index:2
     //   .layoutHost -> unsupported container-type:size
@@ -9772,6 +9811,7 @@ pub mod voice_participant_avatar_list {
             .border(theme.rem(0.0625))
             .border_color(theme.background_modifier_accent)
             .rounded(theme.rem(0.5))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000003D), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.0), spread_radius: gpui_kit::px(0.0), inset: false }])
             .overflow_hidden()
     }
 
@@ -9834,6 +9874,7 @@ pub mod voice_participant_avatar_list {
             .text_color(theme.text_secondary)
             .text_size(theme.rem(0.625))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .row_start(1)
             .relative()
             .cursor_pointer()
     }
@@ -9841,6 +9882,12 @@ pub mod voice_participant_avatar_list {
     pub fn apply_stack_avatar<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .rounded_full()
+            .shadow(vec![gpui_kit::BoxShadow { color: gpui_kit::transparent_black(), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: false }])
+    }
+
+    pub fn apply_stack_avatar_speaking<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .shadow(vec![gpui_kit::BoxShadow { color: theme.status_online, offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.1875), inset: false }])
     }
 
     pub fn apply_wrap_avatar<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9882,15 +9929,11 @@ pub mod voice_participant_avatar_list {
     // Unresolved dim: .remainingCount { width: var(--avatar-size); }
     // Unresolved dim: .wrapContainer { max-width: calc(100% + var(--voice-participant-avatar-gap)); }
     // Unresolved dim: .wrapContainer { width: calc(100% + var(--voice-participant-avatar-gap)); }
-    // Unsupported GPUI style declarations (13):
-    //   .popoutContainer -> unsupported box-shadow:0 0.5rem 1rem rgb(0 0 0 / 0.24)
+    // Unsupported GPUI style declarations (9):
     //   .popoutList -> unsupported overflow-y:auto
-    //   .remainingCount -> unsupported grid-row:1
     //   .remainingCount -> unsupported height:var(--avatar-size)
     //   .remainingCount -> unsupported width:var(--avatar-size)
     //   .remainingCount -> unsupported z-index:1
-    //   .stackAvatar -> unsupported box-shadow:0 0 0 0 transparent
-    //   .stackAvatarSpeaking -> unsupported box-shadow:0 0 0 0.1875rem var(--voice-status-success, var(--status-online))
     //   .wrapAvatarSlot -> unsupported overflow:visible
     //   .wrapAvatarSlot -> unsupported transform-origin:center
     //   .wrapContainer -> unsupported align-content:center
@@ -10339,6 +10382,12 @@ pub mod screen_share_picker_modal {
             .bg(gpui_kit::transparent_black())
     }
 
+    pub fn apply_grid<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .grid()
+            .grid_cols(2)
+    }
+
     pub fn apply_loading_state<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex()
@@ -10395,6 +10444,7 @@ pub mod screen_share_picker_modal {
             .px(theme.rem(1.5))
             .rounded(theme.rem(0.625))
             .bg(gpui_kit::white())
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000047), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.25)), blur_radius: theme.rem(0.875), spread_radius: gpui_kit::px(0.0), inset: false }])
             .text_color(crate::rgba_u32(0x111111FF))
             .text_size(theme.rem(0.9375))
             .font_weight(gpui_kit::FontWeight::BOLD)
@@ -10500,6 +10550,7 @@ pub mod screen_share_picker_modal {
         el
             .rounded(theme.rem(1.0))
             .bg(theme.background_secondary)
+            .shadow(vec![])
     }
 
     pub fn apply_state<E: Styled>(el: E, theme: &Theme) -> E {
@@ -10654,7 +10705,7 @@ pub mod screen_share_picker_modal {
     // Unresolved dim: .stateTitle { line-height: 1.45; }
     // Unresolved dim: .tabs { width: 100%; }
     // Unresolved dim: .topBar { padding: var(--picker-pad) var(--picker-pad) 0; }
-    // Unsupported GPUI style declarations (22):
+    // Unsupported GPUI style declarations (18):
     //   .cardSourceIconImage -> unsupported object-fit:contain
     //   .devicePreviewVideo -> unsupported object-fit:cover
     //   .downloadCopy -> unsupported flex:1 1 16.25rem
@@ -10662,15 +10713,11 @@ pub mod screen_share_picker_modal {
     //   .downloadCta -> unsupported width:min(100%, 42.5rem)
     //   .footer -> unsupported padding:0.875rem clamp(0.625rem, 1.6vw, 1.25rem) clamp(0.625rem, 1.6vw, 1.25rem)
     //   .grid -> unsupported align-content:start
-    //   .grid -> unsupported display:grid
     //   .grid -> unsupported gap:clamp(0.5rem, 1.4vw, 1.125rem)
-    //   .grid -> unsupported grid-template-columns:repeat(2, minmax(0, 1fr))
     //   .grid -> unsupported padding:clamp(0.625rem, 1.6vw, 1.25rem)
     //   .preview -> unsupported aspect-ratio:16 / 9
-    //   .previewAction -> unsupported box-shadow:0 0.25rem 0.875rem rgb(0 0 0 / 0.28)
     //   .previewIcon -> unsupported z-index:1
     //   .previewImage -> unsupported object-fit:contain
-    //   .root[class] -> unsupported box-shadow:none
     //   .root[class] -> unsupported height:min(47.5rem, calc(100dvh - clamp(2rem, 4vw, 4rem)))
     //   .root[class] -> unsupported max-height:min(47.5rem, calc(100dvh - clamp(2rem, 4vw, 4rem)))
     //   .root[class] -> unsupported max-width:min(73.75rem, 100%)
@@ -11123,6 +11170,7 @@ pub mod settings_search {
         el
             .text_color(theme.foreground)
             .bg(theme.hover_bg)
+            .border_color(crate::mix_srgb(theme.background_modifier_accent, 0.72, theme.text_tertiary))
     }
 
     pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
@@ -11139,8 +11187,6 @@ pub mod settings_search {
 
     // Unresolved dim: .container { width: 100%; }
     // Unresolved dim: .inputContainer { width: 100%; }
-    // Unsupported GPUI style declarations (1):
-    //   .clearButton:hover -> unmapped color border-color:var( --settings-hover-border-color, color-mix(in srgb, var(--background-modifier-accent) 72%, var(--text-tertiary)) )
 }
 
 // features/app/components/dialogs/shared/SettingsModalLayout.module.css
@@ -11292,6 +11338,8 @@ pub mod settings_modal_layout {
         el
             .max_w(theme.rem(87.5))
             .w_full()
+            .my(gpui_kit::px(0.0))
+            .mx_auto()
     }
 
     pub fn apply_desktop_content<E: Styled>(el: E, theme: &Theme) -> E {
@@ -11299,6 +11347,8 @@ pub mod settings_modal_layout {
             .flex_1()
             .flex()
             .flex_col()
+            .rounded_tr(gpui_kit::px(0.0))
+            .rounded_br(gpui_kit::px(0.0))
             .bg(theme.background_secondary)
             .min_w(gpui_kit::px(0.0))
             .min_h(gpui_kit::px(0.0))
@@ -11336,6 +11386,7 @@ pub mod settings_modal_layout {
             .py(gpui_kit::px(0.0))
             .px(theme.rem(1.0))
             .flex_shrink_0()
+            .rounded_tr(gpui_kit::px(0.0))
             .bg(theme.background_secondary)
             .border_b(theme.rem(0.0625))
             .border_color(theme.background_modifier_accent)
@@ -11350,6 +11401,8 @@ pub mod settings_modal_layout {
     pub fn apply_desktop_scroll_inner<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .w_full()
+            .my(gpui_kit::px(0.0))
+            .mx_auto()
     }
 
     pub fn apply_desktop_scroll_spacer_bottom<E: Styled>(el: E, theme: &Theme) -> E {
@@ -11367,6 +11420,10 @@ pub mod settings_modal_layout {
     pub fn apply_desktop_sidebar<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex()
+            .border_r(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded_tl(gpui_kit::px(0.0))
+            .rounded_bl(gpui_kit::px(0.0))
             .bg(theme.form_surface_background)
             .min_w(gpui_kit::px(0.0))
             .relative()
@@ -11613,11 +11670,14 @@ pub mod settings_modal_layout {
 
     pub fn apply_sidebar_sub_items_wrap<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_rows(1)
             .my(gpui_kit::px(0.0))
     }
 
     pub fn apply_sidebar_sub_items_wrap_data_expanded_true<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid_rows(1)
             .mt(theme.rem(0.1875))
             .mb(theme.rem(0.25))
     }
@@ -11651,31 +11711,20 @@ pub mod settings_modal_layout {
     // Unresolved dim: .sidebarNavContent { min-height: 100%; }
     // Unresolved dim: .sidebarNavFooter { margin-top: auto; }
     // Unresolved dim: .sidebarSubItem { width: 100%; }
-    // Unsupported GPUI style declarations (25):
-    //   .containerFullscreen -> unsupported margin:0 auto
-    //   .desktopContent -> unsupported border-end-end-radius:var(--settings-modal-inner-radius, 0)
-    //   .desktopContent -> unsupported border-start-end-radius:var(--settings-modal-inner-radius, 0)
-    //   .desktopHeader -> unsupported border-start-end-radius:var(--settings-modal-inner-radius, 0)
+    // Unsupported GPUI style declarations (14):
     //   .desktopHeader -> unsupported contain:layout style paint
     //   .desktopHeader -> unsupported position:sticky
     //   .desktopHeader -> unsupported z-index:10
     //   .desktopScroll -> unsupported overflow-anchor:none
     //   .desktopScroll -> unsupported scroll-padding-top:0
-    //   .desktopScrollInner -> unsupported margin:0 auto
     //   .desktopScrollInner -> unsupported max-width:clamp(40rem, 90%, 50rem)
     //   .desktopScrollInner -> unsupported padding:0 clamp(1rem, calc(100vw * 0.03), 1.5rem)
-    //   .desktopSidebar -> unsupported border-end-start-radius:var(--settings-modal-inner-radius, 0)
-    //   .desktopSidebar -> unsupported border-inline-end:0.0625rem solid var(--settings-border-color)
-    //   .desktopSidebar -> unsupported border-start-start-radius:var(--settings-modal-inner-radius, 0)
     //   .desktopSidebar -> unsupported flex:0 0 clamp(15.75rem, calc(100svw * 0.24), 20rem)
     //   .modalRoot.modalRoot.modalRoot -> unsupported overflow:visible
     //   .sidebarItem -> unsupported -webkit-tap-highlight-color:transparent
     //   .sidebarItemChevron -> unsupported transform:rotate(0deg)
     //   .sidebarSubItem -> unsupported -webkit-tap-highlight-color:transparent
     //   .sidebarSubItem -> unsupported z-index:2
-    //   .sidebarSubItemsWrap -> unsupported display:grid
-    //   .sidebarSubItemsWrap -> unsupported grid-template-rows:0fr
-    //   .sidebarSubItemsWrap[data-expanded='true'] -> unsupported grid-template-rows:1fr
     //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
 }
 
@@ -11929,6 +11978,7 @@ pub mod status_slate {
             .border(gpui_kit::px(0.0))
             .rounded(gpui_kit::px(0.0))
             .min_h(theme.rem(7.5))
+            .shadow(vec![])
     }
 
     pub fn apply_description<E: Styled>(el: E, theme: &Theme) -> E {
@@ -11960,8 +12010,6 @@ pub mod status_slate {
     }
 
     // Unresolved dim: .container { border: none; }
-    // Unsupported GPUI style declarations (1):
-    //   .container -> unsupported box-shadow:none
 }
 
 // features/user/components/modals/UserSettingsModal.module.css
@@ -12007,6 +12055,8 @@ pub mod user_settings_modal {
         el
             .w_full()
             .max_w(theme.rem(43.5))
+            .my(gpui_kit::px(0.0))
+            .mx_auto()
             .p(theme.rem(1.0))
     }
 
@@ -12138,8 +12188,7 @@ pub mod user_settings_modal {
     // Unresolved dim: .mobileWrapper { height: 100%; }
     // Unresolved dim: .mobileWrapper { width: 100%; }
     // Unresolved dim: .userProfile { width: 100%; }
-    // Unsupported GPUI style declarations (6):
-    //   .mobileContentInner -> unsupported margin:0 auto
+    // Unsupported GPUI style declarations (5):
     //   .mobileContentInner -> unsupported padding-bottom:calc(1rem + env(safe-area-inset-bottom, 1.25rem))
     //   .mobileContentPane -> unsupported contain:layout style paint
     //   .mobileHeaderContainer -> unsupported z-index:10
@@ -12605,13 +12654,13 @@ pub mod profile_card_layout {
             .flex_col()
             .gap(theme.rem(0.25))
             .rounded(theme.rem(0.375))
+            .border(theme.rem(0.15625))
             .bg(theme.background)
             .pb(theme.rem(0.75))
     }
 
-    // Unsupported GPUI style declarations (3):
+    // Unsupported GPUI style declarations (2):
     //   .profileCard -> unsupported border-style:solid
-    //   .profileCard -> unsupported border-width:var(--profile-card-border-width, 0.15625rem)
     //   .profileCard -> unsupported overflow:visible
 }
 
@@ -12657,6 +12706,8 @@ pub mod profile_card_banner {
             .min_h(theme.rem(6.5625))
             .relative()
             .overflow_hidden()
+            .rounded_tl(theme.rem(0.21875))
+            .rounded_tr(theme.rem(0.21875))
     }
 
     pub fn apply_header_section<E: Styled>(el: E, theme: &Theme) -> E {
@@ -12668,7 +12719,7 @@ pub mod profile_card_banner {
     // Unresolved dim: .banner { width: 100%; }
     // Unresolved dim: .bannerMask { height: 100%; }
     // Unresolved dim: .bannerMask { width: 100%; }
-    // Unsupported GPUI style declarations (9):
+    // Unsupported GPUI style declarations (7):
     //   .avatarButton -> unsupported overflow:visible
     //   .avatarButton -> unsupported z-index:1
     //   .banner -> unsupported background-position:center
@@ -12676,8 +12727,6 @@ pub mod profile_card_banner {
     //   .banner -> unsupported background-size:cover
     //   .bannerMask -> unsupported contain:layout paint
     //   .bannerMask -> unsupported z-index:0
-    //   .bannerWrapper -> unsupported border-start-end-radius:calc(0.375rem - var(--profile-card-border-width, 0.15625rem))
-    //   .bannerWrapper -> unsupported border-start-start-radius:calc(0.375rem - var(--profile-card-border-width, 0.15625rem))
 }
 
 // features/user/components/profile/profile_card/ProfileCardContent.module.css
@@ -12927,6 +12976,7 @@ pub mod advanced_settings_tab {
 
     pub fn apply_control_stack_compact<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
             .w_full()
             .gap(theme.rem(0.75))
     }
@@ -13038,6 +13088,8 @@ pub mod advanced_settings_tab {
 
     pub fn apply_setting_row<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(2)
             .items_center()
             .gap(theme.rem(0.75))
             .py(theme.rem(1.0))
@@ -13048,6 +13100,7 @@ pub mod advanced_settings_tab {
 
     pub fn apply_setting_row_full_width<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid_cols(1)
             .items_start()
             .gap_y(theme.rem(1.0))
     }
@@ -13082,14 +13135,10 @@ pub mod advanced_settings_tab {
     // Unresolved dim: .settingActionFullWidth { width: 100%; }
     // Unresolved dim: .settingDescription { line-height: 1.4; }
     // Unresolved dim: .settingTitle { line-height: 1.35; }
-    // Unsupported GPUI style declarations (7):
-    //   .controlStackCompact -> unsupported display:grid
+    // Unsupported GPUI style declarations (3):
     //   .settingMainInteractive -> unsupported -webkit-appearance:none
     //   .settingMainInteractive -> unmapped color color:inherit
     //   .settingMainInteractive -> unsupported font:inherit
-    //   .settingRow -> unsupported display:grid
-    //   .settingRow -> unsupported grid-template-columns:minmax(0, 1fr) auto
-    //   .settingRowFullWidth -> unsupported grid-template-columns:minmax(0, 1fr)
 }
 
 // features/user/components/modals/tabs/KeybindsTab.module.css
@@ -13291,6 +13340,8 @@ pub mod keybinds_tab {
 
     pub fn apply_custom_row_main<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(3)
             .gap_x(theme.rem(0.75))
             .gap_y(theme.rem(0.5))
             .items_end()
@@ -13336,6 +13387,7 @@ pub mod keybinds_tab {
             .text_color(theme.foreground)
             .text_size(theme.rem(0.75))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .shadow(vec![gpui_kit::BoxShadow { color: theme.background_modifier_accent, offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(-0.0625)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: true }])
     }
 
     pub fn apply_default_chips<E: Styled>(el: E, theme: &Theme) -> E {
@@ -13491,6 +13543,8 @@ pub mod keybinds_tab {
 
     pub fn apply_shortcut_options<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(1)
             .gap(theme.rem(0.5))
             .py(theme.rem(0.625))
             .px(theme.rem(0.75))
@@ -13513,14 +13567,9 @@ pub mod keybinds_tab {
     // Unresolved dim: .emptyState { border: none; }
     // Unresolved dim: .permissionSectionHelper { line-height: 1.4; }
     // Unresolved dim: .systemShortcutsCommands { line-height: 1.4; }
-    // Unsupported GPUI style declarations (9):
+    // Unsupported GPUI style declarations (4):
     //   .customFieldLabel -> unsupported letter-spacing:0
-    //   .customRowMain -> unsupported display:grid
-    //   .customRowMain -> unsupported grid-template-columns:minmax(10rem, 1fr) minmax(12rem, 1.35fr) auto
-    //   .defaultChip -> unsupported box-shadow:inset 0 -0.0625rem 0 var(--background-modifier-accent)
     //   .defaultChip -> unsupported font-family:var(--font-keybind)
-    //   .shortcutOptions -> unsupported display:grid
-    //   .shortcutOptions -> unsupported grid-template-columns:1fr
     //   .systemShortcutsCommands -> unsupported font-family:var(--font-mono)
     //   .systemShortcutsCommands -> unsupported overflow-x:auto
 }
@@ -13835,6 +13884,11 @@ pub mod notifications_tab_sounds {
             .opacity(0.5)
     }
 
+    pub fn apply_action_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .underline()
+    }
+
     pub fn apply_actions_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .mt(theme.rem(0.25))
@@ -14016,6 +14070,11 @@ pub mod notifications_tab_sounds {
             .opacity(0.5)
     }
 
+    pub fn apply_preview_link_hover_enabled<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .underline()
+    }
+
     pub fn apply_reveal_button<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
@@ -14035,6 +14094,7 @@ pub mod notifications_tab_sounds {
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .line_height(theme.rem(1.0))
             .cursor_pointer()
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000001F), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.25)), blur_radius: theme.rem(0.75), spread_radius: gpui_kit::px(0.0), inset: false }])
     }
 
     pub fn apply_reveal_button_hover<E: Styled>(el: E, theme: &Theme) -> E {
@@ -14126,6 +14186,11 @@ pub mod notifications_tab_sounds {
             .text_color(theme.foreground)
     }
 
+    pub fn apply_sound_toggle_button_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+    }
+
     pub fn apply_upload_icon<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .text_color(theme.foreground)
@@ -14134,14 +14199,10 @@ pub mod notifications_tab_sounds {
     // Unresolved dim: .previewLink { border: none; }
     // Unresolved dim: .soundLabelTitle { max-width: 100%; }
     // Unresolved dim: .soundListFrame [data-flx='ui.switch-group.switch-group-custom-item.label-text'] { width: 100%; }
-    // Unsupported GPUI style declarations (7):
-    //   .actionButton:hover -> unsupported text-decoration-line:underline
+    // Unsupported GPUI style declarations (3):
     //   .overrideStatus -> unsupported font-variant-numeric:tabular-nums
-    //   .previewLink:hover:enabled -> unsupported text-decoration-line:underline
-    //   .revealButton -> unsupported box-shadow:0 0.25rem 0.75rem rgb(0 0 0 / 0.12)
     //   .revealButton -> unsupported z-index:1
     //   .soundListFade -> unsupported background:linear-gradient( to bottom, color-mix(in srgb, var(--background-secondary) 0%, transparent), var(--background-secondary) 88% )
-    //   .soundToggleButtonMuted -> unmapped color color:var(--text-muted)
 }
 
 // features/user/components/modals/tabs/notifications_tab/PushSettings.module.css
@@ -14506,6 +14567,7 @@ pub mod appearance_streamer_mode_tab {
         el
             .border(gpui_kit::px(0.0))
             .m(gpui_kit::px(0.0))
+            .min_w(gpui_kit::px(0.0))
             .p(gpui_kit::px(0.0))
     }
 
@@ -14536,8 +14598,6 @@ pub mod appearance_streamer_mode_tab {
     }
 
     // Unresolved dim: .behaviorLegend { line-height: 1.3; }
-    // Unsupported GPUI style declarations (1):
-    //   .behaviorGroup -> unsupported min-inline-size:0
 }
 
 // features/user/components/modals/tabs/appearance_tab/ThemesLinkContent.module.css
@@ -14784,6 +14844,7 @@ pub mod sensitive_content_tab {
     pub fn apply_choice_group<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .grid()
             .flex_shrink_0()
             .h(theme.rem(2.25))
             .rounded(theme.rem(0.5))
@@ -14805,6 +14866,7 @@ pub mod sensitive_content_tab {
             .bottom(theme.rem(0.1875))
             .rounded(theme.rem(0.375))
             .bg(theme.brand)
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000029), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: theme.rem(0.125), spread_radius: gpui_kit::px(0.0), inset: false }])
     }
 
     pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
@@ -14869,12 +14931,10 @@ pub mod sensitive_content_tab {
             .opacity(0.5)
     }
 
-    // Unsupported GPUI style declarations (7):
+    // Unsupported GPUI style declarations (5):
     //   .choiceButton -> unsupported z-index:1
-    //   .choiceGroup -> unsupported display:inline-grid
     //   .choiceGroup -> unsupported grid-auto-columns:minmax(4.75rem, 1fr)
     //   .choiceGroup -> unsupported grid-auto-flow:column
-    //   .choiceIndicator -> unsupported box-shadow:0 0.0625rem 0.125rem rgba(0, 0, 0, 0.16)
     //   .choiceIndicator -> unsupported z-index:0
     //   .container -> unsupported container-type:inline-size
 }
@@ -15437,6 +15497,8 @@ pub mod mic_test_section {
 
     pub fn apply_bar<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(2)
             .items_center()
             .gap(theme.rem(0.625))
             .p(theme.rem(0.75))
@@ -15453,10 +15515,8 @@ pub mod mic_test_section {
             .min_w(gpui_kit::px(0.0))
     }
 
-    // Unsupported GPUI style declarations (3):
+    // Unsupported GPUI style declarations (1):
     //   .actionButton -> unsupported justify-self:end
-    //   .bar -> unsupported display:grid
-    //   .bar -> unsupported grid-template-columns:minmax(0, 1fr) auto
 }
 
 // features/user/components/modals/tabs/components/AudioLevelMeter.module.css
@@ -15481,6 +15541,7 @@ pub mod audio_level_meter {
             .rounded_br(theme.rem(0.03))
             .rounded_bl(theme.rem(0.1))
             .bg(theme.background_modifier_accent)
+            .shadow(vec![gpui_kit::BoxShadow { color: (theme.foreground).opacity(0.1), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.0625), inset: true }])
     }
 
     pub fn apply_track<E: Styled>(el: E, theme: &Theme) -> E {
@@ -15494,8 +15555,7 @@ pub mod audio_level_meter {
     }
 
     // Unresolved dim: .track { width: 100%; }
-    // Unsupported GPUI style declarations (5):
-    //   .bar -> unsupported box-shadow:inset 0 0 0 0.0625rem color-mix(in srgb, var(--text-primary), transparent 90%)
+    // Unsupported GPUI style declarations (4):
     //   .bar -> unsupported clip-path:polygon(20% 0, 100% 0, 80% 100%, 0 100%)
     //   .bar -> unsupported transform:translateY(0)
     //   .bar[data-active='true'] -> unsupported background:linear-gradient(180deg, var(--bar-top), var(--bar-bottom))
@@ -16072,6 +16132,7 @@ pub mod entrance_sound_section {
             .justify_end()
             .self_center()
             .gap(theme.rem(0.375))
+            .max_w(gpui_kit::relative(0.45))
     }
 
     pub fn apply_upload_button_content<E: Styled>(el: E, theme: &Theme) -> E {
@@ -16085,7 +16146,7 @@ pub mod entrance_sound_section {
     // Unresolved dim: .scopeTile { width: 100%; }
     // Unresolved dim: .soundStatus { max-width: 45%; }
     // Unresolved dim: .soundStatus { min-width: min(12rem, 100%); }
-    // Unsupported GPUI style declarations (31):
+    // Unsupported GPUI style declarations (30):
     //   .communityScopeList -> unsupported background:var(--entrance-sound-panel)
     //   .communityScopeList -> unsupported overflow:auto
     //   .deleteButton:hover -> unsupported background:color-mix(in srgb, var(--status-danger) 6%, var(--entrance-sound-hover-background))
@@ -16115,7 +16176,6 @@ pub mod entrance_sound_section {
     //   .soundFileName -> unsupported overflow:visible
     //   .soundFileName -> unsupported overflow-wrap:anywhere
     //   .soundFileName -> unsupported text-overflow:clip
-    //   .soundStatus -> unsupported max-width:45%
     //   .soundStatus -> unsupported min-width:min(12rem, 100%)
 }
 
@@ -16364,6 +16424,7 @@ pub mod media_modal {
             .border(gpui_kit::px(0.0))
             .bg(gpui_kit::transparent_black())
             .text_color(gpui_kit::white())
+            .shadow(vec![])
     }
 
     pub fn apply_control_button_danger<E: Styled>(el: E, theme: &Theme) -> E {
@@ -16588,6 +16649,7 @@ pub mod media_modal {
 
     pub fn apply_modal_overlay<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .absolute()
             .top(gpui_kit::px(0.0))
             .right(gpui_kit::px(0.0))
             .bottom(gpui_kit::px(0.0))
@@ -16724,6 +16786,18 @@ pub mod media_modal {
             .opacity(0.55)
     }
 
+    pub fn apply_thumbnail_image_wrapper_first<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_tl(theme.rem(0.375))
+            .rounded_bl(theme.rem(0.375))
+    }
+
+    pub fn apply_thumbnail_image_wrapper_last<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_tr(theme.rem(0.375))
+            .rounded_br(theme.rem(0.375))
+    }
+
     pub fn apply_thumbnail_placeholder<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .w_full()
@@ -16813,7 +16887,7 @@ pub mod media_modal {
     // Unresolved dim: .thumbnailPlaceholder { width: 100%; }
     // Unresolved dim: .thumbnailVideo { height: 100%; }
     // Unresolved dim: .thumbnailVideo { width: 100%; }
-    // Unsupported GPUI style declarations (52):
+    // Unsupported GPUI style declarations (46):
     //   .bottomInfoBar -> unsupported bottom:var(--media-hud-safe-bottom)
     //   .bottomInfoBar -> unsupported contain:layout paint
     //   .bottomInfoBar -> unsupported max-width:min(52vw, 47.5rem)
@@ -16821,7 +16895,6 @@ pub mod media_modal {
     //   .bottomInfoBar -> unsupported text-shadow:0 0.0625rem 0.75rem rgb(0 0 0 / 0.68)
     //   .bottomInfoBar -> unsupported z-index:110
     //   .bottomInfoItem:first-child -> unsupported max-width:min(26vw, 22.5rem)
-    //   .controlButton -> unsupported box-shadow:none
     //   .controlButton:active -> unsupported transform:translateY(0.0625rem)
     //   .floatingNavButton -> unsupported -webkit-backdrop-filter:blur(2.25rem)
     //   .floatingNavButton -> unsupported backdrop-filter:blur(2.25rem)
@@ -16844,7 +16917,6 @@ pub mod media_modal {
     //   .mobileOverlayActionBar -> unsupported top:var(--media-hud-safe-top)
     //   .mobileOverlayActionBar -> unsupported z-index:120
     //   .modalBackdrop -> unsupported backdrop-filter:blur(0.3125rem)
-    //   .modalOverlay -> unsupported position:fixed
     //   .modalOverlay -> unsupported z-index:var(--z-index-modal)
     //   .nonZoomContent -> unsupported z-index:10
     //   .overlayActionBar -> unsupported bottom:var(--media-hud-safe-bottom)
@@ -16860,10 +16932,6 @@ pub mod media_modal {
     //   .thumbnailCarouselWrapper -> unsupported z-index:100
     //   .thumbnailImage -> unsupported object-fit:cover
     //   .thumbnailImageWrapper -> unsupported filter:grayscale(0.25) brightness(0.7)
-    //   .thumbnailImageWrapperFirst -> unsupported border-end-start-radius:0.375rem
-    //   .thumbnailImageWrapperFirst -> unsupported border-start-start-radius:0.375rem
-    //   .thumbnailImageWrapperLast -> unsupported border-end-end-radius:0.375rem
-    //   .thumbnailImageWrapperLast -> unsupported border-start-end-radius:0.375rem
     //   .thumbnailPlaceholder -> unsupported background:linear-gradient(135deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.02))
     //   .thumbnailVideo -> unsupported object-fit:cover
 }
@@ -16894,6 +16962,7 @@ pub mod expression_picker_popout {
     pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .grid()
             .min_w(gpui_kit::px(0.0))
             .min_h(gpui_kit::px(0.0))
             .overflow_hidden()
@@ -16903,9 +16972,21 @@ pub mod expression_picker_popout {
             .bg(theme.form_surface_background)
     }
 
+    pub fn apply_container_no_tabs<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .grid_rows(2)
+    }
+
+    pub fn apply_container_with_tabs<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .grid_rows(2)
+    }
+
     pub fn apply_content<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .grid()
+            .grid_rows(2)
             .overflow_hidden()
             .bg(theme.background)
     }
@@ -16958,6 +17039,7 @@ pub mod expression_picker_popout {
         el
             .bg(gpui_kit::transparent_black())
             .text_color(theme.muted_foreground)
+            .shadow(vec![])
     }
 
     pub fn apply_tab_list<E: Styled>(el: E, theme: &Theme) -> E {
@@ -16968,15 +17050,9 @@ pub mod expression_picker_popout {
 
     // Unresolved dim: .container { max-height: calc(100dvh - 1rem); }
     // Unresolved dim: .container { max-width: calc(100dvw - 1rem); }
-    // Unsupported GPUI style declarations (8):
-    //   .container -> unsupported display:grid
+    // Unsupported GPUI style declarations (2):
     //   .container -> unsupported max-height:calc(100dvh - 1rem)
     //   .container -> unsupported max-width:calc(100dvw - 1rem)
-    //   .containerNoTabs -> unsupported grid-template-rows:auto 1fr
-    //   .containerWithTabs -> unsupported grid-template-rows:auto 1fr
-    //   .content -> unsupported display:grid
-    //   .content -> unsupported grid-template-rows:1fr auto
-    //   .tabInactive -> unsupported box-shadow:none
 }
 
 // features/channel/components/EmojiPicker.module.css
@@ -17063,7 +17139,13 @@ pub mod emoji_picker {
 
     pub fn apply_body_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
             .relative()
+            .col_start(2)
+            .col_end(3)
+            .row_start(1)
+            .row_end(2)
+            .grid_rows(1)
     }
 
     pub fn apply_caret_icon<E: Styled>(el: E, theme: &Theme) -> E {
@@ -17092,6 +17174,7 @@ pub mod emoji_picker {
             .rounded_tr(gpui_kit::px(0.0))
             .rounded_br(gpui_kit::px(0.0))
             .rounded_bl(theme.rem(0.5))
+            .shadow(vec![gpui_kit::BoxShadow { color: theme.background_modifier_accent, offset: gpui_kit::point(theme.rem(-0.0625), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: true }])
     }
 
     pub fn apply_category_list_icon<E: Styled>(el: E, theme: &Theme) -> E {
@@ -17125,6 +17208,7 @@ pub mod emoji_picker {
         el
             .m(gpui_kit::px(0.0))
             .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::BOLD)
             .text_color(theme.muted_foreground)
             .line_height(gpui_kit::relative(1.2))
             .max_h(theme.rem(1.05))
@@ -17138,6 +17222,8 @@ pub mod emoji_picker {
 
     pub fn apply_emoji_grid<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(9)
             .min_w(gpui_kit::px(0.0))
             .w_full()
     }
@@ -17149,6 +17235,8 @@ pub mod emoji_picker {
 
     pub fn apply_emoji_image<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .w(gpui_kit::relative(0.8333))
+            .h(gpui_kit::relative(0.8333))
             .max_w(theme.rem(2.5))
             .max_h(theme.rem(2.5))
     }
@@ -17163,6 +17251,9 @@ pub mod emoji_picker {
     pub fn apply_emoji_picker<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .grid()
+            .grid_cols(2)
+            .grid_rows(2)
             .w_auto()
             .h_full()
             .overflow_hidden()
@@ -17171,6 +17262,8 @@ pub mod emoji_picker {
     pub fn apply_emoji_picker_list_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .relative()
+            .row_start(1)
+            .row_end(2)
             .flex()
             .flex_col()
             .min_h(gpui_kit::px(0.0))
@@ -17260,6 +17353,10 @@ pub mod emoji_picker {
             .flex()
             .items_center()
             .relative()
+            .col_start(2)
+            .col_end(3)
+            .row_start(3)
+            .row_end(4)
             .h(theme.rem(3.0))
             .py(gpui_kit::px(0.0))
             .px(theme.rem(1.0))
@@ -17413,32 +17510,16 @@ pub mod emoji_picker {
     // Unresolved dim: .list { height: 100%; }
     // Unresolved dim: .listItems { width: 100%; }
     // Unresolved dim: .skinTonePickerOptions { width: auto; }
-    // Unsupported GPUI style declarations (33):
-    //   .bodyWrapper -> unsupported display:grid
-    //   .bodyWrapper -> unsupported grid-column:2 / 3
-    //   .bodyWrapper -> unsupported grid-row:1 / 2
-    //   .bodyWrapper -> unsupported grid-template-rows:1fr
-    //   .categoryList -> unsupported box-shadow:inset -0.0625rem 0 0 var(--background-modifier-accent)
-    //   .categoryTitle -> unsupported font-weight:bold
-    //   .emojiGrid -> unsupported display:grid
-    //   .emojiGrid -> unsupported grid-template-columns:repeat(9, minmax(0, 1fr))
+    // Unsupported GPUI style declarations (17):
     //   .emojiGrid -> unsupported justify-items:center
     //   .emojiGridFixedTrack -> unsupported grid-auto-flow:column
-    //   .emojiImage -> unsupported height:83.33%
     //   .emojiImage -> unsupported object-fit:contain
-    //   .emojiImage -> unsupported width:83.33%
     //   .emojiImageLoading -> unsupported background-repeat:no-repeat
     //   .emojiImageLoading -> unsupported background-size:100% 100%
     //   .emojiImageLoading -> unsupported object-position:6.25rem
-    //   .emojiPicker -> unsupported display:grid
-    //   .emojiPicker -> unsupported grid-template-columns:2.875rem auto
-    //   .emojiPicker -> unsupported grid-template-rows:1fr auto
-    //   .emojiPickerListWrapper -> unsupported grid-row:1 / 2
     //   .emojiPickerListWrapper -> unsupported overflow:visible
     //   .emojiRenderer -> unsupported aspect-ratio:1
     //   .horizontalCategories -> unsupported min-width:max-content
-    //   .inspector -> unsupported grid-column:2 / 3
-    //   .inspector -> unsupported grid-row:3 / 4
     //   .inspectorEmojiSprite -> unsupported background-repeat:no-repeat
     //   .inspectorText -> unsupported max-height:1.2em
     //   .listItems -> unsupported contain:layout
@@ -17651,20 +17732,37 @@ pub mod message {
             .mr(theme.rem(0.45))
     }
 
+    pub fn apply_compact_body<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .col_start(3)
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_compact_content_no_prefix<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .grid_cols(1)
+    }
+
     pub fn apply_compact_content_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(3)
             .items_baseline()
+            .min_w(gpui_kit::px(0.0))
             .line_height(theme.rem(1.375))
     }
 
     pub fn apply_compact_inline_content<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .block()
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
             .pl(theme.rem(2.0))
     }
 
     pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
             .gap_y(theme.rem(0.25))
             .min_h(gpui_kit::px(0.0))
             .min_w(gpui_kit::px(0.0))
@@ -17680,6 +17778,7 @@ pub mod message {
 
     pub fn apply_copy_only<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .block()
             .w(gpui_kit::px(0.0))
             .h(gpui_kit::px(0.0))
             .opacity(0.0)
@@ -17687,12 +17786,14 @@ pub mod message {
 
     pub fn apply_edited_label<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .font_weight(gpui_kit::FontWeight::NORMAL)
             .text_size(theme.rem(0.625))
     }
 
     pub fn apply_edited_timestamp<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .ml(theme.rem(0.0625))
+            .block()
             .h(theme.rem(1.25))
             .cursor_default()
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
@@ -17708,6 +17809,8 @@ pub mod message {
             .justify_start()
             .flex_wrap()
             .gap(theme.rem(0.25))
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
             .text_color(theme.danger)
             .text_size(theme.rem(0.75))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -17723,6 +17826,7 @@ pub mod message {
 
     pub fn apply_failed_footer_label<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .min_w(gpui_kit::px(0.0))
             .line_height(gpui_kit::relative(1.3))
     }
 
@@ -17732,6 +17836,7 @@ pub mod message {
             .items_center()
             .flex_wrap()
             .gap(theme.rem(0.375))
+            .min_w(gpui_kit::px(0.0))
             .flex_initial()
     }
 
@@ -17759,6 +17864,8 @@ pub mod message {
     pub fn apply_focus_ring_anchor<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .top(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
             .left(gpui_kit::px(0.0))
             .right(gpui_kit::px(0.0))
     }
@@ -17787,6 +17894,9 @@ pub mod message {
         el
             .text_left()
             .relative()
+            .grid()
+            .grid_cols(4)
+            .grid_rows(3)
             .py(theme.rem(0.125))
             .pr(theme.rem(1.0))
             .pl(gpui_kit::px(0.0))
@@ -17801,17 +17911,21 @@ pub mod message {
             .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
             .text_size(theme.rem(1.0))
             .block()
+            .min_w(gpui_kit::px(0.0))
     }
 
     pub fn apply_message_author_name<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex()
             .items_center()
+            .min_w(gpui_kit::px(0.0))
     }
 
     pub fn apply_message_author_part<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .line_height(theme.rem(1.375))
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
     }
 
     pub fn apply_message_author_row<E: Styled>(el: E, theme: &Theme) -> E {
@@ -17820,7 +17934,9 @@ pub mod message {
             .flex_wrap()
             .items_baseline()
             .gap_y(gpui_kit::px(0.0))
+            .max_w_full()
             .line_height(theme.rem(1.375))
+            .min_w(gpui_kit::px(0.0))
     }
 
     pub fn apply_message_avatar<E: Styled>(el: E, theme: &Theme) -> E {
@@ -17830,11 +17946,14 @@ pub mod message {
             .relative()
             .self_start()
             .mt(theme.rem(0.25))
+            .w(theme.rem(2.5))
+            .h(theme.rem(2.5))
     }
 
     pub fn apply_message_avatar_compact<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .mr(theme.rem(0.25))
+            .block()
             .cursor_pointer()
             .flex_shrink_0()
     }
@@ -17852,6 +17971,9 @@ pub mod message {
     pub fn apply_message_compact<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .text_left()
+            .grid()
+            .grid_cols(2)
+            .grid_rows(3)
             .relative()
             .py(theme.rem(0.125))
             .pl(gpui_kit::px(0.0))
@@ -17891,6 +18013,11 @@ pub mod message {
         el
             .text_color(theme.danger)
             .opacity(1.0)
+    }
+
+    pub fn apply_message_grouped<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .grid_cols(4)
     }
 
     pub fn apply_message_long_press<E: Styled>(el: E, theme: &Theme) -> E {
@@ -17945,10 +18072,12 @@ pub mod message {
             .overflow_hidden()
             .pb(theme.rem(0.0625))
             .line_height(theme.rem(1.375))
+            .min_w(gpui_kit::px(0.0))
     }
 
     pub fn apply_message_timeout_indicator<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .block()
             .mr(theme.rem(0.25))
             .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::ACCENT_DANGER_RGBA, crate::generated_tokens::light::ACCENT_DANGER_RGBA, crate::generated_tokens::coal::ACCENT_DANGER_RGBA, crate::generated_tokens::dark_legacy::ACCENT_DANGER_RGBA))
     }
@@ -17974,6 +18103,7 @@ pub mod message {
             .h(theme.rem(1.25))
             .text_size(theme.rem(0.6875))
             .text_left()
+            .block()
             .flex_shrink_0()
     }
 
@@ -17985,6 +18115,7 @@ pub mod message {
             .line_height(theme.rem(1.375))
             .mr(theme.rem(0.25))
             .h(theme.rem(1.25))
+            .block()
             .cursor_default()
             .text_left()
             .flex_shrink_0()
@@ -18013,6 +18144,7 @@ pub mod message {
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(theme.foreground)
             .line_height(theme.rem(1.375))
+            .min_w(gpui_kit::px(0.0))
     }
 
     pub fn apply_replied_avatar<E: Styled>(el: E, theme: &Theme) -> E {
@@ -18117,12 +18249,14 @@ pub mod message {
             .cursor_pointer()
             .overflow_hidden()
             .text_ellipsis()
+            .max_w(gpui_kit::relative(0.3))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
     }
 
     pub fn apply_silent_message_icon<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .ml(theme.rem(0.25))
+            .block()
             .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::light::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::coal::TEXT_CHAT_MUTED_RGBA, crate::generated_tokens::dark_legacy::TEXT_CHAT_MUTED_RGBA))
             .h(theme.rem(0.875))
             .w(theme.rem(0.875))
@@ -18131,7 +18265,10 @@ pub mod message {
 
     pub fn apply_system_message_compact_content<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(5)
             .items_baseline()
+            .min_w(gpui_kit::px(0.0))
             .text_color(theme.text_tertiary)
             .line_height(theme.rem(1.375))
     }
@@ -18155,6 +18292,12 @@ pub mod message {
             .line_height(theme.rem(1.375))
     }
 
+    pub fn apply_system_message_content_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .col_start(5)
+            .min_w(gpui_kit::px(0.0))
+    }
+
     pub fn apply_system_message_dismiss_button<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .text_color(theme.text_link)
@@ -18173,6 +18316,7 @@ pub mod message {
 
     pub fn apply_system_message_icon_compact<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(3)
             .mr(gpui_kit::px(0.0))
             .flex()
             .items_center()
@@ -18237,6 +18381,8 @@ pub mod message {
 
     pub fn apply_typing_cluster<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .grid()
+            .grid_cols(2)
             .gap_x(theme.rem(0.75))
             .items_center()
             .flex_auto()
@@ -18247,6 +18393,7 @@ pub mod message {
     pub fn apply_typing_cluster_composer_status<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex()
+            .grid_cols(1)
             .gap_x(gpui_kit::px(0.0))
             .w_auto()
             .max_w_full()
@@ -18431,88 +18578,50 @@ pub mod message {
     // Unresolved dim: .typingClusterComposerStatus { width: auto; }
     // Unresolved dim: .typingContainer { max-height: none; }
     // Unresolved dim: .unstyled { line-height: var(--reply-height); }
-    // Unsupported GPUI style declarations (143):
+    // Unsupported GPUI style declarations (93):
     //   .authorDashSeparator -> unsupported display:inline
     //   .compactAuthorPrefix -> unsupported display:inline
-    //   .compactBody -> unsupported grid-column:3
-    //   .compactBody -> unsupported min-inline-size:0
     //   .compactBody -> unsupported overflow-wrap:break-word
-    //   .compactContentNoPrefix -> unsupported grid-template-columns:minmax(0, 1fr)
-    //   .compactContentWrapper -> unsupported display:grid
     //   .compactContentWrapper -> unsupported grid-area:content
-    //   .compactContentWrapper -> unsupported grid-template-columns:var(--message-compact-timestamp-column-width) var(--message-compact-gap) minmax(0, 1fr)
-    //   .compactContentWrapper -> unsupported min-inline-size:0
     //   .compactContentWrapper -> unsupported overflow:visible
-    //   .compactInlineContent -> unsupported max-inline-size:100%
-    //   .compactInlineContent -> unsupported min-inline-size:0
     //   .compactInlineContent -> unsupported text-indent:calc(-1 * var(--message-compact-text-indent-from-username))
-    //   .container -> unsupported display:grid
     //   .container -> unsupported grid-area:container
     //   .container -> unsupported grid-auto-flow:row
     //   .container -> unsupported grid-template-columns:repeat(auto-fill, minmax(100%, 1fr))
     //   .container -> unsupported height:fit-content
     //   .container -> unsupported text-indent:0
-    //   .copyOnly -> unsupported display:inline-block
     //   .copyOnly -> unsupported overflow:visible
-    //   .editedLabel -> unsupported font-weight:normal
     //   .editedLabel -> unsupported line-height:normal
-    //   .editedTimestamp -> unsupported display:inline-block
-    //   .failedFooter -> unsupported inline-size:100%
     //   .failedFooter -> unsupported justify-self:stretch
-    //   .failedFooter -> unsupported min-inline-size:0
-    //   .failedFooterLabel -> unsupported min-inline-size:0
-    //   .failedFooterMessage -> unsupported min-inline-size:0
     //   .failedRetryButton -> unmapped color color:inherit
     //   .failedRetryButton -> unsupported font:inherit
-    //   .focusRingAnchor -> unsupported inset-block:0
     //   .jumpHeading -> unsupported clip:rect(0, 0, 0, 0)
     //   .jumpHeadingButton -> unmapped color color:inherit
     //   .jumpHeadingButton -> unsupported font:inherit
     //   .mediaFocusRing -> unsupported z-index:20
     //   .message -> unsupported -webkit-tap-highlight-color:transparent
-    //   .message -> unsupported display:grid
     //   .message -> unsupported grid-template-areas:'. . . reply' 'gutter-left avatar gutter-right content' '. . . container'
-    //   .message -> unsupported grid-template-columns:var(--chat-horizontal-padding, var(--chat-horizontal-padding-default)) var( --message-avatar-size ) var(--message-gutter) minmax(0, 1fr)
-    //   .message -> unsupported grid-template-rows:auto auto auto
     //   .message -> unsupported word-break:break-word
-    //   .messageAuthorInfo -> unsupported min-inline-size:0
-    //   .messageAuthorName -> unsupported min-inline-size:0
     //   .messageAuthorPart -> unsupported display:inline
-    //   .messageAuthorPart -> unsupported max-inline-size:100%
-    //   .messageAuthorPart -> unsupported min-inline-size:0
-    //   .messageAuthorRow -> unsupported max-inline-size:100%
-    //   .messageAuthorRow -> unsupported min-inline-size:0
-    //   .messageAvatar -> unsupported block-size:var(--message-avatar-size)
     //   .messageAvatar -> unsupported grid-area:avatar
-    //   .messageAvatar -> unsupported inline-size:var(--message-avatar-size)
     //   .messageAvatar -> unsupported transform:none
     //   .messageAvatar -> unsupported z-index:1
-    //   .messageAvatarCompact -> unsupported display:inline-block
     //   .messageCompact -> unsupported -webkit-tap-highlight-color:transparent
-    //   .messageCompact -> unsupported display:grid
     //   .messageCompact -> unsupported grid-template-areas:'. reply' '. content' '. container'
-    //   .messageCompact -> unsupported grid-template-columns:var(--message-compact-horizontal-padding) minmax(0, 1fr)
-    //   .messageCompact -> unsupported grid-template-rows:auto auto auto
     //   .messageCompact -> unsupported text-indent:0
     //   .messageCompact -> unsupported word-break:break-word
     //   .messageContent -> unsupported grid-area:content
-    //   .messageContent -> unsupported min-inline-size:0
     //   .messageContent -> unsupported overflow-wrap:break-word
     //   .messageGrouped -> unsupported grid-template-areas:'. . . reply' 'gutter-left timestamp gutter-right content' '. . . container'
-    //   .messageGrouped -> unsupported grid-template-columns:var(--chat-horizontal-padding, var(--chat-horizontal-padding-default)) var( --message-avatar-size ) var(--message-gutter) minmax(0, 1fr)
     //   .messageGutterLeft -> unsupported grid-area:gutter-left
     //   .messageGutterRight -> unsupported grid-area:gutter-right
     //   .messageNoText -> unsupported grid-template-areas:'. . . reply' '. . . .' 'gutter-left avatar gutter-right container'
     //   .messageNoText.messageGrouped -> unsupported grid-template-areas:'. . . reply' '. . . .' 'gutter-left timestamp gutter-right container'
-    //   .messageText -> unsupported min-inline-size:0
     //   .messageText -> unsupported word-break:break-word
-    //   .messageTimeoutIndicator -> unsupported display:inline-block
     //   .messageTimestamp -> unsupported display:inline
     //   .messageTimestamp -> unsupported unicode-bidi:isolate
-    //   .messageTimestampCompact -> unsupported display:inline-block
     //   .messageTimestampCompact -> unsupported unicode-bidi:isolate
     //   .messageTimestampCompact -> unsupported width:max-content
-    //   .messageTimestampCompactHover -> unsupported display:inline-block
     //   .messageTimestampCompactHover -> unsupported unicode-bidi:isolate
     //   .messageTimestampCompactHover -> unsupported width:max-content
     //   .messageTimestampHover -> unsupported grid-area:timestamp
@@ -18520,14 +18629,13 @@ pub mod message {
     //   .messageTimestampHover -> unsupported unicode-bidi:isolate
     //   .messageUsername -> unsupported display:inline
     //   .messageUsername -> unsupported max-inline-size:none
-    //   .messageUsername -> unsupported min-inline-size:0
     //   .messageUsername -> unsupported overflow:visible
     //   .messageUsername -> unsupported unicode-bidi:plaintext
     //   .repliedMessage -> unsupported grid-area:reply
     //   .repliedMessage:before -> unmapped color border-color:var(--reply-spine-color)
     //   .repliedMessage:before -> unsupported border-start-start-radius:var(--reply-spine-radius)
     //   .repliedMessage:before -> unsupported border-style:solid
-    //   .repliedMessage:before -> unsupported border-width:var(--spine-width) 0 0 var(--spine-width)
+    //   .repliedMessage:before -> unsupported border-width:0.125rem 0 0 0.125rem
     //   .repliedMessage:before -> unsupported bottom:calc(-1 * (var(--reply-spacing) + var(--reply-spine-terminal-gap)))
     //   .repliedMessage:before -> unsupported content:''
     //   .repliedMessage:before -> unsupported inset-inline-end:calc(100% + var(--reply-spine-terminal-gap))
@@ -18536,7 +18644,7 @@ pub mod message {
     //   .repliedMessageCompact:before -> unmapped color border-color:var(--reply-spine-color)
     //   .repliedMessageCompact:before -> unsupported border-start-start-radius:var(--reply-spine-radius)
     //   .repliedMessageCompact:before -> unsupported border-style:solid
-    //   .repliedMessageCompact:before -> unsupported border-width:var(--spine-width) 0 0 var(--spine-width)
+    //   .repliedMessageCompact:before -> unsupported border-width:0.125rem 0 0 0.125rem
     //   .repliedMessageCompact:before -> unsupported bottom:calc(-1 * (var(--reply-spacing) + var(--compact-reply-spine-terminal-gap)))
     //   .repliedMessageCompact:before -> unsupported content:''
     //   .repliedMessageCompact:before -> unsupported inline-size:max(0px, var(--compact-reply-spine-run))
@@ -18548,27 +18656,16 @@ pub mod message {
     //   .repliedUsername -> unmapped color color:color-mix( in srgb, var(--replied-username-color, var(--text-primary)) clamp(0%, calc(var(--message-replied-username-opacity) * 100%), 100%), transparent )
     //   .repliedUsername -> unsupported display:inline
     //   .repliedUsername -> unsupported line-height:inherit
-    //   .repliedUsername -> unsupported max-width:30%
     //   .repliedUsername -> unsupported unicode-bidi:plaintext
-    //   .silentMessageIcon -> unsupported display:inline-block
-    //   .systemMessageCompactContent -> unsupported display:grid
     //   .systemMessageCompactContent -> unsupported grid-area:content
-    //   .systemMessageCompactContent -> unsupported grid-template-columns:max-content var(--message-compact-gap) var(--system-message-icon-size) var(--message-compact-gap) minmax(0, 1fr)
-    //   .systemMessageCompactContent -> unsupported min-inline-size:0
     //   .systemMessageCompactContent -> unsupported text-indent:0
     //   .systemMessageContent -> unsupported grid-area:content
     //   .systemMessageContent -> unsupported overflow-wrap:break-word
     //   .systemMessageContent -> unsupported word-break:break-word
-    //   .systemMessageContentWrapper -> unsupported grid-column:5
-    //   .systemMessageContentWrapper -> unsupported min-inline-size:0
-    //   .systemMessageIconCompact -> unsupported grid-column:3
     //   .systemMessageIconWrapper -> unsupported grid-area:avatar
     //   .systemMessageIconWrapper -> unsupported padding-block-start:0.15em
     //   .systemMessageLink -> unsupported display:inline
     //   .textSeparator -> unsupported display:inline
-    //   .typingCluster -> unsupported display:grid
-    //   .typingCluster -> unsupported grid-template-columns:calc(var(--textarea-button-height, 2rem) + var(--textarea-side-button-padding, 0.25rem) * 2) minmax( 0, 1fr )
-    //   .typingClusterComposerStatus -> unsupported grid-template-columns:none
     //   .typingContainer -> unsupported max-height:none
     //   .typingContainer -> unsupported overflow:visible
     //   .unstyled -> unsupported all:unset
@@ -18631,6 +18728,7 @@ pub mod channel_messages {
     pub fn apply_bottom_fade<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .bottom(gpui_kit::px(0.0))
             .left(gpui_kit::px(0.0))
             .right(theme.rem(1.0))
     }
@@ -18713,6 +18811,7 @@ pub mod channel_messages {
             .border_color((theme.background_modifier_accent).opacity(0.8))
             .rounded_full()
             .bg(crate::mix_srgb(theme.background_textarea, 0.88, theme.background_tertiary))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000002E), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.5), spread_radius: gpui_kit::px(0.0), inset: false }])
             .text_color(theme.foreground)
     }
 
@@ -18856,14 +18955,12 @@ pub mod channel_messages {
     // Unresolved dim: .scrollerContent { min-height: 100%; }
     // Unresolved dim: .scrollerInner { min-height: 100%; }
     // Unresolved dim: .scrollerSpacer { width: 100%; }
-    // Unsupported GPUI style declarations (15):
-    //   .bottomFade -> unsupported inset-block-end:0
+    // Unsupported GPUI style declarations (13):
     //   .bottomFade -> unsupported z-index:1
     //   .bottomFadeStatusAtBottom -> unsupported background:linear-gradient( to bottom, transparent, var(--messages-bottom-fade-fill) var(--composer-status-safe-gap), var(--messages-bottom-fade-fill) 100% )
     //   .bottomFadeStatusAtBottomFullHeight -> unsupported background:linear-gradient( to bottom, transparent 4rem, var(--messages-bottom-fade-fill) calc(4rem + var(--composer-status-safe-gap)), var(--messages-bottom-fade-fill) 100% )
     //   .bottomFadeStatusScrolled -> unsupported background:linear-gradient( to bottom, transparent, var(--messages-bottom-fade-fill) calc(4rem + var(--composer-status-safe-gap)), var(--messages-bottom-fade-fill) 100% )
     //   .messageBottomPill -> unsupported top:auto
-    //   .newMessagesBar -> unsupported box-shadow:0 0.5rem 1.5rem rgb(0 0 0 / 0.18)
     //   .newMessagesBar -> unsupported max-width:calc(100% - 2rem)
     //   .newMessagesBar -> unsupported transform:translateX(-50%)
     //   .newMessagesBar -> unsupported width:max-content

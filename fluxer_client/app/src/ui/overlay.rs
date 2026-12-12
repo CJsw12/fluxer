@@ -670,6 +670,38 @@ pub fn popover(
         .into_any_element()
 }
 
+/// Anchored popout container without a forced generic frame, for surfaces that render
+/// their own official CSS card frame (e.g. `UserProfilePopout` -> `ProfileCardLayout`).
+pub fn anchored_popout(
+    content: impl IntoElement,
+    anchor: Point<Pixels>,
+    corner: Anchor,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let panel = div()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .flx("ui.popover.popouts.popout-item.popout")
+        .child(content);
+    div()
+        .id("popover-backdrop")
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| on_dismiss(window, cx))
+        .flx("ui.popover.popouts.popouts")
+        .flx("ui.popover.popouts.backdrop")
+        .child(
+            anchored()
+                .position(anchor)
+                .anchor(corner)
+                .snap_to_window_with_margin(px(8.))
+                .child(panel),
+        )
+        .into_any_element()
+}
+
 /// Anchored bottom-right resizable popover positioned relative to `anchor_br`
 /// within 16px viewport margins (official `ResizablePane` popout contract).
 #[allow(clippy::too_many_arguments)]

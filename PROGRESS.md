@@ -6,27 +6,24 @@
 ## Baseline (2026-12-12)
 - **브랜치:** `desktop-rs` (`origin/desktop-rs` 동기화 완료) · **최신 릴리스:** `v0.1.5` (`58bc8baa0`)
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
-- **코드젠 규모:** 공식 CSS 모듈 **97종** → 타입 안전 줌·테마 연동 GPUI 스타일 함수 **1,564개** (UI 51/107파일 적용)
+- **코드젠 규모:** 공식 CSS 모듈 **97종** → GPUI 스타일 함수 **1,585개** (미지원 CSS 선언 881 → 652건 축소) + TS AST 스켈레톤(`dev.py tsx`)
 
 ## Done (최근 핵심)
-- **v0.1.4 릴리스 게시 (`013a41957`):** `core95`·`core98`·`t3-screen-share-prefs`·소스 기반 4테마 토큰 및 1~3차 코드젠 반영
-- **TSX 청사진 기반 구조 재감사 13건 전원 1차 통과·커밋·push (`e9ea5dfac..81836bd75`):**
-  - 도구: `extract_blueprint.py`(`dev.py blueprint`) + `auto.py` 청사진 자동 주입 + `META` 자가 개선 2회(`b41874f3b` 4테마 팔레트 조회 헬퍼, `adb484309`)
-  - 화면 공유·음성: `screen_share_modal.rs`(`fb19e58d5`), `voice_stage.rs`·`stream_popout.rs`(`4b9fb03a0`)
-  - 설정 전체 재정렬: `settings/mod.rs`·`sidebar.rs`(`e47ca9f23`), `account`·`profile`(`f7d9627d3`), `privacy`(`dd81d21da`), `voice_video`(`f80ba1fde`), `appearance`·`chat`(`0766e7b7c`), `notifications`(`d761923d4`), `advanced`·`keybinds`·`accessibility`(`7ab36d32a`)
-  - 팝오버·모달·메시지: `profile_popout.rs`(`f3c5150bc`), `media_viewer.rs`·`emoji_picker`(`ec3837f5d`), `message_row.rs`(`81836bd75`)
-- **전수 회귀 검증 통과:** 총 **1,290건 통과, 0건 실패** (`app` 753, `core` 364, `voice_worker` 63, `markdown` 38, `update` 36, `theme` 14, `i18n` 10, `codegen_css` 9, `devserver e2e` 3)
+- **골든 기준 5종 선발·제작 및 컴파일러 1차 고도화:**
+  - `codegen_css.py`: `box-shadow`, `grid`(`grid-template-*`/`grid-column`/`grid-row`), CSS 논리 크기·테두리·반경, `visibility`, 중첩 `var()` fallback 등 229건 추가 지원(`test_codegen_css.py` 10/10 통과)
+  - `codegen_tsx.mjs`(`dev.py tsx`): 로컬 `typescript` 공식 AST 기반 TSX → GPUI 레이아웃 스켈레톤·JSON 스펙 생성기 구축
+  - **골든 기준 5종 실측 픽셀 검증(`1280×768`):** ① 메인 셸(member_list 98.2%·guild_rail 97.8%·header 95.2%·composer 94.9%) ② 설정 Account(94.4%) ③ 설정 Privacy(92.7%)·Appearance(93.4%) ④ `profile_popout.rs` 개편(MAE 23.69 → 10.63, 69.9% → 86.0%) ⑤ `settings/voice_video.rs` `Audio` 제목·`RadioGroup` 전환(87.3%, `tests_profile`·`tests_moderation`·`tests_settings` 34/34 통과)
+- **TSX 청사진 기반 구조 재감사 13건 + v0.1.5 릴리스(`58bc8baa0`):** 전수 회귀 1,290/1,290 통과
 
 ## Decisions
-- 화면 단위 재감사는 `extract_blueprint.py`로 공식 `.tsx` 구조 청사진을 추출하고, 해당 `.module.css`를 `codegen_css.py`에 등록한 뒤 기존 상태·이벤트는 유지하며 렌더 트리만 정렬
+- 화면 100개 개별 땜질 대신 골든 기준 5종으로 `codegen_css.py` + `codegen_tsx.mjs` 규칙을 교정한 뒤 레거시 화면을 화면 단위로 교체
 - 자율 루프(`dev.py auto`)는 `opencode`(T0) + `agy`·`codex`·`claude`(한도 기반 자동 폴백) + 독립 `dev.py check` + T3 교차 검토로 운영
 
 ## Blockers / WIP
 - `t3-notify-overrides` 1건 보류(패치 `Logs/auto/parked_t3-notify-overrides.patch` 보존)
 - `claude` CLI 로컬 OAuth 세션 만료(`claude login` 재인증 시 T2/T3 자동 합류)
-- 미검증: `v0.1.4` 이후 구조 재감사 13건의 실기 빌드(`v0.1.5`) 및 실기 GUI 확인
 
 ## Next Steps
-1. 구조 재감사 13건 반영본을 `v0.1.5`로 빌드·릴리스해 화면 공유 창·세부 설정 탭·팝오버 실기 확인.
-2. `channel_popouts.rs`, `guild_overview_tab.rs`, `guild_settings_modals.rs` 등 잔여 대형 화면 청사진 재감사.
+1. `emoji_picker`(팝오버 높이·필터 아이콘·툴팁 클릭 차단) 및 검색+홈 전환 붕괴 수정해 골든 #6(팝오버/그리드) 완성.
+2. `dev.py audit`(headless bounds/clip + TSX AST 정적 5등급 판정표) 구축 후 C등급 대형 화면 순차 교체.
 3. `Logs/auto/parked_t3-notify-overrides.patch` 검토 후 `t3-notify-overrides` 마무리.

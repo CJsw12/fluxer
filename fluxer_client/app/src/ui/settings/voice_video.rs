@@ -1,4 +1,5 @@
 use super::*;
+use fluxer_client_theme::CssStyleExt as _;
 use gpui_kit::base::{
     Slider, SliderIndicator, SliderThumb, SliderTrack,
     slider::{SliderEvent, SliderState},
@@ -13,9 +14,9 @@ use gpui_kit::{App, FocusHandle, ImageSource, IntoElement, ObjectFit, RenderOnce
 use crate::css_generated::{
     audio_level_meter as audio_meter_css, camera_preview_modal as cam_preview_css,
     compact_combobox_row as combobox_row_css, entrance_sound_section as entrance_css,
-    mic_test_section as mic_test_css, settings_section as settings_section_css,
-    settings_tab_layout as tab_layout_css, slider as slider_css,
-    user_video_tab as video_tab_css, user_voice_tab as voice_tab_css,
+    mic_test_section as mic_test_css, radio_group as radio_group_css,
+    settings_section as settings_section_css, settings_tab_layout as tab_layout_css,
+    slider as slider_css, user_video_tab as video_tab_css, user_voice_tab as voice_tab_css,
 };
 use fluxer_client_core::rest::EntranceSoundScope;
 use fluxer_client_core::state::Snowflake;
@@ -680,10 +681,10 @@ pub(super) fn render_voice_tab(
         (1000, "1.0s"),
         (2000, "2.0s"),
     ];
-    let profiles: &[(&str, &str)] = &[
-        ("voice", "Focused Voice"),
-        ("studio", "Direct Input"),
-        ("custom", "Custom"),
+    let profiles: &[(&str, &'static str, &str)] = &[
+        ("voice", "settings-voice-profile-voice", "Focused voice"),
+        ("studio", "settings-voice-profile-studio", "Direct input"),
+        ("custom", "settings-voice-profile-custom", "Custom"),
     ];
     let ns_backends: &[(&str, &str)] = &[
         ("off", "Off"),
@@ -1192,69 +1193,32 @@ pub(super) fn render_voice_tab(
                     .child(
                         div()
                             .w_full()
-                            .flex()
-                            .flex_col()
-                            .gap(theme.rem(0.5))
-                            .children(profiles.iter().map(|&(val, label)| {
+                            .css(radio_group_css::apply_group, theme)
+                            .flx("user.voice-tab.radio-group.voice-processing-mode-change")
+                            .children(profiles.iter().map(|&(val, sel_id, label)| {
                                 let selected = voice_profile == val;
-                                let sel_id = format!("settings-voice-profile-{val}");
                                 let val_owned = val.to_owned();
                                 let desc = match val {
                                     "voice" => "Recommended. Cleans up your mic for clear speech.",
                                     "studio" => "Sends your audio untouched. Best if you're using external audio software.",
                                     _ => "Adjust noise suppression, echo cancellation, and gain yourself.",
                                 };
-                                let mut btn = Button::new(SharedString::from(sel_id.clone()))
-                                    .small()
-                                    .label(l10n::tr(label));
-                                btn = if selected { btn.primary() } else { btn.ghost() };
-                                div()
-                                    .w_full()
-                                    .min_h(theme.rem(3.1875))
-                                    .px(theme.rem(0.625))
-                                    .py(theme.rem(0.375))
-                                    .rounded(theme.rem(0.375))
-                                    .border_1()
-                                    .border_color(if selected { theme.accent } else { settings_border(theme) })
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap(theme.rem(0.5))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_0p5()
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .child(l10n::tr(label)),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(theme.muted_foreground)
-                                                    .child(l10n::tr(desc)),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .debug_selector(move || sel_id.clone())
-                                            .flx_text(
-                                                "ui.radio-group.radio-group.radio-option-item.radio-group-option",
-                                                val,
-                                            )
-                                            .child(btn.on_click(cx.listener(move |this, _, window, cx| {
-                                                this.apply_settings_effect(
-                                                    SettingsEffect::VoiceProcessingModeChanged(val_owned.clone()),
-                                                    window,
-                                                    cx,
-                                                );
-                                            }))),
-                                    )
+                                settings_radio_option(
+                                    sel_id,
+                                    Some(sel_id),
+                                    l10n::tr(label),
+                                    l10n::tr(desc),
+                                    selected,
+                                    theme,
+                                    move |this, _, window, cx| {
+                                        this.apply_settings_effect(
+                                            SettingsEffect::VoiceProcessingModeChanged(val_owned.clone()),
+                                            window,
+                                            cx,
+                                        );
+                                    },
+                                    cx,
+                                )
                             })),
                     )
                     .when(voice_profile != "studio", |d| d.child(input_mode_controls)),
@@ -1729,7 +1693,7 @@ pub(super) fn render_voice_tab(
         .into_any_element();
 
     let mut sections: Vec<(&'static str, String, AnyElement)> = vec![
-        ("audio", l10n::tr("Voice"), audio_content),
+        ("audio", l10n::tr("Audio"), audio_content),
         ("video", l10n::tr("Video"), video_content),
     ];
     if let Some(active_id) = active_section

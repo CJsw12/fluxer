@@ -105,6 +105,35 @@ class CodegenCssMathTests(unittest.TestCase):
         self.assertIsNotNone(mixed)
         self.assertTrue((mixed or "").endswith(".opacity(0.35)"))
 
+    def test_grid_shadow_logical_and_nested_var_rules(self) -> None:
+        def translate(prop: str, value: str) -> tuple[list[str], str | None]:
+            return cg.translate_declaration(prop, value, value)
+
+        self.assertEqual(translate("display", "grid"), ([".grid()"], None))
+        self.assertEqual(translate("grid-template-columns", "repeat(3, 1fr)"), ([".grid_cols(3)"], None))
+        self.assertEqual(translate("grid-template-columns", "1fr auto"), ([".grid_cols(2)"], None))
+        self.assertEqual(translate("grid-template-rows", "auto 1fr"), ([".grid_rows(2)"], None))
+        self.assertEqual(translate("grid-column", "2"), ([".col_start(2)"], None))
+        self.assertEqual(translate("grid-column", "1 / -1"), ([".col_span_full()"], None))
+        self.assertEqual(translate("grid-column", "span 2"), ([".col_span(2)"], None))
+        self.assertEqual(translate("visibility", "hidden"), ([".invisible()"], None))
+        self.assertEqual(translate("min-inline-size", "10rem"), ([".min_w(theme.rem(10.0))"], None))
+        self.assertEqual(translate("border-start-start-radius", "0.25rem"), ([".rounded_tl(theme.rem(0.25))"], None))
+        self.assertEqual(translate("border-width", "0"), ([".border(gpui_kit::px(0.0))"], None))
+        self.assertEqual(translate("border-inline-start", "none"), ([".border_l(gpui_kit::px(0.0))"], None))
+        self.assertEqual(translate("margin", "0 auto"), ([".my(gpui_kit::px(0.0))", ".mx_auto()"], None))
+        self.assertEqual(translate("margin-inline", "auto"), ([".mx_auto()"], None))
+        self.assertEqual(translate("text-decoration-line", "underline"), ([".underline()"], None))
+        self.assertEqual(translate("position", "fixed"), ([".absolute()"], None))
+        self.assertEqual(translate("box-shadow", "none"), ([".shadow(vec![])"], None))
+        sh_calls, sh_err = translate("box-shadow", "0 0.5rem 1rem rgba(0, 0, 0, 0.24)")
+        self.assertIsNone(sh_err)
+        self.assertEqual(len(sh_calls), 1)
+        self.assertIn("gpui_kit::BoxShadow", sh_calls[0])
+        self.assertIn("theme.rem(0.5)", sh_calls[0])
+        self.assertIn("theme.rem(1.0)", sh_calls[0])
+        self.assertEqual(cg.color_expr("var(--unknown-color, rgba(0, 0, 0, 0.5))"), "crate::rgba_u32(0x00000080)")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -89,6 +89,8 @@ mod tests_guild_popout;
 #[cfg(test)]
 mod tests_keyboard;
 #[cfg(test)]
+mod tests_layout_audit;
+#[cfg(test)]
 mod tests_media_display;
 #[cfg(test)]
 mod tests_moderation;

@@ -1281,17 +1281,6 @@ impl Render for ClientView {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let theme = Theme::current(cx);
-        let mut right_panel = if self.thread_panel.is_some() {
-            Some(ui::thread_panel::render(self, &theme, window, cx))
-        } else if self.search.is_some() {
-            Some(ui::search_panel::render(self, &theme, window, cx))
-        } else if self.shows_member_list() {
-            Some(ui::member_list::render(self, &theme, cx))
-        } else if self.group_dm_panel_open && self.group_dm.is_some() {
-            Some(ui::group_dm::render_panel(self, &theme, cx))
-        } else {
-            None
-        };
         let handle = cx.weak_entity();
         let composer = self.render_composer(&theme, window, cx);
         let show_voice_stage = self.voice_stage_open
@@ -1302,6 +1291,19 @@ impl Render for ClientView {
             && self.selected_channel.is_none()
             && !self.favorites_selected;
         let show_explore = !show_voice_stage && self.place == Place::Explore;
+        let mut right_panel = if show_friends || show_explore {
+            None
+        } else if self.thread_panel.is_some() {
+            Some(ui::thread_panel::render(self, &theme, window, cx))
+        } else if self.search.is_some() {
+            Some(ui::search_panel::render(self, &theme, window, cx))
+        } else if self.shows_member_list() {
+            Some(ui::member_list::render(self, &theme, cx))
+        } else if self.group_dm_panel_open && self.group_dm.is_some() {
+            Some(ui::group_dm::render_panel(self, &theme, cx))
+        } else {
+            None
+        };
         let call_fs = self.voice_call_fullscreen && show_voice_stage;
         let sidebar_w = self.effective_sidebar_width();
         let split_height = self.effective_voice_call_height(window);

@@ -619,7 +619,13 @@ pub fn render_memes(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let pills = ["All", "Images", "Videos", "Audio", "GIFs"];
+    let pills: &[(&str, Option<AppIcon>)] = &[
+        ("All", None),
+        ("Images", Some(AppIcon::Image)),
+        ("Videos", Some(AppIcon::VideoCameraFill)),
+        ("Audio", Some(AppIcon::SpeakerHigh)),
+        ("GIFs", Some(AppIcon::SparkleFill)),
+    ];
     let pill_bar = div()
         .flex_none()
         .px_2()
@@ -630,22 +636,30 @@ pub fn render_memes(
         .gap_1()
         .border_b_1()
         .border_color(theme.border)
-        .children(pills.into_iter().map(|pill| {
+        .children(pills.iter().copied().map(|(pill, icon)| {
             let active = picker.media_filter == pill;
+            let icon_color = if active { theme.foreground } else { theme.muted_foreground };
             div()
                 .id(SharedString::from(format!("media-filter-{pill}")))
                 .debug_selector(move || format!("media-filter-{pill}"))
                 .role(Role::Button)
                 .aria_selected(active)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
                 .px_2()
                 .py_1()
                 .rounded(px(6.))
                 .cursor_pointer()
                 .text_xs()
                 .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                .text_color(if active { theme.foreground } else { theme.muted_foreground })
+                .text_color(icon_color)
                 .when(active, |d| d.bg(tab_active_bg))
                 .when(!active, |d| d.bg(theme.background).hover(move |s| s.bg(tab_hover_bg)))
+                .when_some(icon, |d, ic| {
+                    d.child(Icon::new(ic).with_size(px(13.)).text_color(icon_color))
+                })
                 .child(l10n::tr(pill))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.expression_picker_set_media_filter(pill, cx);

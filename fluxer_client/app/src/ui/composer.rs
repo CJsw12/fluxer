@@ -136,7 +136,8 @@ pub fn render_with(
                     .child(composer_glyph(AppIcon::Image, theme))
                     .accessibility_label(l10n::tr("Media"))
                     .on_click(cx.listener(|v, ev: &gpui_kit::ClickEvent, window, cx| {
-                        v.toggle_expression_tab(ExpressionTab::Media, ev.position(), window, cx);
+                        let pos = gpui_kit::point(ev.position().x, (ev.position().y - px(24.)).max(px(120.)));
+                        v.toggle_expression_tab(ExpressionTab::Media, pos, window, cx);
                     })),
             )
             .when(COMPOSER_TIP.load(Ordering::Relaxed) == 2, |d| {
@@ -164,7 +165,8 @@ pub fn render_with(
                     .child(composer_glyph(AppIcon::Sticker, theme))
                     .accessibility_label(l10n::tr("Stickers"))
                     .on_click(cx.listener(|v, ev: &gpui_kit::ClickEvent, window, cx| {
-                        v.toggle_expression_tab(ExpressionTab::Stickers, ev.position(), window, cx);
+                        let pos = gpui_kit::point(ev.position().x, (ev.position().y - px(24.)).max(px(120.)));
+                        v.toggle_expression_tab(ExpressionTab::Stickers, pos, window, cx);
                     })),
             )
             .when(COMPOSER_TIP.load(Ordering::Relaxed) == 3, |d| {
@@ -192,7 +194,8 @@ pub fn render_with(
                     .child(composer_glyph(AppIcon::Smiley, theme))
                     .accessibility_label(l10n::tr("Emojis"))
                     .on_click(cx.listener(|v, ev: &gpui_kit::ClickEvent, window, cx| {
-                        v.toggle_expression_tab(ExpressionTab::Emojis, ev.position(), window, cx);
+                        let pos = gpui_kit::point(ev.position().x, (ev.position().y - px(24.)).max(px(120.)));
+                        v.toggle_expression_tab(ExpressionTab::Emojis, pos, window, cx);
                     })),
             )
             .when(COMPOSER_TIP.load(Ordering::Relaxed) == 4, |d| {

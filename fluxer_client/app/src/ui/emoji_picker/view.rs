@@ -127,7 +127,7 @@ pub fn render(
 
     let vw = f32::from(viewport.width);
     let vh = f32::from(viewport.height);
-    let min_top = if vh >= 700. { 44. } else { 16. };
+    let min_top = if vh >= 700. { 92. } else { 16. };
     let eff_right = f32::from(picker.anchor.x).clamp((EMOJI_PICKER_WIDTH_MIN as f32 + 16.).min(vw - 16.), (vw - 16.).max(EMOJI_PICKER_WIDTH_MIN as f32 + 16.));
     let eff_bottom = f32::from(picker.anchor.y).clamp((min_top + EMOJI_PICKER_HEIGHT_MIN as f32).min(vh - 16.), (vh - 16.).max(min_top + EMOJI_PICKER_HEIGHT_MIN as f32));
     let max_w = (eff_right - 16.).clamp(EMOJI_PICKER_WIDTH_MIN as f32, EMOJI_PICKER_WIDTH_MAX as f32);

@@ -722,7 +722,7 @@ pub fn resizable_popover(
     let border = theme.background_modifier_accent;
     let vw = f32::from(viewport.width);
     let vh = f32::from(viewport.height);
-    let min_top = if vh >= 700. { 44. } else { 16. };
+    let min_top = if vh >= 700. { 92. } else { 16. };
     let eff_right = f32::from(anchor_br.x).clamp((width + 16.).min(vw - 16.), (vw - 16.).max(width + 16.));
     let eff_bottom = f32::from(anchor_br.y).clamp((min_top + height).min(vh - 16.), (vh - 16.).max(min_top + height));
     let left = (eff_right - width).clamp(16., (vw - width - 16.).max(16.));

@@ -24,9 +24,48 @@ use serde_json::{Value, json};
 
 static ENABLED: OnceLock<bool> = OnceLock::new();
 
-/// True when `FLUXER_PARITY_PROBE=1` (read once).
+#[cfg(test)]
+thread_local! {
+    static TEST_CAPTURE_ACTIVE: Cell<bool> = const { Cell::new(false) };
+    static TEST_BUILDING: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
+    static TEST_LAST: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
+}
+
+/// True when `FLUXER_PARITY_PROBE=1` (read once), or inside a thread-local `test_capture` block.
 pub fn enabled() -> bool {
+    #[cfg(test)]
+    if TEST_CAPTURE_ACTIVE.with(Cell::get) {
+        return true;
+    }
     *ENABLED.get_or_init(|| std::env::var("FLUXER_PARITY_PROBE").is_ok_and(|v| v == "1"))
+}
+
+/// Thread-isolated headless probe capture for parallel `cargo test` layout invariants.
+/// Activates `.flx(...)` geometry recording on the current thread only (panic-safe).
+#[cfg(test)]
+pub fn test_capture<R>(f: impl FnOnce() -> R) -> (R, Vec<Entry>) {
+    struct ResetGuard;
+    impl Drop for ResetGuard {
+        fn drop(&mut self) {
+            TEST_CAPTURE_ACTIVE.with(|c| c.set(false));
+            TEST_BUILDING.with(|b| b.borrow_mut().clear());
+            TEST_LAST.with(|l| l.borrow_mut().clear());
+        }
+    }
+    let _guard = ResetGuard;
+    TEST_BUILDING.with(|b| b.borrow_mut().clear());
+    TEST_LAST.with(|l| l.borrow_mut().clear());
+    TEST_CAPTURE_ACTIVE.with(|c| c.set(true));
+    let result = f();
+    let entries = TEST_BUILDING.with(|b| {
+        let cur = std::mem::take(&mut *b.borrow_mut());
+        if !cur.is_empty() {
+            cur
+        } else {
+            TEST_LAST.with(|l| std::mem::take(&mut *l.borrow_mut()))
+        }
+    });
+    (result, entries)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +87,35 @@ pub struct Entry {
     /// Open prepaint scopes around the element, outermost first, excluding its
     /// own. Not serialized; resolved to `parent_flx`/`parent_idx` on inspect.
     pub ancestors: Vec<u64>,
+}
+
+#[cfg(test)]
+impl Entry {
+    /// Fraction `[0.0, 1.0]` of this element's bounds visible inside its active clip rect.
+    pub fn visible_fraction(&self) -> f32 {
+        let area = self.w.max(0.0) * self.h.max(0.0);
+        if area <= 0.0 || !area.is_finite() {
+            return 0.0;
+        }
+        let cx0 = f32::from(self.clip.origin.x);
+        let cy0 = f32::from(self.clip.origin.y);
+        let cx1 = cx0 + f32::from(self.clip.size.width);
+        let cy1 = cy0 + f32::from(self.clip.size.height);
+        let ix0 = self.x.max(cx0);
+        let iy0 = self.y.max(cy0);
+        let ix1 = (self.x + self.w).min(cx1);
+        let iy1 = (self.y + self.h).min(cy1);
+        let inter = (ix1 - ix0).max(0.0) * (iy1 - iy0).max(0.0);
+        (inter / area).clamp(0.0, 1.0)
+    }
+
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -97,6 +165,14 @@ pub fn begin_frame() {
     SCOPES.with(|s| s.borrow_mut().clear());
     SCROLL_TARGETS.with_borrow_mut(HashMap::clear);
     SCROLL_HANDLES.with_borrow_mut(HashMap::clear);
+    #[cfg(test)]
+    if TEST_CAPTURE_ACTIVE.with(Cell::get) {
+        TEST_BUILDING.with(|b| {
+            let prev = std::mem::take(&mut *b.borrow_mut());
+            TEST_LAST.with(|l| *l.borrow_mut() = prev);
+        });
+        return;
+    }
     if let Ok(mut reg) = REGISTRY.lock() {
         reg.begin_frame();
     }
@@ -144,20 +220,26 @@ fn record(flx: &str, bounds: Bounds<Pixels>, clip: Bounds<Pixels>, text: Option<
     // A hooked element's canvas is its direct child, so the innermost open
     // scope is its own.
     let scope = if hooked { ancestors.pop() } else { None };
+    let entry = Entry {
+        flx: flx.to_owned(),
+        x: f32::from(bounds.origin.x),
+        y: f32::from(bounds.origin.y),
+        w: f32::from(bounds.size.width),
+        h: f32::from(bounds.size.height),
+        clip,
+        text: text.map(str::to_owned),
+        src: Some(src.to_owned()),
+        style: style.clone(),
+        scope,
+        ancestors,
+    };
+    #[cfg(test)]
+    if TEST_CAPTURE_ACTIVE.with(Cell::get) {
+        TEST_BUILDING.with(|b| b.borrow_mut().push(entry));
+        return;
+    }
     if let Ok(mut reg) = REGISTRY.lock() {
-        reg.building.push(Entry {
-            flx: flx.to_owned(),
-            x: f32::from(bounds.origin.x),
-            y: f32::from(bounds.origin.y),
-            w: f32::from(bounds.size.width),
-            h: f32::from(bounds.size.height),
-            clip,
-            text: text.map(str::to_owned),
-            src: Some(src.to_owned()),
-            style: style.clone(),
-            scope,
-            ancestors,
-        });
+        reg.building.push(entry);
     }
 }
 

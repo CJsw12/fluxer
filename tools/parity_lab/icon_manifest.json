@@ -1054,7 +1054,7 @@
   {
    "rust_icon": "X",
    "file": "fluxer_client/app/src/ui/search_panel.rs",
-   "line": 1173,
+   "line": 1175,
    "rust_asset": "fluxer_client/app/assets/icons/x.svg",
    "kind": "phosphor",
    "phosphor": "bold/x-bold.svg",
@@ -1069,7 +1069,7 @@
   {
    "rust_icon": "MagnifyingGlass",
    "file": "fluxer_client/app/src/ui/search_panel.rs",
-   "line": 1197,
+   "line": 1199,
    "rust_asset": "fluxer_client/app/assets/icons/magnifying-glass.svg",
    "kind": "phosphor",
    "phosphor": "bold/magnifying-glass-bold.svg",
@@ -4892,7 +4892,7 @@
   {
    "rust_icon": "ArrowCounterClockwiseBold",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1303,
+   "line": 1319,
    "rust_asset": "fluxer_client/app/assets/icons/arrow-counter-clockwise-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrow-counter-clockwise-bold.svg",
@@ -4907,7 +4907,7 @@
   {
    "rust_icon": "ArrowClockwise",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1313,
+   "line": 1329,
    "rust_asset": "fluxer_client/app/assets/icons/arrow-clockwise.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrow-clockwise-bold.svg",
@@ -4967,7 +4967,7 @@
   {
    "rust_icon": "Star",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1258,
+   "line": 1274,
    "rust_asset": "fluxer_client/app/assets/icons/star.svg",
    "kind": "phosphor",
    "phosphor": "fill/star-fill.svg",
@@ -4982,7 +4982,7 @@
   {
    "rust_icon": "StarBold",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1258,
+   "line": 1274,
    "rust_asset": "fluxer_client/app/assets/icons/star-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/star-bold.svg",
@@ -4997,7 +4997,7 @@
   {
    "rust_icon": "Trash",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1286,
+   "line": 1302,
    "rust_asset": "fluxer_client/app/assets/icons/trash.svg",
    "kind": "phosphor",
    "phosphor": "fill/trash-fill.svg",
@@ -5747,7 +5747,7 @@
   {
    "rust_icon": "X",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1206,
+   "line": 1222,
    "rust_asset": "fluxer_client/app/assets/icons/x.svg",
    "kind": "phosphor",
    "phosphor": "bold/x-bold.svg",
@@ -5762,7 +5762,7 @@
   {
    "rust_icon": "ArrowSquareOut",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1217,
+   "line": 1233,
    "rust_asset": "fluxer_client/app/assets/icons/arrow-square-out.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrow-square-out-bold.svg",
@@ -5777,7 +5777,7 @@
   {
    "rust_icon": "LinkBold",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1229,
+   "line": 1245,
    "rust_asset": "fluxer_client/app/assets/icons/link-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/link-bold.svg",
@@ -5792,7 +5792,7 @@
   {
    "rust_icon": "Copy",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1243,
+   "line": 1259,
    "rust_asset": "fluxer_client/app/assets/icons/copy.svg",
    "kind": "phosphor",
    "phosphor": "fill/copy-fill.svg",
@@ -5807,7 +5807,7 @@
   {
    "rust_icon": "DownloadSimple",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1271,
+   "line": 1287,
    "rust_asset": "fluxer_client/app/assets/icons/download-simple.svg",
    "kind": "phosphor",
    "phosphor": "bold/download-simple-bold.svg",
@@ -5822,7 +5822,7 @@
   {
    "rust_icon": "ArrowsInSimpleBold",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1323,
+   "line": 1339,
    "rust_asset": "fluxer_client/app/assets/icons/arrows-in-simple-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/arrows-in-simple-bold.svg",
@@ -5837,7 +5837,7 @@
   {
    "rust_icon": "MagnifyingGlassPlusBold",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1333,
+   "line": 1349,
    "rust_asset": "fluxer_client/app/assets/icons/magnifying-glass-plus-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/magnifying-glass-plus-bold.svg",
@@ -5852,7 +5852,7 @@
   {
    "rust_icon": "MagnifyingGlassMinusBold",
    "file": "fluxer_client/app/src/ui/media_viewer.rs",
-   "line": 1343,
+   "line": 1359,
    "rust_asset": "fluxer_client/app/assets/icons/magnifying-glass-minus-bold.svg",
    "kind": "phosphor",
    "phosphor": "bold/magnifying-glass-minus-bold.svg",

@@ -214,3 +214,86 @@ fn layout_audit_search_open_then_home_friends_no_collapse(cx: &mut TestAppContex
         );
     }
 }
+
+#[gpui_kit::test]
+fn layout_audit_media_viewer_invariants(cx: &mut TestAppContext) {
+    let (_rt, view, cx) = open_guild_client(cx);
+    let make_item = |id: &str| {
+        crate::ui::media_viewer::from_attachment(
+            &crate::view_model::ImagePreview {
+                id: Some(id.to_owned().into()),
+                url: format!("https://cdn.example/{id}.png").into(),
+                proxy_url: None,
+                animated: false,
+                width: 800.0,
+                height: 600.0,
+            },
+            1.0,
+        )
+    };
+    view.update_in(cx, |v, window, cx| {
+        v.open_media_viewer(vec![make_item("a"), make_item("b")], 0, window, cx);
+    });
+    cx.run_until_parked();
+
+    for (vw, vh) in [(1280.0_f32, 800.0_f32), (1024.0_f32, 700.0_f32)] {
+        let label = format!("media_viewer@{vw}x{vh}");
+        let entries = capture_at(cx, vw, vh);
+        let overlay = require_visible(&entries, "messaging.media-modal.modal-overlay", 0.95, &label);
+        let area = require_visible(&entries, "messaging.media-modal.media-area", 0.9, &label);
+        let actions = require_visible(&entries, "messaging.media-modal.media-overlay-actions.action-bar", 0.9, &label);
+        let info = require_visible(&entries, "messaging.media-modal.bottom-info-bar", 0.9, &label);
+        let nav_l = require_visible(&entries, "messaging.media-modal.floating-nav-button", 0.9, &label);
+        let nav_r = require_visible(&entries, "messaging.media-modal.floating-nav-button--2", 0.9, &label);
+
+        assert_inside_viewport(overlay, vw, vh, &label);
+        assert_inside_viewport(actions, vw, vh, &label);
+        assert_inside_viewport(info, vw, vh, &label);
+        assert_inside_viewport(nav_l, vw, vh, &label);
+        assert_inside_viewport(nav_r, vw, vh, &label);
+        assert!(area.w >= 400.0 && area.h >= 300.0, "[{label}] media area collapsed: {}x{}", area.w, area.h);
+        assert!(actions.right() <= info.x + 2.0, "[{label}] action bar overlaps bottom info bar");
+        assert!(nav_l.right() < nav_r.x, "[{label}] nav buttons misaligned");
+    }
+}
+
+#[gpui_kit::test]
+fn layout_audit_screen_share_modal_invariants(cx: &mut TestAppContext) {
+    let (_rt, view, cx) = open_guild_client(cx);
+    view.update(cx, |v, cx| {
+        v.overlay = crate::ui::overlay::Overlay::ScreenSharePicker(
+            crate::ui::screen_share_modal::ScreenSharePickerModal::from_prefs("1080p", 30, "auto"),
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    for (vw, vh) in [(1280.0_f32, 800.0_f32), (1024.0_f32, 700.0_f32)] {
+        let label = format!("screen_share_modal@{vw}x{vh}");
+        let entries = capture_at(cx, vw, vh);
+        let root = require_visible(&entries, "voice.screen-share-picker-modal.preloader.root", 0.9, &label);
+        let content = require_visible(&entries, "voice.screen-share-picker-modal.content", 0.85, &label);
+        let footer = require_visible(&entries, "voice.screen-share-picker-modal.footer", 0.9, &label);
+        assert_inside_viewport(root, vw, vh, &label);
+        assert_inside_viewport(footer, vw, vh, &label);
+        assert!(content.bottom() <= footer.y + 4.0, "[{label}] content overlaps footer");
+    }
+}
+
+#[gpui_kit::test]
+fn layout_audit_search_panel_invariants(cx: &mut TestAppContext) {
+    let (_rt, view, cx) = open_guild_client(cx);
+    view.update_in(cx, |v, window, cx| v.open_search(window, cx));
+    cx.run_until_parked();
+
+    for (vw, vh, min_msg_w) in [(1280.0_f32, 800.0_f32, 360.0_f32), (1024.0_f32, 700.0_f32, 180.0_f32)] {
+        let label = format!("search_panel@{vw}x{vh}");
+        let entries = capture_at(cx, vw, vh);
+        let messages = require_visible(&entries, "channel.channel-chat-layout.messages-area", 0.85, &label);
+        let panel = require_visible(&entries, "channel.channel-search-results.search-results-container", 0.9, &label);
+        assert_inside_viewport(panel, vw, vh, &label);
+        assert!(messages.right() <= panel.x + 4.0, "[{label}] messages overlap search panel");
+        assert!(messages.w >= min_msg_w, "[{label}] messages squeezed too narrow: {}", messages.w);
+        assert!(panel.w >= 260.0, "[{label}] search panel collapsed: {}", panel.w);
+    }
+}

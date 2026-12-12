@@ -55,11 +55,11 @@ SCREEN_CONTRACTS: dict[str, tuple[str, str | None]] = {
     "profile_popout.rs": ("features/user/components/popouts/UserProfilePopout.tsx", "layout_audit_profile_popout_golden_invariants"),
     "emoji_picker/view.rs": ("features/expressions/components/popouts/ExpressionPickerPopout.tsx", "layout_audit_emoji_picker_golden_invariants"),
     "friends.rs": ("features/channel/components/friends/views/FriendsList.tsx", "layout_audit_search_open_then_home_friends_no_collapse"),
-    "screen_share_modal.rs": ("features/voice/components/modals/ScreenSharePickerModal.tsx", None),
+    "screen_share_modal.rs": ("features/voice/components/modals/ScreenSharePickerModal.tsx", "layout_audit_screen_share_modal_invariants"),
     "voice_stage.rs": ("features/voice/components/VoiceCallView.tsx", None),
     "stream_popout.rs": ("features/voice/components/popout/PoppedOutOverlay.tsx", None),
-    "media_viewer.rs": ("features/messaging/components/modals/MediaModal.tsx", None),
-    "search_panel.rs": ("features/channel/components/ChannelSearchResults.tsx", None),
+    "media_viewer.rs": ("features/messaging/components/modals/MediaModal.tsx", "layout_audit_media_viewer_invariants"),
+    "search_panel.rs": ("features/channel/components/ChannelSearchResults.tsx", "layout_audit_search_panel_invariants"),
 }
 
 HIGH_RISK_CSS_PROPS = {"grid-area", "grid-template-areas", "transform", "position"}

@@ -325,6 +325,12 @@ def custom_properties(declarations: dict[str, str]) -> dict[str, str]:
 
 
 def substitute(value: str, tokens: dict[str, str], active: tuple[str, ...] = ()) -> str:
+    # Desktop GPUI windows have zero mobile safe-area insets; resolve env(safe-area-inset-*, fallback).
+    value = re.sub(
+        r"env\(\s*safe-area-inset-[a-z-]+\s*(?:,\s*([^)]+))?\)",
+        lambda m: m.group(1).strip() if m.group(1) else "0px",
+        value,
+    )
     pattern = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)")
 
     def replace(match: re.Match[str]) -> str:

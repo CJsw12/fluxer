@@ -521,6 +521,10 @@ pub mod modal {
     pub const INSET_CLOSE_BUTTON_BORDER_WIDTH: f32 = 1.0;
     pub const INSET_CLOSE_BUTTON_HEIGHT: f32 = 40.0;
     pub const INSET_CLOSE_BUTTON_WIDTH: f32 = 40.0;
+    pub const LAYER_LAYER_CENTERED_PADDING_BOTTOM: f32 = 24.0;
+    pub const LAYER_LAYER_CENTERED_PADDING_LEFT: f32 = 16.0;
+    pub const LAYER_LAYER_CENTERED_PADDING_RIGHT: f32 = 16.0;
+    pub const LAYER_LAYER_CENTERED_PADDING_TOP: f32 = 24.0;
     pub const LAYER_LAYER_FULLSCREEN_FOCUS_LOCK_MARGIN: f32 = 0.0;
     pub const LAYER_LAYER_FULLSCREEN_FOCUS_LOCK_MIN_HEIGHT: f32 = 0.0;
     pub const LAYER_LAYER_FULLSCREEN_FOCUS_LOCK_PADDING: f32 = 0.0;
@@ -655,6 +659,7 @@ pub mod modal {
     pub fn apply_inset_close_button_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .top(theme.rem(0.75))
     }
 
     pub fn apply_inset_close_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
@@ -674,6 +679,14 @@ pub mod modal {
             .flex_col()
             .items_center()
             .justify_center()
+    }
+
+    pub fn apply_layer_layer_centered<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(theme.rem(1.5))
+            .pr(theme.rem(1.0))
+            .pb(theme.rem(1.5))
+            .pl(theme.rem(1.0))
     }
 
     pub fn apply_layer_layer_fullscreen<E: Styled>(el: E, theme: &Theme) -> E {
@@ -832,7 +845,6 @@ pub mod modal {
     // Unresolved dim: .formFooter.stretchButtons > * { width: 100%; }
     // Unresolved dim: .formFooter.stretchButtons button { width: 100% !important; }
     // Unresolved dim: .headerInner button { border: none; }
-    // Unresolved dim: .layer.layerCentered { padding: calc(1.5rem + env(safe-area-inset-top, 0px)) calc(1rem + env(safe-area-inset-right, 0px)) calc(1.5rem + env(safe-area-inset-bottom, 0px)) calc(1rem + env(safe-area-inset-left, 0px)); }
     // Unresolved dim: .layer.layerFullscreen .focusLock { height: 100%; }
     // Unresolved dim: .layer.layerFullscreen .focusLock { max-height: var(--fullscreen-available-height); }
     // Unresolved dim: .layer.layerFullscreen .focusLock { width: 100%; }
@@ -865,7 +877,7 @@ pub mod modal {
     // Unresolved dim: :global(html.mobile-layout) .layout.footer > * { width: 100% !important; }
     // Unresolved dim: :global(html.mobile-layout) .layout.footer button { width: 100% !important; }
     // Unresolved dim: :global(html.platform-native.platform-macos) .root { max-height: calc(100svh - 3rem - var(--native-titlebar-height, 2rem)); }
-    // Unsupported GPUI style declarations (29):
+    // Unsupported GPUI style declarations (27):
     //   .backdropCentered -> unsupported -webkit-backdrop-filter:blur(0.5rem)
     //   .backdropCentered -> unsupported backdrop-filter:blur(0.5rem)
     //   .content -> unsupported -webkit-overflow-scrolling:touch
@@ -874,9 +886,7 @@ pub mod modal {
     //   .insetCloseButton -> unsupported -webkit-tap-highlight-color:transparent
     //   .insetCloseButton -> unsupported backdrop-filter:blur(0.625rem)
     //   .insetCloseButtonContainer -> unsupported inset-inline-end:calc(0.75rem + var(--safe-area-inset-inline-end))
-    //   .insetCloseButtonContainer -> unsupported top:calc(0.75rem + env(safe-area-inset-top, 0px))
     //   .insetCloseButtonContainer -> unsupported z-index:10
-    //   .layer.layerCentered -> unsupported padding:calc(1.5rem + env(safe-area-inset-top, 0px)) calc(1rem + env(safe-area-inset-right, 0px)) calc(1.5rem + env(safe-area-inset-bottom, 0px)) calc(1rem + env(safe-area-inset-left, 0px))
     //   .layer.layerFullscreen -> unsupported justify-content:stretch
     //   .layer.layerFullscreen -> unsupported padding:clamp(0.5rem, 1.5vh, 1rem) clamp(0.75rem, calc(var(--modal-layer-width) * 0.02), 1.5rem)
     //   .layout -> unsupported z-index:1
@@ -6527,6 +6537,7 @@ pub mod direct_message_list {
         el
             .absolute()
             .right(theme.rem(1.0))
+            .bottom(theme.rem(4.75))
             .flex()
             .h(theme.rem(3.5))
             .w(theme.rem(3.5))
@@ -6782,7 +6793,7 @@ pub mod direct_message_list {
     // Unresolved dim: .mobileHeader { border-bottom: var(--theme-border-width) solid var(--background-header-secondary); }
     // Unresolved dim: .mobileHeaderButton { border: none; }
     // Unresolved dim: .mobileSpecialButtonContent { width: 100%; }
-    // Unsupported GPUI style declarations (11):
+    // Unsupported GPUI style declarations (10):
     //   .dmItemCloseButton -> unmapped color color:inherit
     //   .dmItemCloseButton -> unsupported font:inherit
     //   .dmItemCustomStatus -> unsupported width:fit-content
@@ -6792,7 +6803,6 @@ pub mod direct_message_list {
     //   .dmItemSubtextItalic -> unmapped color color:color-mix(in srgb, currentcolor 70%, transparent)
     //   .dmItemUnreadIndicatorContainer -> unsupported contain:layout size
     //   .dmListContainer -> unsupported height:calc(100% - 0.0px)
-    //   .mobileFab -> unsupported bottom:calc(3.75rem + env(safe-area-inset-bottom, 0px) + 1rem)
     //   .mobileFab -> unsupported z-index:50
 }
 
@@ -8292,6 +8302,7 @@ pub mod voice_call_view {
     pub const CONNECTION_STATUS_DOT_BORDER_RADIUS: f32 = 9999.0;
     pub const CONNECTION_STATUS_DOT_HEIGHT: f32 = 8.0;
     pub const CONNECTION_STATUS_DOT_WIDTH: f32 = 8.0;
+    pub const CONTROL_BAR_CONTAINER_PADDING_BOTTOM: f32 = 12.0;
     pub const CONTROL_BAR_CONTAINER_PADDING_INLINE_END: f32 = 24.0;
     pub const CONTROL_BAR_CONTAINER_PADDING_INLINE_START: f32 = 24.0;
     pub const CONTROL_BAR_CONTAINER_PADDING_TOP: f32 = 8.0;
@@ -8570,6 +8581,7 @@ pub mod voice_call_view {
             .pl(theme.rem(1.5))
             .pr(theme.rem(1.5))
             .pt(theme.rem(0.5))
+            .pb(theme.rem(0.75))
     }
 
     pub fn apply_focus_expanded_main_grid_viewport<E: Styled>(el: E, theme: &Theme) -> E {
@@ -8808,6 +8820,7 @@ pub mod voice_call_view {
     pub fn apply_fullscreen_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .bottom(theme.rem(0.75))
             .mb(gpui_kit::px(0.0))
             .flex()
             .items_center()
@@ -9276,7 +9289,6 @@ pub mod voice_call_view {
     // Unresolved dim: .audioAvatarFallback { padding: 0 clamp(1rem, 6vw, 4rem); }
     // Unresolved dim: .audioAvatarFallback { width: 100%; }
     // Unresolved dim: .carouselToggleWrap { width: auto; }
-    // Unresolved dim: .controlBarContainer { padding-bottom: var(--voice-control-bottom-padding); }
     // Unresolved dim: .focusExpandedMainGridViewport > * { height: 100%; }
     // Unresolved dim: .focusExpandedMainGridViewport > * { width: 100%; }
     // Unresolved dim: .focusExpandedMainGridViewport { max-height: var(--focus-expanded-main-max-height); }
@@ -9383,7 +9395,7 @@ pub mod voice_call_view {
     // Unresolved dim: .voiceCallSheetCompact { width: 100%; }
     // Unresolved dim: .voiceEdgeFadeBottom::before { height: calc(100% + var(--voice-edge-gradient-extension)); }
     // Unresolved dim: .voiceHeader { border-bottom: none !important; }
-    // Unsupported GPUI style declarations (73):
+    // Unsupported GPUI style declarations (71):
     //   .audioAvatarFallback -> unsupported padding:0 clamp(1rem, 6vw, 4rem)
     //   .carouselToggle -> unsupported z-index:1
     //   .carouselToggleWrap -> unsupported transform:translateX(-50%)
@@ -9391,7 +9403,6 @@ pub mod voice_call_view {
     //   .connectionStatusDot -> unsupported animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite
     //   .connectionStatusDot -> unmapped color background-color:currentColor
     //   .controlBarContainer -> unsupported grid-area:footer
-    //   .controlBarContainer -> unsupported padding-bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
     //   .controlBarContainer -> unsupported z-index:30
     //   .focusExpandedMainGridViewport -> unsupported aspect-ratio:16 / 9
     //   .focusExpandedMainGridViewport -> unsupported max-height:var(--focus-expanded-main-max-height)
@@ -9422,7 +9433,6 @@ pub mod voice_call_view {
     //   .focusMiniGridSection -> unsupported width:min(96%, 105rem)
     //   .focusMiniGridTile -> unsupported max-width:min( calc((100% - (var(--focus-mini-columns) - 1) * var(--focus-mini-grid-gap)) / var(--focus-mini-columns)), var(--focus-mini-tile-max-width) )
     //   .focusMiniGridTile -> unsupported width:min( calc((100% - (var(--focus-mini-columns) - 1) * var(--focus-mini-grid-gap)) / var(--focus-mini-columns)), var(--focus-mini-tile-max-width) )
-    //   .fullscreenButtonWrap -> unsupported bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
     //   .fullscreenButtonWrap -> unsupported inset-inline-end:clamp(1rem, 2vw, 2rem)
     //   .fullscreenButtonWrap -> unsupported z-index:35
     //   .gridLayoutScrollBody -> unsupported flex:1 0 auto
@@ -9466,12 +9476,20 @@ pub mod compact_voice_call_view {
     pub const AUDIO_AVATAR_LAYOUT_FULL_BLEED_PADDING: f32 = 0.0;
     pub const AUDIO_AVATAR_LAYOUT_INNER_MIN_HEIGHT: f32 = 0.0;
     pub const AUDIO_AVATAR_LAYOUT_MIN_HEIGHT: f32 = 0.0;
+    pub const AUDIO_AVATAR_LAYOUT_PADDING_BOTTOM: f32 = 108.8;
+    pub const AUDIO_AVATAR_LAYOUT_PADDING_LEFT: f32 = 14.4;
+    pub const AUDIO_AVATAR_LAYOUT_PADDING_RIGHT: f32 = 14.4;
+    pub const AUDIO_AVATAR_LAYOUT_PADDING_TOP: f32 = 20.8;
     pub const CONTAINER_FILL_HEIGHT_MIN_HEIGHT: f32 = 0.0;
     pub const CONTAINER_MIN_HEIGHT: f32 = 0.0;
     pub const CONTAINER_MIN_WIDTH: f32 = 0.0;
     pub const CONTAINER_NO_HEADER_PADDING_TOP: f32 = 0.0;
     pub const CONTENT_AREA_MIN_HEIGHT: f32 = 0.0;
     pub const CONTROL_BAR_INNER_MIN_WIDTH: f32 = 0.0;
+    pub const CONTROL_BAR_SECTION_PADDING_BOTTOM: f32 = 12.0;
+    pub const CONTROL_BAR_SECTION_PADDING_LEFT: f32 = 16.0;
+    pub const CONTROL_BAR_SECTION_PADDING_RIGHT: f32 = 16.0;
+    pub const CONTROL_BAR_SECTION_PADDING_TOP: f32 = 16.0;
     pub const FULLSCREEN_BUTTON_WRAP_BUTTON_BORDER_RADIUS: f32 = 14.0;
     pub const FULLSCREEN_BUTTON_WRAP_BUTTON_BORDER_WIDTH: f32 = 1.0;
     pub const FULLSCREEN_BUTTON_WRAP_BUTTON_HEIGHT: f32 = 42.0;
@@ -9500,6 +9518,7 @@ pub mod compact_voice_call_view {
     pub const HEIGHT_TOGGLE_UNREAD_BADGE_PADDING_TOP: f32 = 0.0;
     pub const LAYOUT_HOST_FULL_HEIGHT_FOCUS_PADDING_INLINE_END: f32 = 0.0;
     pub const LAYOUT_HOST_FULL_HEIGHT_FOCUS_PADDING_INLINE_START: f32 = 0.0;
+    pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_BOTTOM: f32 = 108.8;
     pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_INLINE_END: f32 = 0.0;
     pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_INLINE_START: f32 = 0.0;
     pub const LAYOUT_HOST_FULL_HEIGHT_GRID_PADDING_TOP: f32 = 14.4;
@@ -9515,6 +9534,10 @@ pub mod compact_voice_call_view {
             .items_center()
             .justify_center()
             .bg(gpui_kit::black())
+            .pt(theme.scaled_px(20.8))
+            .pr(theme.scaled_px(14.4))
+            .pb(theme.scaled_px(108.8))
+            .pl(theme.scaled_px(14.4))
     }
 
     pub fn apply_audio_avatar_layout_full_bleed<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9590,11 +9613,15 @@ pub mod compact_voice_call_view {
             .bottom(gpui_kit::px(0.0))
             .flex()
             .justify_center()
+            .pt(theme.scaled_px(16.0))
+            .px(theme.rem(1.0))
+            .pb(theme.scaled_px(12.0))
     }
 
     pub fn apply_fullscreen_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .bottom(theme.rem(0.75))
             .mb(gpui_kit::px(0.0))
             .flex()
             .items_center()
@@ -9611,6 +9638,7 @@ pub mod compact_voice_call_view {
     pub fn apply_height_toggle_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .bottom(theme.rem(0.75))
             .mb(gpui_kit::px(0.0))
             .flex()
             .items_center()
@@ -9702,6 +9730,7 @@ pub mod compact_voice_call_view {
             .pl(gpui_kit::px(0.0))
             .pr(gpui_kit::px(0.0))
             .pt(theme.scaled_px(14.4))
+            .pb(theme.scaled_px(108.8))
     }
 
     pub fn apply_resize_handle<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9721,7 +9750,6 @@ pub mod compact_voice_call_view {
             .hidden()
     }
 
-    // Unresolved dim: .audioAvatarLayout { padding: var(--compact-call-audio-avatar-padding-top) max(var(--compact-call-edge-padding), env(safe-area-inset-right, 0px)) var(--compact-call-audio-avatar-padding-bottom) max(var(--compact-call-edge-padding), env(safe-area-inset-left, 0px)); }
     // Unresolved dim: .audioAvatarLayoutInner { height: 100%; }
     // Unresolved dim: .audioAvatarLayoutInner { max-width: 100%; }
     // Unresolved dim: .audioAvatarLayoutInner { width: var(--compact-call-audio-max-width); }
@@ -9730,16 +9758,13 @@ pub mod compact_voice_call_view {
     // Unresolved dim: .audioAvatarLayoutInnerFullBleed { width: 100%; }
     // Unresolved dim: .containerFillHeight { height: 100%; }
     // Unresolved dim: .controlBarInner { width: 100%; }
-    // Unresolved dim: .controlBarSection { padding: var(--compact-call-control-padding-top) 1rem var(--compact-call-control-padding-bottom); }
     // Unresolved dim: .heightTogglePill { line-height: 1; }
     // Unresolved dim: .heightToggleUnreadBadge { line-height: 1; }
     // Unresolved dim: .layoutHostFullHeight { height: 100%; }
     // Unresolved dim: .layoutHostFullHeight { padding-inline-end: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { padding-inline-start: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { width: 100%; }
-    // Unresolved dim: .layoutHostFullHeightGrid { padding-bottom: var(--compact-call-content-safe-bottom); }
-    // Unsupported GPUI style declarations (26):
-    //   .audioAvatarLayout -> unsupported padding:max( max( clamp(12px, calc(320px * 0.045), 24px), min(0px, calc(320px * 0.3)) ), min( clamp(18px, calc(320px * 0.065), 28px), calc(calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) * 0.34) ) ) max(clamp(12px, calc(320px * 0.045), 24px), env(safe-area-inset-right, 0px)) max( clamp(12px, calc(320px * 0.045), 24px), min(calc( calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) + clamp(14px, calc(320px * 0.052), 22px) ), calc(320px * 0.34)) ) max(clamp(12px, calc(320px * 0.045), 24px), env(safe-area-inset-left, 0px))
+    // Unsupported GPUI style declarations (21):
     //   .audioAvatarLayoutFullBleed -> unsupported justify-content:stretch
     //   .audioAvatarLayoutInner -> unsupported width:min(100%, 48rem)
     //   .audioAvatarLayoutInnerFullBleed -> unsupported max-width:none
@@ -9749,12 +9774,9 @@ pub mod compact_voice_call_view {
     //   .container -> unsupported isolation:isolate
     //   .contentArea -> unsupported z-index:1
     //   .contentAreaAudioOnly -> unsupported container-type:size
-    //   .controlBarSection -> unsupported padding:clamp(16px, calc(320px * 0.04), 24px) 1rem calc(12px + env(safe-area-inset-bottom, 0px))
     //   .controlBarSection -> unsupported z-index:12
-    //   .fullscreenButtonWrap -> unsupported bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
     //   .fullscreenButtonWrap -> unsupported inset-inline-end:max(0.75rem, var(--safe-area-inset-inline-end))
     //   .fullscreenButtonWrap -> unsupported z-index:13
-    //   .heightToggleButtonWrap -> unsupported bottom:calc(0.75rem + env(safe-area-inset-bottom, 0px))
     //   .heightToggleButtonWrap -> unsupported inset-inline-start:max(0.75rem, var(--safe-area-inset-inline-start))
     //   .heightToggleButtonWrap -> unsupported z-index:13
     //   .heightToggleUnreadBadge -> unsupported letter-spacing:0
@@ -9762,7 +9784,6 @@ pub mod compact_voice_call_view {
     //   .layoutHost -> unsupported container-type:size
     //   .layoutHostFullHeight -> unsupported padding-inline-end:clamp(1rem, 8vw, 14rem)
     //   .layoutHostFullHeight -> unsupported padding-inline-start:clamp(1rem, 8vw, 14rem)
-    //   .layoutHostFullHeightGrid -> unsupported padding-bottom:max( clamp(12px, calc(320px * 0.045), 24px), min(calc( calc( calc( 56px + clamp(16px, calc(320px * 0.04), 24px) + calc(12px + env(safe-area-inset-bottom, 0px)) ) + clamp(16px, calc(320px * 0.055), 28px) ) + clamp(14px, calc(320px * 0.052), 22px) ), calc(320px * 0.34)) )
     //   .resizeHandle -> unsupported cursor:ns-resize
     //   .resizeHandle -> unsupported z-index:14
 }
@@ -10078,6 +10099,7 @@ pub mod popout_titlebar {
     pub const TITLEBAR_GAP: f32 = 8.0;
     pub const TITLEBAR_HEIGHT: f32 = 32.0;
     pub const TITLEBAR_PADDING_INLINE_START: f32 = 12.0;
+    pub const TITLEBAR_TITLEBAR_MAC_PADDING_LEFT: f32 = 78.0;
     pub const TITLE_FONT_SIZE: f32 = 13.0;
     pub const TITLE_FONT_WEIGHT: f32 = 600.0;
     pub const TITLE_MIN_WIDTH: f32 = 0.0;
@@ -10119,11 +10141,13 @@ pub mod popout_titlebar {
             .bg(theme.background_secondary)
     }
 
+    pub fn apply_titlebar_titlebar_mac<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pl(theme.scaled_px(78.0))
+    }
+
     // Unresolved dim: .actions { height: 100%; }
     // Unresolved dim: .actions { margin-inline-start: auto; }
-    // Unresolved dim: .titlebar.titlebarMac { padding-left: calc(var(--macos-traffic-light-inset) + env(safe-area-inset-left)); }
-    // Unsupported GPUI style declarations (1):
-    //   .titlebar.titlebarMac -> unsupported padding-left:calc(78.0px + env(safe-area-inset-left))
 }
 
 // features/voice/components/modals/ScreenSharePickerModal.module.css
@@ -12018,6 +12042,7 @@ pub mod user_settings_modal {
 
     pub const MOBILE_CONTENT_INNER_MAX_WIDTH: f32 = 696.0;
     pub const MOBILE_CONTENT_INNER_PADDING: f32 = 16.0;
+    pub const MOBILE_CONTENT_INNER_PADDING_BOTTOM: f32 = 36.0;
     pub const MOBILE_CONTENT_SCROLLER_MIN_HEIGHT: f32 = 0.0;
     pub const USER_PROFILE_BORDER_RADIUS: f32 = 8.0;
     pub const USER_PROFILE_BORDER_WIDTH: f32 = 1.0;
@@ -12058,6 +12083,7 @@ pub mod user_settings_modal {
             .my(gpui_kit::px(0.0))
             .mx_auto()
             .p(theme.rem(1.0))
+            .pb(theme.rem(2.25))
     }
 
     pub fn apply_mobile_content_pane<E: Styled>(el: E, theme: &Theme) -> E {
@@ -12180,7 +12206,6 @@ pub mod user_settings_modal {
     }
 
     // Unresolved dim: .mobileContentInner { margin: 0 auto; }
-    // Unresolved dim: .mobileContentInner { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 1.25rem)); }
     // Unresolved dim: .mobileContentInner { width: 100%; }
     // Unresolved dim: .mobileContentPane { height: 100%; }
     // Unresolved dim: .mobileContentPane { width: 100%; }
@@ -12188,8 +12213,7 @@ pub mod user_settings_modal {
     // Unresolved dim: .mobileWrapper { height: 100%; }
     // Unresolved dim: .mobileWrapper { width: 100%; }
     // Unresolved dim: .userProfile { width: 100%; }
-    // Unsupported GPUI style declarations (5):
-    //   .mobileContentInner -> unsupported padding-bottom:calc(1rem + env(safe-area-inset-bottom, 1.25rem))
+    // Unsupported GPUI style declarations (4):
     //   .mobileContentPane -> unsupported contain:layout style paint
     //   .mobileHeaderContainer -> unsupported z-index:10
     //   .userProfile -> unmapped color color:inherit
@@ -16543,12 +16567,14 @@ pub mod media_modal {
         el
             .absolute()
             .top(gpui_kit::relative(0.5))
+            .left(theme.rem(0.375))
     }
 
     pub fn apply_floating_nav_button_right<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
             .top(gpui_kit::relative(0.5))
+            .right(theme.rem(0.375))
     }
 
     pub fn apply_media_area<E: Styled>(el: E, theme: &Theme) -> E {
@@ -16887,7 +16913,7 @@ pub mod media_modal {
     // Unresolved dim: .thumbnailPlaceholder { width: 100%; }
     // Unresolved dim: .thumbnailVideo { height: 100%; }
     // Unresolved dim: .thumbnailVideo { width: 100%; }
-    // Unsupported GPUI style declarations (46):
+    // Unsupported GPUI style declarations (44):
     //   .bottomInfoBar -> unsupported bottom:var(--media-hud-safe-bottom)
     //   .bottomInfoBar -> unsupported contain:layout paint
     //   .bottomInfoBar -> unsupported max-width:min(52vw, 47.5rem)
@@ -16901,10 +16927,8 @@ pub mod media_modal {
     //   .floatingNavButton -> unmapped color background-color:var(--media-hud-surface-bg)
     //   .floatingNavButton -> unsupported box-shadow:var(--media-hud-shadow)
     //   .floatingNavButton:active -> unsupported transform:translateY(0.0625rem)
-    //   .floatingNavButtonLeft -> unsupported left:max(0.375rem, env(safe-area-inset-left, 0px))
     //   .floatingNavButtonLeft -> unsupported transform:translateY(-50%)
     //   .floatingNavButtonLeft -> unsupported z-index:100
-    //   .floatingNavButtonRight -> unsupported right:max(0.375rem, env(safe-area-inset-right, 0px))
     //   .floatingNavButtonRight -> unsupported transform:translateY(-50%)
     //   .floatingNavButtonRight -> unsupported z-index:100
     //   .mediaArea -> unsupported contain:layout

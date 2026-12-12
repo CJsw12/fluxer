@@ -133,6 +133,8 @@ class CodegenCssMathTests(unittest.TestCase):
         self.assertIn("theme.rem(0.5)", sh_calls[0])
         self.assertIn("theme.rem(1.0)", sh_calls[0])
         self.assertEqual(cg.color_expr("var(--unknown-color, rgba(0, 0, 0, 0.5))"), "crate::rgba_u32(0x00000080)")
+        resolved_env = cg.substitute("max(0.375rem, env(safe-area-inset-left, 0px))", {})
+        self.assertEqual(cg.length_expr(resolved_env), "theme.rem(0.375)")
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ use gpui_kit::{
 
 use crate::client_view::ClientView;
 use crate::icons::AppIcon;
+use crate::parity_probe::FlxExt as _;
 use crate::format::{default_avatar_index, fit_image, format_message_time, initials, message_time};
 use crate::theme::Theme;
 use crate::ui::avatar::{AvatarSpec, render_avatar};
@@ -1153,6 +1154,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &Window, cx: &mut Contex
     search_css::apply_container(div(), theme)
         .id("search-panel")
         .debug_selector(|| "search-panel".to_owned())
+        .flx("channel.channel-search-results.search-results-container")
         .key_context(CONTEXT)
         .capture_action(cx.listener(|v, _: &Escape, window, cx| {
             cx.stop_propagation();

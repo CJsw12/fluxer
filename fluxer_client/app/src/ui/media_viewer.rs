@@ -886,7 +886,7 @@ fn url_file_name(url: &str) -> Option<String> {
     (!name.trim().is_empty()).then(|| name.to_owned())
 }
 
-/// Official `MediaModal.module.css` `.overlayActionButton`: 2.375rem square, transparent, white 20px icon,
+/// Official `MediaModal.module.css` `.controlButton`: 2.375rem square, transparent, white 20px icon,
 /// hover `rgb(255 255 255 / .14)`, radius .75rem.
 #[inline(never)]
 fn viewer_icon_button(
@@ -902,20 +902,16 @@ fn viewer_icon_button(
     let tooltip: SharedString = tooltip.into();
     let hover_bg = theme.media_overlay_hover;
     let color = icon_color.unwrap_or_else(gpui_kit::white);
-    let mut el = div()
+    let base = media_css::apply_control_button_default(media_css::apply_control_button(div(), theme), theme);
+    let mut el = base
         .id(id)
         .debug_selector(|| id.to_owned())
-        .size(px(38.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(12.))
-        .child(Icon::new(icon).with_size(px(20.)).text_color(color));
+        .child(Icon::new(icon).with_size(theme.rem(1.25)).text_color(color));
     if let Some(flx) = flx {
         el = el.flx(flx);
     }
     if disabled {
-        return el.opacity(0.4).into_any_element();
+        return media_css::apply_control_button_disabled(el, theme).into_any_element();
     }
     el.cursor_pointer()
         .hover(|s| s.bg(hover_bg))
@@ -934,24 +930,42 @@ fn viewer_info_bar(
     zoom: Option<String>,
 ) -> AnyElement {
     let mut bar = media_css::apply_bottom_info_bar(div(), theme)
-        .right(px(10.))
-        .bottom(px(12.))
-        .h(px(20.))
+        .right(theme.rem(0.625))
+        .bottom(theme.rem(0.75))
+        .h(theme.rem(1.25))
         .flex()
         .flex_row()
         .items_center()
         .flx("messaging.media-modal.bottom-info-bar");
     if let Some(name) = name {
-        bar = bar.child(div().max_w(px(360.)).truncate().flx("messaging.media-modal.bottom-info-item").child(name));
+        bar = bar.child(
+            media_css::apply_bottom_info_item(div(), theme)
+                .max_w(theme.rem(22.5))
+                .truncate()
+                .flx("messaging.media-modal.bottom-info-item")
+                .child(name),
+        );
     }
     if let Some((w, h)) = dims {
-        bar = bar.child(div().flx("messaging.media-modal.bottom-info-item").child(format!("{}×{}", w.round() as u32, h.round() as u32)));
+        bar = bar.child(
+            media_css::apply_bottom_info_item(div(), theme)
+                .flx("messaging.media-modal.bottom-info-item")
+                .child(format!("{}×{}", w.round() as u32, h.round() as u32)),
+        );
     }
     if let Some(size) = size {
-        bar = bar.child(div().flx("messaging.media-modal.bottom-info-item").child(size));
+        bar = bar.child(
+            media_css::apply_bottom_info_item(div(), theme)
+                .flx("messaging.media-modal.bottom-info-item")
+                .child(size),
+        );
     }
     if let Some(zoom) = zoom {
-        bar = bar.child(div().flx("messaging.media-modal.bottom-info-item").child(zoom));
+        bar = bar.child(
+            media_css::apply_bottom_info_item(div(), theme)
+                .flx("messaging.media-modal.bottom-info-item")
+                .child(zoom),
+        );
     }
     bar.into_any_element()
 }
@@ -991,29 +1005,31 @@ fn viewer_nav_button(
     disabled: bool,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> AnyElement {
-    let mut el = div()
+    let mut btn = media_css::apply_floating_nav_button(div(), theme)
         .id(id)
         .debug_selector(|| id.to_owned())
-        .absolute()
-        .top_1_2()
-        .mt(px(-24.))
-        .size(px(48.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(18.))
         .bg(theme.media_overlay_surface)
-        .border_1()
         .border_color(theme.media_overlay_border)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .text_size(px(28.))
+        .text_size(theme.rem(1.75))
         .text_color(gpui_kit::white())
+        .flx(if left { "messaging.media-modal.floating-nav-button" } else { "messaging.media-modal.floating-nav-button--2" })
         .child(if left { "‹" } else { "›" });
-    el = if left { el.left(px(16.)) } else { el.right(px(16.)) };
     if disabled {
-        return el.opacity(0.4).into_any_element();
+        btn = media_css::apply_control_button_disabled(btn, theme);
+    } else {
+        btn = btn.cursor_pointer().on_click(on_click);
     }
-    el.cursor_pointer().on_click(on_click).into_any_element()
+    let wrapper = if left {
+        media_css::apply_floating_nav_button_left(div(), theme)
+            .mt(theme.rem(-1.5))
+            .flx("messaging.media-modal.floating-nav-button-left")
+    } else {
+        media_css::apply_floating_nav_button_right(div(), theme)
+            .mt(theme.rem(-1.5))
+            .flx("messaging.media-modal.floating-nav-button-right")
+    };
+    wrapper.child(btn).into_any_element()
 }
 
 pub fn render(
@@ -1192,8 +1208,8 @@ pub fn render(
     // Official `MediaControls.tsx` `.overlayActionBar`: close / open / link / copy / favorite /
     // download / delete, a 0.375rem gap, then rotate / reset / zoom controls (icon-only, 38px).
     let mut toolbar = media_css::apply_overlay_action_bar(div(), theme)
-        .left(px(10.))
-        .bottom(px(12.))
+        .left(theme.rem(0.625))
+        .bottom(theme.rem(0.75))
         .flex()
         .flex_row()
         .items_center()
@@ -1551,20 +1567,15 @@ pub fn render(
         )
     });
 
-    div()
+    media_css::apply_modal_overlay(div(), theme)
         .id("media-viewer-backdrop")
         .key_context(CONTEXT)
         .track_focus(&modal.focus)
-        .absolute()
         .top_0()
         .left_0()
         .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .bg(gpui_kit::hsla(0., 0., 0., 0.78))
         .occlude()
+        .flx("messaging.media-modal.modal-overlay")
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
@@ -1612,7 +1623,22 @@ pub fn render(
                 _ => {}
             }
         }))
-        .child(media_css::apply_media_area(div(), theme).child(stage))
+        .child(media_css::apply_modal_backdrop(div(), theme).flx("messaging.media-modal.modal-backdrop.close"))
+        .child(
+            media_css::apply_modal_content(div(), theme)
+                .size_full()
+                .flx("messaging.media-modal.modal-content")
+                .child(
+                    media_css::apply_modal_content_inner(div(), theme)
+                        .size_full()
+                        .flx("messaging.media-modal.modal-content-inner")
+                        .child(
+                            media_css::apply_media_area(div(), theme)
+                                .flx("messaging.media-modal.media-area")
+                                .child(media_css::apply_media_container(div(), theme).child(stage)),
+                        ),
+                ),
+        )
         .child(toolbar)
         .child(info_bar)
         .children(extras)

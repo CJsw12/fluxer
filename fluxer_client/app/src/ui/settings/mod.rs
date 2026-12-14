@@ -1474,6 +1474,57 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Prompts before enabling or disabling trust-all external links (`ChatSettingsTabLinksTab.tsx`).
+    pub(crate) fn settings_confirm_trust_all_domains(
+        &mut self,
+        trust_all: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(expected_user) = self.backend.state().current_user_id() else {
+            return;
+        };
+        use gpui_kit::component::WindowExt as _;
+        let view = cx.weak_entity();
+        let (title, description, ok_text, ok_variant) = if trust_all {
+            (
+                l10n::tr("Trust all external links?"),
+                l10n::tr(
+                    "This will trust all external links and skip the warning for every domain. Your existing trusted domains will be replaced. This is less secure.",
+                ),
+                l10n::tr("Trust all"),
+                gpui_kit::component::button::ButtonVariant::Danger,
+            )
+        } else {
+            (
+                l10n::tr("Stop trusting all links?"),
+                l10n::tr("External link warnings will be shown again. You will need to add trusted domains individually."),
+                l10n::tr("Disable trust all"),
+                gpui_kit::component::button::ButtonVariant::Primary,
+            )
+        };
+        window.open_alert_dialog(cx, move |alert, window, _| {
+            let view = view.clone();
+            alert
+                .confirm()
+                .margin_top(crate::ui::alert_center::alert_margin_top(window, &description, 0.0))
+                .title(title.clone())
+                .description(description.clone())
+                .ok_text(ok_text.clone())
+                .cancel_text(l10n::tr("Cancel"))
+                .ok_variant(ok_variant)
+                .on_ok(move |_, _, cx| {
+                    let _ = view.update(cx, |v, cx| {
+                        if v.backend.state().current_user_id() == Some(expected_user) {
+                            v.backend.set_trust_all_domains(trust_all);
+                            cx.notify();
+                        }
+                    });
+                    true
+                })
+        });
+    }
+
     pub(crate) fn settings_set_locale(&mut self, code: &str, cx: &mut Context<Self>) {
         let resolved = fluxer_client_i18n::resolve_locale(code);
         self.prefs.set_locale(resolved);

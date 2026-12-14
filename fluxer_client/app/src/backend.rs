@@ -454,6 +454,8 @@ pub struct Backend {
     /// roll back a newer change on an older failure.
     note_seq: Arc<AtomicU64>,
     settings_seq: Arc<AtomicU64>,
+    trusted_domains_seq: Arc<AtomicU64>,
+    trusted_domains_write_lock: Arc<tokio::sync::Mutex<()>>,
     guild_settings_seq: Arc<Mutex<BTreeMap<Option<Snowflake>, u64>>>,
     channel_override_writes: Arc<Mutex<BTreeMap<Option<Snowflake>, settings::ChannelOverrideWrites>>>,
     /// Per-channel monotonic counter so stale `load_page` replies never overwrite a newer jump/reload.
@@ -640,6 +642,8 @@ impl Backend {
             focus: Arc::default(),
             note_seq: Arc::new(AtomicU64::new(0)),
             settings_seq: Arc::new(AtomicU64::new(0)),
+            trusted_domains_seq: Arc::new(AtomicU64::new(0)),
+            trusted_domains_write_lock: Arc::new(tokio::sync::Mutex::new(())),
             guild_settings_seq: Arc::default(),
             channel_override_writes: Arc::default(),
             history_seq: Arc::default(),

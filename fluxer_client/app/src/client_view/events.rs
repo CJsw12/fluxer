@@ -97,7 +97,11 @@ impl ClientView {
                         self.error = Some(msg.clone());
                         self.show_error_toast(msg, cx);
                     } else {
-                        self.error = Some(error.into());
+                        let msg: SharedString = error.into();
+                        self.error = Some(msg.clone());
+                        if self.overlay.is_open() {
+                            self.show_error_toast(msg, cx);
+                        }
                     }
                 }
                 UiEvent::DmOpened { channel_id } => self.open_channel(None, channel_id, cx),
@@ -1108,8 +1112,21 @@ impl ClientView {
                 {
                     self.prefs.set_favorites_muted(server_muted);
                 }
-                if state.user_settings.raw.get("trusted_domains").is_some() {
-                    self.prefs.set_trusted_domains(state.user_settings.trusted_domains());
+                if let Some(raw_domains) = state.user_settings.raw.get("trusted_domains") {
+                    if raw_domains.is_array() {
+                        let domains = state.user_settings.trusted_domains();
+                        if crate::trusted_domains::is_trust_all(&domains) {
+                            // Never write wildcard `*` into shared device prefs.json so another
+                            // account cannot inherit trust-all before its own settings load.
+                            self.prefs.clear_trusted_domains();
+                        } else {
+                            self.prefs.set_trusted_domains(domains);
+                        }
+                    } else {
+                        // Explicit `null`/non-array from the server clears device-local fallback so
+                        // another account's individual trusted domains cannot leak across accounts.
+                        self.prefs.clear_trusted_domains();
+                    }
                 }
             }
             self.guild_unavailable = matches!(self.place, Place::Guild(id) if state.unavailable_guilds.contains(&id));

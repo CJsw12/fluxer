@@ -143,10 +143,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let unread_customization = state.current_user_id()
         .is_some_and(|id| prefs.unread_badge_customization_accounts.contains(&id));
     drop(state);
-    let trust_all = prefs
-        .trusted_domains
-        .iter()
-        .any(|domain| domain == crate::trusted_domains::TRUST_ALL_PATTERN);
+    let trust_all = crate::trusted_domains::is_trust_all(&view.effective_trusted_domains());
     vec![
         AdvSection {
             id: "advanced-settings-privacy",
@@ -198,14 +195,14 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // TODO(backlog): Write `trusted_domains = ["*"]` after the replace-existing-domains confirmation
-                // modal (F3-2, T3). The switch only reflects the stored `TRUST_ALL_PATTERN`.
                 AdvRow::switch(
                     "chat-settings-trust-domains",
                     "Trust all external links",
                     "Skip the external link warning for all domains",
                     trust_all,
-                    |_, _, _, _| {},
+                    |view, checked, window, cx| {
+                        view.settings_confirm_trust_all_domains(checked, window, cx);
+                    },
                 ),
                 // TODO(backlog): Stored locally only. This client sends files with the message in one multipart
                 // request, so there is no pre-upload step for the setting to switch on yet.

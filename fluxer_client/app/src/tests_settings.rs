@@ -1877,3 +1877,239 @@ fn advanced_skip_mark_all_as_read_switch_controls_inbox_confirm_dialog(cx: &mut 
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_trust_all_domains_switch_confirms_persists_handles_failure_and_gates_links(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "trusted_domains": ["example.org"] }),
+    });
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    // 1. Initial state: example.org trusted, untrusted.test blocked, trust-all OFF.
+    assert!(!crate::trusted_domains::is_trust_all(&view.read_with(cx, |v, _| v.effective_trusted_domains())));
+    view.update_in(cx, |v, window, cx| v.open_external_url("https://untrusted.test/a", window, cx));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::LinkWarning(m) if m.host == "untrusted.test")));
+
+    // 2. Open Settings > Advanced and click `chat-settings-trust-domains`: opens confirm dialog; Escape cancels.
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-trust-domains");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(lock_sent(&backend.sent_settings).len(), sent_before, "dialog must not send patch before confirm");
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(lock_sent(&backend.sent_settings).len(), sent_before);
+    assert_eq!(view.read_with(cx, |v, _| v.effective_trusted_domains()), vec!["example.org".to_owned()]);
+
+    // 3. Click again and confirm: sends `trusted_domains = ["*"]`, waits for server confirmation.
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-trust-domains");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        assert_eq!(sent.len(), sent_before + 1);
+        assert_eq!(
+            sent.last(),
+            Some(&UserSettingsPatch {
+                trusted_domains: Some(vec!["*".to_owned()]),
+                ..Default::default()
+            })
+        );
+    }
+
+    // 4. Against failing offline REST: real `UiEvent::ActionFailed` surfaces error AND visible toast over Settings,
+    // and NEVER enables `*` or wipes `example.org`.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if view.read_with(cx, |v, _| {
+            v.error.as_deref().is_some_and(|e| e.contains("Could not save settings"))
+                && v.toast.as_deref().is_some_and(|t| t.contains("Could not save settings"))
+        }) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for failed trust-all save error/toast (error={:?}, toast={:?})",
+            view.read_with(cx, |v, _| v.error.clone()),
+            view.read_with(cx, |v, _| v.toast.clone())
+        );
+        rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await; });
+        cx.run_until_parked();
+    }
+    assert_eq!(view.read_with(cx, |v, _| v.effective_trusted_domains()), vec!["example.org".to_owned()]);
+    assert_eq!(view.read_with(cx, |v, _| v.prefs.data.trusted_domains.clone()), vec!["example.org".to_owned()]);
+
+    // 5. Server-confirmed `USER_SETTINGS_UPDATE` enables trust-all, clears wildcard from device-shared prefs,
+    // shows 0 individual trusted domains (no Clear button) on Privacy tab, and skips external link warning.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 20,
+        d: json!({ "trusted_domains": ["*"] }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(crate::trusted_domains::is_trust_all(&view.read_with(cx, |v, _| v.effective_trusted_domains())));
+    assert!(
+        !crate::trusted_domains::is_trust_all(&view.read_with(cx, |v, _| v.prefs.data.trusted_domains.clone())),
+        "device-shared prefs must never store wildcard `*`"
+    );
+
+    view.update(cx, |v, cx| v.select_settings_tab(SettingsTab::PrivacySafety, cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(
+        cx.debug_bounds("settings-privacy-clear-trusted").is_none(),
+        "Privacy tab must report 0 individual domains (no Clear button) when trust-all is enabled"
+    );
+
+    view.update_in(cx, |v, window, cx| {
+        v.close_overlay(window, cx);
+        v.open_external_url("https://untrusted.test/b", window, cx);
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+    assert_eq!(view.read_with(cx, |v, _| v.opened_urls.last().cloned()), Some("https://untrusted.test/b".to_owned()));
+
+    // 6. Toggle OFF via Advanced Settings: prompts again, confirms `trusted_domains = []`, and surfaces visible
+    // error toast when offline REST fails (keeping trust-all state accurate until server confirms).
+    view.update_in(cx, |v, window, cx| {
+        v.error = None;
+        v.toast = None;
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-trust-domains");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        assert_eq!(sent.len(), sent_before + 1);
+        assert_eq!(
+            sent.last(),
+            Some(&UserSettingsPatch {
+                trusted_domains: Some(Vec::new()),
+                ..Default::default()
+            })
+        );
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if view.read_with(cx, |v, _| {
+            v.toast.as_deref().is_some_and(|t| t.contains("Could not save settings"))
+        }) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "expected visible error toast on failed disable");
+        rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await; });
+        cx.run_until_parked();
+    }
+    assert!(crate::trusted_domains::is_trust_all(&view.read_with(cx, |v, _| v.effective_trusted_domains())));
+
+    // After server confirms `[]`, link warnings are restored for previously trusted domains too.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 21,
+        d: json!({ "trusted_domains": [] }),
+    });
+    view.update_in(cx, |v, window, cx| {
+        v.refresh(cx);
+        v.close_overlay(window, cx);
+        v.open_external_url("https://example.org/after-disable", window, cx);
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::LinkWarning(m) if m.host == "example.org")));
+
+    // 7. Account isolation: even if shared device prefs somehow held `["*"]`, another account whose READY
+    // omits `trusted_domains` must NOT inherit trust-all; an account with server `["*"]` restores trust-all.
+    let (backend_b, events_b) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    backend_b.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-account-b",
+            "user": { "id": "200", "username": "bob" },
+            "user_settings": {},
+            "guilds": []
+        }),
+    });
+    let (view_b, cx_b) = open_client(cx, backend_b, events_b);
+    view_b.update(cx_b, |v, _| v.prefs.set_trusted_domains(vec!["*".to_owned(), "docs.rs".to_owned()]));
+    assert!(
+        !crate::trusted_domains::is_trust_all(&view_b.read_with(cx_b, |v, _| v.effective_trusted_domains())),
+        "account without server-confirmed trusted_domains must never inherit wildcard `*` from shared prefs"
+    );
+
+    // Explicit `trusted_domains: null` from server must NOT fall back to shared device prefs' individual domains.
+    let (backend_null, events_null) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    backend_null.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-account-null",
+            "user": { "id": "201", "username": "carol" },
+            "user_settings": { "trusted_domains": null },
+            "guilds": []
+        }),
+    });
+    let (view_null, cx_null) = open_client(cx, backend_null, events_null);
+    view_null.update(cx_null, |v, _| v.prefs.set_trusted_domains(vec!["docs.rs".to_owned()]));
+    assert!(
+        view_null.read_with(cx_null, |v, _| v.effective_trusted_domains()).is_empty(),
+        "explicit server trusted_domains: null must never fall back to another account's shared prefs domains"
+    );
+
+    let (backend2, events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    backend2.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-trust-all",
+            "user": { "id": "100", "username": "me" },
+            "user_settings": { "trusted_domains": ["*"] },
+            "guilds": []
+        }),
+    });
+    let (view2, cx2) = open_client(cx, backend2, events2);
+    draw(cx2);
+    assert!(crate::trusted_domains::is_trust_all(&view2.read_with(cx2, |v, _| v.effective_trusted_domains())));
+
+    drop(rt);
+}

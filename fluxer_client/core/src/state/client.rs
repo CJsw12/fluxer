@@ -164,6 +164,19 @@ pub struct ClientState {
     /// DM / group DM channel id -> active call metadata (`CALL_CREATE`/`UPDATE`/`DELETE`).
     pub calls: BTreeMap<Snowflake, ActiveCall>,
     pub user_settings: UserSettings,
+    /// Monotonic counter incremented on every `READY` and every `USER_SETTINGS_UPDATE`
+    /// that changes `trusted_domains`, so stale REST replies cannot overwrite newer state.
+    pub trusted_domains_rev: u64,
+    /// Latest REST-confirmed `trusted_domains` awaiting its matching Gateway echo.
+    pub(super) pending_trusted_domains_echo: Option<serde_json::Value>,
+    /// Earlier REST-confirmed `trusted_domains` values superseded by a newer REST
+    /// confirmation before their Gateway echo arrived (preventing delayed echoes like
+    /// an earlier Enable `["*"]` from reverting a confirmed Disable `[]`).
+    pub(super) superseded_trusted_domains: Vec<serde_json::Value>,
+    /// True while `user_settings.raw["trusted_domains"]` reflects an unconfirmed local
+    /// optimistic write (e.g., Clear), so a matching Gateway confirmation still bumps
+    /// `trusted_domains_rev` and prevents a failed local PATCH from rolling back over it.
+    pub(super) trusted_domains_optimistic: bool,
     /// guild id (`None` = DMs) -> the user's notification settings.
     pub guild_settings: BTreeMap<Option<Snowflake>, UserGuildSettings>,
     /// Settings of the `@favorites` pseudo guild (`USER_GUILD_SETTINGS_UPDATE` with `guild_id: "@favorites"`),

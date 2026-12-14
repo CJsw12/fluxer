@@ -154,7 +154,12 @@ pub(super) fn render_privacy_tab(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let trusted_count = view.effective_trusted_domains().len();
+    let effective_trusted = view.effective_trusted_domains();
+    let trusted_count = if crate::trusted_domains::is_trust_all(&effective_trusted) {
+        0
+    } else {
+        effective_trusted.len()
+    };
     let active_friend_req = view.prefs.data.friend_request_access.as_str();
 
     let (

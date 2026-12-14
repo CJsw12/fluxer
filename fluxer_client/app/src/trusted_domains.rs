@@ -98,6 +98,11 @@ pub fn is_safe_non_http_uri(raw: &str) -> bool {
     matches!(url.scheme(), "mailto" | "tel")
 }
 
+/// Whether `domains` contains the wildcard trust-all pattern (`*`).
+pub fn is_trust_all(domains: &[String]) -> bool {
+    domains.iter().any(|domain| to_comparable_host(domain) == TRUST_ALL_PATTERN)
+}
+
 /// Normalizes and appends `host` to `domains` when valid and not already covered.
 pub fn add_trusted_domain(domains: &mut Vec<String>, host: &str) -> bool {
     let raw = host.trim().to_ascii_lowercase();

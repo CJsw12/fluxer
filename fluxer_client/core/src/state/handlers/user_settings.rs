@@ -267,6 +267,10 @@ fn settings_scope(value: &Value) -> SettingsScope {
 impl ClientState {
     pub(in crate::state) fn load_ready_user_settings(&mut self, d: &Value) {
         let raw = d.get("user_settings").cloned().unwrap_or(Value::Null);
+        self.trusted_domains_rev = self.trusted_domains_rev.wrapping_add(1);
+        self.pending_trusted_domains_echo = None;
+        self.superseded_trusted_domains.clear();
+        self.trusted_domains_optimistic = false;
         self.set_user_settings(raw);
     }
 
@@ -288,12 +292,108 @@ impl ClientState {
         }
     }
 
+    /// Applies a local optimistic `PATCH /users/@me/settings` payload (or its rollback
+    /// when `optimistic == false`) without discarding suppressed `trusted_domains`
+    /// Gateway echo filters.
+    pub fn apply_optimistic_user_settings(&mut self, patch: &Value, optimistic: bool) {
+        if !patch.is_object() {
+            return;
+        }
+        if let Some(next_domains) = patch.get("trusted_domains") {
+            if optimistic {
+                if let Some(prev_raw) = self.user_settings.raw.get("trusted_domains").cloned()
+                    && &prev_raw != next_domains
+                    && !self.superseded_trusted_domains.contains(&prev_raw)
+                {
+                    self.superseded_trusted_domains.push(prev_raw);
+                }
+                if let Some(prev_pending) = self.pending_trusted_domains_echo.replace(next_domains.clone())
+                    && &prev_pending != next_domains
+                    && !self.superseded_trusted_domains.contains(&prev_pending)
+                {
+                    self.superseded_trusted_domains.push(prev_pending);
+                }
+            } else {
+                // Rolling back to `next_domains` means `next_domains` is no longer superseded.
+                self.superseded_trusted_domains.retain(|v| v != next_domains);
+                if !self.superseded_trusted_domains.is_empty() {
+                    self.pending_trusted_domains_echo = Some(next_domains.clone());
+                } else {
+                    self.pending_trusted_domains_echo = None;
+                }
+            }
+            if self.user_settings.raw.get("trusted_domains") != Some(next_domains) {
+                self.trusted_domains_rev = self.trusted_domains_rev.wrapping_add(1);
+            }
+            self.trusted_domains_optimistic = optimistic;
+        }
+        let merged = merge_object(&self.user_settings.raw, patch);
+        self.set_user_settings(merged);
+    }
+
+    /// Applies a server-confirmed `trusted_domains` list from a REST response while
+    /// recording both the prior raw value and any earlier pending confirmation so a
+    /// delayed Gateway snapshot (e.g., an earlier Enable or locale snapshot carrying
+    /// `["*"]` arriving after Disable `[]`) cannot briefly re-enable it before the
+    /// matching Disable Gateway echo arrives. Note: upstream `UserSettingsResponse`
+    /// carries no version/timestamp, so server-reordered snapshots emitted after the
+    /// Disable echo are indistinguishable from a new remote Enable (same as `fluxer_app`).
+    pub fn apply_confirmed_trusted_domains(&mut self, confirmed: Vec<Value>) {
+        let next = Value::Array(confirmed);
+        if let Some(prev_raw) = self.user_settings.raw.get("trusted_domains").cloned()
+            && prev_raw != next
+            && !self.superseded_trusted_domains.contains(&prev_raw)
+        {
+            self.superseded_trusted_domains.push(prev_raw);
+        }
+        if let Some(prev_pending) = self.pending_trusted_domains_echo.replace(next.clone())
+            && prev_pending != next
+            && !self.superseded_trusted_domains.contains(&prev_pending)
+        {
+            self.superseded_trusted_domains.push(prev_pending);
+        }
+        self.trusted_domains_optimistic = false;
+        if self.user_settings.raw.get("trusted_domains") != Some(&next) {
+            self.trusted_domains_rev = self.trusted_domains_rev.wrapping_add(1);
+        }
+        let patch = serde_json::json!({ "trusted_domains": next });
+        let merged = merge_object(&self.user_settings.raw, &patch);
+        self.set_user_settings(merged);
+    }
+
     /// Partial or full settings object, merged into the current one.
     pub(in crate::state) fn apply_user_settings_update(&mut self, d: &Value, out: &mut Vec<StateChange>) {
         if !d.is_object() {
             return;
         }
-        let merged = merge_object(&self.user_settings.raw, d);
+        let mut filtered_storage: Option<Value> = None;
+        if let Some(next_domains) = d.get("trusted_domains") {
+            if self.pending_trusted_domains_echo.as_ref() == Some(next_domains) {
+                self.pending_trusted_domains_echo = None;
+                self.superseded_trusted_domains.clear();
+            } else if let Some(idx) = self.superseded_trusted_domains.iter().position(|v| v == next_domains) {
+                // Earlier superseded values strictly before `idx` have now been passed on Gateway.
+                if idx > 0 {
+                    self.superseded_trusted_domains.drain(..idx);
+                }
+                let mut cloned = d.clone();
+                if let Some(obj) = cloned.as_object_mut() {
+                    obj.remove("trusted_domains");
+                }
+                filtered_storage = Some(cloned);
+            } else {
+                self.pending_trusted_domains_echo = None;
+                self.superseded_trusted_domains.clear();
+            }
+        }
+        let effective = filtered_storage.as_ref().unwrap_or(d);
+        if let Some(next_domains) = effective.get("trusted_domains") {
+            let was_optimistic = std::mem::take(&mut self.trusted_domains_optimistic);
+            if was_optimistic || self.user_settings.raw.get("trusted_domains") != Some(next_domains) {
+                self.trusted_domains_rev = self.trusted_domains_rev.wrapping_add(1);
+            }
+        }
+        let merged = merge_object(&self.user_settings.raw, effective);
         self.set_user_settings(merged);
         out.push(StateChange::UserSettingsChanged);
     }

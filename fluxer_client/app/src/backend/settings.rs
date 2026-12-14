@@ -304,16 +304,35 @@ impl Backend {
     /// Applies `patch` to local `user_settings` immediately via a synthetic
     /// `USER_SETTINGS_UPDATE` dispatch, then sends `PATCH /users/@me/settings`
     /// and reverts those keys if the request fails.
-    pub fn update_user_settings(&self, patch: UserSettingsPatch) {
+    pub fn update_user_settings(&self, mut patch: UserSettingsPatch) {
         #[cfg(test)]
         super::lock_sent(&self.sent_settings).push(patch.clone());
         if patch.synced_preferences.is_some() {
             // The next snapshot must be based on server-confirmed bytes for its CAS hash.
-            let previous = self.state().user_settings.raw.get("synced_preferences").cloned();
+            let (previous, expected_user) = {
+                let state = self.state();
+                (state.user_settings.raw.get("synced_preferences").cloned(), state.current_user_id())
+            };
+            let td_seq = patch
+                .trusted_domains
+                .as_ref()
+                .map(|_| self.trusted_domains_seq.fetch_add(1, Ordering::Relaxed) + 1);
+            let td_write_lock = td_seq.map(|_| self.trusted_domains_write_lock.clone());
+            let trusted_domains_seq = self.trusted_domains_seq.clone();
             let rest = self.rest.clone();
             let state = self.state.clone();
             let events = self.events.clone();
             self.runtime.spawn(async move {
+                let _td_guard = match td_write_lock {
+                    Some(ref write_lock) => Some(write_lock.lock().await),
+                    None => None,
+                };
+                if let Some(ts) = td_seq
+                    && (trusted_domains_seq.load(Ordering::Relaxed) != ts
+                        || lock(&state).current_user_id() != expected_user)
+                {
+                    patch.trusted_domains = None;
+                }
                 match rest.update_user_settings(&patch).await {
                     Ok(response) => {
                         let mut state = lock(&state);
@@ -335,28 +354,146 @@ impl Backend {
             return;
         }
         let seq = self.settings_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let td_seq = patch
+            .trusted_domains
+            .as_ref()
+            .map(|_| self.trusted_domains_seq.fetch_add(1, Ordering::Relaxed) + 1);
         let patch_value = serde_json::to_value(&patch).unwrap_or(Value::Null);
-        let patch_obj = patch_value.as_object().cloned().unwrap_or_default();
-        let previous_raw = {
+        let mut patch_obj = patch_value.as_object().cloned().unwrap_or_default();
+        let (previous_raw, expected_user, base_td_rev) = {
             let mut state = self.state();
+            let user = state.current_user_id();
             let prev = state.user_settings.raw.clone();
-            let dispatch = Dispatch { t: "USER_SETTINGS_UPDATE".to_owned(), s: 0, d: patch_value };
-            state.apply(&dispatch);
-            prev
+            state.apply_optimistic_user_settings(&patch_value, true);
+            (prev, user, state.trusted_domains_rev)
         };
         let _ = self.events.send(UiEvent::StateChanged);
         let rest = self.rest.clone();
         let state = self.state.clone();
         let events = self.events.clone();
         let settings_seq = self.settings_seq.clone();
+        let trusted_domains_seq = self.trusted_domains_seq.clone();
+        let td_write_lock = td_seq.map(|_| self.trusted_domains_write_lock.clone());
         self.runtime.spawn(async move {
+            let _td_guard = match td_write_lock {
+                Some(ref write_lock) => Some(write_lock.lock().await),
+                None => None,
+            };
+            let mut td_still_owned = td_seq.is_some();
+            if let Some(ts) = td_seq
+                && (trusted_domains_seq.load(Ordering::Relaxed) != ts
+                    || lock(&state).current_user_id() != expected_user)
+            {
+                patch.trusted_domains = None;
+                patch_obj.remove("trusted_domains");
+                td_still_owned = false;
+                if patch_obj.is_empty() {
+                    return;
+                }
+            }
             if let Err(err) = rest.update_user_settings(&patch).await {
-                if settings_seq.load(Ordering::Relaxed) == seq {
-                    let revert = revert_payload(&previous_raw, &patch_obj);
-                    let dispatch = Dispatch { t: "USER_SETTINGS_UPDATE".to_owned(), s: 0, d: revert };
-                    lock(&state).apply(&dispatch);
+                let mut state = lock(&state);
+                if state.current_user_id() != expected_user {
+                    return;
+                }
+                let general_current = settings_seq.load(Ordering::Relaxed) == seq;
+                let td_current = td_still_owned
+                    && td_seq.is_some_and(|ts| trusted_domains_seq.load(Ordering::Relaxed) == ts)
+                    && state.trusted_domains_rev == base_td_rev;
+                let mut revert_keys = Map::new();
+                for (k, v) in &patch_obj {
+                    if k == "trusted_domains" {
+                        if td_current {
+                            revert_keys.insert(k.clone(), v.clone());
+                        }
+                    } else if general_current {
+                        revert_keys.insert(k.clone(), v.clone());
+                    }
+                }
+                if !revert_keys.is_empty() {
+                    let revert = revert_payload(&previous_raw, &revert_keys);
+                    state.apply_optimistic_user_settings(&revert, false);
+                    drop(state);
                     let _ = events.send(UiEvent::ActionFailed { error: format!("Could not save settings: {err}") });
                     let _ = events.send(UiEvent::StateChanged);
+                }
+            }
+        });
+    }
+
+    /// Updates `trusted_domains` to `["*"]` (trust all) or `[]` (disable trust all)
+    /// via `PATCH /users/@me/settings`. Serializes all `trusted_domains` writes on the
+    /// wire and waits for a valid server response carrying `trusted_domains` before
+    /// applying so out-of-order requests, failed/malformed responses, or account switches
+    /// can never silently disable external link warnings or resurrect older allowlists.
+    pub fn set_trust_all_domains(&self, trust_all: bool) {
+        let Some(expected_user) = self.state().current_user_id() else {
+            return;
+        };
+        let next = if trust_all {
+            vec![crate::trusted_domains::TRUST_ALL_PATTERN.to_owned()]
+        } else {
+            Vec::new()
+        };
+        let patch = UserSettingsPatch {
+            trusted_domains: Some(next),
+            ..Default::default()
+        };
+        #[cfg(test)]
+        super::lock_sent(&self.sent_settings).push(patch.clone());
+        let seq = self.trusted_domains_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        let trusted_domains_seq = self.trusted_domains_seq.clone();
+        let write_lock = self.trusted_domains_write_lock.clone();
+        self.runtime.spawn(async move {
+            let _guard = write_lock.lock().await;
+            let base_rev = {
+                let state = lock(&state);
+                if trusted_domains_seq.load(Ordering::Relaxed) != seq
+                    || state.current_user_id() != Some(expected_user)
+                {
+                    return;
+                }
+                state.trusted_domains_rev
+            };
+            match rest.update_user_settings(&patch).await {
+                Ok(response) => {
+                    let confirmed = response
+                        .get("trusted_domains")
+                        .and_then(Value::as_array)
+                        .filter(|items| items.iter().all(Value::is_string))
+                        .cloned();
+                    let mut state = lock(&state);
+                    if trusted_domains_seq.load(Ordering::Relaxed) != seq
+                        || state.current_user_id() != Some(expected_user)
+                        || state.trusted_domains_rev != base_rev
+                    {
+                        return;
+                    }
+                    let Some(confirmed) = confirmed else {
+                        drop(state);
+                        let _ = events.send(UiEvent::ActionFailed {
+                            error: "Could not save settings: server response omitted trusted_domains".to_owned(),
+                        });
+                        return;
+                    };
+                    state.apply_confirmed_trusted_domains(confirmed);
+                    drop(state);
+                    let _ = events.send(UiEvent::StateChanged);
+                }
+                Err(err) => {
+                    let state = lock(&state);
+                    if trusted_domains_seq.load(Ordering::Relaxed) == seq
+                        && state.current_user_id() == Some(expected_user)
+                        && state.trusted_domains_rev == base_rev
+                    {
+                        drop(state);
+                        let _ = events.send(UiEvent::ActionFailed {
+                            error: format!("Could not save settings: {err}"),
+                        });
+                    }
                 }
             }
         });
@@ -1197,5 +1334,784 @@ mod tests {
         apply_channel_mute_rollback(&mut state, Some(guild), target, None);
         assert!(!state.is_channel_muted(Some(guild), target, before));
         assert!(state.is_channel_muted(Some(guild), sibling, before));
+    }
+
+    #[tokio::test]
+    async fn trust_all_domains_http_confirmation_validation_and_race_safety() {
+        use fluxer_client_core::rest::{ClientIdentity, Endpoints, RestClient, RestConfig, SecretToken, TransportPolicy};
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+        use tokio::sync::oneshot;
+        use tokio::time::timeout;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let (gw_race_reached_tx, gw_race_reached_rx) = oneshot::channel::<()>();
+        let (gw_race_release_tx, gw_race_release_rx) = oneshot::channel::<()>();
+        let (acct_race_reached_tx, acct_race_reached_rx) = oneshot::channel::<()>();
+        let (acct_race_release_tx, acct_race_release_rx) = oneshot::channel::<()>();
+
+        let server = tokio::spawn(async move {
+            let read_req = async |stream: &mut BufReader<tokio::net::TcpStream>| -> Value {
+                let mut headers = String::new();
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(stream.read_line(&mut line).await.unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    headers.push_str(&line);
+                }
+                assert!(headers.starts_with("PATCH /api/v1/users/@me/settings HTTP/1.1\r\n"));
+                let len: usize = headers
+                    .to_ascii_lowercase()
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                let mut body = vec![0; len];
+                stream.read_exact(&mut body).await.unwrap();
+                serde_json::from_slice(&body).unwrap()
+            };
+            let reply = |status: u16, body: &str| -> String {
+                if status == 204 {
+                    "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+                } else {
+                    format!(
+                        "HTTP/1.1 {status} Result\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                }
+            };
+
+            // 1. 200 OK omitting `trusted_domains` -> must NOT apply `["*"]`.
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": ["*"] }));
+            stream.get_mut().write_all(reply(200, "{}").as_bytes()).await.unwrap();
+
+            // 2. 204 No Content (parsed as Value::Null) -> must NOT apply `["*"]`.
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": ["*"] }));
+            stream.get_mut().write_all(reply(204, "").as_bytes()).await.unwrap();
+
+            // 3. Valid 200 OK `{"trusted_domains": ["*"]}` while an unrelated `locale` patch runs concurrently.
+            let (s1, _) = listener.accept().await.unwrap();
+            let (s2, _) = listener.accept().await.unwrap();
+            let mut s1 = BufReader::new(s1);
+            let mut s2 = BufReader::new(s2);
+            let b1 = read_req(&mut s1).await;
+            let b2 = read_req(&mut s2).await;
+            for (mut s, b) in [(s1, b1), (s2, b2)] {
+                let resp = if b.get("trusted_domains").is_some() {
+                    r#"{"trusted_domains":["*"]}"#
+                } else {
+                    r#"{"locale":"ko"}"#
+                };
+                s.get_mut().write_all(reply(200, resp).as_bytes()).await.unwrap();
+            }
+
+            // 4. Stale REST response `["*"]` arriving after newer Gateway `USER_SETTINGS_UPDATE` (`[]`).
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": ["*"] }));
+            let _ = gw_race_reached_tx.send(());
+            gw_race_release_rx.await.unwrap();
+            stream.get_mut().write_all(reply(200, r#"{"trusted_domains":["*"]}"#).as_bytes()).await.unwrap();
+
+            // 5. Account switch while `set_trust_all_domains(true)` is in flight -> dropped for new user.
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": ["*"] }));
+            let _ = acct_race_reached_tx.send(());
+            acct_race_release_rx.await.unwrap();
+            stream.get_mut().write_all(reply(200, r#"{"trusted_domains":["*"]}"#).as_bytes()).await.unwrap();
+        });
+
+        let endpoints = Endpoints {
+            api_code_version: 1,
+            api: format!("http://{addr}/api"),
+            gateway: format!("ws://{addr}/gateway"),
+            media: None,
+            static_cdn: None,
+            upload_relay: None,
+            invite: None,
+            webapp: None,
+            discovery_url: format!("http://{addr}/.well-known/fluxer"),
+            document: json!({}),
+        };
+        let mut config = RestConfig::new(&endpoints, ClientIdentity::default());
+        config.policy = TransportPolicy { allow_insecure_loopback: true };
+        let rest = RestClient::new(config).unwrap();
+        rest.set_token(Some(SecretToken::new("fixture-token"))).await;
+        let (backend, mut events) = Backend::new(tokio::runtime::Handle::current(), Arc::new(rest), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-1",
+                "user": { "id": "100", "username": "alice" },
+                "user_settings": { "trusted_domains": ["example.org"] },
+                "guilds": []
+            }),
+        });
+
+        // 1. Omitted `trusted_domains` in 200 OK -> ActionFailed, state unchanged.
+        backend.set_trust_all_domains(true);
+        assert!(matches!(
+            timeout(Duration::from_secs(5), events.recv()).await.unwrap(),
+            Some(UiEvent::ActionFailed { error }) if error.contains("omitted trusted_domains")
+        ));
+        assert_eq!(backend.state().user_settings.trusted_domains(), vec!["example.org"]);
+
+        // 2. 204 empty response -> ActionFailed, state unchanged.
+        backend.set_trust_all_domains(true);
+        assert!(matches!(
+            timeout(Duration::from_secs(5), events.recv()).await.unwrap(),
+            Some(UiEvent::ActionFailed { error }) if error.contains("omitted trusted_domains")
+        ));
+        assert_eq!(backend.state().user_settings.trusted_domains(), vec!["example.org"]);
+
+        // 3. Unrelated `locale` patch does NOT cancel valid `set_trust_all_domains(true)`.
+        backend.set_trust_all_domains(true);
+        backend.update_user_settings(UserSettingsPatch {
+            locale: Some("ko".to_owned()),
+            ..Default::default()
+        });
+        // Drain optimistic locale StateChanged + confirmed trust-all StateChanged.
+        let mut saw_trust_all = false;
+        for _ in 0..4 {
+            if backend.state().user_settings.trusted_domains() == vec!["*"] {
+                saw_trust_all = true;
+                break;
+            }
+            let _ = timeout(Duration::from_secs(5), events.recv()).await.unwrap();
+        }
+        assert!(saw_trust_all, "unrelated locale update must not suppress valid trusted_domains confirmation");
+
+        // Reset to `["example.org"]` via Gateway before race #4.
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "trusted_domains": ["example.org"] }),
+        });
+
+        // 4. Stale HTTP `["*"]` response after intervening Gateway `[]` must be dropped.
+        backend.set_trust_all_domains(true);
+        timeout(Duration::from_secs(5), gw_race_reached_rx).await.unwrap().unwrap();
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 3,
+            d: json!({ "trusted_domains": [] }),
+        });
+        let _ = gw_race_release_tx.send(());
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert!(
+            backend.state().user_settings.trusted_domains().is_empty(),
+            "stale REST response must not overwrite newer gateway USER_SETTINGS_UPDATE"
+        );
+
+        // 5. Account switch while `set_trust_all_domains(true)` is in flight must drop the reply.
+        backend.set_trust_all_domains(true);
+        timeout(Duration::from_secs(5), acct_race_reached_rx).await.unwrap().unwrap();
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-2",
+                "user": { "id": "200", "username": "bob" },
+                "user_settings": { "trusted_domains": [] },
+                "guilds": []
+            }),
+        });
+        let _ = acct_race_release_tx.send(());
+        timeout(Duration::from_secs(5), server).await.unwrap().unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert!(
+            backend.state().user_settings.trusted_domains().is_empty(),
+            "account switch must drop in-flight trust-all confirmation for previous user"
+        );
+    }
+
+    #[tokio::test]
+    async fn trust_all_domains_serializes_writes_tolerates_full_gateway_updates_and_blocks_stale_clear_rollback() {
+        use fluxer_client_core::rest::{ClientIdentity, Endpoints, RestClient, RestConfig, SecretToken, TransportPolicy};
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+        use tokio::sync::oneshot;
+        use tokio::time::timeout;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let (enable_in_flight_tx, enable_in_flight_rx) = oneshot::channel::<()>();
+        let (enable_release_tx, enable_release_rx) = oneshot::channel::<()>();
+        let (full_gw_ok_reached_tx, full_gw_ok_reached_rx) = oneshot::channel::<()>();
+        let (full_gw_ok_release_tx, full_gw_ok_release_rx) = oneshot::channel::<()>();
+        let (full_gw_err_reached_tx, full_gw_err_reached_rx) = oneshot::channel::<()>();
+        let (full_gw_err_release_tx, full_gw_err_release_rx) = oneshot::channel::<()>();
+        let (clear_reached_tx, clear_reached_rx) = oneshot::channel::<()>();
+        let (clear_release_tx, clear_release_rx) = oneshot::channel::<()>();
+
+        let server = tokio::spawn(async move {
+            let read_req = async |stream: &mut BufReader<tokio::net::TcpStream>| -> Value {
+                let mut headers = String::new();
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(stream.read_line(&mut line).await.unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    headers.push_str(&line);
+                }
+                assert!(headers.starts_with("PATCH /api/v1/users/@me/settings HTTP/1.1\r\n"));
+                let len: usize = headers
+                    .to_ascii_lowercase()
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                let mut body = vec![0; len];
+                stream.read_exact(&mut body).await.unwrap();
+                serde_json::from_slice(&body).unwrap()
+            };
+            let reply = |status: u16, body: &str| -> String {
+                format!(
+                    "HTTP/1.1 {status} Result\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+
+            // 1. Enable (`["*"]`) is in flight while Disable (`[]`) is queued behind it.
+            // Because writes are serialized, the server MUST receive Enable FIRST, then Disable SECOND.
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": ["*"] }));
+            let _ = enable_in_flight_tx.send(());
+            enable_release_rx.await.unwrap();
+            stream.get_mut().write_all(reply(200, r#"{"trusted_domains":["*"]}"#).as_bytes()).await.unwrap();
+
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": [] }));
+            stream.get_mut().write_all(reply(200, r#"{"trusted_domains":[]}"#).as_bytes()).await.unwrap();
+
+            // 2. Unrelated full-object Gateway USER_SETTINGS_UPDATE (same `trusted_domains`) during
+            // trust-all Enable must NOT drop the valid REST success response.
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": ["*"] }));
+            let _ = full_gw_ok_reached_tx.send(());
+            full_gw_ok_release_rx.await.unwrap();
+            stream.get_mut().write_all(reply(200, r#"{"trusted_domains":["*"]}"#).as_bytes()).await.unwrap();
+
+            // 3. Unrelated full-object Gateway USER_SETTINGS_UPDATE (same `trusted_domains`) during
+            // trust-all Disable failure must NOT drop the ActionFailed notification.
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": [] }));
+            let _ = full_gw_err_reached_tx.send(());
+            full_gw_err_release_rx.await.unwrap();
+            stream.get_mut().write_all(reply(500, r#"{"message":"boom"}"#).as_bytes()).await.unwrap();
+
+            // 4. Slow failing Clear (`update_user_settings`) superseded by `set_trust_all_domains(true)`
+            // then `set_trust_all_domains(false)` must NOT roll back `["example.org"]`!
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": [] }));
+            let _ = clear_reached_tx.send(());
+            clear_release_rx.await.unwrap();
+            stream.get_mut().write_all(reply(500, r#"{"message":"clear failed"}"#).as_bytes()).await.unwrap();
+
+            // Because `set_trust_all_domains(false)` superseded `set_trust_all_domains(true)` while waiting
+            // on the serialized lock, only the latest Disable (`[]`) executes after Clear finishes.
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            assert_eq!(read_req(&mut stream).await, json!({ "trusted_domains": [] }));
+            stream.get_mut().write_all(reply(200, r#"{"trusted_domains":[]}"#).as_bytes()).await.unwrap();
+        });
+
+        let endpoints = Endpoints {
+            api_code_version: 1,
+            api: format!("http://{addr}/api"),
+            gateway: format!("ws://{addr}/gateway"),
+            media: None,
+            static_cdn: None,
+            upload_relay: None,
+            invite: None,
+            webapp: None,
+            discovery_url: format!("http://{addr}/.well-known/fluxer"),
+            document: json!({}),
+        };
+        let mut config = RestConfig::new(&endpoints, ClientIdentity::default());
+        config.policy = TransportPolicy { allow_insecure_loopback: true };
+        let rest = RestClient::new(config).unwrap();
+        rest.set_token(Some(SecretToken::new("fixture-token"))).await;
+        let (backend, mut events) = Backend::new(tokio::runtime::Handle::current(), Arc::new(rest), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-1",
+                "user": { "id": "100", "username": "alice" },
+                "user_settings": { "locale": "en-US", "trusted_domains": ["example.org"] },
+                "guilds": []
+            }),
+        });
+
+        // 1. Enable on wire -> queue Disable behind it -> release Enable -> Disable runs strictly second.
+        backend.set_trust_all_domains(true);
+        timeout(Duration::from_secs(5), enable_in_flight_rx).await.unwrap().unwrap();
+        backend.set_trust_all_domains(false);
+        let _ = enable_release_tx.send(());
+        assert!(matches!(
+            timeout(Duration::from_secs(5), events.recv()).await.unwrap(),
+            Some(UiEvent::StateChanged)
+        ));
+        assert!(backend.state().user_settings.trusted_domains().is_empty());
+
+        // 2. Full-object Gateway USER_SETTINGS_UPDATE changing only locale (same `trusted_domains: []`)
+        // must NOT suppress Enable confirmation.
+        backend.set_trust_all_domains(true);
+        timeout(Duration::from_secs(5), full_gw_ok_reached_rx).await.unwrap().unwrap();
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "locale": "ko", "trusted_domains": [] }),
+        });
+        let _ = full_gw_ok_release_tx.send(());
+        assert!(matches!(
+            timeout(Duration::from_secs(5), events.recv()).await.unwrap(),
+            Some(UiEvent::StateChanged)
+        ));
+        assert_eq!(backend.state().user_settings.trusted_domains(), vec!["*"]);
+
+        // 3. Full-object Gateway USER_SETTINGS_UPDATE changing only locale (same `trusted_domains: ["*"]`)
+        // must NOT suppress Disable failure error.
+        backend.set_trust_all_domains(false);
+        timeout(Duration::from_secs(5), full_gw_err_reached_rx).await.unwrap().unwrap();
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 3,
+            d: json!({ "locale": "ja", "trusted_domains": ["*"] }),
+        });
+        let _ = full_gw_err_release_tx.send(());
+        assert!(matches!(
+            timeout(Duration::from_secs(5), events.recv()).await.unwrap(),
+            Some(UiEvent::ActionFailed { error }) if error.contains("Could not save settings")
+        ));
+        assert_eq!(backend.state().user_settings.trusted_domains(), vec!["*"]);
+
+        // 4. Slow failing Clear (`update_user_settings`) superseded by `set_trust_all_domains` must NOT
+        // resurrect prior `["example.org"]`.
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 4,
+            d: json!({ "trusted_domains": ["example.org"] }),
+        });
+        backend.update_user_settings(UserSettingsPatch {
+            trusted_domains: Some(Vec::new()),
+            ..Default::default()
+        });
+        let _ = events.try_recv(); // optimistic StateChanged from Clear
+        timeout(Duration::from_secs(5), clear_reached_rx).await.unwrap().unwrap();
+        backend.set_trust_all_domains(true);
+        backend.set_trust_all_domains(false);
+        let _ = clear_release_tx.send(());
+        assert!(matches!(
+            timeout(Duration::from_secs(5), events.recv()).await.unwrap(),
+            Some(UiEvent::StateChanged)
+        ));
+        timeout(Duration::from_secs(5), server).await.unwrap().unwrap();
+        assert!(
+            backend.state().user_settings.trusted_domains().is_empty(),
+            "failed Clear rollback must not resurrect previous trusted_domains after set_trust_all_domains"
+        );
+    }
+
+    #[tokio::test]
+    async fn trust_all_domains_v3_delayed_gateway_echo_clear_vs_gateway_and_unrelated_rollback() {
+        use fluxer_client_core::rest::{ClientIdentity, Endpoints, RestClient, RestConfig, SecretToken, TransportPolicy};
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+        use tokio::sync::oneshot;
+        use tokio::time::timeout;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let (clear_gw_reached_tx, clear_gw_reached_rx) = oneshot::channel::<()>();
+        let (clear_gw_release_tx, clear_gw_release_rx) = oneshot::channel::<()>();
+        let (density_reached_tx, density_reached_rx) = oneshot::channel::<()>();
+        let (density_release_tx, density_release_rx) = oneshot::channel::<()>();
+        let (comp_hold_reached_tx, comp_hold_reached_rx) = oneshot::channel::<()>();
+        let (comp_hold_release_tx, comp_hold_release_rx) = oneshot::channel::<()>();
+
+        let server = tokio::spawn(async move {
+            let read_req = async |stream: &mut BufReader<tokio::net::TcpStream>| -> Value {
+                let mut headers = String::new();
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(stream.read_line(&mut line).await.unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    headers.push_str(&line);
+                }
+                assert!(headers.starts_with("PATCH /api/v1/users/@me/settings HTTP/1.1\r\n"));
+                let len: usize = headers
+                    .to_ascii_lowercase()
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                let mut body = vec![0; len];
+                stream.read_exact(&mut body).await.unwrap();
+                serde_json::from_slice(&body).unwrap()
+            };
+            let reply = |status: u16, body: &str| -> String {
+                format!(
+                    "HTTP/1.1 {status} Result\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+
+            // 1. Enable R1 (`["*"]`), then Disable R2 (`[]`) (Gateway E1 will arrive AFTER R2!).
+            let (s, _) = listener.accept().await.unwrap();
+            let mut s = BufReader::new(s);
+            assert_eq!(read_req(&mut s).await, json!({ "trusted_domains": ["*"] }));
+            s.get_mut().write_all(reply(200, r#"{"trusted_domains":["*"]}"#).as_bytes()).await.unwrap();
+
+            let (s, _) = listener.accept().await.unwrap();
+            let mut s = BufReader::new(s);
+            assert_eq!(read_req(&mut s).await, json!({ "trusted_domains": [] }));
+            s.get_mut().write_all(reply(200, r#"{"trusted_domains":[]}"#).as_bytes()).await.unwrap();
+
+            // 2. Clear (`[]`) fails 500 after another session sent Gateway `["docs.rs"]`.
+            let (s, _) = listener.accept().await.unwrap();
+            let mut s = BufReader::new(s);
+            assert_eq!(read_req(&mut s).await, json!({ "trusted_domains": [] }));
+            let _ = clear_gw_reached_tx.send(());
+            clear_gw_release_rx.await.unwrap();
+            s.get_mut().write_all(reply(500, r#"{"message":"fail"}"#).as_bytes()).await.unwrap();
+
+            // 3. Unrelated `message_display_compact` PATCH in flight while `set_trust_all_domains(true)` runs:
+            // compact PATCH fails 500 and MUST still roll back + report error!
+            let (s1, _) = listener.accept().await.unwrap();
+            let mut s1 = BufReader::new(s1);
+            assert_eq!(read_req(&mut s1).await, json!({ "message_display_compact": true }));
+            let _ = density_reached_tx.send(());
+            let (s2, _) = listener.accept().await.unwrap();
+            let mut s2 = BufReader::new(s2);
+            assert_eq!(read_req(&mut s2).await, json!({ "trusted_domains": ["*"] }));
+            s2.get_mut().write_all(reply(200, r#"{"trusted_domains":["*"]}"#).as_bytes()).await.unwrap();
+            density_release_rx.await.unwrap();
+            s1.get_mut().write_all(reply(500, r#"{"message":"density fail"}"#).as_bytes()).await.unwrap();
+
+            // 4. Composite PATCH (`message_display_compact` + `trusted_domains`) queued behind a held
+            // `trusted_domains` write and superseded by `set_trust_all_domains(false)` must strip
+            // `trusted_domains` before hitting the wire!
+            let (s, _) = listener.accept().await.unwrap();
+            let mut s = BufReader::new(s);
+            assert_eq!(read_req(&mut s).await, json!({ "trusted_domains": ["*"] }));
+            let _ = comp_hold_reached_tx.send(());
+            comp_hold_release_rx.await.unwrap();
+            s.get_mut().write_all(reply(200, r#"{"trusted_domains":["*"]}"#).as_bytes()).await.unwrap();
+
+            // Both remaining requests are serialized behind `trusted_domains_write_lock`, so reply to
+            // each sequentially before accepting the next.
+            let mut bodies = Vec::with_capacity(2);
+            for _ in 0..2 {
+                let (s, _) = listener.accept().await.unwrap();
+                let mut s = BufReader::new(s);
+                bodies.push(read_req(&mut s).await);
+                s.get_mut().write_all(reply(200, r#"{"trusted_domains":[]}"#).as_bytes()).await.unwrap();
+            }
+            assert!(bodies.contains(&json!({ "message_display_compact": true })), "composite patch must strip stale trusted_domains: {bodies:?}");
+            assert!(bodies.contains(&json!({ "trusted_domains": [] })), "latest disable must execute: {bodies:?}");
+        });
+
+        let endpoints = Endpoints {
+            api_code_version: 1,
+            api: format!("http://{addr}/api"),
+            gateway: format!("ws://{addr}/gateway"),
+            media: None,
+            static_cdn: None,
+            upload_relay: None,
+            invite: None,
+            webapp: None,
+            discovery_url: format!("http://{addr}/.well-known/fluxer"),
+            document: json!({}),
+        };
+        let mut config = RestConfig::new(&endpoints, ClientIdentity::default());
+        config.policy = TransportPolicy { allow_insecure_loopback: true };
+        let rest = RestClient::new(config).unwrap();
+        rest.set_token(Some(SecretToken::new("fixture-token"))).await;
+        let (backend, mut events) = Backend::new(tokio::runtime::Handle::current(), Arc::new(rest), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-v3",
+                "user": { "id": "100", "username": "alice" },
+                "user_settings": { "locale": "en-US", "message_display_compact": false, "trusted_domains": ["example.org"] },
+                "guilds": []
+            }),
+        });
+
+        // 1. Enable R1 -> Disable R2 -> delayed Gateway E1 (`["*"]`, locale `"ko"`) arrives AFTER R2.
+        backend.set_trust_all_domains(true);
+        assert!(matches!(timeout(Duration::from_secs(5), events.recv()).await.unwrap(), Some(UiEvent::StateChanged)));
+        assert_eq!(backend.state().user_settings.trusted_domains(), vec!["*"]);
+
+        backend.set_trust_all_domains(false);
+        assert!(matches!(timeout(Duration::from_secs(5), events.recv()).await.unwrap(), Some(UiEvent::StateChanged)));
+        assert!(backend.state().user_settings.trusted_domains().is_empty());
+
+        // Delayed E1 (`["*"]`) must NOT re-enable trust-all, while still merging `locale: "ko"`.
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "locale": "ko", "trusted_domains": ["*"] }),
+        });
+        assert!(
+            backend.state().user_settings.trusted_domains().is_empty(),
+            "delayed Enable gateway echo must not re-enable trust-all after confirmed Disable"
+        );
+        assert_eq!(backend.state().user_settings.locale.as_deref(), Some("ko"));
+
+        // Matching E2 (`[]`) completes the echo; subsequent genuine remote `["*"]` applies normally.
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 3,
+            d: json!({ "trusted_domains": [] }),
+        });
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 4,
+            d: json!({ "trusted_domains": ["*"] }),
+        });
+        assert_eq!(backend.state().user_settings.trusted_domains(), vec!["*"]);
+
+        // 2. Failed Clear after remote Gateway `["docs.rs"]` must NOT roll back `["example.org"]`.
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 5,
+            d: json!({ "trusted_domains": ["example.org"] }),
+        });
+        backend.update_user_settings(UserSettingsPatch {
+            trusted_domains: Some(Vec::new()),
+            ..Default::default()
+        });
+        let _ = events.try_recv();
+        timeout(Duration::from_secs(5), clear_gw_reached_rx).await.unwrap().unwrap();
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 6,
+            d: json!({ "trusted_domains": ["docs.rs"] }),
+        });
+        let _ = clear_gw_release_tx.send(());
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert_eq!(
+            backend.state().user_settings.trusted_domains(),
+            vec!["docs.rs"],
+            "failed Clear must not roll back over newer gateway trusted_domains"
+        );
+
+        // 3. Unrelated `message_display_compact` failure while `set_trust_all_domains` succeeds MUST still roll back.
+        backend.update_user_settings(UserSettingsPatch {
+            message_display_compact: Some(true),
+            ..Default::default()
+        });
+        let _ = events.try_recv();
+        timeout(Duration::from_secs(5), density_reached_rx).await.unwrap().unwrap();
+        backend.set_trust_all_domains(true);
+        assert!(matches!(timeout(Duration::from_secs(5), events.recv()).await.unwrap(), Some(UiEvent::StateChanged)));
+        assert_eq!(backend.state().user_settings.trusted_domains(), vec!["*"]);
+        let _ = density_release_tx.send(());
+        assert!(matches!(
+            timeout(Duration::from_secs(5), events.recv()).await.unwrap(),
+            Some(UiEvent::ActionFailed { error }) if error.contains("Could not save settings")
+        ));
+        let _ = timeout(Duration::from_secs(5), events.recv()).await.unwrap();
+        assert!(
+            !backend.state().user_settings.message_display_compact(),
+            "Trust All must not prevent unrelated setting rollback on failure"
+        );
+
+        // 4. Composite PATCH with `trusted_domains` superseded while waiting on lock strips `trusted_domains`.
+        backend.set_trust_all_domains(true);
+        timeout(Duration::from_secs(5), comp_hold_reached_rx).await.unwrap().unwrap();
+        backend.update_user_settings(UserSettingsPatch {
+            message_display_compact: Some(true),
+            trusted_domains: Some(vec!["stale.test".to_owned()]),
+            ..Default::default()
+        });
+        let _ = events.try_recv();
+        backend.set_trust_all_domains(false);
+        let _ = comp_hold_release_tx.send(());
+        timeout(Duration::from_secs(5), server).await.unwrap().unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert!(backend.state().user_settings.trusted_domains().is_empty());
+
+        // 5. v4 invariants:
+        // (a) Steady-state `["*"]` (no pending echo) -> Disable confirmed `[]` -> delayed locale snapshot
+        // carrying stale `["*"]` must NOT re-enable trust-all while still merging `locale`.
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 10,
+            d: json!({
+                "session_id": "sess-v4",
+                "user": { "id": "100", "username": "alice" },
+                "user_settings": { "locale": "en-US", "trusted_domains": ["*"] },
+                "guilds": []
+            }),
+        });
+        backend.state().apply_confirmed_trusted_domains(Vec::new());
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 11,
+            d: json!({ "locale": "de", "trusted_domains": ["*"] }),
+        });
+        assert!(
+            backend.state().user_settings.trusted_domains().is_empty(),
+            "delayed locale snapshot carrying prior `[\"*\"]` must not re-enable trust-all after confirmed Disable"
+        );
+        assert_eq!(backend.state().user_settings.locale.as_deref(), Some("de"));
+        // Once Disable echo `[]` arrives, subsequent genuine remote `["*"]` applies normally.
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 12,
+            d: json!({ "trusted_domains": [] }),
+        });
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 13,
+            d: json!({ "trusted_domains": ["*"] }),
+        });
+        assert_eq!(backend.state().user_settings.trusted_domains(), vec!["*"]);
+
+        // (b) Optimistic Clear (`["example.org"]` -> `[]`) followed by another session's Gateway `[]`
+        // bumps `trusted_domains_rev` so a failed local Clear will NOT roll back `["example.org"]`.
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 14,
+            d: json!({ "trusted_domains": ["example.org"] }),
+        });
+        let (offline_backend, _) = Backend::new(tokio::runtime::Handle::current(), crate::tests::offline_rest(), None);
+        offline_backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-v4-clear",
+                "user": { "id": "100", "username": "alice" },
+                "user_settings": { "trusted_domains": ["example.org"] },
+                "guilds": []
+            }),
+        });
+        offline_backend.update_user_settings(UserSettingsPatch {
+            trusted_domains: Some(Vec::new()),
+            ..Default::default()
+        });
+        // Another session's Clear arrives via Gateway (`[]`, matching our optimistic value).
+        offline_backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "trusted_domains": [] }),
+        });
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert!(
+            offline_backend.state().user_settings.trusted_domains().is_empty(),
+            "failed local Clear must not resurrect `example.org` after Gateway already confirmed `[]`"
+        );
+
+        // (c) v6 invariant: trusting an individual domain immediately after Disable REST `[]`
+        // must NOT clear the suppressed `["*"]` filter before Disable's Gateway echo arrives.
+        let (offline_b2, _) = Backend::new(tokio::runtime::Handle::current(), crate::tests::offline_rest(), None);
+        offline_b2.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-v6-individual",
+                "user": { "id": "100", "username": "alice" },
+                "user_settings": { "trusted_domains": ["*"] },
+                "guilds": []
+            }),
+        });
+        offline_b2.state().apply_confirmed_trusted_domains(Vec::new());
+        // Local optimistic individual domain trust (e.g. LinkWarningModal "Always trust").
+        offline_b2.state().apply_optimistic_user_settings(&json!({ "trusted_domains": ["example.org"] }), true);
+        // Delayed Gateway `["*"]` arrives before Disable/individual echoes -> MUST stay suppressed!
+        offline_b2.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "trusted_domains": ["*"] }),
+        });
+        assert_eq!(
+            offline_b2.state().user_settings.trusted_domains(),
+            vec!["example.org"],
+            "optimistic individual domain save after Disable must not let delayed `[\"*\"]` echo re-enable trust-all"
+        );
+        // Once matching `["example.org"]` echo arrives, pending filter clears and remote updates work again.
+        offline_b2.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 3,
+            d: json!({ "trusted_domains": ["example.org"] }),
+        });
+        offline_b2.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 4,
+            d: json!({ "trusted_domains": ["*"] }),
+        });
+        assert_eq!(offline_b2.state().user_settings.trusted_domains(), vec!["*"]);
+
+        // (d) v7 invariant: Disable REST `[]` -> optimistic individual domain `["example.org"]`
+        // -> Disable Gateway echo `[]` arrives -> individual save fails and rolls back to `[]`
+        // -> subsequent genuine remote Trust All `["*"]` must NOT stay suppressed!
+        let (offline_b3, _) = Backend::new(tokio::runtime::Handle::current(), crate::tests::offline_rest(), None);
+        offline_b3.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-v7-rollback",
+                "user": { "id": "100", "username": "alice" },
+                "user_settings": { "trusted_domains": ["*"] },
+                "guilds": []
+            }),
+        });
+        offline_b3.state().apply_confirmed_trusted_domains(Vec::new());
+        offline_b3.state().apply_optimistic_user_settings(&json!({ "trusted_domains": ["example.org"] }), true);
+        // Disable Gateway echo `[]` arrives while individual save is still in flight.
+        offline_b3.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "trusted_domains": [] }),
+        });
+        assert_eq!(offline_b3.state().user_settings.trusted_domains(), vec!["example.org"]);
+        // Individual save fails and rolls back to `[]`.
+        offline_b3.state().apply_optimistic_user_settings(&json!({ "trusted_domains": [] }), false);
+        assert!(offline_b3.state().user_settings.trusted_domains().is_empty());
+        // Genuine remote Trust All `["*"]` from another session must apply immediately.
+        offline_b3.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 3,
+            d: json!({ "trusted_domains": ["*"] }),
+        });
+        assert_eq!(
+            offline_b3.state().user_settings.trusted_domains(),
+            vec!["*"],
+            "failed individual domain rollback after Disable echo must not leave `[\"*\"]` suppressed"
+        );
     }
 }

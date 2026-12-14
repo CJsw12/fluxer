@@ -29,13 +29,25 @@ pub struct LinkWarningModal {
 
 impl ClientView {
     /// Authoritative trusted domains: server-synced `user_settings.trusted_domains`
-    /// once present, else device-local `prefs.data.trusted_domains`.
+    /// once present (treating explicit `null`/non-array as empty so another account's
+    /// local prefs are never inherited), else device-local `prefs.data.trusted_domains`
+    /// with wildcard `*` excluded.
     pub(crate) fn effective_trusted_domains(&self) -> Vec<String> {
         let state = self.backend.state();
-        if state.user_settings.raw.get("trusted_domains").is_some() {
-            return state.user_settings.trusted_domains();
+        if let Some(raw_domains) = state.user_settings.raw.get("trusted_domains") {
+            return if raw_domains.is_array() {
+                state.user_settings.trusted_domains()
+            } else {
+                Vec::new()
+            };
         }
-        self.prefs.data.trusted_domains.clone()
+        self.prefs
+            .data
+            .trusted_domains
+            .iter()
+            .filter(|d| trusted_domains::to_comparable_host(d) != trusted_domains::TRUST_ALL_PATTERN)
+            .cloned()
+            .collect()
     }
 
     /// Launches a validated external URL (captured in tests without spawning

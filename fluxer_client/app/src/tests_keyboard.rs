@@ -936,11 +936,38 @@ fn chat_keybinds_scroll_unread_and_inbox_read(cx: &mut TestAppContext) {
     assert!(!backend.state().channel_unread(GENERAL).unread);
     assert!(backend.state().channel_unread(ANNOUNCEMENTS).unread);
 
-    // Custom/dispatch chat_mark_all_inbox_read clears remaining unread channels.
+    // Custom/dispatch chat_mark_all_inbox_read asks for confirmation by default.
+    use gpui_kit::component::WindowExt as _;
     let handled = view.update_in(cx, |v, window, cx| v.dispatch_keybind_action("chat_mark_all_inbox_read", window, cx));
     assert!(handled);
     cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "mark all inbox read should prompt by default");
+    assert!(backend.state().channel_unread(ANNOUNCEMENTS).unread, "must stay unread before confirming");
+    // Pressing Escape cancels without marking channels read.
+    keys(cx, "escape");
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(backend.state().channel_unread(ANNOUNCEMENTS).unread);
+
+    // Re-open, tick "Don't ask me again", and confirm via Enter.
+    let handled = view.update_in(cx, |v, window, cx| v.dispatch_keybind_action("chat_mark_all_inbox_read", window, cx));
+    assert!(handled);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    let cb = cx.debug_bounds("inbox-mark-all-read-dont-ask").expect("dont-ask checkbox bounds");
+    cx.simulate_click(cb.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    keys(cx, "enter");
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
     assert!(!backend.state().channel_unread(ANNOUNCEMENTS).unread);
+    assert!(
+        view.read_with(cx, |v, _| v.prefs.data.skip_mark_all_as_read_confirmation),
+        "checking Don't ask me again should persist skip_mark_all_as_read_confirmation"
+    );
 
     // All 14 chat_* actions are registered in ASSIGNABLE_ACTIONS and active by default.
     for action in [

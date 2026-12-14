@@ -2560,7 +2560,7 @@ fn render_inbox(
                                     .when(has_unread, |d| {
                                         d.cursor_pointer()
                                             .hover(move |st| st.bg(hover_bg))
-                                            .on_click(cx.listener(|this, _, _, cx| this.mark_all_inbox_read(cx)))
+                                            .on_click(cx.listener(|this, _, window, cx| this.mark_all_inbox_read(window, cx)))
                                     })
                                     .when(!has_unread, |d| d.opacity(0.5))
                                     .flx("messaging.inbox-popout.sidebar-action-button.mark-all-read")

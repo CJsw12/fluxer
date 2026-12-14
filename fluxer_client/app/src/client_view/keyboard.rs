@@ -297,9 +297,59 @@ impl ClientView {
         }
     }
 
-    /// Marks every unread inbox channel as read.
-    pub(crate) fn mark_all_inbox_read(&mut self, cx: &mut Context<Self>) {
-        self.mark_inbox_scope_read(ReadScope::All, cx);
+    /// Marks every unread inbox channel as read, opening the official confirm dialog
+    /// with a "Don't ask me again" checkbox unless `skip_mark_all_as_read_confirmation`
+    /// is already enabled (`InboxCommands.tsx`).
+    pub(crate) fn mark_all_inbox_read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if inbox_acks(&self.backend.state(), ReadScope::All).is_empty() {
+            return;
+        }
+        if self.prefs.data.skip_mark_all_as_read_confirmation {
+            self.mark_inbox_scope_read(ReadScope::All, cx);
+            return;
+        }
+        use gpui_kit::component::WindowExt as _;
+        use gpui_kit::prelude::*;
+        let view = cx.weak_entity();
+        let dont_ask_again = std::rc::Rc::new(std::cell::Cell::new(false));
+        let description = crate::ui::l10n::tr("Mark every unread channel as read.");
+        window.open_alert_dialog(cx, move |alert, window, _| {
+            let view = view.clone();
+            let checked = dont_ask_again.get();
+            let toggle_flag = dont_ask_again.clone();
+            let confirm_flag = dont_ask_again.clone();
+            let checkbox = gpui_kit::component::checkbox::Checkbox::new("inbox-mark-all-read-dont-ask")
+                .label(crate::ui::l10n::tr("Don't ask me again"))
+                .checked(checked)
+                .on_click(move |next: &bool, window, _| {
+                    toggle_flag.set(*next);
+                    window.refresh();
+                });
+            alert
+                .confirm()
+                .margin_top(crate::ui::alert_center::alert_margin_top(window, &description, 32.0))
+                .title(crate::ui::l10n::tr("Mark inbox as read?"))
+                .description(description.clone())
+                .ok_text(crate::ui::l10n::tr("Mark as read"))
+                .cancel_text(crate::ui::l10n::tr("Cancel"))
+                .ok_variant(gpui_kit::component::button::ButtonVariant::Primary)
+                .child(
+                    gpui_kit::div()
+                        .debug_selector(|| "inbox-mark-all-read-dont-ask".to_owned())
+                        .pt_2()
+                        .child(checkbox),
+                )
+                .on_ok(move |_, _, cx| {
+                    let skip = confirm_flag.get();
+                    let _ = view.update(cx, |v, cx| {
+                        if skip {
+                            v.prefs.set_skip_mark_all_as_read_confirmation(true);
+                        }
+                        v.mark_inbox_scope_read(ReadScope::All, cx);
+                    });
+                    true
+                })
+        });
     }
 
     pub(crate) fn mark_inbox_scope_read(&mut self, scope: ReadScope, cx: &mut Context<Self>) {

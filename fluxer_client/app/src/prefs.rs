@@ -232,6 +232,8 @@ pub struct Prefs {
     /// Hide messages from blocked users completely instead of showing collapsed placeholders (`AdvancedSettings.hideBlockedMessages`).
     pub hide_blocked_messages: bool,
     pub keep_attachments_on_empty_edit: bool,
+    /// Skip the "Mark inbox as read?" confirmation modal (`Inbox.skipMarkAllAsReadConfirmation`).
+    pub skip_mark_all_as_read_confirmation: bool,
     pub streamer_mode: StreamerModePrefs,
     pub pause_own_screen_share_preview_on_unfocus: bool,
     pub disable_screen_share_pip_popout: bool,
@@ -359,6 +361,7 @@ impl Default for Prefs {
             dark_taskbar_badge: false,
             hide_blocked_messages: false,
             keep_attachments_on_empty_edit: false,
+            skip_mark_all_as_read_confirmation: false,
             streamer_mode: StreamerModePrefs::default(),
             pause_own_screen_share_preview_on_unfocus: true,
             disable_screen_share_pip_popout: false,
@@ -533,6 +536,10 @@ impl Prefs {
                 .unwrap_or(default.hide_blocked_messages),
             keep_attachments_on_empty_edit: value.get("keep_attachments_on_empty_edit")
                 .and_then(Value::as_bool).unwrap_or(false),
+            skip_mark_all_as_read_confirmation: value
+                .get("skip_mark_all_as_read_confirmation")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.skip_mark_all_as_read_confirmation),
             streamer_mode: value
                 .get("streamer_mode")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -954,6 +961,10 @@ impl Prefs {
         map.insert("dark_taskbar_badge".into(), json!(self.dark_taskbar_badge));
         map.insert("hide_blocked_messages".into(), json!(self.hide_blocked_messages));
         map.insert("keep_attachments_on_empty_edit".into(), json!(self.keep_attachments_on_empty_edit));
+        map.insert(
+            "skip_mark_all_as_read_confirmation".into(),
+            json!(self.skip_mark_all_as_read_confirmation),
+        );
         map.insert("streamer_mode".into(), json!(self.streamer_mode));
         map.insert(
             "pause_own_screen_share_preview_on_unfocus".into(),
@@ -1190,6 +1201,11 @@ impl PrefsStore {
 
     pub fn set_keep_attachments_on_empty_edit(&mut self, keep: bool) {
         self.data.keep_attachments_on_empty_edit = keep;
+        self.persist();
+    }
+
+    pub fn set_skip_mark_all_as_read_confirmation(&mut self, skip: bool) {
+        self.data.skip_mark_all_as_read_confirmation = skip;
         self.persist();
     }
 
@@ -1881,6 +1897,7 @@ mod tests {
                 dark_taskbar_badge: theme == ThemeKind::Dark,
                 hide_blocked_messages: theme == ThemeKind::Dark,
                 keep_attachments_on_empty_edit: theme == ThemeKind::Dark,
+                skip_mark_all_as_read_confirmation: theme == ThemeKind::Darker,
                 streamer_mode: StreamerModePrefs {
                     manual_enabled: theme == ThemeKind::Dark,
                     auto_enable: theme != ThemeKind::Light,
@@ -2291,6 +2308,7 @@ mod tests {
             "dark_taskbar_badge",
             "hide_blocked_messages",
             "keep_attachments_on_empty_edit",
+            "skip_mark_all_as_read_confirmation",
             "streamer_mode",
             "pause_own_screen_share_preview_on_unfocus",
             "disable_screen_share_pip_popout",

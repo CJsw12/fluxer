@@ -70,7 +70,7 @@ impl ClientView {
             "chat_mark_channel_read" => self.mark_channel_read(cx),
             "chat_mark_guild_read" => self.mark_guild_read(cx),
             "chat_mark_inbox_read" => self.mark_top_inbox_read(cx),
-            "chat_mark_all_inbox_read" => self.mark_all_inbox_read(cx),
+            "chat_mark_all_inbox_read" => self.mark_all_inbox_read(window, cx),
             "chat_new_dm" => self.open_create_group_dm(window, cx),
             "chat_copy_channel_link" => self.copy_channel_link(cx),
             "system_toggle_settings" => self.open_settings(window, cx),

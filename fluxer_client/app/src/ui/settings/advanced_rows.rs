@@ -570,13 +570,15 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         cx.notify();
                     },
                 ),
-                // TODO(backlog): Persist `Inbox.skipMarkAllAsReadConfirmation` (local).
                 AdvRow::switch(
                     "chat-settings-skip-mark-all-as-read-confirmation",
                     "Skip \"Mark all as read\" confirmation",
                     "Mark all unread inbox channels as read immediately, without asking to confirm",
-                    false,
-                    |_, _, _, _| {},
+                    prefs.skip_mark_all_as_read_confirmation,
+                    |view, checked, _, cx| {
+                        view.prefs.set_skip_mark_all_as_read_confirmation(checked);
+                        cx.notify();
+                    },
                 ),
                 // TODO(backlog): The provider modal is display-only until the `Translation` engine settings exist.
                 AdvRow::configure(

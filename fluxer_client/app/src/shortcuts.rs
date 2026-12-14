@@ -717,9 +717,9 @@ pub fn on_actions(root: Div, cx: &mut Context<ClientView>) -> Div {
                 cx.propagate();
             }
         }))
-        .on_action(cx.listener(|v, _: &ChatMarkAllInboxRead, _, cx| {
+        .on_action(cx.listener(|v, _: &ChatMarkAllInboxRead, window, cx| {
             if v.should_run_builtin_shortcut("chat_mark_all_inbox_read") {
-                v.mark_all_inbox_read(cx);
+                v.mark_all_inbox_read(window, cx);
             }
         }))
         .on_action(cx.listener(|v, _: &ChatToggleSavedMedia, window, cx| {

@@ -1778,3 +1778,102 @@ fn advanced_auto_send_gifs_switch_persists_restores_and_handles_failed_save(cx: 
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_skip_mark_all_as_read_switch_controls_inbox_confirm_dialog(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::state::Snowflake;
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let general = Snowflake(11);
+    let seed_unread = |seq: u64, delta: u64| {
+        let base = backend
+            .state()
+            .channels
+            .get(&general)
+            .and_then(|c| c.last_message_id)
+            .map_or(100_000, |id| id.0);
+        let msg_id = base + delta;
+        backend.state().apply(&Dispatch {
+            t: "MESSAGE_CREATE".to_owned(),
+            s: seq,
+            d: json!({
+                "id": msg_id.to_string(),
+                "channel_id": "11",
+                "guild_id": "1",
+                "content": format!("unread inbox ping {seq}"),
+                "timestamp": "2026-04-01T12:00:00Z",
+                "author": { "id": "200", "username": "bob" }
+            }),
+        });
+    };
+    seed_unread(30, 10);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(backend.state().channel_unread(general).unread);
+    assert!(!view.read_with(cx, |v, _| v.prefs.data.skip_mark_all_as_read_confirmation));
+
+    // Toggle `chat-settings-skip-mark-all-as-read-confirmation` ON via Advanced Settings UI.
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-skip-mark-all-as-read-confirmation");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.prefs.data.skip_mark_all_as_read_confirmation));
+
+    // Close settings and trigger mark_all_inbox_read: should ack immediately without opening a dialog.
+    view.update_in(cx, |v, window, cx| {
+        v.close_overlay(window, cx);
+        v.mark_all_inbox_read(window, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(!backend.state().channel_unread(general).unread);
+
+    // Seed another unread message, toggle switch OFF, and verify dialog opens and blocks until confirmed.
+    seed_unread(31, 10);
+    assert!(backend.state().channel_unread(general).unread);
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-skip-mark-all-as-read-confirmation");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!view.read_with(cx, |v, _| v.prefs.data.skip_mark_all_as_read_confirmation));
+
+    view.update_in(cx, |v, window, cx| {
+        v.close_overlay(window, cx);
+        v.mark_all_inbox_read(window, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(backend.state().channel_unread(general).unread);
+
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(!backend.state().channel_unread(general).unread);
+    // Checkbox was not ticked, so skip preference stays false.
+    assert!(!view.read_with(cx, |v, _| v.prefs.data.skip_mark_all_as_read_confirmation));
+
+    drop(rt);
+}

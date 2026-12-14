@@ -9,26 +9,26 @@
 - 원본 `fluxer_app`의 CSS·토큰과 TSX 구조를 기준으로 삼는다. 글리프 픽셀은 제외하고 비텍스트 요소의 위치·크기·색·상태와 사용자 동작을 확인한다.
 
 ## Done (최근 핵심)
-- `dev.py audit --run-headless`는 Cargo 실패·테스트 0개·등록 결과 누락 시 실패한다. 8개 계약이 1280×800과 1024×700에서 통과했다. 미평가 92개는 Rust 파일 수다.
-- 프로필은 멤버 목록의 실제 스크롤 위치와 행을 기준으로 배치한다. 회귀 테스트가 멤버를 클릭해 카드 간격·정렬·가시성을 검사한다.
-- `dev.py parity actions`는 ast-grep으로 고급 설정 TSX 분기와 Rust 행을 대조한다. 빈 스위치 19개(숨김 4개 포함), 양쪽에 있는 미검증 행 28개, 한쪽에만 있는 ID 각 1개를 확인했다.
-- `dev.py parity layout web.json native.json <flx> ... --titlebar 32`는 고유한 요소별 GPUI − 웹 좌표·크기 차이를 논리 픽셀로 출력한다. 제목 표시줄 높이는 실측값을 사용한다.
+- `6ed0e5a58`: `parity` CLI(`actions`/`layout`), 엄격한 `audit --run-headless`, 프로필 팝아웃 멤버 행 앵커링을 반영했다.
+- `e6931ef74` (`native-css-inheritance`): 루트 1.5 행간 상속, 부모 명시 `line-height` 보존, 다층 그라데이션·충돌 `grid-area` 보고 유지, Account·Privacy 행 경계 검증을 완료했다.
+- `5f6622d98` (`native-picker-bounds`): 클릭·`Ctrl+E`·탭 전환·드래그 리사이즈가 단일 `expression_picker_bounds`와 `composer-emoji-btn` 앵커를 공유한다(699/700/800px 회귀 테스트 통과).
+- `a66010ecd` (`native-chat-actions`): 고급 설정 더블클릭 스위치를 실제 메시지 행(본인 편집·타인 답장·오버레이 차단·cozy/compact 경계)으로 검증했다.
+- `fd05e6db1` (`native-voice-layout`): 오프라인 음성 픽스처로 분할·리사이즈·확장·채팅 복귀 계약을 추가해 `audit --run-headless` 9개 계약(`voice_stage.rs` 포함)이 모두 통과했다.
+- `d40b5b95c` (`native-gif-send-setting`, T3 Codex 교차 검토 PASS): `accessibility.auto_send_klipy_gifs`(필드 20) Protobuf/CAS 저장·복원·실패 처리와 GIF 자동 전송/초안·Shift 클릭·Klipy/Tenor URL 정규화를 연결했다(`parity actions` `empty=18`).
 
 ## Decisions
-- 위 명령은 `python -I tools/client/dev.py`로 실행한다. 두 parity 명령은 `--json`을 지원한다. 종료값 1은 대조 차이, 2는 입력·도구 오류다.
-- 같은 상태에서 웹은 `tools/parity_lab/lib.mjs`의 `DOM_DUMP`를 `{viewport:[innerWidth,innerHeight],elements:...}`에 담고 GPUI는 `probe_inspect`를 쓴다. 캡처는 로컬에만 둔다. 중복 태그는 고유 컨테이너를 선택한다.
-- `actions`의 한쪽 ID는 실제 노출 조건을 확인한다. 이모티콘 변환은 채팅 탭에 있고 네이티브 오디오는 Rust 전용이다. 비어 있지 않은 핸들러도 클릭→상태→동작을 검증한다.
-- DeepSeek Flash는 조사·로그 요약, Gemini 4 Hydrogen과 GPT-6.1 Terra는 단순 구현·테스트, Gemini 4 Neon은 통합, GPT-6.2 Sol은 고위험 구현·검토에 쓴다. T3는 다른 계열의 독립 검토가 필요하다.
+- `parity actions`/`layout`은 `python -I tools/client/dev.py`로 실행하며 `--json`을 지원한다(종료값 1=차이, 2=입력/도구 오류).
+- 같은 상태에서 웹 `DOM_DUMP`와 GPUI `probe_inspect`를 로컬 캡처로 비교한다. 중복 태그는 고유 컨테이너를 선택한다.
+- Klipy 공유 URL은 서버 언펄 계약(`fluxer_common::klipy`·`fluxer_unfurl`)에 맞춰 원본 URL의 `clips` 경로를 보존하고, Tenor는 공식 `TenorUtils.ts`의 로캘/비이중 인코딩 규칙을 따른다.
+- DeepSeek Flash(T0), Gemini 4 Hydrogen/GPT-6.1 Terra(T1), Gemini 4 Neon(T2), GPT-6.2 Sol/Codex(T3 교차 검토) 라우팅을 유지한다.
 
 ## Blockers / WIP
-- 이번 환경은 Git 인덱스가 읽기 전용이다. 다음 세션에서 검증한 `tools/client/{audit,dev,parity,test_parity}.py`·백로그·진행 기록과 프로필 관련 변경을 먼저 커밋한다. 새 파일 `parity.py`·`test_parity.py`도 포함한다.
-- 이전 세션의 CSS 생성기·생성물·테스트 및 표현 선택기 변경은 아래 1·2번에서 마무리한다. 무인 실행에는 깨끗한 작업 트리가 필요하다. `auto.py`의 Codex 호출은 기본 모델을 사용한다.
-- 골든 4종 실측과 음성·화면 공유 실서버 검증이 남았다. 좌표 검사와 헤드리스 통과만으로 색상·실제 기능의 일치를 판단할 수 없다.
-- `t3-notify-overrides` 1건 보류(패치 `Logs/auto/parked_t3-notify-overrides.patch` 보존)
-- `claude` CLI 로컬 OAuth 세션 만료(`claude login` 재인증 시 T2/T3 자동 합류)
+- 골든 4종(프로필·표현 선택기·설정 등) 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)이 아직 미실행이다.
+- 실서버 2계정 음성·화면 공유 미디어 검증이 남아 있다(헤드리스 계약 통과와 별개).
+- `t3-notify-overrides` 1건 보류(패치 `Logs/auto/parked_t3-notify-overrides.patch` 보존).
+- `claude` CLI 로컬 OAuth 세션 만료(`claude login` 재인증 시 T2/T3 자동 합류).
 
 ## Next Steps
-1. `native-css-inheritance`에서 부모 행간·다층 배경·중복 그리드 영역을 확인하고 Account·Privacy의 행 경계를 측정한다.
-2. `native-picker-bounds`에서 클릭·키보드·드래그의 치수 계산을 통합하고 프로필과 표현 선택기를 실측한다.
-3. `native-chat-actions`와 `native-voice-layout`에서 실제 메시지 동작과 음성 화면 계약을 검증한다.
-4. `native-gif-send-setting`부터 빈 스위치를 하나씩 연결한다. 작업별 범위와 완료 기준은 `tools/client/backlog.json`에 있다.
+1. `parity actions`의 남은 빈 스위치 18개(우선 `chat-settings-save-gif-favorites`, `chat-settings-skip-mark-all-as-read-confirmation`, `chat-settings-hide-muted-channels` 등 실제 사용자 영향 항목)를 공식 TSX와 대조해 순차 연결한다.
+2. 로컬 시험 서버에서 골든 4종 `parity layout` 실측과 2계정 음성·화면 공유 실기 검증을 수행한다.
+3. 보류 중인 `t3-notify-overrides`를 재검토하거나 필요 시 새 백로그 항목을 `tools/client/backlog.json`에 등록한다.

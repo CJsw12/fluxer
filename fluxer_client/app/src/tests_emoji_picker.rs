@@ -410,3 +410,254 @@ fn gif_tab_only_on_gif_enabled_instances_and_shows_results_and_errors(cx: &mut T
     assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EmojiPicker(p) if p.gifs.load == GifLoad::Failed)));
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn gif_pick_respects_auto_send_setting_and_shift_draft(cx: &mut TestAppContext) {
+    use crate::backend::{UiEvent, lock_sent};
+    use crate::ui::emoji_picker::ExpressionTab;
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::{Gif, UserSettingsPatch};
+    use serde_json::json;
+
+    let (rt, backend, view, cx) = open_emoji_channel(cx);
+    let composer = focus_composer(&view, cx);
+    view.update(cx, |v, cx| {
+        v.backend.set_gif_enabled_for_test(true);
+        cx.notify();
+    });
+    draw(cx);
+
+    let sample_gif = |id: &str| Gif {
+        id: id.to_owned(),
+        slug: id.to_owned(),
+        provider: "klipy".to_owned(),
+        title: format!("Gif {id}"),
+        url: format!("https://example.test/gif/{id}"),
+        src: String::new(),
+        proxy_src: String::new(),
+        width: 200,
+        height: 100,
+    };
+
+    let open_gif_tab_with = |view: &gpui_kit::Entity<crate::client_view::ClientView>, cx: &mut gpui_kit::VisualTestContext, gif: Gif| {
+        let gif_btn = cx.debug_bounds("composer-gifs").expect("GIF button").center();
+        cx.simulate_click(gif_btn, Modifiers::default());
+        cx.run_until_parked();
+        draw(cx);
+        view.update(cx, |v, cx| {
+            let seq = match &v.overlay {
+                Overlay::EmojiPicker(p) if p.active_tab == ExpressionTab::Gifs => p.gifs.seq,
+                _ => panic!("GIF picker not open"),
+            };
+            v.handle_events(vec![UiEvent::GifsLoaded { seq, result: Ok(vec![gif]) }], cx);
+        });
+        draw(cx);
+    };
+
+    // 1. Default (auto_send_klipy_gifs == true): picking a GIF registers share once,
+    // normalizes the klipy share URL, sends exactly once, and leaves composer draft empty.
+    assert!(UserSettingsPatch::auto_send_klipy_gifs(&backend.state().user_settings.raw));
+    open_gif_tab_with(&view, cx, sample_gif("auto1"));
+    let tile = cx.debug_bounds("gif-tile-0").expect("gif tile").center();
+    let sent_before = lock_sent(&backend.sent).len();
+    let shares_before = lock_sent(&backend.sent_gif_shares).len();
+    cx.simulate_click(tile, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    let sent_after = lock_sent(&backend.sent);
+    assert_eq!(sent_after.len(), sent_before + 1, "auto-send ON should send exactly once");
+    assert_eq!(sent_after.last().unwrap().1.content.as_deref(), Some("https://klipy.com/gifs/auto1"));
+    drop(sent_after);
+    assert_eq!(lock_sent(&backend.sent_gif_shares).len(), shares_before + 1, "share should register exactly once");
+    assert_eq!(lock_sent(&backend.sent_gif_shares).last().unwrap().0, "auto1");
+    assert_eq!(composer_text(&composer, cx), "");
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+
+    // 2. Shift-click while auto-send ON inserts normalized share URL into composer draft without sending and keeps picker open.
+    open_gif_tab_with(&view, cx, sample_gif("shift1"));
+    let tile = cx.debug_bounds("gif-tile-0").expect("gif tile").center();
+    let sent_before = lock_sent(&backend.sent).len();
+    let shares_before = lock_sent(&backend.sent_gif_shares).len();
+    cx.simulate_click(tile, Modifiers::shift());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(lock_sent(&backend.sent).len(), sent_before, "shift-click must not auto-send");
+    assert_eq!(lock_sent(&backend.sent_gif_shares).len(), shares_before + 1, "shift-click still registers share once");
+    assert_eq!(composer_text(&composer, cx), "https://klipy.com/gifs/shift1 ");
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::EmojiPicker(_))));
+    view.update_in(cx, |v, window, cx| v.close_overlay(window, cx));
+    cx.run_until_parked();
+    draw(cx);
+
+    // Clear composer before testing auto-send OFF.
+    composer.update_in(cx, |s, window, cx| s.set_value("", window, cx));
+    draw(cx);
+
+    // 3. Toggle auto_send_klipy_gifs OFF via server USER_SETTINGS_UPDATE: normal click appends to draft exactly once without sending.
+    let off_patch = UserSettingsPatch::with_auto_send_klipy_gifs(&backend.state().user_settings.raw, false).unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 10,
+        d: json!({ "synced_preferences": off_patch.synced_preferences.unwrap() }),
+    });
+    assert!(!UserSettingsPatch::auto_send_klipy_gifs(&backend.state().user_settings.raw));
+
+    open_gif_tab_with(&view, cx, sample_gif("draft1"));
+    let tile = cx.debug_bounds("gif-tile-0").expect("gif tile").center();
+    let sent_before = lock_sent(&backend.sent).len();
+    let shares_before = lock_sent(&backend.sent_gif_shares).len();
+    cx.simulate_click(tile, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(lock_sent(&backend.sent).len(), sent_before, "auto-send OFF must not send message");
+    assert_eq!(lock_sent(&backend.sent_gif_shares).len(), shares_before + 1, "auto-send OFF still registers share once");
+    assert_eq!(composer_text(&composer, cx), "https://klipy.com/gifs/draft1 ");
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+
+    // 4. Appending onto existing non-empty draft follows official `appendText` (`prev.is_empty() ? '' : ' '`),
+    // including when the prior draft already ends with a space.
+    composer.update_in(cx, |s, window, cx| s.set_value("look ", window, cx));
+    draw(cx);
+    open_gif_tab_with(&view, cx, sample_gif("draft2"));
+    let tile = cx.debug_bounds("gif-tile-0").expect("gif tile").center();
+    let sent_before = lock_sent(&backend.sent).len();
+    let shares_before = lock_sent(&backend.sent_gif_shares).len();
+    cx.simulate_click(tile, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(lock_sent(&backend.sent).len(), sent_before, "auto-send OFF must still draft only");
+    assert_eq!(lock_sent(&backend.sent_gif_shares).len(), shares_before + 1);
+    assert_eq!(composer_text(&composer, cx), "look  https://klipy.com/gifs/draft2 ");
+
+    // 5. Re-enabling auto_send_klipy_gifs resumes immediate single send and percent-encodes slugs with spaces.
+    let on_patch = UserSettingsPatch::with_auto_send_klipy_gifs(&backend.state().user_settings.raw, true).unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 11,
+        d: json!({ "synced_preferences": on_patch.synced_preferences.unwrap() }),
+    });
+    assert!(UserSettingsPatch::auto_send_klipy_gifs(&backend.state().user_settings.raw));
+    open_gif_tab_with(&view, cx, sample_gif("hello world"));
+    let tile = cx.debug_bounds("gif-tile-0").expect("gif tile").center();
+    let sent_before = lock_sent(&backend.sent).len();
+    let shares_before = lock_sent(&backend.sent_gif_shares).len();
+    cx.simulate_click(tile, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    let sent_after = lock_sent(&backend.sent);
+    assert_eq!(sent_after.len(), sent_before + 1, "re-enabled auto-send should send exactly once");
+    assert_eq!(sent_after.last().unwrap().1.content.as_deref(), Some("https://klipy.com/gifs/hello%20world"));
+    drop(sent_after);
+    assert_eq!(lock_sent(&backend.sent_gif_shares).len(), shares_before + 1);
+    assert_eq!(lock_sent(&backend.sent_gif_shares).last().unwrap().0, "hello world");
+    assert_eq!(composer_text(&composer, cx), "look  https://klipy.com/gifs/draft2 ");
+
+    // Also verify Klipy `clips` path preservation + encoded URL slug decoding round-trip
+    // (`https://klipy.com/clips/hello%20clip` -> share_id `hello clip` -> `https://klipy.com/clips/hello%20clip`).
+    let encoded_url_gif = Gif {
+        id: "fallback-id".to_owned(),
+        slug: String::new(),
+        provider: "klipy".to_owned(),
+        title: "Encoded Clip".to_owned(),
+        url: "https://klipy.com/clips/hello%20clip".to_owned(),
+        src: String::new(),
+        proxy_src: String::new(),
+        width: 200,
+        height: 100,
+    };
+    open_gif_tab_with(&view, cx, encoded_url_gif);
+    let tile = cx.debug_bounds("gif-tile-0").expect("gif tile").center();
+    let sent_before = lock_sent(&backend.sent).len();
+    let shares_before = lock_sent(&backend.sent_gif_shares).len();
+    cx.simulate_click(tile, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(lock_sent(&backend.sent).len(), sent_before + 1);
+    assert_eq!(
+        lock_sent(&backend.sent).last().unwrap().1.content.as_deref(),
+        Some("https://klipy.com/clips/hello%20clip")
+    );
+    assert_eq!(lock_sent(&backend.sent_gif_shares).len(), shares_before + 1);
+    assert_eq!(lock_sent(&backend.sent_gif_shares).last().unwrap().0, "hello clip");
+
+    // Verify Tenor slug handling matches official `TenorUtils.ts`:
+    // no double-encoding (`view/hello%20world`), preserve case (`VIEW/cat-123`),
+    // reject non-locale prefix (`notlocale/view/cat-123` -> fallback to `id`),
+    // and accept valid locale prefix (`en-US/view/happy-cat-42`).
+    for (id, slug, url, expected_share_id, expected_url) in [
+        (
+            "t1",
+            "view/hello%20world",
+            "https://tenor.com/view/hello%20world",
+            "view/hello%20world",
+            "https://tenor.com/view/hello%20world",
+        ),
+        (
+            "t2",
+            "VIEW/cat-123",
+            "https://tenor.com/view/cat-123",
+            "VIEW/cat-123",
+            "https://tenor.com/VIEW/cat-123",
+        ),
+        (
+            "fallback",
+            "",
+            "https://tenor.com/notlocale/view/cat-123",
+            "fallback",
+            "https://tenor.com/view/fallback",
+        ),
+        (
+            "t4",
+            "",
+            "https://tenor.com/en-US/view/happy-cat-42",
+            "view/happy-cat-42",
+            "https://tenor.com/view/happy-cat-42",
+        ),
+    ] {
+        let tenor_gif = Gif {
+            id: id.to_owned(),
+            slug: slug.to_owned(),
+            provider: "tenor".to_owned(),
+            title: "Tenor".to_owned(),
+            url: url.to_owned(),
+            src: String::new(),
+            proxy_src: String::new(),
+            width: 200,
+            height: 100,
+        };
+        open_gif_tab_with(&view, cx, tenor_gif);
+        let tile = cx.debug_bounds("gif-tile-0").expect("gif tile").center();
+        let sent_before = lock_sent(&backend.sent).len();
+        let shares_before = lock_sent(&backend.sent_gif_shares).len();
+        cx.simulate_click(tile, Modifiers::default());
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(lock_sent(&backend.sent).len(), sent_before + 1);
+        assert_eq!(
+            lock_sent(&backend.sent).last().unwrap().1.content.as_deref(),
+            Some(expected_url),
+            "tenor share URL mismatch for id={id} slug={slug} url={url}"
+        );
+        assert_eq!(lock_sent(&backend.sent_gif_shares).len(), shares_before + 1);
+        assert_eq!(
+            lock_sent(&backend.sent_gif_shares).last().unwrap().0,
+            expected_share_id,
+            "tenor share ID mismatch for id={id} slug={slug} url={url}"
+        );
+    }
+
+    // 6. When `can_send` is false, picking a GIF neither sends, drafts, nor registers a share.
+    open_gif_tab_with(&view, cx, sample_gif("blocked"));
+    view.update(cx, |v, _| v.can_send = false);
+    let sent_before = lock_sent(&backend.sent).len();
+    let shares_before = lock_sent(&backend.sent_gif_shares).len();
+    let draft_before = composer_text(&composer, cx);
+    view.update_in(cx, |v, window, cx| v.emoji_picker_pick_gif(sample_gif("blocked"), false, window, cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(lock_sent(&backend.sent).len(), sent_before, "can_send=false must not send");
+    assert_eq!(lock_sent(&backend.sent_gif_shares).len(), shares_before, "can_send=false must not register share");
+    assert_eq!(composer_text(&composer, cx), draft_before, "can_send=false must not modify draft");
+
+    drop(rt);
+}

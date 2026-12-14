@@ -1667,3 +1667,114 @@ fn advanced_double_click_setting_drives_real_message_row_and_bounds(cx: &mut Tes
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_auto_send_gifs_switch_persists_restores_and_handles_failed_save(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    // 1. Default state is ON (true).
+    assert!(UserSettingsPatch::auto_send_klipy_gifs(&backend.state().user_settings.raw));
+
+    // Open Settings > Advanced and click `chat-settings-auto-send-gifs` against the failing offline REST client.
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-auto-send-gifs");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+
+    // Verify a single synced_preferences patch requesting false was sent with CAS hash.
+    let off_snapshot = {
+        let sent = lock_sent(&backend.sent_settings);
+        assert_eq!(sent.len(), sent_before + 1, "expected exactly one settings patch on switch toggle");
+        let patch = sent.last().unwrap();
+        assert!(patch.synced_preferences_base_hash.is_some(), "synced_preferences patch must carry CAS hash");
+        let encoded = patch.synced_preferences.clone().expect("synced_preferences payload");
+        assert!(!UserSettingsPatch::auto_send_klipy_gifs(&json!({ "synced_preferences": &encoded })));
+        encoded
+    };
+
+    // 2. Failed save (offline REST rejects): wait for the real `UiEvent::ActionFailed` event,
+    // assert the error surface reports it, and confirm local synced_preferences stays at prior true state.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if view.read_with(cx, |v, _| {
+            v.error.as_deref().is_some_and(|e| e.contains("Could not save settings"))
+        }) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for failed settings save UiEvent::ActionFailed (error={:?})",
+            view.read_with(cx, |v, _| v.error.clone())
+        );
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+        cx.run_until_parked();
+    }
+    draw(cx);
+    assert!(
+        UserSettingsPatch::auto_send_klipy_gifs(&backend.state().user_settings.raw),
+        "failed save must keep previous auto_send_klipy_gifs=true"
+    );
+
+    // 3. Server-confirmed USER_SETTINGS_UPDATE transitions state to false, and clicking the switch again sends true.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 20,
+        d: json!({ "synced_preferences": &off_snapshot }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!UserSettingsPatch::auto_send_klipy_gifs(&backend.state().user_settings.raw));
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-auto-send-gifs");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        assert_eq!(sent.len(), sent_before + 1, "expected second patch toggling back to true");
+        let encoded = sent.last().unwrap().synced_preferences.as_deref().expect("synced_preferences payload");
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&json!({ "synced_preferences": encoded })));
+    }
+
+    // 4. Restoration on fresh session via real READY payload carrying `user_settings.synced_preferences`.
+    let (backend2, events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    backend2.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-restore-gif-pref",
+            "user": { "id": "100", "username": "me" },
+            "user_settings": { "synced_preferences": &off_snapshot },
+            "guilds": []
+        }),
+    });
+    let (view2, cx2) = open_client(cx, backend2.clone(), events2);
+    draw(cx2);
+    assert!(
+        !UserSettingsPatch::auto_send_klipy_gifs(&view2.read_with(cx2, |v, _| v.backend.state().user_settings.raw.clone())),
+        "restored session from READY must read auto_send_klipy_gifs=false"
+    );
+
+    drop(rt);
+}

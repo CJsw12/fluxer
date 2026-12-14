@@ -511,7 +511,7 @@
     {
       "id": "native-gif-send-setting",
       "tier": "T3",
-      "status": "pending",
+      "status": "done",
       "title": "Wire chat-settings-auto-send-gifs to its actual picker behavior and existing preference path",
       "scope": [
         "fluxer_client/app/src/ui/settings/advanced_rows.rs",

@@ -225,8 +225,223 @@ impl ClientView {
             self.close_overlay(window, cx);
         }
     }
+}
 
-    /// Picks a GIF: sends its share link (auto-send is on by default) and registers the share.
+fn percent_decode_component(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// JS `encodeURIComponent` equivalent (RFC 3986 unreserved + `! ~ * ' ( )`).
+fn encode_uri_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        let keep = byte.is_ascii_alphanumeric()
+            || matches!(byte, b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')');
+        if keep {
+            out.push(*byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(&mut out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn looks_like_http_url(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+        || trimmed
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+}
+
+fn parse_klipy_path(raw: &str) -> Option<(&'static str, String)> {
+    let parsed = url::Url::parse(raw.trim()).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host != "klipy.com" && host != "www.klipy.com" {
+        return None;
+    }
+    let mut segs = parsed.path_segments()?;
+    let kind = segs.next()?.to_ascii_lowercase();
+    let segment = match kind.as_str() {
+        "gif" | "gifs" => "gifs",
+        "clip" | "clips" => "clips",
+        _ => return None,
+    };
+    let decoded = percent_decode_component(segs.next()?)?;
+    let slug = decoded.trim();
+    (!slug.is_empty()).then(|| (segment, slug.to_owned()))
+}
+
+fn extract_klipy_slug(raw: &str) -> Option<String> {
+    parse_klipy_path(raw).map(|(_, slug)| slug)
+}
+
+fn normalise_tenor_slug(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_leading = trimmed.strip_prefix('/').unwrap_or(trimmed);
+    if without_leading
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("view/"))
+    {
+        return Some(without_leading.trim_end_matches('/').to_owned());
+    }
+    if !without_leading.contains('/') {
+        let slug = without_leading.trim_end_matches('/');
+        if slug.is_empty() {
+            return None;
+        }
+        return Some(format!("view/{slug}"));
+    }
+    None
+}
+
+fn is_tenor_locale(seg: &str) -> bool {
+    let bytes = seg.as_bytes();
+    match bytes.len() {
+        2 => bytes.iter().all(u8::is_ascii_alphabetic),
+        5 => {
+            bytes[2] == b'-'
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1].is_ascii_alphabetic()
+                && bytes[3].is_ascii_alphabetic()
+                && bytes[4].is_ascii_alphabetic()
+        }
+        _ => false,
+    }
+}
+
+fn extract_tenor_slug(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if let Ok(parsed) = url::Url::parse(trimmed) {
+        let host = parsed.host_str()?.to_ascii_lowercase();
+        if host != "tenor.com" && host != "www.tenor.com" {
+            return None;
+        }
+        let segs: Vec<&str> = parsed.path_segments()?.collect();
+        let raw_slug = match segs.as_slice() {
+            [v, slug, ..] if v.eq_ignore_ascii_case("view") && !slug.is_empty() => *slug,
+            [locale, v, slug, ..]
+                if is_tenor_locale(locale) && v.eq_ignore_ascii_case("view") && !slug.is_empty() =>
+            {
+                *slug
+            }
+            _ => return None,
+        };
+        let decoded = percent_decode_component(raw_slug)?;
+        let slug = decoded.trim();
+        return (!slug.is_empty()).then(|| format!("view/{slug}"));
+    }
+    normalise_tenor_slug(trimmed)
+}
+
+fn extract_provider_slug(provider: &str, raw: &str) -> Option<String> {
+    match provider.to_ascii_lowercase().as_str() {
+        "klipy" => extract_klipy_slug(raw),
+        "tenor" => extract_tenor_slug(raw),
+        _ => None,
+    }
+}
+
+fn normalize_slug_for_provider(provider: &str, raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if looks_like_http_url(trimmed) {
+        return extract_provider_slug(provider, trimmed);
+    }
+    Some(trimmed.to_owned())
+}
+
+fn resolve_gif_share_id(provider: &str, gif: &Gif) -> Option<String> {
+    if let Some(slug) = normalize_slug_for_provider(provider, &gif.slug) {
+        return Some(slug);
+    }
+    if !gif.url.is_empty()
+        && let Some(extracted) = extract_provider_slug(provider, &gif.url)
+    {
+        return Some(extracted);
+    }
+    let id = gif.id.trim();
+    (!id.is_empty()).then(|| id.to_owned())
+}
+
+fn build_provider_share_url(provider: &str, slug: &str, preferred_klipy_segment: Option<&str>) -> Option<String> {
+    let trimmed = slug.trim();
+    match provider.to_ascii_lowercase().as_str() {
+        "klipy" => {
+            if trimmed.is_empty() {
+                let segment = preferred_klipy_segment.unwrap_or("gifs");
+                Some(format!("https://klipy.com/{segment}"))
+            } else if let Some((segment, extracted)) = parse_klipy_path(trimmed) {
+                Some(format!("https://klipy.com/{segment}/{}", encode_uri_component(&extracted)))
+            } else {
+                let segment = preferred_klipy_segment.unwrap_or("gifs");
+                Some(format!("https://klipy.com/{segment}/{}", encode_uri_component(trimmed)))
+            }
+        }
+        "tenor" => {
+            if trimmed.is_empty() {
+                Some("https://tenor.com/".to_owned())
+            } else if let Some(extracted) = extract_tenor_slug(trimmed) {
+                Some(format!("https://tenor.com/{extracted}"))
+            } else if let Some(norm) = normalise_tenor_slug(trimmed) {
+                Some(format!("https://tenor.com/{norm}"))
+            } else {
+                Some(trimmed.to_owned())
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Resolves the canonical share URL for `provider` (`GifSlugUtils.ts` / `KlipyUtils.ts` /
+/// `TenorUtils.ts`). For Klipy, preserves an explicit `clips` path segment from `url` so
+/// `fluxer_common::klipy::parse_share_path` and `fluxer_unfurl` resolve clips via the
+/// `clips` resource instead of misrouting them to `gifs`.
+fn resolve_gif_share_url(provider: &str, url: &str, slug: &str) -> String {
+    let url_klipy_segment = parse_klipy_path(url).map(|(segment, _)| segment);
+    if let Some(norm) = normalize_slug_for_provider(provider, slug)
+        && let Some(built) = build_provider_share_url(provider, &norm, url_klipy_segment)
+    {
+        return built;
+    }
+    if let Some(extracted) = extract_provider_slug(provider, url)
+        && let Some(built) = build_provider_share_url(provider, &extracted, url_klipy_segment)
+    {
+        return built;
+    }
+    url.to_owned()
+}
+
+impl ClientView {
+    /// Picks a GIF: registers the share, normalizes the share URL (`GifSlugUtils.ts`), then either
+    /// sends immediately or appends to the composer draft following
+    /// `accessibility.auto_send_klipy_gifs && !keep_open`
+    /// (official `GifPickerGridItem.tsx` + `useTextareaExpressionHandlers.ts`).
     pub(crate) fn emoji_picker_pick_gif(
         &mut self,
         gif: Gif,
@@ -238,11 +453,44 @@ impl ClientView {
             Overlay::EmojiPicker(picker) => picker.gifs.query.clone(),
             _ => return,
         };
+        let provider = if gif.provider.trim().is_empty() {
+            self.backend.gif_provider_name().to_owned()
+        } else {
+            gif.provider.clone()
+        };
+        let Some(share_id) = resolve_gif_share_id(&provider, &gif) else {
+            return;
+        };
+        let share_url = resolve_gif_share_url(&provider, &gif.url, &share_id);
+        let auto_send = !keep_open
+            && fluxer_client_core::rest::UserSettingsPatch::auto_send_klipy_gifs(
+                &self.backend.state().user_settings.raw,
+            );
         if let Some(channel_id) = self.selected_channel
             && self.can_send
         {
-            self.backend.send_message(channel_id, gif.url.clone());
-            self.backend.register_gif_share(gif.id, query);
+            self.backend.register_gif_share(share_id, query);
+            if auto_send {
+                self.backend.send_message(channel_id, share_url);
+            } else {
+                // Official `useTextareaExpressionHandlers.ts:appendText`:
+                // `prefix = prevValue.length === 0 ? '' : ' '`, followed by a trailing space.
+                let prev = self.composer.read(cx).value().to_string();
+                let end = prev.len();
+                let text = if prev.is_empty() {
+                    share_url
+                } else {
+                    format!(" {share_url}")
+                };
+                crate::ui::composer_text::replace_range(
+                    &self.composer,
+                    end..end,
+                    &crate::ui::composer_text::Insert::Text(text),
+                    window,
+                    cx,
+                );
+                self.update_autocomplete(cx);
+            }
         }
         if keep_open {
             cx.notify();

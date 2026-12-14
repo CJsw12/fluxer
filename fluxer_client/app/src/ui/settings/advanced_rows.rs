@@ -130,6 +130,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let prefs = &view.prefs.data;
     let state = view.backend.state();
     let scroll_on_send = fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(&state.user_settings.raw);
+    let auto_send_gifs = fluxer_client_core::rest::UserSettingsPatch::auto_send_klipy_gifs(&state.user_settings.raw);
     let show_favorites = fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw);
     let developer_mode = state.user_settings.developer_mode();
     let hide_keyboard_hints = fluxer_client_core::rest::UserSettingsPatch::hide_keyboard_hints(&state.user_settings.raw);
@@ -408,13 +409,27 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-chat",
             title: "Chat",
             rows: vec![
-                // TODO(backlog): Persist `accessibility.autoSendKlipyGifs` (synced_preferences, F3-2).
+                // Persisted in `synced_preferences` (`accessibility.auto_send_klipy_gifs`, default on).
                 AdvRow::switch(
                     "chat-settings-auto-send-gifs",
                     "Automatically send GIFs when selected",
                     "Automatically send GIFs from the picker without confirmation",
-                    true,
-                    |_, _, _, _| {},
+                    auto_send_gifs,
+                    |view, checked, _, cx| {
+                        let state = view.backend.state();
+                        if state.current_user_id().is_none() {
+                            return;
+                        }
+                        let patch = fluxer_client_core::rest::UserSettingsPatch::with_auto_send_klipy_gifs(
+                            &state.user_settings.raw,
+                            checked,
+                        );
+                        drop(state);
+                        if let Some(patch) = patch {
+                            view.backend.update_user_settings(patch);
+                            cx.notify();
+                        }
+                    },
                 ),
                 // Saved in `advanced_flags` (default off, `accessibility.messageDoubleClickActions`)
                 // and handled via `ClientView::handle_message_double_click` from `ui/message_row.rs`.

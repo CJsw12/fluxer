@@ -234,6 +234,8 @@ impl Backend {
 
     /// `POST /gifs/register-share`; the picker ignores failures (`GifCommands.registerShare`).
     pub fn register_gif_share(&self, gif_id: String, query: String) {
+        #[cfg(test)]
+        super::lock_sent(&self.sent_gif_shares).push((gif_id.clone(), query.clone()));
         let rest = self.rest.clone();
         self.runtime.spawn(async move {
             if let Err(err) = rest.register_gif_share(&gif_id, &query, GIF_LOCALE).await {

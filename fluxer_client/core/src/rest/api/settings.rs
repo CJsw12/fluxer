@@ -192,10 +192,17 @@ fn preference_snapshot(raw: &Value) -> Option<Vec<u8>> {
     }
 }
 
+fn has_preference_group(snapshot: &[u8], group: u64) -> Option<bool> {
+    Some(preference_fields(snapshot)?.into_iter().any(|field| field.number == group && field.wire == 2))
+}
+
 fn nested_preference(snapshot: &[u8], group: u64) -> Option<Vec<u8>> {
     let mut combined = Vec::new();
     for field in preference_fields(snapshot)? {
         if field.number == group && field.wire == 2 {
+            // Validate each repeated submessage independently before merging, matching
+            // the server's protobuf codec so split malformed bytes cannot form a fake field.
+            preference_fields(field.value)?;
             combined.extend_from_slice(field.value);
         }
     }
@@ -221,6 +228,7 @@ fn preference_patch(snapshot: &[u8], group: u64, message: &[u8]) -> Option<UserS
 
 const ACCESSIBILITY: u64 = 1;
 const ALWAYS_UNDERLINE_LINKS: u64 = 2;
+const AUTO_SEND_KLIPY_GIFS: u64 = 20;
 const VOICE_CHANNEL_JOIN_REQUIRES_DOUBLE_CLICK: u64 = 44;
 const SHOW_FAVORITES: u64 = 46;
 const ENABLE_TTS_COMMAND: u64 = 49;
@@ -309,6 +317,7 @@ fn read_varint_pref(raw: &Value, group_id: u64, field_number: u64) -> Option<u64
 
 fn write_varint_pref(raw: &Value, group_id: u64, field_number: u64, value: u64) -> Option<UserSettingsPatch> {
     let snapshot = preference_snapshot(raw)?;
+    let had_group = has_preference_group(&snapshot, group_id)?;
     let group = nested_preference(&snapshot, group_id)?;
     let mut bytes = Vec::new();
     for field in preference_fields(&group)? {
@@ -316,8 +325,27 @@ fn write_varint_pref(raw: &Value, group_id: u64, field_number: u64, value: u64) 
             bytes.extend_from_slice(field.bytes);
         }
     }
+    // `AccessibilitySettings.auto_send_klipy_gifs` (field 20) is a non-optional proto3 bool whose
+    // app default is `true`. When creating the `accessibility` submessage for another field,
+    // preserve that default explicitly so canonical proto3 encoding does not flip it to `false`.
+    if group_id == ACCESSIBILITY && !had_group && field_number != AUTO_SEND_KLIPY_GIFS {
+        push_varint(&mut bytes, AUTO_SEND_KLIPY_GIFS << 3);
+        push_varint(&mut bytes, 1);
+    }
     push_varint(&mut bytes, field_number << 3);
     push_varint(&mut bytes, value);
+    preference_patch(&snapshot, group_id, &bytes)
+}
+
+fn clear_varint_pref(raw: &Value, group_id: u64, field_number: u64) -> Option<UserSettingsPatch> {
+    let snapshot = preference_snapshot(raw)?;
+    let group = nested_preference(&snapshot, group_id)?;
+    let mut bytes = Vec::new();
+    for field in preference_fields(&group)? {
+        if field.number != field_number || field.wire != 0 {
+            bytes.extend_from_slice(field.bytes);
+        }
+    }
     preference_patch(&snapshot, group_id, &bytes)
 }
 
@@ -328,6 +356,45 @@ impl UserSettingsPatch {
 
     pub fn with_scroll_on_send(raw: &Value, enabled: bool) -> Option<Self> {
         write_varint_pref(raw, ACCESSIBILITY, SCROLL_ON_SEND, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.auto_send_klipy_gifs` (`accessibility.proto` field 20, non-optional proto3 bool, default on).
+    /// When no `accessibility` submessage exists yet (fresh/empty snapshot), the default is `true`.
+    /// Once an `accessibility` submessage exists, omitting field 20 encodes `false` in canonical proto3.
+    pub fn auto_send_klipy_gifs(raw: &Value) -> bool {
+        let Some(snapshot) = preference_snapshot(raw) else {
+            return true;
+        };
+        let Some(has_group) = has_preference_group(&snapshot, ACCESSIBILITY) else {
+            return true;
+        };
+        if !has_group {
+            return true;
+        }
+        let Some(group) = nested_preference(&snapshot, ACCESSIBILITY) else {
+            return true;
+        };
+        let Some(fields) = preference_fields(&group) else {
+            return true;
+        };
+        let mut found = None;
+        for field in fields {
+            if field.number == AUTO_SEND_KLIPY_GIFS && field.wire == 0 {
+                let Some(v) = take_varint(&mut &*field.value) else {
+                    return true;
+                };
+                found = Some(v);
+            }
+        }
+        found.is_some_and(|v| v != 0)
+    }
+
+    pub fn with_auto_send_klipy_gifs(raw: &Value, enabled: bool) -> Option<Self> {
+        if enabled {
+            write_varint_pref(raw, ACCESSIBILITY, AUTO_SEND_KLIPY_GIFS, 1)
+        } else {
+            clear_varint_pref(raw, ACCESSIBILITY, AUTO_SEND_KLIPY_GIFS)
+        }
     }
 
     pub fn channel_typing_indicator_mode(raw: &Value) -> ChannelTypingIndicatorMode {
@@ -1203,6 +1270,60 @@ mod tests {
         let s3 = raw(UserSettingsPatch::with_voice_channel_join_requires_double_click(&s2, false).unwrap());
         assert!(!UserSettingsPatch::voice_channel_join_requires_double_click(&s3));
         assert!(UserSettingsPatch::confirm_before_joining_voice_channels(&s3));
+    }
+
+    #[test]
+    fn synced_preferences_round_trip_auto_send_klipy_gifs_proto3_canonical() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |patch: UserSettingsPatch| serde_json::json!({"synced_preferences": patch.synced_preferences.unwrap()});
+        let empty = serde_json::json!({});
+
+        // Fresh/unset snapshot defaults to true.
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&empty));
+
+        // Unrelated group only (no accessibility submessage) still defaults to true.
+        let sidebar_only = raw(UserSettingsPatch::with_inline_dms_collapsed(&empty, true).unwrap());
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&sidebar_only));
+
+        // Writing another accessibility pref first preserves default auto_send_klipy_gifs = true.
+        let other_a11y = raw(UserSettingsPatch::with_scroll_on_send(&empty, false).unwrap());
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&other_a11y));
+        assert!(!UserSettingsPatch::scroll_on_send(&other_a11y));
+
+        // Turning OFF from empty produces canonical proto3 accessibility submessage (`0x0a 0x00`, field 20 omitted)
+        // which decodes as false even after server canonical re-encoding.
+        let off_patch = UserSettingsPatch::with_auto_send_klipy_gifs(&empty, false).unwrap();
+        assert_eq!(
+            off_patch.synced_preferences_base_hash.as_deref(),
+            Some(format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&[])).as_str())
+        );
+        let off_bytes = STANDARD.decode(off_patch.synced_preferences.as_deref().unwrap()).unwrap();
+        assert_eq!(off_bytes, vec![0x0a, 0x00]);
+        let off_raw = raw(off_patch);
+        assert!(!UserSettingsPatch::auto_send_klipy_gifs(&off_raw));
+
+        // Turning back ON writes field 20 = 1 and restores true.
+        let on_raw = raw(UserSettingsPatch::with_auto_send_klipy_gifs(&off_raw, true).unwrap());
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&on_raw));
+
+        // Round-trip alongside another accessibility setting preserves both.
+        let both_off = raw(UserSettingsPatch::with_auto_send_klipy_gifs(&other_a11y, false).unwrap());
+        assert!(!UserSettingsPatch::auto_send_klipy_gifs(&both_off));
+        assert!(!UserSettingsPatch::scroll_on_send(&both_off));
+        let restored = raw(UserSettingsPatch::with_auto_send_klipy_gifs(&both_off, true).unwrap());
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&restored));
+        assert!(!UserSettingsPatch::scroll_on_send(&restored));
+
+        // Corrupted snapshots (including split malformed repeated submessages that would falsely
+        // merge into field 20 = 1 if concatenated before validation) are rejected on write and
+        // fall back safely to default true on read.
+        let bad = serde_json::json!({"synced_preferences": STANDARD.encode([0x0a, 0x05, 0x01])});
+        assert!(UserSettingsPatch::with_auto_send_klipy_gifs(&bad, false).is_none());
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&bad));
+        let split_bad = serde_json::json!({"synced_preferences": STANDARD.encode([0x0a, 0x01, 0xa0, 0x0a, 0x02, 0x01, 0x01])});
+        assert!(UserSettingsPatch::with_auto_send_klipy_gifs(&split_bad, false).is_none());
+        assert!(UserSettingsPatch::with_auto_send_klipy_gifs(&split_bad, true).is_none());
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&split_bad));
     }
 
     #[test]

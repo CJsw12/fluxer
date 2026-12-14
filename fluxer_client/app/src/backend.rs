@@ -484,6 +484,8 @@ pub struct Backend {
     /// Sent `PATCH /users/@me/settings` payloads (tests).
     #[cfg(test)]
     pub(crate) sent_settings: Arc<Mutex<Vec<UserSettingsPatch>>>,
+    #[cfg(test)]
+    pub(crate) sent_gif_shares: Arc<Mutex<Vec<(String, String)>>>,
     /// Sent `PATCH /users/@me/guilds/{g|@me}/settings` payloads (tests).
     #[cfg(test)]
     pub(crate) sent_guild_settings: Arc<Mutex<Vec<(Option<Snowflake>, GuildSettingsPatch)>>>,
@@ -659,6 +661,8 @@ impl Backend {
             saved_notes: Arc::default(),
             #[cfg(test)]
             sent_settings: Arc::default(),
+            #[cfg(test)]
+            sent_gif_shares: Arc::default(),
             #[cfg(test)]
             sent_guild_settings: Arc::default(),
             #[cfg(test)]

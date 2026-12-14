@@ -4,12 +4,11 @@
 //! and directional ordering across viewports (1280x800 and 1024x700) without screenshots.
 
 use fluxer_client_core::state::Snowflake;
-use gpui_kit::{Entity, TestAppContext, VisualTestContext, point, px, size};
+use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
 use crate::client_view::ClientView;
 use crate::parity_probe::{Entry, test_capture};
 use crate::tests::{backend_with_fixture, draw, open_client, runtime};
-use crate::ui::emoji_picker::sections::PickerTarget;
 use crate::ui::settings::SettingsTab;
 use crate::view_model::Place;
 

@@ -416,8 +416,8 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     true,
                     |_, _, _, _| {},
                 ),
-                // Saved in `advanced_flags` (default off, `accessibility.messageDoubleClickActions`).
-                // TODO(backlog): the message row double-click handler (`client_view/messages.rs`) does not read it yet.
+                // Saved in `advanced_flags` (default off, `accessibility.messageDoubleClickActions`)
+                // and handled via `ClientView::handle_message_double_click` from `ui/message_row.rs`.
                 AdvRow::switch(
                     "chat-settings-double-click-message-actions",
                     "Double-click a message to edit or reply",

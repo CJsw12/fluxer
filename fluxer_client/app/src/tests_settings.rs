@@ -1491,3 +1491,179 @@ fn advanced_configure_modal_opens_and_closes(cx: &mut TestAppContext) {
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_double_click_setting_drives_real_message_row_and_bounds(cx: &mut TestAppContext) {
+    use fluxer_client_core::state::Snowflake;
+    use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Point, Pixels, px, size};
+    use crate::parity_probe::test_capture;
+    use crate::ui::composer::ComposerMode;
+    use crate::view_model::Place;
+
+    let double_click_at = |cx: &mut gpui_kit::VisualTestContext, at: Point<Pixels>| {
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count,
+            });
+        }
+        cx.run_until_parked();
+        draw(cx);
+    };
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    {
+        let mut state = backend.state();
+        let me = state.current_user_id().expect("fixture current user");
+        let channel_id = Snowflake(11);
+        let own_dispatch = fluxer_client_core::Dispatch {
+            s: 2,
+            t: "MESSAGE_CREATE".to_owned(),
+            d: serde_json::json!({
+                "id": "190000000000000099",
+                "channel_id": channel_id.to_string(),
+                "author": { "id": me.to_string(), "username": "me", "global_name": "Me" },
+                "content": "my own message for double click",
+                "timestamp": "2026-11-18T10:21:30.000000+00:00"
+            }),
+        };
+        state.apply(&own_dispatch);
+    }
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(cx, |v, cx| v.select_place(Place::Guild(Snowflake(1)), cx));
+    cx.run_until_parked();
+    draw(cx);
+
+    let channel_id = view.read_with(cx, |v, _| v.selected_channel.expect("selected channel"));
+    let (own_id, other_id) = view.read_with(cx, |v, _| {
+        let rows = v.rows.borrow();
+        let own = rows.iter().find(|r| r.actions.own && r.actions.sent).map(|r| r.id).expect("fixture own message");
+        let other = rows.iter().find(|r| !r.actions.own && r.actions.sent).map(|r| r.id).expect("fixture other message");
+        (own, other)
+    });
+    let own_sel: &'static str = Box::leak(format!("message-{}", own_id.0).into_boxed_str());
+    let other_sel: &'static str = Box::leak(format!("message-{}", other_id.0).into_boxed_str());
+
+    // 1. Default OFF: real double-click on either message row does not enter edit/reply.
+    assert!(!view.read_with(cx, |v, _| v.prefs.advanced_flag("chat-settings-double-click-message-actions", false)));
+    let own_bounds = cx.debug_bounds(own_sel).expect("own message row rendered");
+    let other_bounds = cx.debug_bounds(other_sel).expect("other message row rendered");
+    double_click_at(cx, own_bounds.center());
+    assert!(matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), ComposerMode::Normal));
+    double_click_at(cx, other_bounds.center());
+    assert!(matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), ComposerMode::Normal));
+
+    // 2. Toggle the real Advanced switch ON through Settings > Advanced.
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-double-click-message-actions");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.prefs.advanced_flag("chat-settings-double-click-message-actions", false)));
+
+    // 3. While an overlay (Settings) is open, double-click handler must be blocked.
+    view.update_in(cx, |v, window, cx| {
+        v.handle_message_double_click(channel_id, own_id, true, window, cx);
+        v.handle_message_double_click(channel_id, other_id, false, window, cx);
+    });
+    assert!(matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), ComposerMode::Normal));
+
+    // Close settings and verify real double-click interactions on rendered message rows.
+    view.update_in(cx, |v, window, cx| v.close_overlay(window, cx));
+    cx.run_until_parked();
+    draw(cx);
+
+    // 4. Own message real double-click -> Editing(own_id).
+    let own_bounds = cx.debug_bounds(own_sel).expect("own message row rendered");
+    double_click_at(cx, own_bounds.center());
+    assert!(
+        matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), ComposerMode::Editing(ref e) if e.message_id == own_id),
+        "expected own message double-click to enter edit mode"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    draw(cx);
+    assert!(matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), ComposerMode::Normal));
+
+    // 5. Other message real double-click -> Replying(other_id).
+    let other_bounds = cx.debug_bounds(other_sel).expect("other message row rendered");
+    double_click_at(cx, other_bounds.center());
+    assert!(
+        matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), ComposerMode::Replying(ref r) if r.message_id == other_id),
+        "expected other message double-click to enter reply mode"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    draw(cx);
+    assert!(matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), ComposerMode::Normal));
+
+    // 6. Check sender header and hovered action bar bounds in both cozy and compact modes.
+    for (compact, header_flx) in [
+        (false, "channel.user-message.message-author-info"),
+        (true, "channel.compact-message-layout.compact-author-prefix.compact-author-prefix"),
+    ] {
+        let mode = if compact { "compact" } else { "cozy" };
+        view.update(cx, |v, cx| v.settings_set_compact(compact, cx));
+        cx.run_until_parked();
+        draw(cx);
+        let row_bounds = cx.debug_bounds(other_sel).expect("target message row rendered");
+        cx.simulate_mouse_move(row_bounds.center(), None, Modifiers::default());
+        cx.run_until_parked();
+        let (_, entries) = test_capture(|| draw(cx));
+
+        let header = entries
+            .iter()
+            .find(|e| e.flx == header_flx && e.w > 0.0 && e.h > 0.0)
+            .unwrap_or_else(|| panic!("[{mode}] missing sender header `{header_flx}`"));
+        assert!(
+            header.w >= 20.0 && header.h >= 12.0 && header.h <= 40.0,
+            "[{mode}] sender header bounds abnormal: {}x{}",
+            header.w,
+            header.h
+        );
+        let action_bar = entries
+            .iter()
+            .find(|e| e.flx == "channel.message-action-bar.message-action-bar-core.action-bar" && e.w > 0.0 && e.h > 0.0)
+            .unwrap_or_else(|| panic!("[{mode}] missing hovered message action bar"));
+        assert!(
+            action_bar.w >= 60.0 && action_bar.h >= 24.0 && action_bar.h <= 44.0,
+            "[{mode}] action bar bounds abnormal: {}x{}",
+            action_bar.w,
+            action_bar.h
+        );
+        assert!(
+            action_bar.x >= f32::from(row_bounds.left()) && action_bar.right() <= f32::from(row_bounds.right()) + 2.0,
+            "[{mode}] action bar escaped row horizontally: bar=({:.1}..{:.1}) row=({:.1}..{:.1})",
+            action_bar.x,
+            action_bar.right(),
+            f32::from(row_bounds.left()),
+            f32::from(row_bounds.right())
+        );
+    }
+
+    // Verify double-click still works in compact mode as well.
+    let own_bounds = cx.debug_bounds(own_sel).expect("own message row in compact mode");
+    double_click_at(cx, own_bounds.center());
+    assert!(
+        matches!(view.read_with(cx, |v, _| v.composer_mode.mode().clone()), ComposerMode::Editing(ref e) if e.message_id == own_id),
+        "expected own message double-click to enter edit mode in compact layout"
+    );
+
+    drop(rt);
+}

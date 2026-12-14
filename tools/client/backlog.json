@@ -486,7 +486,7 @@
     {
       "id": "native-chat-actions",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "title": "Verify the Advanced double-click setting through real message row interactions",
       "scope": [
         "fluxer_client/app/src/ui/settings/advanced_rows.rs",

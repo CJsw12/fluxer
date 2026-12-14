@@ -715,6 +715,7 @@ impl Render for AppRoot {
             .flex()
             .flex_col()
             .bg(app_theme.background)
+            .line_height(gpui_kit::relative(1.5))
             .when(crate::parity_probe::enabled(), |d| d.child(crate::parity_probe::frame_marker()))
             .child(crate::ui::titlebar::render_with_downloads(title, &app_theme, downloads_trigger))
             .child(div().flex_1().min_h_0().w_full().child(body))

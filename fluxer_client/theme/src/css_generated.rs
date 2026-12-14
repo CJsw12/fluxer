@@ -135,19 +135,13 @@ pub mod tooltip {
             .flex()
     }
 
-    // Unsupported GPUI style declarations (13):
+    // Unsupported GPUI style declarations (7):
     //   .hoverFloatingTooltipSurface -> unsupported left:var(--hover-floating-tooltip-left)
     //   .hoverFloatingTooltipSurface -> unsupported top:var(--hover-floating-tooltip-top)
     //   .hoverFloatingTooltipSurface -> unsupported visibility:var(--hover-floating-tooltip-visibility)
     //   .hoverFloatingTooltipSurface -> unsupported z-index:var(--z-index-tooltip)
-    //   .tooltip -> unsupported word-wrap:break-word
     //   .tooltip -> unsupported z-index:var(--z-index-tooltip)
-    //   .tooltipBottom -> unsupported transform-origin:50% 0%
-    //   .tooltipContent -> unsupported word-break:break-word
-    //   .tooltipLeft -> unsupported transform-origin:100% 50%
     //   .tooltipPointer.tooltipPointerBg -> unsupported transform:rotate(45deg)
-    //   .tooltipRight -> unsupported transform-origin:0% 50%
-    //   .tooltipTop -> unsupported transform-origin:50% 100%
     //   .tooltips -> unsupported z-index:var(--z-index-tooltip)
 }
 
@@ -484,8 +478,7 @@ pub mod button {
     // Unresolved dim: .spinnerWrapper { height: 100%; }
     // Unresolved dim: .spinnerWrapper { width: 100%; }
     // Unresolved dim: :global(html:not(.auth-page):not(.mobile-layout)) .button:not(.square):not(.fitContainer):not(.matchSkeletonHeight) { width: fit-content; }
-    // Unsupported GPUI style declarations (6):
-    //   .button.ghost -> unmapped color color:inherit
+    // Unsupported GPUI style declarations (5):
     //   .button.recording -> unsupported animation:buttonRecordingPulse 1.1s infinite
     //   .spinnerItem -> unsupported animation:spinnerPulsingEllipsis 1.4s ease-in-out infinite
     //   .spinnerItem -> unmapped color background-color:currentColor
@@ -660,6 +653,7 @@ pub mod modal {
         el
             .absolute()
             .top(theme.rem(0.75))
+            .right(theme.rem(0.75))
     }
 
     pub fn apply_inset_close_button_disabled<E: Styled>(el: E, theme: &Theme) -> E {
@@ -751,6 +745,7 @@ pub mod modal {
 
     pub fn apply_modal_backdrop<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .bg(gpui_kit::hsla(0.0, 0.0, 0.0, 1.0))
             .top(gpui_kit::px(0.0))
             .right(gpui_kit::px(0.0))
             .bottom(gpui_kit::px(0.0))
@@ -778,12 +773,14 @@ pub mod modal {
             .border(theme.rem(0.0625))
             .border_color(theme.background_header_secondary)
             .rounded(theme.rem(0.5))
+            .shadow(vec![gpui_kit::BoxShadow { color: gpui_kit::hsla(0.6194, 0.07, 0.2, 0.08), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.0625), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000040), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.5), spread_radius: theme.rem(-0.25), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000033), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(1.25)), blur_radius: theme.rem(3.0), spread_radius: theme.rem(-0.5), inset: false }])
             .overflow_hidden()
     }
 
     pub fn apply_root_centered_on_mobile<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .w_full()
+            .max_w(theme.rem(25.0))
             .max_h_full()
             .rounded(theme.rem(1.0))
     }
@@ -797,6 +794,7 @@ pub mod modal {
             .border_color(theme.background_header_secondary)
             .p(gpui_kit::px(0.0))
             .bg(theme.background_secondary)
+            .shadow(vec![gpui_kit::BoxShadow { color: gpui_kit::hsla(0.6194, 0.07, 0.2, 0.08), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.0625), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000040), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.5), spread_radius: theme.rem(-0.25), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000033), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(1.25)), blur_radius: theme.rem(3.0), spread_radius: theme.rem(-0.5), inset: false }])
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -877,33 +875,23 @@ pub mod modal {
     // Unresolved dim: :global(html.mobile-layout) .layout.footer > * { width: 100% !important; }
     // Unresolved dim: :global(html.mobile-layout) .layout.footer button { width: 100% !important; }
     // Unresolved dim: :global(html.platform-native.platform-macos) .root { max-height: calc(100svh - 3rem - var(--native-titlebar-height, 2rem)); }
-    // Unsupported GPUI style declarations (27):
+    // Unsupported GPUI style declarations (17):
     //   .backdropCentered -> unsupported -webkit-backdrop-filter:blur(0.5rem)
     //   .backdropCentered -> unsupported backdrop-filter:blur(0.5rem)
-    //   .content -> unsupported -webkit-overflow-scrolling:touch
     //   .content -> unsupported overflow-y:auto
-    //   .content -> unsupported overscroll-behavior:contain
-    //   .insetCloseButton -> unsupported -webkit-tap-highlight-color:transparent
     //   .insetCloseButton -> unsupported backdrop-filter:blur(0.625rem)
-    //   .insetCloseButtonContainer -> unsupported inset-inline-end:calc(0.75rem + var(--safe-area-inset-inline-end))
     //   .insetCloseButtonContainer -> unsupported z-index:10
     //   .layer.layerFullscreen -> unsupported justify-content:stretch
     //   .layer.layerFullscreen -> unsupported padding:clamp(0.5rem, 1.5vh, 1rem) clamp(0.75rem, calc(var(--modal-layer-width) * 0.02), 1.5rem)
     //   .layout -> unsupported z-index:1
-    //   .modalBackdrop -> unsupported background:hsl(0deg 0% 0%)
-    //   .root -> unsupported box-shadow:0 0 0 0.0625rem hsla(223, 7%, 20%, 0.08), 0 0.5rem 1.5rem -0.25rem rgba(0, 0, 0, 0.25), 0 1.25rem 3rem -0.5rem rgba(0, 0, 0, 0.2)
     //   .root -> unsupported max-height:calc(100svh - 3rem)
-    //   .root.centeredOnMobile -> unsupported max-width:min(25rem, calc(100vw - 2rem))
     //   .root.fullscreen -> unsupported border-radius:clamp(0.5rem, 1vw, 0.75rem)
-    //   .root.fullscreen -> unsupported box-shadow:0 0 0 0.0625rem hsla(223, 7%, 20%, 0.08), 0 0.5rem 1.5rem -0.25rem rgba(0, 0, 0, 0.25), 0 1.25rem 3rem -0.5rem rgba(0, 0, 0, 0.2)
     //   .root.fullscreen -> unsupported height:calc(100% - 0.125rem)
     //   .root.fullscreen -> unsupported max-height:calc(var(--fullscreen-available-height) - 0.125rem)
     //   .root.fullscreen -> unsupported max-width:calc(clamp(60rem, 96vw, 87.5rem) - 0.125rem)
     //   .root.fullscreen -> unsupported width:calc(100% - 0.125rem)
     //   .root.xlarge -> unsupported height:min(60rem, calc(100svh - 2.5rem))
     //   .root.xlarge -> unsupported width:min(92rem, calc(100vw - 2.5rem))
-    //   .rootAnimating -> unsupported -webkit-backface-visibility:hidden
-    //   .rootAnimating -> unsupported backface-visibility:hidden
     //   .screenReaderLabel -> unsupported clip:rect(0 0 0 0)
 }
 
@@ -1296,30 +1284,17 @@ pub mod radio_group {
     // Unresolved dim: .radioGroupOption { width: 100%; }
     // Unresolved dim: .radioIndicator { border-radius: 50%; }
     // Unresolved dim: .stack { width: 100%; }
-    // Unsupported GPUI style declarations (25):
+    // Unsupported GPUI style declarations (11):
     //   .innerDotRadio -> unsupported fill:none
     //   .innerDotRadio -> unsupported fill:var(--radio-dot-fill)
-    //   .innerDotRadio -> unsupported overflow:visible
-    //   .innerDotRadio -> unsupported transform-box:fill-box
-    //   .innerDotRadio -> unsupported transform-origin:center
     //   .outerRadioBase -> unsupported fill:color-mix(in srgb, var(--background-primary) 55%, var(--radio-indicator-border) 45%)
     //   .outerRadioBase -> unsupported fill:none
     //   .outerRadioBase -> unsupported filter:drop-shadow(0 0.0625rem 0.125rem rgba(0, 0, 0, 0.15))
-    //   .outerRadioBase -> unsupported overflow:visible
     //   .outerRadioBase -> unsupported stroke:var(--radio-indicator-border)
     //   .outerRadioBase -> unsupported stroke-width:2
-    //   .outerRadioBase -> unsupported transform-box:fill-box
-    //   .outerRadioBase -> unsupported transform-origin:center
     //   .outerRadioFill -> unsupported fill:none
-    //   .outerRadioFill -> unsupported overflow:visible
     //   .outerRadioFill -> unsupported stroke:none
-    //   .outerRadioFill -> unsupported transform-box:fill-box
-    //   .outerRadioFill -> unsupported transform-origin:center
     //   .radioIndicator -> unsupported fill:none
-    //   .radioIndicator -> unsupported image-rendering:crisp-edges
-    //   .radioIndicator -> unsupported overflow:visible
-    //   .radioIndicator -> unsupported transform-box:fill-box
-    //   .radioIndicator -> unsupported transform-origin:center
 }
 
 // features/ui/components/Slider.module.css
@@ -1366,6 +1341,7 @@ pub mod slider {
 
     pub fn apply_bar_fill<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(crate::rgba_u32(crate::generated_tokens::dark::BRAND_PRIMARY_FOREGROUND_RGBA), 0.0), gpui_kit::linear_color_stop(crate::mix_srgb(theme.brand, 0.84, gpui_kit::white()), 1.0)))
             .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0xFFFFFF1F), offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.0625), inset: true }])
             .h_full()
     }
@@ -1572,8 +1548,7 @@ pub mod slider {
     // Unresolved dim: .vertical .sliderControl { height: 100%; }
     // Unresolved dim: .vertical .sliderControl { width: 100%; }
     // Unresolved dim: .vertical .track { height: 100%; }
-    // Unsupported GPUI style declarations (9):
-    //   .barFill -> unsupported background:linear-gradient( 90deg, var(--brand-primary-foreground, #5865f2), color-mix(in srgb, var(--brand-primary-light, #7983f5) 84%, #fff 16%) )
+    // Unsupported GPUI style declarations (8):
     //   .barFill -> unsupported border-radius:inherit
     //   .grabber -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(245, 246, 248, 0.92)), var(--background-primary, #fff)
     //   .grabber -> unsupported cursor:grab
@@ -2115,16 +2090,11 @@ pub mod form_combobox {
     // Unresolved dim: .listScroller { max-height: inherit; }
     // Unresolved dim: .popup { max-width: var(--available-width); }
     // Unresolved dim: .popup { width: max-content; }
-    // Unsupported GPUI style declarations (11):
+    // Unsupported GPUI style declarations (6):
     //   .actionButtons -> unsupported z-index:1
-    //   .inputWithValueOverlay -> unsupported caret-color:transparent
-    //   .itemIndicator -> unmapped color color:currentColor
-    //   .itemWrap -> unsupported overflow-wrap:anywhere
     //   .listScroller -> unsupported max-height:inherit
-    //   .listScroller -> unsupported scroll-padding-block:var(--combobox-list-padding-block)
     //   .loadingIcon -> unsupported animation:combobox-spin 0.8s linear infinite
     //   .popup -> unsupported max-width:var(--available-width)
-    //   .popup -> unsupported width:max-content
     //   .positioner -> unsupported z-index:99999
     //   .valueOverlay -> unsupported transform:translateY(-50%)
 }
@@ -2270,6 +2240,7 @@ pub mod context_menu {
 
     pub fn apply_context_menu<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .max_w(theme.rem(21.5))
             .p(theme.rem(0.375))
             .bg(theme.form_surface_background)
             .border(theme.rem(0.0625))
@@ -2548,16 +2519,13 @@ pub mod context_menu {
     // Unresolved dim: .submenuPopover { max-height: min(calc(100vh - 1.5rem), var(--available-height, calc(100vh - 1.5rem))); }
     // Unresolved dim: .submenuPopover { width: max-content; }
     // Unresolved dim: .submenuScroller { max-height: inherit; }
-    // Unsupported GPUI style declarations (19):
+    // Unsupported GPUI style declarations (15):
     //   .backdrop -> unsupported z-index:calc(var(--z-index-contextmenu) - 1)
     //   .contextMenu -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
-    //   .contextMenu -> unsupported max-width:min(21.5rem, calc(100vw - 1.5rem), 21.5rem)
     //   .contextMenu -> unsupported min-width:min(13rem, calc(100vw - 1.5rem))
-    //   .contextMenu -> unsupported width:max-content
     //   .contextMenuPositioner -> unsupported z-index:var(--z-index-contextmenu)
     //   .emojiSubmenuImg -> unsupported object-fit:contain
     //   .item -> unsupported all:unset
-    //   .itemHint -> unsupported overflow-wrap:anywhere
     //   .itemShortcut -> unsupported font-family:var(--font-keybind)
     //   .itemShortcutHidden -> unsupported clip:rect(0, 0, 0, 0)
     //   .menuScroller -> unsupported max-height:inherit
@@ -2566,7 +2534,6 @@ pub mod context_menu {
     //   .quickReactionShortcut -> unsupported font-family:var(--font-keybind)
     //   .selectableSection -> unsupported display:contents
     //   .submenuPopover -> unsupported max-height:min(calc(100vh - 1.5rem), calc(100vh - 1.5rem))
-    //   .submenuPopover -> unsupported width:max-content
     //   .submenuScroller -> unsupported max-height:inherit
 }
 
@@ -2659,9 +2626,8 @@ pub mod menu_item {
 
     // Unresolved dim: .sliderContainer { width: calc(100% + var(--menu-slider-track-padding) * 2); }
     // Unresolved dim: .sliderHeader { width: 100%; }
-    // Unsupported GPUI style declarations (2):
+    // Unsupported GPUI style declarations (1):
     //   .sliderContainer -> unsupported width:calc(100% + 0.5rem * 2)
-    //   .sliderLabel -> unmapped color color:currentColor
 }
 
 // features/ui/tabs/Tabs.module.css
@@ -2723,8 +2689,6 @@ pub mod tabs {
     // Unresolved dim: .tab { border-inline-end: none; }
     // Unresolved dim: .tab { border-inline-start: none; }
     // Unresolved dim: .tab { border-top: none; }
-    // Unsupported GPUI style declarations (1):
-    //   .container -> unsupported min-width:max-content
 }
 
 // features/ui/components/LiveBadge.module.css
@@ -2842,8 +2806,6 @@ pub mod mention_badge {
             .text_size(theme.rem(0.6875))
     }
 
-    // Unsupported GPUI style declarations (1):
-    //   .animatedWrapper -> unsupported isolation:isolate
 }
 
 // features/channel/components/ChannelHeader.module.css
@@ -3335,6 +3297,7 @@ pub mod channel_header {
             .items_center()
             .h(theme.rem(2.0))
             .min_w(gpui_kit::px(0.0))
+            .max_w(theme.rem(26.0))
             .overflow_hidden()
             .flex_shrink(1.0)
     }
@@ -3361,21 +3324,15 @@ pub mod channel_header {
     // Unresolved dim: .topicButton { width: auto; }
     // Unresolved dim: .topicContainer { max-width: 100%; }
     // Unresolved dim: .voiceCallHeaderSupplement { max-width: min(50%, 26rem); }
-    // Unsupported GPUI style declarations (14):
+    // Unsupported GPUI style declarations (8):
     //   .groupDmHeaderInner -> unsupported z-index:1
     //   .headerContainer -> unsupported z-index:3
-    //   .headerContainerCallActive -> unsupported isolation:isolate
-    //   .headerContainerThreadPanelOpen -> unsupported container-type:inline-size
-    //   .topicButton -> unsupported overflow-wrap:normal !important
-    //   .topicButton -> unsupported word-break:normal !important
     //   .topicButtonOverflow -> unsupported -webkit-mask-image:linear-gradient(90deg, #000 0%, #000 calc(100% - 2.5rem), transparent 100%)
     //   .topicButtonOverflow -> unsupported -webkit-mask-repeat:no-repeat
     //   .topicButtonOverflow -> unsupported mask-image:linear-gradient(90deg, #000 0%, #000 calc(100% - 2.5rem), transparent 100%)
     //   .topicButtonOverflow -> unsupported mask-repeat:no-repeat
-    //   .topicContainer -> unsupported isolation:isolate
     //   .unreadPinIndicator -> unsupported box-shadow:0 0 0 0.08rem var(--channel-header-background)
     //   .updateIconSpinning -> unsupported animation:updateIconSpin 1s linear infinite
-    //   .voiceCallHeaderSupplement -> unsupported max-width:min(50%, 26rem)
 }
 
 // features/channel/components/textarea/TextareaInput.module.css
@@ -3588,10 +3545,8 @@ pub mod textarea_input {
     // Unresolved dim: .mainWrapperDense { width: 100%; }
     // Unresolved dim: .textareaOuter { max-width: 100%; }
     // Unresolved dim: .textareaOuterRow::after { border-radius: inherit; }
-    // Unsupported GPUI style declarations (3):
+    // Unsupported GPUI style declarations (1):
     //   .plusButtonAboveBackdrop -> unsupported z-index:calc(var(--z-index-contextmenu) + 1)
-    //   .textareaOuter -> unsupported contain:inline-size
-    //   .textareaOuter -> unsupported overflow:visible
 }
 
 // features/channel/components/textarea/TextareaButton.module.css
@@ -3801,6 +3756,7 @@ pub mod input_wrapper {
     pub fn apply_status_slowmode_slot<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .min_w(gpui_kit::px(0.0))
+            .max_w(theme.rem(14.0))
             .pr(theme.rem(0.375))
     }
 
@@ -3808,6 +3764,7 @@ pub mod input_wrapper {
         el
             .flex()
             .min_w(gpui_kit::px(0.0))
+            .max_w(theme.rem(24.0))
             .flex_initial()
     }
 
@@ -3832,11 +3789,9 @@ pub mod input_wrapper {
     // Unresolved dim: .statusTypingSlot > * { max-width: 100%; }
     // Unresolved dim: .statusTypingSlot { max-width: min(24rem, 100%); }
     // Unresolved dim: .wrapperSides { max-width: 100%; }
-    // Unsupported GPUI style declarations (4):
+    // Unsupported GPUI style declarations (2):
     //   .statusRail -> unsupported z-index:3
     //   .statusSlowmodeSlot -> unsupported justify-self:end
-    //   .statusSlowmodeSlot -> unsupported max-width:min(14rem, 35vw)
-    //   .statusTypingSlot -> unsupported max-width:min(24rem, 100%)
 }
 
 // features/lexical/composer/LexicalMessageComposer.module.css
@@ -4015,24 +3970,15 @@ pub mod lexical_composer {
     // Unresolved dim: .slashSlot { font-size: 0.8125em; }
     // Unresolved dim: .slashSlot { max-width: 100%; }
     // Unresolved dim: .slashSlot::before { font-size: 1em; }
-    // Unsupported GPUI style declarations (17):
+    // Unsupported GPUI style declarations (8):
     //   .code -> unsupported font-family:var(--font-mono, ui-monospace, monospace)
-    //   .editable -> unsupported caret-color:var(--text-chat)
     //   .editable -> unsupported max-height:50svh
-    //   .editable -> unsupported overflow-wrap:anywhere
     //   .editable -> unsupported overflow-y:auto
-    //   .editable -> unsupported scrollbar-gutter:stable
-    //   .editable -> unsupported word-break:break-word
     //   .marker.blockquoteMarker -> unsupported inset-inline-end:calc(100% - 1rem)
     //   .mentionHost -> unsupported display:inline
     //   .optionalHint -> unsupported display:inline
     //   .optionalHint -> unsupported font-size:0.8125em
-    //   .placeholder -> unsupported max-width:none
-    //   .placeholder -> unsupported overflow-wrap:anywhere
-    //   .slashSlot -> unsupported caret-color:var(--text-chat)
     //   .slashSlot -> unsupported font-size:0.8125em
-    //   .slashSlot -> unsupported overflow-wrap:normal
-    //   .slashSlot -> unsupported word-break:normal
 }
 
 // features/app/components/layout/UserArea.module.css
@@ -4264,13 +4210,9 @@ pub mod user_area {
     // Unresolved dim: .userAreaInnerWrapper { width: 100%; }
     // Unresolved dim: .userName { max-width: 100%; }
     // Unresolved dim: .userStatus { max-width: 100%; }
-    // Unsupported GPUI style declarations (6):
+    // Unsupported GPUI style declarations (2):
     //   .controlIconWithDot -> unsupported mask-image:radial-gradient(circle at 85% 15%, transparent 0.34375rem, #000 calc(0.34375rem + 0.03125rem))
-    //   .defaultState -> unsupported transform-style:preserve-3d
-    //   .hoverRoll -> unsupported contain:paint
     //   .hovered -> unsupported transform:translate3d(0, 107%, 0)
-    //   .hovered -> unsupported transform-style:preserve-3d
-    //   .userInfo -> unsupported isolation:isolate
 }
 
 // features/app/components/layout/ChannelListContent.module.css
@@ -4394,8 +4336,6 @@ pub mod channel_list_content {
     // Unresolved dim: .channelListScrollerWrapper { width: 100%; }
     // Unresolved dim: .navigationContainer { min-height: 100%; }
     // Unresolved dim: .navigationContainer { width: 100%; }
-    // Unsupported GPUI style declarations (1):
-    //   .channelListScroller -> unsupported overflow-anchor:none
 }
 
 // features/app/components/layout/ChannelItem.module.css
@@ -4509,8 +4449,8 @@ pub mod channel_item {
     pub fn apply_category_name<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex_1()
-            .text_ellipsis()
             .overflow_hidden()
+            .text_ellipsis()
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_size(theme.rem(0.875))
             .line_height(theme.rem(1.25))
@@ -4820,9 +4760,7 @@ pub mod channel_item {
     // Unresolved dim: .channelItemActions { margin-inline-start: auto; }
     // Unresolved dim: .container { width: 100%; }
     // Unresolved dim: .createChannelButton { border: none; }
-    // Unsupported GPUI style declarations (3):
-    //   .categoryName -> unsupported overflow:'hidden'
-    //   .typingTooltip -> unsupported word-break:break-word
+    // Unsupported GPUI style declarations (1):
     //   .unreadIndicator -> unsupported transform:translateY(-50%)
 }
 
@@ -5092,6 +5030,7 @@ pub mod member_list_item {
         el
             .h(theme.rem(0.875))
             .w(theme.rem(0.875))
+            .text_color(gpui_kit::hsla(0.1083, 0.57, 0.64, 1.0))
     }
 
     pub fn apply_grid<E: Styled>(el: E, theme: &Theme) -> E {
@@ -5160,8 +5099,7 @@ pub mod member_list_item {
     // Unresolved dim: .button { width: 100%; }
     // Unresolved dim: .memberCustomStatus { max-width: 100%; }
     // Unresolved dim: .ownerIcon { margin-top: 0.1em; }
-    // Unsupported GPUI style declarations (3):
-    //   .crownIcon -> unmapped color color:hsl(39, 57%, 64%)
+    // Unsupported GPUI style declarations (2):
     //   .nameRoleColored -> unmapped color color:var(--member-role-color)
     //   .ownerIcon -> unsupported margin-top:0.1em
 }
@@ -5625,8 +5563,7 @@ pub mod channel_search_results {
     // Unresolved dim: .container { height: 100%; }
     // Unresolved dim: .errorText { max-width: 100%; }
     // Unresolved dim: .resultsSpacer { width: 100%; }
-    // Unsupported GPUI style declarations (2):
-    //   .errorText -> unsupported overflow-wrap:break-word
+    // Unsupported GPUI style declarations (1):
     //   .loadingIcon -> unsupported animation:spin 1s linear infinite
 }
 
@@ -5720,8 +5657,7 @@ pub mod search_filter_chip {
 
     // Unresolved dim: .removeButton { border-radius: 50%; }
     // Unresolved dim: .removeButton { border: none; }
-    // Unsupported GPUI style declarations (2):
-    //   .chip -> unsupported -webkit-tap-highlight-color:transparent
+    // Unsupported GPUI style declarations (1):
     //   .chip:active -> unsupported transform:translateY(0.0625rem)
 }
 
@@ -6793,15 +6729,12 @@ pub mod direct_message_list {
     // Unresolved dim: .mobileHeader { border-bottom: var(--theme-border-width) solid var(--background-header-secondary); }
     // Unresolved dim: .mobileHeaderButton { border: none; }
     // Unresolved dim: .mobileSpecialButtonContent { width: 100%; }
-    // Unsupported GPUI style declarations (10):
-    //   .dmItemCloseButton -> unmapped color color:inherit
+    // Unsupported GPUI style declarations (7):
     //   .dmItemCloseButton -> unsupported font:inherit
-    //   .dmItemCustomStatus -> unsupported width:fit-content
     //   .dmItemNameText -> unsupported font-size:inherit
     //   .dmItemNameText -> unsupported line-height:inherit
     //   .dmItemPreviewMarkdown -> unsupported display:inline
     //   .dmItemSubtextItalic -> unmapped color color:color-mix(in srgb, currentcolor 70%, transparent)
-    //   .dmItemUnreadIndicatorContainer -> unsupported contain:layout size
     //   .dmListContainer -> unsupported height:calc(100% - 0.0px)
     //   .mobileFab -> unsupported z-index:50
 }
@@ -7263,10 +7196,7 @@ pub mod message_attachments {
     // Unresolved dim: .stickerImage { height: 100%; }
     // Unresolved dim: .stickerImage { width: 100%; }
     // Unresolved dim: div.urlEmbedSpoiler { width: 100%; }
-    // Unsupported GPUI style declarations (4):
-    //   .forwardedSourceButton -> unsupported width:fit-content
-    //   .forwardedSourceName -> unsupported overflow-wrap:normal
-    //   .forwardedSourceName -> unsupported word-break:normal
+    // Unsupported GPUI style declarations (1):
     //   .stickerImage -> unsupported object-fit:contain
 }
 
@@ -7519,16 +7449,14 @@ pub mod voice_control_bar {
     // Unresolved dim: .button { border: none; }
     // Unresolved dim: .container { max-width: calc(100vw - 2rem); }
     // Unresolved dim: .stopWatchingButton { border: none; }
-    // Unsupported GPUI style declarations (16):
+    // Unsupported GPUI style declarations (14):
     //   .button:active -> unsupported transform:translateY(0.0625rem)
     //   .button:disabled -> unsupported transform:none
     //   .container -> unsupported -webkit-backdrop-filter:var(--vc-control-material-filter)
     //   .container -> unsupported backdrop-filter:var(--vc-control-material-filter)
     //   .container -> unsupported grid-auto-columns:max-content
     //   .container -> unsupported grid-auto-flow:column
-    //   .container -> unsupported isolation:isolate
     //   .container -> unsupported max-width:calc(100vw - 2rem)
-    //   .container -> unsupported overflow:visible
     //   .settingsButton -> unsupported -webkit-backdrop-filter:var(--vc-settings-material-filter)
     //   .settingsButton -> unsupported backdrop-filter:var(--vc-settings-material-filter)
     //   .settingsButton:active -> unsupported transform:translateY(0.0625rem)
@@ -8246,28 +8174,16 @@ pub mod voice_connection_status {
     // Unresolved dim: .statusButton { border: none; }
     // Unresolved dim: .voiceConnectionContainer { border: none; }
     // Unresolved dim: .voiceConnectionContainer { width: 100%; }
-    // Unsupported GPUI style declarations (24):
-    //   .channelAvatarStack -> unsupported overflow:visible
-    //   .channelSourceChannel -> unmapped color color:inherit
-    //   .channelSourceGuild -> unmapped color color:inherit
+    // Unsupported GPUI style declarations (12):
     //   .channelSourceLink -> unsupported text-decoration-color:currentColor
-    //   .channelSourceSeparator -> unmapped color color:inherit
-    //   .channelSourceText -> unmapped color color:inherit
     //   .chartLine -> unsupported fill:none
     //   .chartLine -> unsupported stroke:currentColor
-    //   .chartLine -> unsupported stroke-linecap:round
-    //   .chartLine -> unsupported stroke-linejoin:round
     //   .chartLine -> unsupported stroke-width:0.125rem
     //   .chartPoint -> unsupported fill:currentColor
-    //   .chartSvg -> unsupported overflow:visible
-    //   .detailedStatsButtonText -> unmapped color color:inherit
     //   .detailedStatsButtonText -> unsupported letter-spacing:0
-    //   .detailedStatsCaret -> unmapped color color:inherit
     //   .gridLine -> unsupported stroke:currentColor
     //   .gridLine -> unsupported stroke-width:0.0625rem
-    //   .gridText -> unsupported dominant-baseline:middle
     //   .gridText -> unsupported fill:var(--text-tertiary)
-    //   .gridText -> unsupported text-anchor:end
     //   .popoutBodyScroller -> unsupported max-height:calc(100vh - 5rem - 1.5rem - 0.75rem - 0.75rem - 0.75rem - 0.125rem)
     //   .popoutContainer -> unsupported max-height:calc(100vh - 5rem)
     //   .popoutStatsSectionTitle -> unsupported letter-spacing:0
@@ -8574,6 +8490,8 @@ pub mod voice_call_view {
 
     pub fn apply_control_bar_container<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(1)
+            .row_start(3)
             .relative()
             .flex()
             .justify_center()
@@ -8832,6 +8750,9 @@ pub mod voice_call_view {
         el
             .min_h_full()
             .h_full()
+            .flex_grow(1.0)
+            .flex_shrink_0()
+            .flex_basis(gpui_kit::auto())
             .flex()
             .flex_col()
             .justify_center()
@@ -8960,6 +8881,8 @@ pub mod voice_call_view {
 
     pub fn apply_main_content<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(1)
+            .row_start(2)
             .relative()
             .flex()
             .flex_col()
@@ -9164,6 +9087,11 @@ pub mod voice_call_view {
             .cursor_pointer()
     }
 
+    pub fn apply_tile_control_pill_slot_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(crate::rgba_u32(0xFFFFFF24), 0.0), gpui_kit::linear_color_stop(crate::rgba_u32(0xFFFFFF14), 1.0)))
+    }
+
     pub fn apply_tile_control_pill_tile_control_pill_persistent<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .opacity(1.0)
@@ -9177,6 +9105,11 @@ pub mod voice_call_view {
             .cursor_pointer()
             .text_size(theme.rem(0.625))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+    }
+
+    pub fn apply_tile_control_pill_viewer_slot_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(crate::rgba_u32(0xFFFFFF24), 0.0), gpui_kit::linear_color_stop(crate::rgba_u32(0xFFFFFF14), 1.0)))
     }
 
     pub fn apply_voice_call_fullscreen<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9195,6 +9128,8 @@ pub mod voice_call_view {
 
     pub fn apply_voice_call_pending_main<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(1)
+            .row_start(2)
             .relative()
             .flex()
             .items_center()
@@ -9222,6 +9157,8 @@ pub mod voice_call_view {
 
     pub fn apply_voice_header<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .col_start(1)
+            .row_start(1)
             .bg(gpui_kit::transparent_black())
             .border_b(gpui_kit::px(0.0))
             .shadow(vec![])
@@ -9395,30 +9332,26 @@ pub mod voice_call_view {
     // Unresolved dim: .voiceCallSheetCompact { width: 100%; }
     // Unresolved dim: .voiceEdgeFadeBottom::before { height: calc(100% + var(--voice-edge-gradient-extension)); }
     // Unresolved dim: .voiceHeader { border-bottom: none !important; }
-    // Unsupported GPUI style declarations (71):
+    // Unsupported GPUI style declarations (51):
     //   .audioAvatarFallback -> unsupported padding:0 clamp(1rem, 6vw, 4rem)
     //   .carouselToggle -> unsupported z-index:1
     //   .carouselToggleWrap -> unsupported transform:translateX(-50%)
     //   .carouselToggleWrap -> unsupported z-index:60
     //   .connectionStatusDot -> unsupported animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite
     //   .connectionStatusDot -> unmapped color background-color:currentColor
-    //   .controlBarContainer -> unsupported grid-area:footer
     //   .controlBarContainer -> unsupported z-index:30
     //   .focusExpandedMainGridViewport -> unsupported aspect-ratio:16 / 9
     //   .focusExpandedMainGridViewport -> unsupported max-height:var(--focus-expanded-main-max-height)
     //   .focusExpandedMainGridViewport -> unsupported min-height:min(180px, var(--focus-expanded-main-max-height))
     //   .focusExpandedMainGridViewport -> unsupported width:min(100%, calc(var(--focus-expanded-main-max-height) * 16 / 9))
     //   .focusExpandedToggleRow -> unsupported width:min(96%, 105rem)
-    //   .focusLayoutContent -> unsupported container-type:size
     //   .focusLayoutMain -> unsupported aspect-ratio:var(--focus-main-aspect-ratio-value)
     //   .focusLayoutMain -> unsupported max-height:min(76dvh, calc(100cqh - 3rem))
     //   .focusLayoutMain -> unsupported max-width:min(100%, calc(min(76dvh, calc(100cqh - 3rem)) * 1.7777777778))
     //   .focusLayoutMain -> unsupported z-index:1
-    //   .focusLayoutMembersRow -> unsupported -ms-overflow-style:none
     //   .focusLayoutMembersRow -> unsupported overflow-x:auto
     //   .focusLayoutMembersRow -> unsupported padding:0.375rem clamp(0.75rem, 2vw, 1.5rem)
     //   .focusLayoutMembersRow -> unsupported z-index:2
-    //   .focusLayoutMembersRowInner -> unsupported min-width:max-content
     //   .focusLayoutMembersRowTile -> unsupported aspect-ratio:16 / 9
     //   .focusMembersRowDivider -> unsupported bottom:calc(var(--voice-focus-members-row-bottom) + var(--voice-focus-members-row-height) - 0.25rem)
     //   .focusMembersRowDivider -> unsupported cursor:row-resize
@@ -9435,15 +9368,10 @@ pub mod voice_call_view {
     //   .focusMiniGridTile -> unsupported width:min( calc((100% - (var(--focus-mini-columns) - 1) * var(--focus-mini-grid-gap)) / var(--focus-mini-columns)), var(--focus-mini-tile-max-width) )
     //   .fullscreenButtonWrap -> unsupported inset-inline-end:clamp(1rem, 2vw, 2rem)
     //   .fullscreenButtonWrap -> unsupported z-index:35
-    //   .gridLayoutScrollBody -> unsupported flex:1 0 auto
-    //   .gridLayoutWrapper -> unsupported overflow:visible
     //   .gridLayoutWrapperCompact -> unsupported padding:max(clamp(0.25rem, 1.6cqh, 0.4rem), 0px) 0 max(clamp(0.35rem, 2cqh, 0.65rem), 0px)
     //   .lkParticipantMetadata -> unsupported z-index:10
     //   .lkParticipantMetadataItem:first-child -> unsupported max-width:min(100%, calc(100cqw - 0.75rem))
     //   .lkParticipantTile -> unsupported aspect-ratio:16 / 9
-    //   .lkParticipantTile -> unsupported container-type:size
-    //   .mainContent -> unsupported container-type:size
-    //   .mainContent -> unsupported grid-area:main
     //   .mainContent -> unsupported padding-bottom:max( clamp(1.25rem, 3.5dvh, 2.25rem), calc(2.5rem + 0.5rem) )
     //   .mainContent -> unsupported padding-inline-end:clamp(1rem, 8vw, 14rem)
     //   .mainContent -> unsupported padding-inline-start:clamp(1rem, 8vw, 14rem)
@@ -9451,21 +9379,10 @@ pub mod voice_call_view {
     //   .mainContentFocusFullscreen -> unsupported inset:auto
     //   .mainContentFocusFullscreen -> unsupported z-index:1
     //   .participantMetadataLabel -> unsupported max-width:min(34ch, calc(100cqw - 1rem))
-    //   .root -> unsupported grid-template-areas:'header' 'main' 'footer'
     //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
     //   .streamFocusTrackInfo -> unsupported transform:scale(0.92)
-    //   .streamFocusTrackInfo -> unsupported transform-origin:left center
     //   .tileControlPill -> unsupported z-index:10
-    //   .tileControlPillSlot -> unmapped color color:inherit
-    //   .tileControlPillSlot:hover -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.08) 100%)
-    //   .tileControlPillViewerSlot -> unsupported font-variant-numeric:tabular-nums
-    //   .tileControlPillViewerSlot:hover -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.08) 100%)
     //   .voiceCallFullscreen -> unsupported z-index:39999
-    //   .voiceCallPendingMain -> unsupported grid-area:main
-    //   .voiceEdgeFadeBottom -> unsupported isolation:isolate
-    //   .voiceEdgeFadeTop -> unsupported isolation:isolate
-    //   .voiceHeader -> unsupported grid-area:header
-    //   .voiceHeader -> unsupported isolation:isolate
     //   .voiceHeader -> unsupported z-index:25
 }
 
@@ -9621,6 +9538,7 @@ pub mod compact_voice_call_view {
     pub fn apply_fullscreen_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .right(theme.rem(0.75))
             .bottom(theme.rem(0.75))
             .mb(gpui_kit::px(0.0))
             .flex()
@@ -9638,6 +9556,7 @@ pub mod compact_voice_call_view {
     pub fn apply_height_toggle_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .absolute()
+            .left(theme.rem(0.75))
             .bottom(theme.rem(0.75))
             .mb(gpui_kit::px(0.0))
             .flex()
@@ -9764,24 +9683,17 @@ pub mod compact_voice_call_view {
     // Unresolved dim: .layoutHostFullHeight { padding-inline-end: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { padding-inline-start: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { width: 100%; }
-    // Unsupported GPUI style declarations (21):
+    // Unsupported GPUI style declarations (14):
     //   .audioAvatarLayoutFullBleed -> unsupported justify-content:stretch
     //   .audioAvatarLayoutInner -> unsupported width:min(100%, 48rem)
-    //   .audioAvatarLayoutInnerFullBleed -> unsupported max-width:none
     //   .container -> unmapped color background-color:var(--voice-surface-0)
     //   .container -> unmapped color color:var(--voice-text-strong)
-    //   .container -> unsupported container-type:size
-    //   .container -> unsupported isolation:isolate
     //   .contentArea -> unsupported z-index:1
-    //   .contentAreaAudioOnly -> unsupported container-type:size
     //   .controlBarSection -> unsupported z-index:12
-    //   .fullscreenButtonWrap -> unsupported inset-inline-end:max(0.75rem, var(--safe-area-inset-inline-end))
     //   .fullscreenButtonWrap -> unsupported z-index:13
-    //   .heightToggleButtonWrap -> unsupported inset-inline-start:max(0.75rem, var(--safe-area-inset-inline-start))
     //   .heightToggleButtonWrap -> unsupported z-index:13
     //   .heightToggleUnreadBadge -> unsupported letter-spacing:0
     //   .heightToggleUnreadBadge -> unsupported z-index:2
-    //   .layoutHost -> unsupported container-type:size
     //   .layoutHostFullHeight -> unsupported padding-inline-end:clamp(1rem, 8vw, 14rem)
     //   .layoutHostFullHeight -> unsupported padding-inline-start:clamp(1rem, 8vw, 14rem)
     //   .resizeHandle -> unsupported cursor:ns-resize
@@ -9950,13 +9862,11 @@ pub mod voice_participant_avatar_list {
     // Unresolved dim: .remainingCount { width: var(--avatar-size); }
     // Unresolved dim: .wrapContainer { max-width: calc(100% + var(--voice-participant-avatar-gap)); }
     // Unresolved dim: .wrapContainer { width: calc(100% + var(--voice-participant-avatar-gap)); }
-    // Unsupported GPUI style declarations (9):
+    // Unsupported GPUI style declarations (7):
     //   .popoutList -> unsupported overflow-y:auto
     //   .remainingCount -> unsupported height:var(--avatar-size)
     //   .remainingCount -> unsupported width:var(--avatar-size)
     //   .remainingCount -> unsupported z-index:1
-    //   .wrapAvatarSlot -> unsupported overflow:visible
-    //   .wrapAvatarSlot -> unsupported transform-origin:center
     //   .wrapContainer -> unsupported align-content:center
     //   .wrapContainer -> unsupported max-width:calc(100% + 0.75rem)
     //   .wrapContainer -> unsupported width:calc(100% + 0.75rem)
@@ -10069,6 +9979,7 @@ pub mod voice_popout_host {
 
     pub fn apply_standalone_user_name<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .max_w(theme.scaled_px(480.0))
             .overflow_hidden()
             .text_size(theme.scaled_px(20.0))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
@@ -10087,8 +9998,6 @@ pub mod voice_popout_host {
     }
 
     // Unresolved dim: .standaloneUserName { max-width: min(80%, 480px); }
-    // Unsupported GPUI style declarations (1):
-    //   .standaloneUserName -> unsupported max-width:min(80%, 480px)
 }
 
 // features/ui/popout_window/PopoutTitlebar.module.css
@@ -10572,6 +10481,8 @@ pub mod screen_share_picker_modal {
 
     pub fn apply_root_class<E: Styled>(el: E, theme: &Theme) -> E {
         el
+            .max_w(theme.rem(73.75))
+            .max_h(theme.rem(47.5))
             .rounded(theme.rem(1.0))
             .bg(theme.background_secondary)
             .shadow(vec![])
@@ -10729,7 +10640,7 @@ pub mod screen_share_picker_modal {
     // Unresolved dim: .stateTitle { line-height: 1.45; }
     // Unresolved dim: .tabs { width: 100%; }
     // Unresolved dim: .topBar { padding: var(--picker-pad) var(--picker-pad) 0; }
-    // Unsupported GPUI style declarations (18):
+    // Unsupported GPUI style declarations (16):
     //   .cardSourceIconImage -> unsupported object-fit:contain
     //   .devicePreviewVideo -> unsupported object-fit:cover
     //   .downloadCopy -> unsupported flex:1 1 16.25rem
@@ -10743,8 +10654,6 @@ pub mod screen_share_picker_modal {
     //   .previewIcon -> unsupported z-index:1
     //   .previewImage -> unsupported object-fit:contain
     //   .root[class] -> unsupported height:min(47.5rem, calc(100dvh - clamp(2rem, 4vw, 4rem)))
-    //   .root[class] -> unsupported max-height:min(47.5rem, calc(100dvh - clamp(2rem, 4vw, 4rem)))
-    //   .root[class] -> unsupported max-width:min(73.75rem, 100%)
     //   .root[class] -> unsupported min-height:min(32.5rem, calc(100dvh - 1rem))
     //   .root[class] -> unsupported width:min(73.75rem, calc(100dvw - clamp(2rem, 4vw, 4rem)))
     //   .topBar -> unsupported padding:clamp(0.625rem, 1.6vw, 1.25rem) clamp(0.625rem, 1.6vw, 1.25rem) 0
@@ -11735,19 +11644,13 @@ pub mod settings_modal_layout {
     // Unresolved dim: .sidebarNavContent { min-height: 100%; }
     // Unresolved dim: .sidebarNavFooter { margin-top: auto; }
     // Unresolved dim: .sidebarSubItem { width: 100%; }
-    // Unsupported GPUI style declarations (14):
-    //   .desktopHeader -> unsupported contain:layout style paint
+    // Unsupported GPUI style declarations (8):
     //   .desktopHeader -> unsupported position:sticky
     //   .desktopHeader -> unsupported z-index:10
-    //   .desktopScroll -> unsupported overflow-anchor:none
-    //   .desktopScroll -> unsupported scroll-padding-top:0
     //   .desktopScrollInner -> unsupported max-width:clamp(40rem, 90%, 50rem)
     //   .desktopScrollInner -> unsupported padding:0 clamp(1rem, calc(100vw * 0.03), 1.5rem)
     //   .desktopSidebar -> unsupported flex:0 0 clamp(15.75rem, calc(100svw * 0.24), 20rem)
-    //   .modalRoot.modalRoot.modalRoot -> unsupported overflow:visible
-    //   .sidebarItem -> unsupported -webkit-tap-highlight-color:transparent
     //   .sidebarItemChevron -> unsupported transform:rotate(0deg)
-    //   .sidebarSubItem -> unsupported -webkit-tap-highlight-color:transparent
     //   .sidebarSubItem -> unsupported z-index:2
     //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
 }
@@ -12213,11 +12116,8 @@ pub mod user_settings_modal {
     // Unresolved dim: .mobileWrapper { height: 100%; }
     // Unresolved dim: .mobileWrapper { width: 100%; }
     // Unresolved dim: .userProfile { width: 100%; }
-    // Unsupported GPUI style declarations (4):
-    //   .mobileContentPane -> unsupported contain:layout style paint
+    // Unsupported GPUI style declarations (1):
     //   .mobileHeaderContainer -> unsupported z-index:10
-    //   .userProfile -> unmapped color color:inherit
-    //   .userProfileName -> unmapped color color:inherit
 }
 
 // features/user/components/modals/tabs/account_security_tab/AccountSecurityCard.module.css
@@ -12401,8 +12301,6 @@ pub mod account_security_card {
     // Unresolved dim: .rowDescription { line-height: 1.4; }
     // Unresolved dim: .rowWarning { line-height: 1.4; }
     // Unresolved dim: .title { line-height: 1.3; }
-    // Unsupported GPUI style declarations (1):
-    //   .rowLabel -> unsupported overflow-wrap:anywhere
 }
 
 // features/user/components/modals/tabs/account_security_tab/AccountTab.module.css
@@ -12683,9 +12581,8 @@ pub mod profile_card_layout {
             .pb(theme.rem(0.75))
     }
 
-    // Unsupported GPUI style declarations (2):
+    // Unsupported GPUI style declarations (1):
     //   .profileCard -> unsupported border-style:solid
-    //   .profileCard -> unsupported overflow:visible
 }
 
 // features/user/components/profile/profile_card/ProfileCardBanner.module.css
@@ -12743,13 +12640,8 @@ pub mod profile_card_banner {
     // Unresolved dim: .banner { width: 100%; }
     // Unresolved dim: .bannerMask { height: 100%; }
     // Unresolved dim: .bannerMask { width: 100%; }
-    // Unsupported GPUI style declarations (7):
-    //   .avatarButton -> unsupported overflow:visible
+    // Unsupported GPUI style declarations (2):
     //   .avatarButton -> unsupported z-index:1
-    //   .banner -> unsupported background-position:center
-    //   .banner -> unsupported background-repeat:no-repeat
-    //   .banner -> unsupported background-size:cover
-    //   .bannerMask -> unsupported contain:layout paint
     //   .bannerMask -> unsupported z-index:0
 }
 
@@ -12936,10 +12828,8 @@ pub mod profile_card_user_info {
     // Unresolved dim: .nameButton { max-width: 100%; }
     // Unresolved dim: .usernameButton { border: none; }
     // Unresolved dim: .usernameButton { max-width: 100%; }
-    // Unsupported GPUI style declarations (4):
-    //   .pronouns -> unsupported overflow-wrap:anywhere
+    // Unsupported GPUI style declarations (2):
     //   .srOnly -> unsupported clip:rect(0, 0, 0, 0)
-    //   .usernameButton -> unmapped color color:inherit
     //   .usernameButton -> unsupported font:inherit
 }
 
@@ -13159,9 +13049,7 @@ pub mod advanced_settings_tab {
     // Unresolved dim: .settingActionFullWidth { width: 100%; }
     // Unresolved dim: .settingDescription { line-height: 1.4; }
     // Unresolved dim: .settingTitle { line-height: 1.35; }
-    // Unsupported GPUI style declarations (3):
-    //   .settingMainInteractive -> unsupported -webkit-appearance:none
-    //   .settingMainInteractive -> unmapped color color:inherit
+    // Unsupported GPUI style declarations (1):
     //   .settingMainInteractive -> unsupported font:inherit
 }
 
@@ -14169,6 +14057,7 @@ pub mod notifications_tab_sounds {
             .right(gpui_kit::px(0.0))
             .bottom(gpui_kit::px(0.0))
             .h(theme.rem(4.0))
+            .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop((theme.background_secondary).opacity(0.0), 0.0), gpui_kit::linear_color_stop(theme.background_secondary, 0.88)))
     }
 
     pub fn apply_sound_list_frame<E: Styled>(el: E, theme: &Theme) -> E {
@@ -14223,10 +14112,8 @@ pub mod notifications_tab_sounds {
     // Unresolved dim: .previewLink { border: none; }
     // Unresolved dim: .soundLabelTitle { max-width: 100%; }
     // Unresolved dim: .soundListFrame [data-flx='ui.switch-group.switch-group-custom-item.label-text'] { width: 100%; }
-    // Unsupported GPUI style declarations (3):
-    //   .overrideStatus -> unsupported font-variant-numeric:tabular-nums
+    // Unsupported GPUI style declarations (1):
     //   .revealButton -> unsupported z-index:1
-    //   .soundListFade -> unsupported background:linear-gradient( to bottom, color-mix(in srgb, var(--background-secondary) 0%, transparent), var(--background-secondary) 88% )
 }
 
 // features/user/components/modals/tabs/notifications_tab/PushSettings.module.css
@@ -14469,6 +14356,7 @@ pub mod appearance_tab {
             .left(gpui_kit::px(0.0))
             .cursor_default()
             .h(theme.rem(2.0))
+            .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 0.0), gpui_kit::linear_color_stop(theme.background_secondary_lighter, 1.0)))
     }
 
     pub fn apply_preview_wrapper<E: Styled>(el: E, theme: &Theme) -> E {
@@ -14483,8 +14371,7 @@ pub mod appearance_tab {
     // Unresolved dim: .previewMessagesContainer :global(.messageCompact) { margin-inline-start: 0 !important; }
     // Unresolved dim: .previewMessagesContainer :global(.messageCompact) { padding-inline-end: var(--chat-horizontal-padding, 1rem) !important; }
     // Unresolved dim: .previewMessagesContainer > :first-child { margin-top: 0 !important; }
-    // Unsupported GPUI style declarations (2):
-    //   .previewOverlay -> unsupported background:linear-gradient(transparent, var(--background-secondary-lighter))
+    // Unsupported GPUI style declarations (1):
     //   .previewOverlay -> unsupported content:''
 }
 
@@ -14566,8 +14453,6 @@ pub mod appearance_step_slider_row {
             .text_color(theme.muted_foreground)
     }
 
-    // Unsupported GPUI style declarations (1):
-    //   .value -> unsupported font-variant-numeric:tabular-nums
 }
 
 // features/user/components/modals/tabs/appearance_tab/StreamerModeTab.module.css
@@ -14712,8 +14597,6 @@ pub mod appearance_interface_tab {
     }
 
     // Unresolved dim: .previewContent { width: 100%; }
-    // Unsupported GPUI style declarations (1):
-    //   .tooltipContent -> unsupported overflow-wrap:break-word
 }
 
 // features/user/components/modals/tabs/chat_settings_tab/DisplayTab.module.css
@@ -14955,12 +14838,11 @@ pub mod sensitive_content_tab {
             .opacity(0.5)
     }
 
-    // Unsupported GPUI style declarations (5):
+    // Unsupported GPUI style declarations (4):
     //   .choiceButton -> unsupported z-index:1
     //   .choiceGroup -> unsupported grid-auto-columns:minmax(4.75rem, 1fr)
     //   .choiceGroup -> unsupported grid-auto-flow:column
     //   .choiceIndicator -> unsupported z-index:0
-    //   .container -> unsupported container-type:inline-size
 }
 
 // features/ui/warning_alert/WarningAlert.module.css
@@ -15093,6 +14975,7 @@ pub mod compact_combobox_row {
     pub fn apply_combobox_wrap<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .min_w(gpui_kit::px(0.0))
+            .max_w(theme.rem(24.0))
             .flex_none()
             .ml_auto()
     }
@@ -15160,10 +15043,8 @@ pub mod compact_combobox_row {
     // Unresolved dim: .label { max-width: 100%; }
     // Unresolved dim: .text { min-width: min-content; }
     // Unresolved dim: .titleRow { max-width: 100%; }
-    // Unsupported GPUI style declarations (3):
-    //   .comboboxWrap -> unsupported max-width:min(100%, 24rem)
+    // Unsupported GPUI style declarations (1):
     //   .comboboxWrap -> unsupported width:min( 100%, clamp( 11rem, calc(0ch + 4rem), 24rem ) )
-    //   .text -> unsupported min-width:min-content
 }
 
 // features/user/components/modals/tabs/UserVoiceTab.module.css
@@ -16170,35 +16051,22 @@ pub mod entrance_sound_section {
     // Unresolved dim: .scopeTile { width: 100%; }
     // Unresolved dim: .soundStatus { max-width: 45%; }
     // Unresolved dim: .soundStatus { min-width: min(12rem, 100%); }
-    // Unsupported GPUI style declarations (30):
+    // Unsupported GPUI style declarations (17):
     //   .communityScopeList -> unsupported background:var(--entrance-sound-panel)
     //   .communityScopeList -> unsupported overflow:auto
     //   .deleteButton:hover -> unsupported background:color-mix(in srgb, var(--status-danger) 6%, var(--entrance-sound-hover-background))
-    //   .inheritedText -> unsupported overflow-wrap:anywhere
     //   .libraryList -> unsupported background:var(--entrance-sound-surface)
-    //   .premiumCardDescription -> unsupported overflow-wrap:anywhere
     //   .previewButton -> unsupported background:var(--entrance-sound-surface)
     //   .previewButton:enabled:hover -> unsupported background:var(--entrance-sound-hover-background)
-    //   .scopeAvatar -> unsupported background-position:center
-    //   .scopeAvatar -> unsupported background-repeat:no-repeat
-    //   .scopeAvatar -> unsupported background-size:cover
-    //   .scopeHint -> unsupported overflow-wrap:anywhere
     //   .scopeIconWrap -> unsupported background:var(--entrance-sound-surface)
     //   .scopeIconWrapSelected -> unsupported background:var(--entrance-sound-selected-background)
     //   .scopeIconWrapSelected -> unmapped color color:var(--entrance-sound-selected-color)
     //   .scopeSection -> unsupported background:var(--entrance-sound-surface)
     //   .scopeTileCheck -> unsupported transform:translateY(-50%)
-    //   .scopeTileDescription -> unsupported overflow:visible
-    //   .scopeTileDescription -> unsupported overflow-wrap:anywhere
     //   .scopeTileGrid -> unsupported background:var(--entrance-sound-panel)
-    //   .scopeTileLabel -> unsupported overflow:visible
-    //   .scopeTileLabel -> unsupported overflow-wrap:anywhere
     //   .scopeTileLabel -> unsupported text-overflow:clip
     //   .scopeTileSelected -> unsupported background:var(--entrance-sound-selected-background)
     //   .soundCard -> unsupported background:var(--entrance-sound-panel)
-    //   .soundDuration -> unsupported overflow-wrap:anywhere
-    //   .soundFileName -> unsupported overflow:visible
-    //   .soundFileName -> unsupported overflow-wrap:anywhere
     //   .soundFileName -> unsupported text-overflow:clip
     //   .soundStatus -> unsupported min-width:min(12rem, 100%)
 }
@@ -16417,6 +16285,7 @@ pub mod media_modal {
         el
             .absolute()
             .flex()
+            .max_w(theme.rem(47.5))
             .min_w(gpui_kit::px(0.0))
             .items_center()
             .justify_end()
@@ -16433,6 +16302,11 @@ pub mod media_modal {
             .min_w(gpui_kit::px(0.0))
             .overflow_hidden()
             .text_ellipsis()
+    }
+
+    pub fn apply_bottom_info_item_first_child<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .max_w(theme.rem(22.5))
     }
 
     pub fn apply_control_button<E: Styled>(el: E, theme: &Theme) -> E {
@@ -16787,6 +16661,7 @@ pub mod media_modal {
             .left(gpui_kit::relative(0.5))
             .py(theme.rem(0.35))
             .px(theme.rem(0.4))
+            .max_w(theme.rem(47.5))
             .w_auto()
             .overflow_hidden()
             .flex()
@@ -16831,6 +16706,7 @@ pub mod media_modal {
             .flex()
             .items_center()
             .justify_center()
+            .bg(gpui_kit::linear_gradient(135.0, gpui_kit::linear_color_stop(crate::rgba_u32(0xFFFFFF0F), 0.0), gpui_kit::linear_color_stop(crate::rgba_u32(0xFFFFFF05), 1.0)))
             .text_color(theme.muted_foreground)
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_size(theme.rem(0.75))
@@ -16913,14 +16789,11 @@ pub mod media_modal {
     // Unresolved dim: .thumbnailPlaceholder { width: 100%; }
     // Unresolved dim: .thumbnailVideo { height: 100%; }
     // Unresolved dim: .thumbnailVideo { width: 100%; }
-    // Unsupported GPUI style declarations (44):
+    // Unsupported GPUI style declarations (33):
     //   .bottomInfoBar -> unsupported bottom:var(--media-hud-safe-bottom)
-    //   .bottomInfoBar -> unsupported contain:layout paint
-    //   .bottomInfoBar -> unsupported max-width:min(52vw, 47.5rem)
     //   .bottomInfoBar -> unsupported right:var(--media-hud-safe-right)
     //   .bottomInfoBar -> unsupported text-shadow:0 0.0625rem 0.75rem rgb(0 0 0 / 0.68)
     //   .bottomInfoBar -> unsupported z-index:110
-    //   .bottomInfoItem:first-child -> unsupported max-width:min(26vw, 22.5rem)
     //   .controlButton:active -> unsupported transform:translateY(0.0625rem)
     //   .floatingNavButton -> unsupported -webkit-backdrop-filter:blur(2.25rem)
     //   .floatingNavButton -> unsupported backdrop-filter:blur(2.25rem)
@@ -16931,10 +16804,7 @@ pub mod media_modal {
     //   .floatingNavButtonLeft -> unsupported z-index:100
     //   .floatingNavButtonRight -> unsupported transform:translateY(-50%)
     //   .floatingNavButtonRight -> unsupported z-index:100
-    //   .mediaArea -> unsupported contain:layout
-    //   .mediaContainer -> unsupported contain:layout paint
     //   .mediaContainer -> unsupported transform:rotate(var(--media-rotation, 0deg))
-    //   .mobileOverlayActionBar -> unsupported contain:layout paint
     //   .mobileOverlayActionBar -> unsupported left:var(--media-hud-safe-left)
     //   .mobileOverlayActionBar -> unsupported right:var(--media-hud-safe-right)
     //   .mobileOverlayActionBar -> unsupported text-shadow:0 0.0625rem 0.75rem rgb(0 0 0 / 0.68)
@@ -16944,19 +16814,14 @@ pub mod media_modal {
     //   .modalOverlay -> unsupported z-index:var(--z-index-modal)
     //   .nonZoomContent -> unsupported z-index:10
     //   .overlayActionBar -> unsupported bottom:var(--media-hud-safe-bottom)
-    //   .overlayActionBar -> unsupported contain:layout paint
     //   .overlayActionBar -> unsupported left:var(--media-hud-safe-left)
     //   .overlayActionBar -> unsupported text-shadow:0 0.0625rem 0.75rem rgb(0 0 0 / 0.68)
     //   .overlayActionBar -> unsupported z-index:120
-    //   .thumbnailCarousel -> unsupported min-width:max-content
-    //   .thumbnailCarouselWrapper -> unsupported background-clip:padding-box
-    //   .thumbnailCarouselWrapper -> unsupported max-width:min(47.5rem, calc(100vw - var(--media-hud-safe-left) - var(--media-hud-safe-right)))
     //   .thumbnailCarouselWrapper -> unsupported top:var(--media-hud-safe-top)
     //   .thumbnailCarouselWrapper -> unsupported transform:translateX(-50%)
     //   .thumbnailCarouselWrapper -> unsupported z-index:100
     //   .thumbnailImage -> unsupported object-fit:cover
     //   .thumbnailImageWrapper -> unsupported filter:grayscale(0.25) brightness(0.7)
-    //   .thumbnailPlaceholder -> unsupported background:linear-gradient(135deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.02))
     //   .thumbnailVideo -> unsupported object-fit:cover
 }
 
@@ -17534,24 +17399,13 @@ pub mod emoji_picker {
     // Unresolved dim: .list { height: 100%; }
     // Unresolved dim: .listItems { width: 100%; }
     // Unresolved dim: .skinTonePickerOptions { width: auto; }
-    // Unsupported GPUI style declarations (17):
+    // Unsupported GPUI style declarations (6):
     //   .emojiGrid -> unsupported justify-items:center
     //   .emojiGridFixedTrack -> unsupported grid-auto-flow:column
     //   .emojiImage -> unsupported object-fit:contain
-    //   .emojiImageLoading -> unsupported background-repeat:no-repeat
-    //   .emojiImageLoading -> unsupported background-size:100% 100%
-    //   .emojiImageLoading -> unsupported object-position:6.25rem
-    //   .emojiPickerListWrapper -> unsupported overflow:visible
     //   .emojiRenderer -> unsupported aspect-ratio:1
-    //   .horizontalCategories -> unsupported min-width:max-content
-    //   .inspectorEmojiSprite -> unsupported background-repeat:no-repeat
     //   .inspectorText -> unsupported max-height:1.2em
-    //   .listItems -> unsupported contain:layout
-    //   .skinTonePickerItem -> unsupported background-position:center center
-    //   .skinTonePickerItem -> unsupported background-repeat:no-repeat
-    //   .skinTonePickerItem -> unsupported background-size:contain
     //   .skinTonePickerOptions -> unsupported z-index:10
-    //   .spriteEmoji -> unsupported background-repeat:no-repeat
 }
 
 // features/theme/styles/Message.module.css
@@ -18602,60 +18456,36 @@ pub mod message {
     // Unresolved dim: .typingClusterComposerStatus { width: auto; }
     // Unresolved dim: .typingContainer { max-height: none; }
     // Unresolved dim: .unstyled { line-height: var(--reply-height); }
-    // Unsupported GPUI style declarations (93):
+    // Unsupported GPUI style declarations (62):
     //   .authorDashSeparator -> unsupported display:inline
     //   .compactAuthorPrefix -> unsupported display:inline
-    //   .compactBody -> unsupported overflow-wrap:break-word
-    //   .compactContentWrapper -> unsupported grid-area:content
-    //   .compactContentWrapper -> unsupported overflow:visible
-    //   .compactInlineContent -> unsupported text-indent:calc(-1 * var(--message-compact-text-indent-from-username))
-    //   .container -> unsupported grid-area:container
+    //   .compactContentWrapper -> ambiguous grid-area:content
+    //   .container -> ambiguous grid-area:container
     //   .container -> unsupported grid-auto-flow:row
     //   .container -> unsupported grid-template-columns:repeat(auto-fill, minmax(100%, 1fr))
-    //   .container -> unsupported height:fit-content
-    //   .container -> unsupported text-indent:0
-    //   .copyOnly -> unsupported overflow:visible
     //   .editedLabel -> unsupported line-height:normal
     //   .failedFooter -> unsupported justify-self:stretch
-    //   .failedRetryButton -> unmapped color color:inherit
     //   .failedRetryButton -> unsupported font:inherit
     //   .jumpHeading -> unsupported clip:rect(0, 0, 0, 0)
-    //   .jumpHeadingButton -> unmapped color color:inherit
     //   .jumpHeadingButton -> unsupported font:inherit
     //   .mediaFocusRing -> unsupported z-index:20
-    //   .message -> unsupported -webkit-tap-highlight-color:transparent
-    //   .message -> unsupported grid-template-areas:'. . . reply' 'gutter-left avatar gutter-right content' '. . . container'
-    //   .message -> unsupported word-break:break-word
+    //   .message -> ambiguous grid-template-areas:'. . . reply' 'gutter-left avatar gutter-right content' '. . . container'
     //   .messageAuthorPart -> unsupported display:inline
-    //   .messageAvatar -> unsupported grid-area:avatar
+    //   .messageAvatar -> ambiguous grid-area:avatar
     //   .messageAvatar -> unsupported transform:none
     //   .messageAvatar -> unsupported z-index:1
-    //   .messageCompact -> unsupported -webkit-tap-highlight-color:transparent
-    //   .messageCompact -> unsupported grid-template-areas:'. reply' '. content' '. container'
-    //   .messageCompact -> unsupported text-indent:0
-    //   .messageCompact -> unsupported word-break:break-word
-    //   .messageContent -> unsupported grid-area:content
-    //   .messageContent -> unsupported overflow-wrap:break-word
-    //   .messageGrouped -> unsupported grid-template-areas:'. . . reply' 'gutter-left timestamp gutter-right content' '. . . container'
-    //   .messageGutterLeft -> unsupported grid-area:gutter-left
-    //   .messageGutterRight -> unsupported grid-area:gutter-right
-    //   .messageNoText -> unsupported grid-template-areas:'. . . reply' '. . . .' 'gutter-left avatar gutter-right container'
-    //   .messageNoText.messageGrouped -> unsupported grid-template-areas:'. . . reply' '. . . .' 'gutter-left timestamp gutter-right container'
-    //   .messageText -> unsupported word-break:break-word
+    //   .messageCompact -> ambiguous grid-template-areas:'. reply' '. content' '. container'
+    //   .messageContent -> ambiguous grid-area:content
+    //   .messageGrouped -> ambiguous grid-template-areas:'. . . reply' 'gutter-left timestamp gutter-right content' '. . . container'
+    //   .messageGutterLeft -> ambiguous grid-area:gutter-left
+    //   .messageGutterRight -> ambiguous grid-area:gutter-right
+    //   .messageNoText -> ambiguous grid-template-areas:'. . . reply' '. . . .' 'gutter-left avatar gutter-right container'
+    //   .messageNoText.messageGrouped -> ambiguous grid-template-areas:'. . . reply' '. . . .' 'gutter-left timestamp gutter-right container'
     //   .messageTimestamp -> unsupported display:inline
-    //   .messageTimestamp -> unsupported unicode-bidi:isolate
-    //   .messageTimestampCompact -> unsupported unicode-bidi:isolate
-    //   .messageTimestampCompact -> unsupported width:max-content
-    //   .messageTimestampCompactHover -> unsupported unicode-bidi:isolate
-    //   .messageTimestampCompactHover -> unsupported width:max-content
-    //   .messageTimestampHover -> unsupported grid-area:timestamp
+    //   .messageTimestampHover -> ambiguous grid-area:timestamp
     //   .messageTimestampHover -> unsupported transform:translateX(0.5rem)
-    //   .messageTimestampHover -> unsupported unicode-bidi:isolate
     //   .messageUsername -> unsupported display:inline
-    //   .messageUsername -> unsupported max-inline-size:none
-    //   .messageUsername -> unsupported overflow:visible
-    //   .messageUsername -> unsupported unicode-bidi:plaintext
-    //   .repliedMessage -> unsupported grid-area:reply
+    //   .repliedMessage -> ambiguous grid-area:reply
     //   .repliedMessage:before -> unmapped color border-color:var(--reply-spine-color)
     //   .repliedMessage:before -> unsupported border-start-start-radius:var(--reply-spine-radius)
     //   .repliedMessage:before -> unsupported border-style:solid
@@ -18664,7 +18494,6 @@ pub mod message {
     //   .repliedMessage:before -> unsupported content:''
     //   .repliedMessage:before -> unsupported inset-inline-end:calc(100% + var(--reply-spine-terminal-gap))
     //   .repliedMessageCompact -> unsupported padding-inline-start:calc(var(--message-compact-timestamp-calc-width) + 0.25rem)
-    //   .repliedMessageCompact -> unsupported text-indent:0
     //   .repliedMessageCompact:before -> unmapped color border-color:var(--reply-spine-color)
     //   .repliedMessageCompact:before -> unsupported border-start-start-radius:var(--reply-spine-radius)
     //   .repliedMessageCompact:before -> unsupported border-style:solid
@@ -18680,18 +18509,12 @@ pub mod message {
     //   .repliedUsername -> unmapped color color:color-mix( in srgb, var(--replied-username-color, var(--text-primary)) clamp(0%, calc(var(--message-replied-username-opacity) * 100%), 100%), transparent )
     //   .repliedUsername -> unsupported display:inline
     //   .repliedUsername -> unsupported line-height:inherit
-    //   .repliedUsername -> unsupported unicode-bidi:plaintext
-    //   .systemMessageCompactContent -> unsupported grid-area:content
-    //   .systemMessageCompactContent -> unsupported text-indent:0
-    //   .systemMessageContent -> unsupported grid-area:content
-    //   .systemMessageContent -> unsupported overflow-wrap:break-word
-    //   .systemMessageContent -> unsupported word-break:break-word
-    //   .systemMessageIconWrapper -> unsupported grid-area:avatar
+    //   .systemMessageCompactContent -> ambiguous grid-area:content
+    //   .systemMessageContent -> ambiguous grid-area:content
+    //   .systemMessageIconWrapper -> ambiguous grid-area:avatar
     //   .systemMessageIconWrapper -> unsupported padding-block-start:0.15em
     //   .systemMessageLink -> unsupported display:inline
     //   .textSeparator -> unsupported display:inline
-    //   .typingContainer -> unsupported max-height:none
-    //   .typingContainer -> unsupported overflow:visible
     //   .unstyled -> unsupported all:unset
     //   .unstyled -> unsupported block-size:var(--reply-height)
     //   .unstyled -> unsupported line-height:var(--reply-height)
@@ -18901,6 +18724,7 @@ pub mod channel_messages {
         el
             .flex_auto()
             .min_w(gpui_kit::px(0.0))
+            .max_w(theme.rem(34.0))
             .block()
             .text_color(theme.foreground)
             .text_size(theme.rem(0.875))
@@ -18930,6 +18754,9 @@ pub mod channel_messages {
         el
             .flex()
             .flex_col()
+            .flex_grow(1.0)
+            .flex_shrink_0()
+            .flex_basis(gpui_kit::auto())
             .min_h_full()
     }
 
@@ -18979,7 +18806,7 @@ pub mod channel_messages {
     // Unresolved dim: .scrollerContent { min-height: 100%; }
     // Unresolved dim: .scrollerInner { min-height: 100%; }
     // Unresolved dim: .scrollerSpacer { width: 100%; }
-    // Unsupported GPUI style declarations (13):
+    // Unsupported GPUI style declarations (9):
     //   .bottomFade -> unsupported z-index:1
     //   .bottomFadeStatusAtBottom -> unsupported background:linear-gradient( to bottom, transparent, var(--messages-bottom-fade-fill) var(--composer-status-safe-gap), var(--messages-bottom-fade-fill) 100% )
     //   .bottomFadeStatusAtBottomFullHeight -> unsupported background:linear-gradient( to bottom, transparent 4rem, var(--messages-bottom-fade-fill) calc(4rem + var(--composer-status-safe-gap)), var(--messages-bottom-fade-fill) 100% )
@@ -18987,10 +18814,6 @@ pub mod channel_messages {
     //   .messageBottomPill -> unsupported top:auto
     //   .newMessagesBar -> unsupported max-width:calc(100% - 2rem)
     //   .newMessagesBar -> unsupported transform:translateX(-50%)
-    //   .newMessagesBar -> unsupported width:max-content
     //   .newMessagesBar -> unsupported z-index:var(--z-index-elevated-3)
     //   .newMessagesBarBanner -> unsupported z-index:var(--z-index-elevated-3)
-    //   .newMessagesBarText -> unsupported max-width:min(34rem, calc(100vw - 14rem))
-    //   .scrollerContent -> unsupported flex:1 0 auto
-    //   .scrollerContent -> unsupported overflow-anchor:none
 }

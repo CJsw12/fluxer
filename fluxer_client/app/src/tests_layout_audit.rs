@@ -123,6 +123,81 @@ fn layout_audit_settings_tabs_invariants(cx: &mut TestAppContext) {
             assert!(sidebar.right() <= content.x + 4.0, "[{label}] settings sidebar overlaps content");
             assert!(content.w >= 400.0, "[{label}] settings content too narrow: {}", content.w);
 
+            if tab == SettingsTab::Account {
+                let rows: Vec<&Entry> = entries
+                    .iter()
+                    .filter(|e| e.flx == "user.account-security-card.row" && e.w > 0.0 && e.h > 0.0)
+                    .collect();
+                assert!(rows.len() >= 2, "[{label}] expected at least 2 account rows, got {}", rows.len());
+                for row in &rows {
+                    assert!(
+                        row.x >= content.x - 1.0 && row.right() <= content.right() + 1.0,
+                        "[{label}] account row horizontal overflow: row=({:.1}..{:.1}) content=({:.1}..{:.1})",
+                        row.x,
+                        row.right(),
+                        content.x,
+                        content.right()
+                    );
+                    assert!(
+                        row.h >= 44.0 && row.h <= 160.0,
+                        "[{label}] account row height out of expected bounds: {:.1}",
+                        row.h
+                    );
+                }
+                for pair in rows.windows(2) {
+                    assert!(
+                        pair[0].bottom() <= pair[1].y + 1.0,
+                        "[{label}] account rows overlap vertically: {:.1} > {:.1}",
+                        pair[0].bottom(),
+                        pair[1].y
+                    );
+                }
+                let row_label = require_visible(&entries, "user.account-security-card.row-label", 0.9, &label);
+                // 0.875rem (14px) with inherited root `line-height: 1.5` -> 21px (not GPUI default phi=23px).
+                assert!(
+                    (row_label.h - 21.0).abs() <= 1.0,
+                    "[{label}] account row-label height should inherit 1.5x (21px), got {:.1}",
+                    row_label.h
+                );
+            }
+
+            if tab == SettingsTab::PrivacySafety {
+                let switches: Vec<&Entry> = entries
+                    .iter()
+                    .filter(|e| e.flx == "ui.form.switch.container" && e.w > 0.0 && e.h > 0.0)
+                    .collect();
+                assert!(!switches.is_empty(), "[{label}] expected privacy FormSwitch rows");
+                for row in &switches {
+                    assert!(
+                        row.x >= content.x - 1.0 && row.right() <= content.right() + 1.0,
+                        "[{label}] privacy switch row horizontal overflow: row=({:.1}..{:.1}) content=({:.1}..{:.1})",
+                        row.x,
+                        row.right(),
+                        content.x,
+                        content.right()
+                    );
+                    assert!(
+                        row.w >= 300.0 && row.h >= 44.0,
+                        "[{label}] privacy switch row collapsed below FormSwitch 2.75rem min-height: {:.1}x{:.1}",
+                        row.w,
+                        row.h
+                    );
+                }
+                for pair in switches.windows(2) {
+                    assert!(
+                        pair[0].bottom() <= pair[1].y + 1.0,
+                        "[{label}] privacy switch rows overlap vertically: {:.1} > {:.1}",
+                        pair[0].bottom(),
+                        pair[1].y
+                    );
+                }
+                let radio_group = require_visible(&entries, "ui.radio-group.radio-group.group", 0.5, &label);
+                assert!(
+                    radio_group.x >= content.x - 1.0 && radio_group.right() <= content.right() + 1.0,
+                    "[{label}] privacy radio group horizontal overflow"
+                );
+            }
+
             if tab == SettingsTab::VoiceVideo {
                 // Scrollable lower section: require >0% visible at 700px height and >=50% at 800px.
                 let min_vis = if vh >= 800.0 { 0.5 } else { 0.25 };
@@ -304,4 +379,89 @@ fn layout_audit_search_panel_invariants(cx: &mut TestAppContext) {
         assert!(messages.w >= min_msg_w, "[{label}] messages squeezed too narrow: {}", messages.w);
         assert!(panel.w >= 260.0, "[{label}] search panel collapsed: {}", panel.w);
     }
+}
+
+#[gpui_kit::test]
+fn css_line_height_inheritance_preserves_explicit_parent(cx: &mut TestAppContext) {
+    use fluxer_client_theme::CssStyleExt as _;
+    use fluxer_client_theme::css_generated::{account_security_card, live_badge, profile_card_user_info};
+    use gpui_kit::{Context, Render, Window, div, prelude::*, relative};
+
+    struct LineHeightProbe;
+    impl Render for LineHeightProbe {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let theme = crate::theme::Theme::dark(cx);
+            div()
+                .w(px(400.0))
+                .flex()
+                .flex_col()
+                // Root mirrors `html { line-height: 1.5; }`
+                .line_height(relative(1.5))
+                // 1. Inherited root 1.5x on `.rowLabel` (0.875rem = 14px -> 21px)
+                .child(
+                    div()
+                        .debug_selector(|| "lh-root-inherited".to_owned())
+                        .css(account_security_card::apply_row_label, &theme)
+                        .child("Account"),
+                )
+                // 2. Explicit parent pixel line-height (`1.125rem = 18px`) preserved when child changes font-size (`.pronouns`: 0.8125rem = 13px)
+                .child(
+                    div()
+                        .css(profile_card_user_info::apply_username_row, &theme)
+                        .child(
+                            div()
+                                .debug_selector(|| "lh-parent-px-preserved".to_owned())
+                                .css(profile_card_user_info::apply_pronouns, &theme)
+                                .child("they/them"),
+                        ),
+                )
+                // 3. Explicit parent unitless ratio (`line-height: 1.3`) preserved when child changes font-size (`.rowLabel`: 0.875rem = 14px -> 14*1.3 = 18px, not 21px)
+                .child(
+                    div()
+                        .css(account_security_card::apply_title, &theme)
+                        .child(
+                            div()
+                                .debug_selector(|| "lh-parent-ratio-preserved".to_owned())
+                                .css(account_security_card::apply_row_label, &theme)
+                                .child("Title Child"),
+                        ),
+                )
+                // 4. Explicit parent `line-height: 1` preserved inside `.liveBadgeOnVoiceTile` (`font-size: 0.625rem = 10px` -> text height 10px, not 15px)
+                .child(
+                    div()
+                        .css(live_badge::apply_live_badge, &theme)
+                        .css(live_badge::apply_live_badge_on_voice_tile, &theme)
+                        .child(div().debug_selector(|| "lh-live-badge-text".to_owned()).child("LIVE")),
+                )
+        }
+    }
+
+    let (_, cx) = cx.add_window_view(|_, _| LineHeightProbe);
+    draw(cx);
+
+    let root_inherited = cx.debug_bounds("lh-root-inherited").expect("lh-root-inherited bounds");
+    let parent_px = cx.debug_bounds("lh-parent-px-preserved").expect("lh-parent-px-preserved bounds");
+    let parent_ratio = cx.debug_bounds("lh-parent-ratio-preserved").expect("lh-parent-ratio-preserved bounds");
+    let badge_text = cx.debug_bounds("lh-live-badge-text").expect("lh-live-badge-text bounds");
+
+    assert!(
+        (f32::from(root_inherited.size.height) - 21.0).abs() <= 1.0,
+        "expected inherited root 1.5x (21px), got {}",
+        f32::from(root_inherited.size.height)
+    );
+    assert!(
+        (f32::from(parent_px.size.height) - 18.0).abs() <= 1.0,
+        "expected explicit parent 1.125rem (18px) to be preserved, got {}",
+        f32::from(parent_px.size.height)
+    );
+    assert!(
+        (f32::from(parent_ratio.size.height) - 18.0).abs() <= 1.0,
+        "expected explicit parent ratio 1.3 (18px) to be preserved, got {}",
+        f32::from(parent_ratio.size.height)
+    );
+    assert!(
+        (f32::from(badge_text.size.height) - 10.0).abs() <= 1.0,
+        "expected explicit parent ratio 1.0 (10px) on live badge text to be preserved, got {}",
+        f32::from(badge_text.size.height)
+    );
 }

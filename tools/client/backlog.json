@@ -458,7 +458,7 @@
     {
       "id": "native-css-inheritance",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "title": "Verify the CSS generator WIP against inherited line heights and multi-layer backgrounds",
       "scope": [
         "tools/client/codegen_css.py",

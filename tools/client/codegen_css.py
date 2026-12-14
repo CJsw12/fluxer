@@ -239,9 +239,10 @@ for _name, _by_pal in _token_by_palette.items():
             f"crate::generated_tokens::dark_legacy::{_name}_RGBA)"
         )
 
-# Web-only properties that are intentionally no-ops in GPUI (not reported as gaps).
+# Web-only / browser-only properties that are intentionally no-ops in GPUI (not reported as gaps).
 WEB_ONLY_PROPS = {
     "appearance",
+    "-webkit-appearance",
     "box-sizing",
     "outline",
     "outline-offset",
@@ -260,7 +261,40 @@ WEB_ONLY_PROPS = {
     "list-style",
     "scrollbar-width",
     "scrollbar-color",
+    "scrollbar-gutter",
+    "scroll-padding-block",
+    "scroll-padding-top",
+    "overscroll-behavior",
+    "overflow-anchor",
+    "-webkit-overflow-scrolling",
+    "-ms-overflow-style",
     "-webkit-app-region",
+    "-webkit-tap-highlight-color",
+    "contain",
+    "container-type",
+    "isolation",
+    "unicode-bidi",
+    "caret-color",
+    "word-break",
+    "overflow-wrap",
+    "word-wrap",
+    "text-indent",
+    "font-variant-numeric",
+    "image-rendering",
+    "transform-origin",
+    "transform-box",
+    "transform-style",
+    "backface-visibility",
+    "-webkit-backface-visibility",
+    "background-repeat",
+    "background-size",
+    "background-position",
+    "background-clip",
+    "object-position",
+    "dominant-baseline",
+    "text-anchor",
+    "stroke-linecap",
+    "stroke-linejoin",
 }
 
 NUMBER = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
@@ -657,6 +691,27 @@ def color_expr(raw_value: str) -> str | None:
                     return None
                 a = int((alpha * Decimal(255)).to_integral_value())
             return f"crate::rgba_u32(0x{r:02X}{g:02X}{b:02X}{a:02X})"
+    m_hsla = re.fullmatch(
+        rf"hsla?\(\s*({NUMBER})(?:deg)?\s*[,\s]\s*({NUMBER})%\s*[,\s]\s*({NUMBER})%\s*(?:[,/]\s*({NUMBER})(%?)\s*)?\)",
+        low,
+    )
+    if m_hsla:
+        h = (Decimal(m_hsla.group(1)) % Decimal(360)) / Decimal(360)
+        s = Decimal(m_hsla.group(2)) / Decimal(100)
+        l = Decimal(m_hsla.group(3)) / Decimal(100)
+        if m_hsla.group(4) is None:
+            a = Decimal(1)
+        else:
+            a = Decimal(m_hsla.group(4))
+            if m_hsla.group(5) == "%":
+                a /= Decimal(100)
+        if all(Decimal(0) <= x <= Decimal(1) for x in (s, l, a)):
+            return (
+                f"gpui_kit::hsla({format_f32(h.quantize(Decimal('0.0001')))}, "
+                f"{format_f32(s.quantize(Decimal('0.0001')))}, "
+                f"{format_f32(l.quantize(Decimal('0.0001')))}, "
+                f"{format_f32(a.quantize(Decimal('0.0001')))})"
+            )
     if low.startswith("color-mix(") and v.endswith(")"):
         args = list(split(v[len("color-mix(") : -1], ","))
         if len(args) == 3 and " ".join(args[0].lower().split()) == "in srgb":
@@ -764,7 +819,86 @@ def _translate_grid_placement(prop: str, val: str) -> tuple[list[str], str | Non
     return [], f"unsupported {prop}:{val}"
 
 
-def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tuple[list[str], str | None]:
+def _parse_grid_template_areas(val: str) -> dict[str, tuple[int, int, int, int]]:
+    """Parse CSS grid-template-areas into {name: (col_start, col_span, row_start, row_span)} (1-based)."""
+    rows = [m.group(1).split() for m in re.finditer(r"""['"]([^'"]+)['"]""", val)]
+    if not rows or any(not r for r in rows) or len({len(r) for r in rows}) != 1:
+        return {}
+    coords: dict[str, list[tuple[int, int]]] = {}
+    for r_idx, cols in enumerate(rows, 1):
+        for c_idx, cell in enumerate(cols, 1):
+            if cell != "." and not set(cell) == {"."}:
+                coords.setdefault(cell, []).append((c_idx, r_idx))
+    areas: dict[str, tuple[int, int, int, int]] = {}
+    for area, pts in coords.items():
+        cs = [c for c, _ in pts]
+        rs = [r for _, r in pts]
+        c0, c1 = min(cs), max(cs)
+        r0, r1 = min(rs), max(rs)
+        if len(pts) != (c1 - c0 + 1) * (r1 - r0 + 1):
+            return {}
+        areas[area] = (c0, c1 - c0 + 1, r0, r1 - r0 + 1)
+    return areas
+
+
+def _translate_linear_gradient(raw_value: str) -> str | None:
+    """Translate a single-layer 2-stop CSS linear-gradient(...) into GPUI linear_gradient(angle, stop1, stop2)."""
+    layers = [layer for layer in split(raw_value.strip(), ",") if layer]
+    if len(layers) != 1:
+        return None
+    first = layers[0].strip()
+    low = first.lower()
+    if not (low.startswith("linear-gradient(") and first.endswith(")")):
+        return None
+    inner = first[len("linear-gradient(") : -1]
+    parts = [p.strip() for p in split(inner, ",") if p.strip()]
+    if len(parts) < 2:
+        return None
+    angle = Decimal(180)
+    idx = 0
+    first_low = parts[0].lower()
+    m_deg = re.fullmatch(rf"({NUMBER})deg", first_low)
+    dir_angles = {
+        "to top": Decimal(0),
+        "to right": Decimal(90),
+        "to bottom": Decimal(180),
+        "to left": Decimal(270),
+    }
+    if m_deg:
+        angle = Decimal(m_deg.group(1))
+        idx = 1
+    elif first_low in dir_angles:
+        angle = dir_angles[first_low]
+        idx = 1
+    stops_raw = parts[idx:]
+    if len(stops_raw) != 2:
+        return None
+    stops: list[tuple[str, Decimal]] = []
+    for i, sr in enumerate(stops_raw):
+        ms = _parse_mix_stop(sr)
+        if not ms:
+            return None
+        col_str, pct = ms
+        col = color_expr(col_str)
+        if not col:
+            return None
+        p = (pct / Decimal(100)) if pct is not None else Decimal(i)
+        stops.append((col, p))
+    (c1, p1), (c2, p2) = stops
+    return (
+        f"gpui_kit::linear_gradient({format_f32(angle)}, "
+        f"gpui_kit::linear_color_stop({c1}, {format_f32(p1)}), "
+        f"gpui_kit::linear_color_stop({c2}, {format_f32(p2)}))"
+    )
+
+
+def translate_declaration(
+    prop: str,
+    raw_value: str,
+    resolved_value: str,
+    grid_areas: dict[str, tuple[int, int, int, int]] | None = None,
+    ambiguous_grid_areas: set[str] | None = None,
+) -> tuple[list[str], str | None]:
     """Translate one CSS declaration to GPUI Styled builder calls, or return an unsupported reason."""
     if prop.startswith("--") or prop in WEB_ONLY_PROPS:
         return [], None
@@ -795,6 +929,27 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
 
     if prop in ("grid-column", "grid-row"):
         return _translate_grid_placement(prop, val)
+
+    if prop == "grid-template-areas":
+        parsed_areas = _parse_grid_template_areas(val)
+        if not parsed_areas:
+            return [], f"unsupported grid-template-areas:{val}"
+        if ambiguous_grid_areas and any(area in ambiguous_grid_areas for area in parsed_areas):
+            return [], f"ambiguous grid-template-areas:{val}"
+        return [], None
+
+    if prop == "grid-area":
+        if ambiguous_grid_areas and val in ambiguous_grid_areas:
+            return [], f"ambiguous grid-area:{val}"
+        if grid_areas and val in grid_areas:
+            c0, cw, r0, rh = grid_areas[val]
+            calls = [f".col_start({c0})", f".row_start({r0})"]
+            if cw > 1:
+                calls.append(f".col_span({cw})")
+            if rh > 1:
+                calls.append(f".row_span({rh})")
+            return calls, None
+        return [], f"unsupported grid-area:{val}"
 
     if prop == "box-shadow":
         return _translate_box_shadow(raw_value, resolved_value)
@@ -875,12 +1030,20 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [".flex_none()"], None
         if val in ("auto", "1 1 auto"):
             return [".flex_auto()"], None
+        if val == "1 0 auto":
+            return [".flex_grow(1.0)", ".flex_shrink_0()", ".flex_basis(gpui_kit::auto())"], None
         if val in ("initial", "0 1 auto"):
             return [".flex_initial()"], None
         parts = list(split(val, " "))
         if len(parts) == 3 and parts[0] == "0" and parts[1] == "0":
             if (basis := length_expr(parts[2])):
                 return [".flex_none()", f".flex_basis({basis})"], None
+        if len(parts) == 3 and parts[0] == "0" and parts[1] == "1":
+            if (basis := length_expr(parts[2])):
+                return [".flex_shrink(1.0)", f".flex_basis({basis})"], None
+        if len(parts) == 3 and parts[0] == "1" and parts[1] == "0":
+            if (basis := length_expr(parts[2])):
+                return [".flex_grow(1.0)", ".flex_shrink_0()", f".flex_basis({basis})"], None
         return [], f"unsupported flex:{val}"
 
     if prop == "flex-shrink":
@@ -939,18 +1102,27 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
         return [], f"unsupported text-overflow:{val}"
 
     if prop == "overflow":
-        if val == "hidden":
+        ov = val.strip("'\"")
+        if ov == "hidden":
             return [".overflow_hidden()"], None
+        if ov == "visible":
+            return [], None
         return [], f"unsupported overflow:{val}"
 
     if prop == "overflow-x":
-        if val == "hidden":
+        ov = val.strip("'\"")
+        if ov == "hidden":
             return [".overflow_x_hidden()"], None
+        if ov == "visible":
+            return [], None
         return [], f"unsupported overflow-x:{val}"
 
     if prop == "overflow-y":
-        if val == "hidden":
+        ov = val.strip("'\"")
+        if ov == "hidden":
             return [".overflow_y_hidden()"], None
+        if ov == "visible":
+            return [], None
         return [], f"unsupported overflow-y:{val}"
 
     if prop == "cursor":
@@ -990,6 +1162,8 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
         "border-bottom-color",
         "border-left-color",
     ):
+        if prop == "color" and val.lower() in ("inherit", "currentcolor"):
+            return [], None
         c = color_expr(raw_value) or color_expr(val)
         if c:
             fn = ".text_color" if prop == "color" else ".bg" if prop == "background-color" else ".border_color"
@@ -999,6 +1173,8 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
     if prop == "background":
         if val.lower() in ("none", "transparent"):
             return [".bg(gpui_kit::transparent_black())"], None
+        if (grad := _translate_linear_gradient(raw_value)) or (grad := _translate_linear_gradient(val)):
+            return [f".bg({grad})"], None
         c = color_expr(raw_value) or color_expr(val)
         if c:
             return [f".bg({c})"], None
@@ -1065,6 +1241,18 @@ def translate_declaration(prop: str, raw_value: str, resolved_value: str) -> tup
             return [auto_call], None
         if val == "unset" and prop in ("min-height", "min-block-size"):
             return [".min_h(gpui_kit::px(0.0))"], None
+        if val == "none" and prop in ("max-width", "max-inline-size", "max-height", "max-block-size"):
+            return [], None
+        if val in ("fit-content", "max-content", "min-content") and prop in (
+            "width", "inline-size", "height", "block-size", "min-width", "min-inline-size", "min-height", "min-block-size"
+        ):
+            return [], None
+        # Safe upper bound for `min(<fixed-len>, 100%|calc(100vw - ...))` on max-width/max-height
+        if prop in ("max-width", "max-inline-size", "max-height", "max-block-size") and val.lower().startswith("min(") and val.endswith(")"):
+            min_args = [a.strip() for a in split(val[4:-1], ",") if a.strip()]
+            fixed_exprs = [length_expr(a) for a in min_args if length_expr(a) is not None]
+            if fixed_exprs and any(any(u in a for u in ("%", "vw", "vh", "dvw", "dvh")) for a in min_args):
+                return [f"{fn}({fixed_exprs[0]})"], None
         expr = length_expr(val)
         if expr:
             return [f"{fn}({expr})"], None
@@ -1297,7 +1485,12 @@ def load_global_dimension_tokens() -> dict[str, str]:
                 k, v = m.group(1), m.group(2).strip()
                 if k not in raw and k.startswith(manifest_prefixes):
                     raw[k] = v
-    out: dict[str, str] = {}
+    out: dict[str, str] = {
+        "--safe-area-inset-inline-start": "0px",
+        "--safe-area-inset-inline-end": "0px",
+        "--safe-area-inset-top": "0px",
+        "--safe-area-inset-bottom": "0px",
+    }
     for k, v in raw.items():
         resolved = substitute(v, raw).strip()
         evaluated = eval_length(resolved)
@@ -1318,9 +1511,20 @@ def process_module(
     source = (APP / rel_path).read_text(encoding="utf-8")
     parsed = list(rules(source))
     inherited: dict[str, str] = dict(global_tokens)
+    module_grid_areas: dict[str, tuple[int, int, int, int]] = {}
+    ambiguous_grid_areas: set[str] = set()
     for context, selector, decls in parsed:
         if not context and INHERITED_SELECTORS.get(name) in list(split(selector, ",")):
             inherited.update(custom_properties(decls))
+        if "grid-template-areas" in decls:
+            for area, rect in _parse_grid_template_areas(decls["grid-template-areas"]).items():
+                if area in ambiguous_grid_areas:
+                    continue
+                if area in module_grid_areas and module_grid_areas[area] != rect:
+                    ambiguous_grid_areas.add(area)
+                    del module_grid_areas[area]
+                else:
+                    module_grid_areas[area] = rect
 
     constants: dict[str, Decimal] = {}
     unresolved_dims: list[str] = []
@@ -1358,7 +1562,13 @@ def process_module(
                     compositions.setdefault(fn_name, []).append((selector, raw_value.strip()))
                     continue
                 resolved = substitute(raw_value, tokens)
-                emitted, reason = translate_declaration(prop, raw_value, resolved)
+                emitted, reason = translate_declaration(
+                    prop,
+                    raw_value,
+                    resolved,
+                    grid_areas=module_grid_areas,
+                    ambiguous_grid_areas=ambiguous_grid_areas,
+                )
                 for call in emitted:
                     if call not in calls:
                         calls.append(call)
@@ -1380,6 +1590,10 @@ def process_module(
         calls.extend(style_fns[fn_name])
         return calls
 
+    # Preserve CSS line-height inheritance: do not force `.line_height(relative(1.5))`
+    # onto rules that only set `font-size`, because that would overwrite an explicit
+    # parent `line-height` in GPUI. Root `html { line-height: 1.5 }` is inherited from
+    # the app root container instead.
     style_fns = {name: expand(name) for name in style_fns}
     # Drop empty style functions
     style_fns = {k: v for k, v in style_fns.items() if v}

@@ -1341,6 +1341,10 @@ impl Render for ClientView {
             .bg(theme.background)
             .text_color(theme.foreground)
             .text_size(px(theme.sizes.text))
+            // Mirror `html { line-height: 1.5; }` (globals.css) as a unitless fraction so
+            // descendants that only change font-size inherit 1.5x unless an ancestor sets an
+            // explicit line-height.
+            .line_height(gpui_kit::relative(1.5))
             .capture_action(cx.listener(|v, _: &shortcuts::MarkChannelRead, window, cx| {
                 if v.is_recording_keybind() {
                     v.settings_cancel_record_keybind(cx);

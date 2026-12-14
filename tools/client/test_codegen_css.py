@@ -136,6 +136,137 @@ class CodegenCssMathTests(unittest.TestCase):
         resolved_env = cg.substitute("max(0.375rem, env(safe-area-inset-left, 0px))", {})
         self.assertEqual(cg.length_expr(resolved_env), "theme.rem(0.375)")
 
+    def test_hsla_linear_gradient_grid_areas_and_defaults(self) -> None:
+        self.assertEqual(cg.color_expr("hsl(0deg 0% 0%)"), "gpui_kit::hsla(0.0, 0.0, 0.0, 1.0)")
+        self.assertEqual(cg.color_expr("hsla(180, 50%, 50%, 0.5)"), "gpui_kit::hsla(0.5, 0.5, 0.5, 0.5)")
+        grad_calls, grad_err = cg.translate_declaration(
+            "background",
+            "linear-gradient(90deg, #5865f2, #ffffff)",
+            "linear-gradient(90deg, #5865f2, #ffffff)",
+        )
+        self.assertIsNone(grad_err)
+        self.assertIn("gpui_kit::linear_gradient(90.0", grad_calls[0])
+        # Multi-layer backgrounds must remain unsupported so trailing layers are never silently dropped
+        multi_calls, multi_err = cg.translate_declaration(
+            "background",
+            "linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(245, 246, 248, 0.92)), #ffffff",
+            "linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(245, 246, 248, 0.92)), #ffffff",
+        )
+        self.assertEqual(multi_calls, [])
+        self.assertIsNotNone(multi_err)
+        self.assertIn("unsupported background:", multi_err)
+
+        areas = cg._parse_grid_template_areas('"header header" "main sidebar" "footer footer"')
+        self.assertEqual(areas["header"], (1, 2, 1, 1))
+        self.assertEqual(areas["sidebar"], (2, 1, 2, 1))
+        # Non-rectangular or jagged grid-template-areas must be rejected
+        self.assertEqual(cg._parse_grid_template_areas('"a a" "a b"'), {})
+        self.assertEqual(cg._parse_grid_template_areas('"a b" "a"'), {})
+        self.assertEqual(
+            cg.translate_declaration("grid-area", "header", "header", grid_areas=areas),
+            ([".col_start(1)", ".row_start(1)", ".col_span(2)"], None),
+        )
+        self.assertEqual(
+            cg.translate_declaration(
+                "grid-area",
+                "content",
+                "content",
+                grid_areas={},
+                ambiguous_grid_areas={"content"},
+            ),
+            ([], "ambiguous grid-area:content"),
+        )
+        self.assertEqual(
+            cg.translate_declaration("flex", "1 0 auto", "1 0 auto"),
+            ([".flex_grow(1.0)", ".flex_shrink_0()", ".flex_basis(gpui_kit::auto())"], None),
+        )
+        self.assertEqual(cg.translate_declaration("overflow", "visible", "visible"), ([], None))
+        self.assertEqual(cg.translate_declaration("color", "inherit", "inherit"), ([], None))
+        self.assertEqual(
+            cg.translate_declaration("max-width", "min(24rem, 100%)", "min(24rem, 100%)"),
+            ([".max_w(theme.rem(24.0))"], None),
+        )
+
+    def test_line_height_inheritance_and_safe_area_tokens(self) -> None:
+        tokens = cg.load_global_dimension_tokens()
+        for key in (
+            "--safe-area-inset-inline-start",
+            "--safe-area-inset-inline-end",
+            "--safe-area-inset-top",
+            "--safe-area-inset-bottom",
+        ):
+            self.assertEqual(tokens.get(key), "0px")
+
+        _, _, style_fns, _ = cg.process_module(
+            "account_security_card",
+            cg.MODULES["account_security_card"],
+            tokens,
+        )
+        # `.rowLabel` sets font-size without line-height -> must NOT emit `.line_height(...)`
+        # so an explicit parent line-height (or root 1.5) is preserved.
+        self.assertIn(".text_size(theme.rem(0.875))", style_fns["apply_row_label"])
+        self.assertFalse(any(c.startswith(".line_height(") for c in style_fns["apply_row_label"]))
+        # `.title` sets explicit line-height: 1.3
+        self.assertIn(".line_height(gpui_kit::relative(1.3))", style_fns["apply_title"])
+
+        # Child font-size rules under explicit parent line-height must preserve parent line-height
+        _, _, badge_fns, _ = cg.process_module("live_badge", cg.MODULES["live_badge"], tokens)
+        self.assertIn(".line_height(gpui_kit::relative(1.0))", badge_fns["apply_live_badge"])
+        self.assertFalse(any(c.startswith(".line_height(") for c in badge_fns["apply_live_badge_on_voice_tile"]))
+
+        _, _, profile_fns, _ = cg.process_module(
+            "profile_card_user_info",
+            cg.MODULES["profile_card_user_info"],
+            tokens,
+        )
+        self.assertIn(".line_height(theme.rem(1.125))", profile_fns["apply_username_row"])
+        self.assertFalse(any(c.startswith(".line_height(") for c in profile_fns["apply_pronouns"]))
+
+    def test_multilayer_backgrounds_and_ambiguous_grid_areas_stay_reported(self) -> None:
+        tokens = cg.load_global_dimension_tokens()
+
+        # Multi-layer backgrounds in slider and screen_share_picker_modal stay in unsupported report
+        _, _, slider_fns, slider_unsup = cg.process_module("slider", cg.MODULES["slider"], tokens)
+        self.assertFalse(any("linear_gradient(" in c for c in slider_fns.get("apply_grabber", [])))
+        self.assertTrue(
+            any(sel == ".grabber" and prop == "background" for sel, prop, _ in slider_unsup),
+            f"Expected .grabber multi-layer background to remain unsupported: {slider_unsup}",
+        )
+
+        _, _, share_fns, share_unsup = cg.process_module(
+            "screen_share_picker_modal",
+            cg.MODULES["screen_share_picker_modal"],
+            tokens,
+        )
+        self.assertFalse(any("linear_gradient(" in c for c in share_fns.get("apply_download_cta", [])))
+        self.assertTrue(
+            any(sel == ".downloadCta" and prop == "background" for sel, prop, _ in share_unsup),
+            f"Expected .downloadCta multi-layer background to remain unsupported: {share_unsup}",
+        )
+
+        # Unique grid areas in voice_call_view still translate cleanly
+        _, _, voice_fns, voice_unsup = cg.process_module(
+            "voice_call_view",
+            cg.MODULES["voice_call_view"],
+            tokens,
+        )
+        self.assertIn(".col_start(1)", voice_fns["apply_voice_header"])
+        self.assertIn(".row_start(1)", voice_fns["apply_voice_header"])
+        self.assertFalse(any("ambiguous" in reason for _, _, reason in voice_unsup))
+
+        # Ambiguous grid areas across message variants stay visible in the report and emit no wrong placement
+        _, _, msg_fns, msg_unsup = cg.process_module("message", cg.MODULES["message"], tokens)
+        self.assertFalse(any(c.startswith(".col_start(") for c in msg_fns.get("apply_message_avatar", [])))
+        self.assertFalse(any(c.startswith(".row_start(") for c in msg_fns.get("apply_container", [])))
+        self.assertTrue(
+            any(sel == ".messageAvatar" and "ambiguous grid-area:avatar" in reason for sel, _, reason in msg_unsup),
+            f"Expected ambiguous grid-area:avatar in message report: {msg_unsup}",
+        )
+        self.assertTrue(
+            any(sel == ".container" and "ambiguous grid-area:container" in reason for sel, _, reason in msg_unsup),
+            f"Expected ambiguous grid-area:container in message report: {msg_unsup}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

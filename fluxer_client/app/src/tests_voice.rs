@@ -264,6 +264,73 @@ fn connect_voice_in_view(
     room
 }
 
+/// Offline connected voice + text channel fixture shared with `tests_layout_audit`.
+pub(crate) fn open_connected_voice_with_chat(
+    cx: &mut TestAppContext,
+) -> (
+    tokio::runtime::Runtime,
+    Backend,
+    gpui_kit::Entity<ClientView>,
+    &mut gpui_kit::VisualTestContext,
+) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    let perms = (bits::VIEW_CHANNEL
+        | bits::SEND_MESSAGES
+        | bits::READ_MESSAGE_HISTORY
+        | bits::CONNECT
+        | bits::SPEAK
+        | bits::STREAM)
+        .to_string();
+    let text_channel = Snowflake(11);
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-voice-layout-audit",
+            "user": { "id": ME.to_string(), "username": "me", "global_name": "Me" },
+            "users": [
+                { "id": PEER.to_string(), "username": "peer", "global_name": "Peer User" }
+            ],
+            "guilds": [{
+                "id": GUILD.to_string(),
+                "properties": { "name": "Voice Guild", "owner_id": OWNER.to_string() },
+                "roles": [{ "id": GUILD.to_string(), "name": "@everyone", "permissions": perms, "position": 0 }],
+                "members": [
+                    { "user": { "id": ME.to_string(), "username": "me" }, "roles": [] },
+                    { "user": { "id": PEER.to_string(), "username": "peer" }, "roles": [] }
+                ],
+                "channels": [
+                    { "id": text_channel.to_string(), "guild_id": GUILD.to_string(), "type": 0, "name": "general", "position": 0, "permission_overwrites": [] },
+                    { "id": VOICE_OPEN.to_string(), "guild_id": GUILD.to_string(), "type": 2, "name": "Lounge", "position": 1, "permission_overwrites": [] }
+                ]
+            }]
+        }),
+    });
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let _room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    backend.feed_voice_dispatch_for_test(&Dispatch {
+        t: "VOICE_STATE_UPDATE".into(),
+        s: 3,
+        d: json!({
+            "guild_id": GUILD.to_string(),
+            "channel_id": VOICE_OPEN.to_string(),
+            "user_id": PEER.to_string(),
+            "session_id": "peer-layout-sess",
+            "self_mute": false
+        }),
+    });
+    view.update(vcx, |v, cx| {
+        v.select_channel(text_channel, cx);
+        v.voice_stage_open = true;
+        v.voice_stage_expanded = false;
+        v.refresh(cx);
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    (rt, backend, view, vcx)
+}
+
 #[gpui_kit::test]
 fn voice_screen_share_requires_stream_permission_in_ui(cx: &mut TestAppContext) {
     let rt = runtime();

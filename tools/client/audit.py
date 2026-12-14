@@ -56,7 +56,7 @@ SCREEN_CONTRACTS: dict[str, tuple[str, str | None]] = {
     "emoji_picker/view.rs": ("features/expressions/components/popouts/ExpressionPickerPopout.tsx", "layout_audit_emoji_picker_golden_invariants"),
     "friends.rs": ("features/channel/components/friends/views/FriendsList.tsx", "layout_audit_search_open_then_home_friends_no_collapse"),
     "screen_share_modal.rs": ("features/voice/components/modals/ScreenSharePickerModal.tsx", "layout_audit_screen_share_modal_invariants"),
-    "voice_stage.rs": ("features/voice/components/VoiceCallView.tsx", None),
+    "voice_stage.rs": ("features/voice/components/VoiceCallView.tsx", "layout_audit_voice_stage_invariants"),
     "stream_popout.rs": ("features/voice/components/popout/PoppedOutOverlay.tsx", None),
     "media_viewer.rs": ("features/messaging/components/modals/MediaModal.tsx", "layout_audit_media_viewer_invariants"),
     "search_panel.rs": ("features/channel/components/ChannelSearchResults.tsx", "layout_audit_search_panel_invariants"),

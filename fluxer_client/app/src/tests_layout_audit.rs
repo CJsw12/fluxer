@@ -450,6 +450,145 @@ fn layout_audit_search_panel_invariants(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn layout_audit_voice_stage_invariants(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point};
+
+    let (_rt, _backend, view, cx) = crate::tests_voice::open_connected_voice_with_chat(cx);
+    for (vw, vh) in [(1280.0_f32, 800.0_f32), (1024.0_f32, 700.0_f32)] {
+        let label = format!("voice_stage@{vw}x{vh}");
+        view.update(cx, |v, cx| {
+            v.voice_stage_open = true;
+            v.voice_stage_expanded = false;
+            cx.notify();
+        });
+        cx.simulate_resize(size(px(vw), px(vh)));
+        cx.run_until_parked();
+        let (_, entries) = test_capture(|| draw(cx));
+
+        // 1. Split voice stage: stage above composer, required controls visible and inside viewport.
+        assert!(cx.debug_bounds("voice-stage-split-chat").is_some(), "[{label}] split chat container missing");
+        let stage = require_visible(
+            &entries,
+            "voice.compact-voice-call-view.compact-voice-call-view-inner.section.voice-root-pointer-activity",
+            0.9,
+            &label,
+        );
+        let controls = require_visible(&entries, "voice.voice-control-bar.voice-control-bar-inner.container", 0.9, &label);
+        let composer = require_visible(&entries, "channel.channel-chat-layout.textarea-area", 0.85, &label);
+        assert_inside_viewport(stage, vw, vh, &label);
+        assert_inside_viewport(controls, vw, vh, &label);
+        assert_inside_viewport(composer, vw, vh, &label);
+        assert!(stage.bottom() <= composer.y + 4.0, "[{label}] split voice stage overlaps composer");
+        for btn in [
+            "voice-stage-mute-btn",
+            "voice-stage-deaf-btn",
+            "voice-stage-camera-btn",
+            "voice-stage-share-btn",
+            "voice-stage-disconnect-btn",
+        ] {
+            let b = cx.debug_bounds(btn).unwrap_or_else(|| panic!("[{label}] missing control `{btn}`"));
+            assert!(
+                f32::from(b.size.width) > 0.0 && f32::from(b.size.height) > 0.0,
+                "[{label}] control `{btn}` collapsed"
+            );
+        }
+
+        // 2. Resize split voice stage downward via its drag handle, then double-click to reset.
+        let initial_h = stage.h;
+        let handle = cx.debug_bounds("voice-split-resize-handle").expect("split resize handle").center();
+        let target = point(handle.x, handle.y + px(60.0));
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: handle,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseMoveEvent {
+            position: target,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        });
+        cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: target,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        });
+        cx.run_until_parked();
+        let (_, resized_entries) = test_capture(|| draw(cx));
+        let resized_stage = require_visible(
+            &resized_entries,
+            "voice.compact-voice-call-view.compact-voice-call-view-inner.section.voice-root-pointer-activity",
+            0.9,
+            &label,
+        );
+        let resized_composer = require_visible(&resized_entries, "channel.channel-chat-layout.textarea-area", 0.85, &label);
+        assert!(
+            resized_stage.h >= initial_h + 30.0,
+            "[{label}] split voice stage did not grow on drag: {initial_h} -> {}",
+            resized_stage.h
+        );
+        assert!(resized_stage.bottom() <= resized_composer.y + 4.0, "[{label}] resized stage overlaps composer");
+        assert_inside_viewport(resized_composer, vw, vh, &label);
+
+        let reset_handle = cx.debug_bounds("voice-split-resize-handle").expect("split resize handle").center();
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: reset_handle,
+                modifiers: Modifiers::default(),
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(MouseUpEvent {
+                button: MouseButton::Left,
+                position: reset_handle,
+                modifiers: Modifiers::default(),
+                click_count,
+            });
+        }
+        cx.run_until_parked();
+        draw(cx);
+
+        // 3. Expanded voice stage: occupies full pane height with chrome header, back button, and controls.
+        view.update(cx, |v, cx| v.toggle_voice_stage_expanded(cx));
+        cx.run_until_parked();
+        let (_, exp_entries) = test_capture(|| draw(cx));
+        let exp_stage = require_visible(
+            &exp_entries,
+            "voice.compact-voice-call-view.compact-voice-call-view-inner.section.voice-root-pointer-activity",
+            0.9,
+            &label,
+        );
+        let exp_chrome = require_visible(&exp_entries, "voice.voice-call-view.voice-call-view-inner.voice-chrome", 0.9, &label);
+        let exp_controls = require_visible(&exp_entries, "voice.voice-control-bar.voice-control-bar-inner.container", 0.9, &label);
+        assert_inside_viewport(exp_stage, vw, vh, &label);
+        assert_inside_viewport(exp_chrome, vw, vh, &label);
+        assert_inside_viewport(exp_controls, vw, vh, &label);
+        assert!(
+            exp_stage.h > initial_h + 100.0 && exp_stage.h >= vh - 80.0,
+            "[{label}] expanded stage did not expand to viewport height: h={} vh={vh}",
+            exp_stage.h
+        );
+
+        // 4. Return to chat via the expanded stage's back button -> main chat shell restores cleanly.
+        let back_btn = cx.debug_bounds("voice-stage-back-btn").expect("voice back button");
+        cx.simulate_click(back_btn.center(), Modifiers::default());
+        cx.run_until_parked();
+        let (_, chat_entries) = test_capture(|| draw(cx));
+        assert!(view.read_with(cx, |v, _| !v.voice_stage_open), "[{label}] back button did not close voice stage");
+        let header = require_visible(&chat_entries, "channel.channel-header.header-wrapper", 0.85, &label);
+        let messages = require_visible(&chat_entries, "channel.channel-chat-layout.messages-area", 0.85, &label);
+        let chat_composer = require_visible(&chat_entries, "channel.channel-chat-layout.textarea-area", 0.85, &label);
+        assert_inside_viewport(header, vw, vh, &label);
+        assert_inside_viewport(chat_composer, vw, vh, &label);
+        assert!(header.bottom() <= messages.y + 4.0, "[{label}] restored chat header overlaps messages");
+        assert!(messages.bottom() <= chat_composer.y + 4.0, "[{label}] restored chat messages overlap composer");
+    }
+}
+
+#[gpui_kit::test]
 fn css_line_height_inheritance_preserves_explicit_parent(cx: &mut TestAppContext) {
     use fluxer_client_theme::CssStyleExt as _;
     use fluxer_client_theme::css_generated::{account_security_card, live_badge, profile_card_user_info};

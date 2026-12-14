@@ -14,7 +14,6 @@ use crate::ui::settings::SettingsTab;
 use crate::view_model::Place;
 
 const GUILD: Snowflake = Snowflake(1);
-const ME: Snowflake = Snowflake(100);
 
 fn open_guild_client(cx: &mut TestAppContext) -> (tokio::runtime::Runtime, Entity<ClientView>, &mut VisualTestContext) {
     let rt = runtime();
@@ -136,32 +135,41 @@ fn layout_audit_settings_tabs_invariants(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn layout_audit_profile_popout_golden_invariants(cx: &mut TestAppContext) {
-    let (_rt, view, cx) = open_guild_client(cx);
-    for (vw, vh) in [(1280.0_f32, 800.0_f32), (1024.0_f32, 700.0_f32)] {
+    let rt = runtime();
+    let (view, cx, _frames) = crate::ui::member_list::headless_tests::open(cx, &rt);
+    for (vw, vh, first, selector) in [
+        (1280.0_f32, 800.0_f32, 0, "member-row-1"),
+        (1024.0_f32, 700.0_f32, 20, "member-row-21"),
+    ] {
         let label = format!("profile_popout@{vw}x{vh}");
         cx.simulate_resize(size(px(vw), px(vh)));
         cx.run_until_parked();
-        let anchor_x = (vw - 252.0).max(320.0);
-        view.update_in(cx, |v, window, cx| {
-            v.open_profile(ME, Some(GUILD), point(px(anchor_x), px(140.0)), window, cx);
-        });
+        let scroll = view.read_with(cx, |v, _| v.member_scroll.clone());
+        scroll.scroll_to_item(first, gpui_kit::ScrollStrategy::Top);
+        draw(cx);
+        let panel = cx.debug_bounds("member-panel").expect("member list visible");
+        let row = cx.debug_bounds(selector).expect("member visible");
+        cx.simulate_click(row.center(), Default::default());
         cx.run_until_parked();
         let (_, entries) = test_capture(|| draw(cx));
 
         let card = require_visible(&entries, "user.user-profile-popout.profile-card-layout", 0.9, &label);
         let footer = require_visible(&entries, "user.user-profile-popout.profile-card-footer", 0.85, &label);
         assert_inside_viewport(card, vw, vh, &label);
+        assert!((card.right() + 8.0 - f32::from(row.left())).abs() <= 1.0, "[{label}] wrong member gap");
+        assert!((card.y - f32::from(row.top())).abs() <= 1.0, "[{label}] wrong member row");
         assert!(
             (295.0..=315.0).contains(&card.w),
             "[{label}] profile popout width expected ~305px, got {}",
             card.w
         );
         assert!(
-            card.right() <= anchor_x + 12.0,
-            "[{label}] profile popout overlapped member list (card.right={} > anchor_x={anchor_x})",
-            card.right()
+            card.right() <= f32::from(panel.left()),
+            "[{label}] profile popout overlaps member list (card.right={}, panel.left={:?})",
+            card.right(), panel.left()
         );
         assert!(footer.y >= card.y && footer.bottom() <= card.bottom() + 2.0, "[{label}] footer escaped card");
+        view.update_in(cx, |v, window, cx| v.dismiss_profile(window, cx));
     }
 }
 

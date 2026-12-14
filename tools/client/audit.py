@@ -92,6 +92,18 @@ def run_headless_tests() -> dict[str, bool]:
         m = re.match(r"^test\s+(?:[\w:]+::)?(layout_audit_\w+)\s+\.\.\.\s+(ok|FAILED)", line.strip())
         if m:
             outcomes[m.group(1)] = m.group(2) == "ok"
+    expected = {test for _, test in SCREEN_CONTRACTS.values() if test}
+    missing = expected - outcomes.keys()
+    if proc.returncode or missing or not outcomes or not all(outcomes.values()):
+        diagnostic = proc.stdout if outcomes else proc.stderr
+        print("\n".join(diagnostic.splitlines()[-30:]), file=sys.stderr)
+    if missing or not outcomes:
+        raise SystemExit(f"Incomplete layout audit (cargo exit {proc.returncode}), missing: {', '.join(sorted(missing)) or 'all tests'}")
+    if proc.returncode and all(outcomes.values()):
+        raise SystemExit(f"Layout audit failed (cargo exit {proc.returncode})")
+    failed_unmapped = {name for name, passed in outcomes.items() if not passed} - expected
+    if failed_unmapped:
+        raise SystemExit(f"Failed unregistered tests: {', '.join(sorted(failed_unmapped))}")
     return outcomes
 
 

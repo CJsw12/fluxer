@@ -454,6 +454,73 @@
         "fluxer_client/app/src/ui/message_row.rs"
       ],
       "acceptance": "Register UserMessage/ChannelMessages CSS modules and realign avatar gutter, author/timestamp header, reply preview, and cozy/compact spacing to official blueprint; dev.py check and message tests pass."
+    },
+    {
+      "id": "native-css-inheritance",
+      "tier": "T2",
+      "status": "pending",
+      "title": "Verify the CSS generator WIP against inherited line heights and multi-layer backgrounds",
+      "scope": [
+        "tools/client/codegen_css.py",
+        "tools/client/test_codegen_css.py",
+        "fluxer_client/theme/src/css_generated.rs"
+      ],
+      "acceptance": "Preserve explicit parent line heights when a child changes font size. Keep unsupported layers and ambiguous grid areas visible in the report. Add focused cases, regenerate, run test_codegen_css.py, dev.py check and audit --run-headless. Use Account and Privacy row boundaries as the reference, excluding glyph pixels."
+    },
+    {
+      "id": "native-picker-bounds",
+      "tier": "T2",
+      "status": "pending",
+      "title": "Share expression picker bounds across click, keyboard, layout and drag paths",
+      "blueprints": ["fluxer_app/src/features/expressions/components/popouts/ExpressionPickerPopout.tsx"],
+      "scope": [
+        "fluxer_client/app/src/ui/composer.rs",
+        "fluxer_client/app/src/ui/emoji_picker/",
+        "fluxer_client/app/src/ui/overlay.rs",
+        "fluxer_client/app/src/client_view/resize.rs",
+        "fluxer_client/app/src/tests_layout_audit.rs",
+        "fluxer_client/app/src/tests_resize.rs"
+      ],
+      "acceptance": "Use picker_anchor with the original click as fallback. Verify actual composer clicks, Ctrl+E, tab changes, drag limits and reset around heights 699/700 and 800. Compare container, tabs and content with parity layout. Run tests_resize, tests_emoji_picker and audit --run-headless."
+    },
+    {
+      "id": "native-chat-actions",
+      "tier": "T2",
+      "status": "pending",
+      "title": "Verify the Advanced double-click setting through real message row interactions",
+      "scope": [
+        "fluxer_client/app/src/ui/settings/advanced_rows.rs",
+        "fluxer_client/app/src/ui/message_row.rs",
+        "fluxer_client/app/src/client_view/messages.rs",
+        "fluxer_client/app/src/tests_settings.rs"
+      ],
+      "acceptance": "Check existing tests first. Verify off, own-message edit, other-message reply and an open overlay through the actual handler. Reuse the existing flag and correct stale TODOs. Check the sender header and action bar bounds in compact and cozy modes."
+    },
+    {
+      "id": "native-voice-layout",
+      "tier": "T1",
+      "status": "pending",
+      "title": "Add a headless voice stage contract with the existing offline voice fixture",
+      "scope": [
+        "fluxer_client/app/src/tests_voice.rs",
+        "fluxer_client/app/src/tests_layout_audit.rs",
+        "tools/client/audit.py"
+      ],
+      "acceptance": "Exercise split and expanded voice stage, required controls, resize and return to chat at both audit viewports. Map the test in SCREEN_CONTRACTS and verify tests_voice and audit --run-headless. Record real two-account media separately."
+    },
+    {
+      "id": "native-gif-send-setting",
+      "tier": "T3",
+      "status": "pending",
+      "title": "Wire chat-settings-auto-send-gifs to its actual picker behavior and existing preference path",
+      "scope": [
+        "fluxer_client/app/src/ui/settings/advanced_rows.rs",
+        "fluxer_client/app/src/ui/emoji_picker/",
+        "fluxer_client/app/src/tests_emoji_picker.rs",
+        "fluxer_client/app/src/tests_settings.rs",
+        "fluxer_client/core/src/rest/"
+      ],
+      "acceptance": "Trace AdvancedChatControls and the official selection handler. Test default, both toggle states, restoration and failed save with offline fixtures. Assert the intended draft or send action exactly once. Verify the empty handler disappeared from parity actions. Require independent cross-family review before commit."
     }
   ]
 }

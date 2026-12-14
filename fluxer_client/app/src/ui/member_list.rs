@@ -498,11 +498,14 @@ fn render_row(
             })
             .on_click(move |ev, window, cx| {
                 if !ev.modifiers().shift {
-                    let vp_w = window.viewport_size().width;
-                    let anchor_x = (vp_w - px(252.)).max(px(320.));
-                    let anchor_y = (ev.position().y - px(20.)).max(px(48.));
-                    let pos = gpui_kit::point(anchor_x, anchor_y);
-                    let _ = view.update(cx, |v, cx| v.open_profile(user_id, guild_id, pos, window, cx));
+                    let _ = view.update(cx, |v, cx| {
+                        let list = v.member_scroll.0.borrow().base_handle.clone();
+                        let bounds = list.bounds();
+                        let row_top = bounds.top() + list.offset().y + px(ix as f32 * ROW_HEIGHT);
+                        // PopoverPopouts.tsx defaults to an 8px main-axis gap.
+                        let pos = gpui_kit::point(bounds.left() - px(8.), row_top);
+                        v.open_profile(user_id, guild_id, pos, window, cx);
+                    });
                 }
             })
         }
@@ -649,7 +652,7 @@ mod tests {
 /// Headless tests: the real `ClientView` in a virtual window, with the
 /// member list subscription sink replaced by a frame recorder.
 #[cfg(test)]
-mod headless_tests {
+pub(crate) mod headless_tests {
     use std::sync::Arc;
 
     use fluxer_client_core::Dispatch;
@@ -749,7 +752,7 @@ mod headless_tests {
     }
 
     /// Opens the client on the guild with a recording member list sink.
-    fn open<'a>(cx: &'a mut TestAppContext, rt: &tokio::runtime::Runtime) -> (Entity<ClientView>, &'a mut VisualTestContext, Rc<RefCell<Vec<Value>>>) {
+    pub(crate) fn open<'a>(cx: &'a mut TestAppContext, rt: &tokio::runtime::Runtime) -> (Entity<ClientView>, &'a mut VisualTestContext, Rc<RefCell<Vec<Value>>>) {
         let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
         {
             let mut state = backend.state();

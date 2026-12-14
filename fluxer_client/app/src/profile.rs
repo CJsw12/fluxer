@@ -12,7 +12,7 @@ use fluxer_client_core::rest::{
     GuildMemberSummary, PROFILE_FLAG_AVATAR_UNSET, PROFILE_FLAG_BANNER_UNSET, ProfileBadge, ProfileUser,
     UserConnection, UserProfileFull,
 };
-use fluxer_client_core::state::{ClientState, RelationshipKind, Snowflake, User, parse_timestamp_ms};
+use fluxer_client_core::state::{ClientState, RelationshipKind, Snowflake, Status, User, parse_timestamp_ms};
 
 use crate::format::{DEFAULT_AVATAR_COLORS, default_avatar_index, initials};
 
@@ -83,6 +83,8 @@ pub struct ProfileCard {
     pub relationship: Option<RelationshipKind>,
     pub bot: bool,
     pub loaded: bool,
+    /// Live presence status for the avatar indicator dot.
+    pub status: Option<Status>,
     /// Active custom status (text, emoji glyph label, custom emoji image URL); `None` when unset or expired.
     pub custom_status: Option<(String, Option<String>, Option<String>)>,
 }
@@ -423,6 +425,7 @@ pub fn build_profile_card(
         relationship,
         bot: base.as_ref().is_some_and(|user| user.bot),
         loaded: fetched.is_some(),
+        status: Some(state.presence_status(user_id)),
         custom_status: if state.current_user_id() == Some(user_id) {
             state.user_settings.custom_status.as_ref()
         } else {

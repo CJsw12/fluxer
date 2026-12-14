@@ -452,7 +452,7 @@ pub(crate) fn profile_custom_status((text, emoji, url): (String, Option<String>,
         .into_any_element()
 }
 
-pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+pub fn render(pop: &ProfilePopout, viewport_width: Pixels, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let card = &pop.card;
     let banner = profile_card_banner::apply_banner_wrapper(div(), theme)
         .id("profile-banner")
@@ -485,7 +485,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
                 avatar_url: card.avatar_url.clone().map(SharedString::from),
                 display_name: card.display_name.clone().into(),
                 size: AVATAR_SIZE,
-                status: None,
+                status: card.status,
                 status_border_bg: Some(theme.background),
             },
             theme,
@@ -1241,7 +1241,7 @@ pub fn render(pop: &ProfilePopout, theme: &Theme, cx: &mut Context<ClientView>) 
         .child(footer);
 
     let view = cx.weak_entity();
-    let corner = if pop.anchor.x >= px(760.) { Anchor::TopRight } else { Anchor::TopLeft };
+    let corner = if pop.anchor.x >= viewport_width / 2. { Anchor::TopRight } else { Anchor::TopLeft };
     let profile = overlay::anchored_popout(content, pop.anchor, corner, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.dismiss_profile(window, cx));
     });

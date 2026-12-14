@@ -195,7 +195,7 @@ impl ClientView {
             Overlay::ChannelPopout(pop) => {
                 Some(ui::channel_popouts::render(self, pop, window.viewport_size(), theme, cx))
             }
-            Overlay::Profile(pop) => Some(ui::profile_popout::render(pop, theme, cx)),
+            Overlay::Profile(pop) => Some(ui::profile_popout::render(pop, window.viewport_size().width, theme, cx)),
             Overlay::Settings(modal) => Some(ui::settings::render(self, modal, theme, cx)),
             Overlay::AccountSwitcher(modal) => Some(ui::account_switcher::render(self, modal, theme, cx)),
             Overlay::AddGuild(modal) => Some(ui::guild_modal::render_add(modal, theme, cx)),

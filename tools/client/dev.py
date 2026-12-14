@@ -5,6 +5,8 @@ Usage:
   python -I tools/client/dev.py status              # compact session boot / handoff snapshot (<2KB)
   python -I tools/client/dev.py codegen [--check]
   python -I tools/client/dev.py check
+  python -I tools/client/dev.py parity actions [--json]
+  python -I tools/client/dev.py parity layout official.json rust.json <flx>... [--titlebar px]
   python -I tools/client/dev.py test [-p <crate>] [filter...]
   python -I tools/client/dev.py test-worker
   python -I tools/client/dev.py upstream-diff [base_ref]
@@ -162,8 +164,11 @@ def main(argv: list[str] | None = None) -> int:
         return run(["node", str(REPO / "tools/client/codegen_tsx.mjs"), *raw_argv[1:]])
     if raw_argv and raw_argv[0] == "audit":
         return run([PY, "-I", str(REPO / "tools/client/audit.py"), *raw_argv[1:]])
+    if raw_argv and raw_argv[0] == "parity":
+        return subprocess.call([PY, "-I", str(REPO / "tools/client/parity.py"), *raw_argv[1:]])
     parser = argparse.ArgumentParser(description="Fluxer GPUI client dev CLI")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("parity", help="Compare advanced setting handlers or measured UI bounds (parity --help)")
 
     p_st = sub.add_parser("status", help="Print compact session boot/handoff snapshot")
     p_st.set_defaults(func=cmd_status)

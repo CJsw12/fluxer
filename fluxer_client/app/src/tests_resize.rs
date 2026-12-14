@@ -289,20 +289,20 @@ fn emoji_picker_resize_snaps_columns_clamps_resets_and_prefs(cx: &mut TestAppCon
     assert_eq!(emoji_metrics(&view, cx), (736.0, 360.0, 14));
     view.read_with(cx, |v, _| assert_eq!(v.prefs.data.emoji_picker_height, EMOJI_PICKER_HEIGHT_MIN));
 
-    // Drag the top edge up to clamp at the 686px available maximum.
+    // Drag the top edge up to clamp at the 638px available maximum (`730 - 92` shared bounds).
     let handle = cx.debug_bounds("emoji-resize-top").expect("top handle drawn").center();
     drag(cx, handle, point(handle.x, px(1.)));
-    assert_eq!(emoji_metrics(&view, cx), (736.0, 686.0, 14));
-    view.read_with(cx, |v, _| assert_eq!(v.prefs.data.emoji_picker_height, 686));
+    assert_eq!(emoji_metrics(&view, cx), (736.0, 638.0, 14));
+    view.read_with(cx, |v, _| assert_eq!(v.prefs.data.emoji_picker_height, 638));
 
     // Keyboard resizes when the resize handle holds focus rather than moving the grid selection.
     let handle = cx.debug_bounds("emoji-resize-left").expect("left handle drawn").center();
     cx.simulate_click(handle, Modifiers::default());
     draw(cx);
     cx.simulate_keystrokes("right");
-    assert_eq!(emoji_metrics(&view, cx), (688.0, 686.0, 13));
+    assert_eq!(emoji_metrics(&view, cx), (688.0, 638.0, 13));
     cx.simulate_keystrokes("down");
-    assert_eq!(emoji_metrics(&view, cx), (688.0, 670.0, 13));
+    assert_eq!(emoji_metrics(&view, cx), (688.0, 622.0, 13));
     cx.simulate_keystrokes("enter");
     assert_eq!(emoji_metrics(&view, cx), (592.0, 690.0, 11));
 
@@ -325,4 +325,66 @@ fn emoji_picker_resize_snaps_columns_clamps_resets_and_prefs(cx: &mut TestAppCon
     });
 
     assert!(EMOJI_PICKER_HEIGHT_MIN <= EMOJI_PICKER_HEIGHT_MAX);
+}
+
+#[gpui_kit::test]
+fn emoji_picker_bounds_shared_around_699_700_and_800(cx: &mut TestAppContext) {
+    let (_rt, view, cx) = open_resize_client(cx);
+    for (vw, vh, expected_min_top) in [
+        (1024.0_f32, 699.0_f32, 16.0_f32),
+        (1024.0_f32, 700.0_f32, 92.0_f32),
+        (1280.0_f32, 800.0_f32, 92.0_f32),
+    ] {
+        resize_window(cx, vw, vh);
+        let anchor = point(px(vw - 120.0), px(vh - 70.0));
+        let expected = crate::ui::overlay::expression_picker_bounds(
+            anchor,
+            EMOJI_PICKER_WIDTH_DEFAULT as f32,
+            EMOJI_PICKER_HEIGHT_DEFAULT as f32,
+            size(px(vw), px(vh)),
+        );
+        assert_eq!(expected.min_top, expected_min_top, "min_top mismatch at {vw}x{vh}");
+
+        view.update_in(cx, |v, window, cx| {
+            v.open_emoji_picker(PickerTarget::Composer, anchor, window, cx);
+        });
+        cx.run_until_parked();
+        draw(cx);
+
+        // Drag top handle past the viewport top -> must clamp identically to shared `max_h`.
+        let top_handle = cx.debug_bounds("emoji-resize-top").expect("top handle").center();
+        drag(cx, top_handle, point(top_handle.x, px(0.)));
+        let (_, stored_h, _) = emoji_metrics(&view, cx);
+        assert!(
+            (stored_h - expected.max_h).abs() <= 1.0,
+            "drag max_h mismatch at {vw}x{vh}: stored={stored_h} expected={}",
+            expected.max_h
+        );
+        let (_, entries) = crate::parity_probe::test_capture(|| draw(cx));
+        let container = entries
+            .iter()
+            .find(|e| e.flx == "expressions.expression-picker-popout.container")
+            .expect("picker container visible");
+        assert!(
+            (container.h - expected.max_h).abs() <= 1.0,
+            "rendered height mismatch at {vw}x{vh}: rendered={} expected={}",
+            container.h,
+            expected.max_h
+        );
+        assert!(
+            (container.y - expected_min_top).abs() <= 1.0,
+            "rendered top mismatch at {vw}x{vh}: y={} expected={expected_min_top}",
+            container.y
+        );
+
+        // Double-click corner resets stored size back to default.
+        let corner = cx.debug_bounds("emoji-resize-top-left").expect("corner handle").center();
+        double_click(cx, corner);
+        view.read_with(cx, |v, _| {
+            assert_eq!(v.prefs.data.emoji_picker_width, EMOJI_PICKER_WIDTH_DEFAULT);
+            assert_eq!(v.prefs.data.emoji_picker_height, EMOJI_PICKER_HEIGHT_DEFAULT);
+        });
+        view.update_in(cx, |v, window, cx| v.close_overlay(window, cx));
+        cx.run_until_parked();
+    }
 }

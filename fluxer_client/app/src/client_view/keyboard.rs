@@ -320,7 +320,7 @@ impl ClientView {
         )
     }
 
-    fn default_composer_anchor(window: &Window) -> gpui_kit::Point<gpui_kit::Pixels> {
+    pub(crate) fn default_composer_anchor(window: &Window) -> gpui_kit::Point<gpui_kit::Pixels> {
         let bounds = window.bounds();
         gpui_kit::point(
             (bounds.size.width - gpui_kit::px(270.)).max(gpui_kit::px(416.)),

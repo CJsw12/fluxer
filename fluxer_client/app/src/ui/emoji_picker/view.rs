@@ -3,10 +3,8 @@
 
 use fluxer_client_core::search::emoji::{EmojiCategory, EmojiChoice};
 use fluxer_client_theme::css_generated::{emoji_picker as emoji_css, expression_picker_popout as picker_css};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Enter, Escape, Input, MoveDown, MoveLeft, MoveRight, MoveUp};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, Pixels, Role, SharedString,
     Size, div, img, prelude::*, px, rgba, uniform_list,
@@ -16,12 +14,7 @@ use super::sections::{PickerTarget, SKIN_TONES, SectionKind};
 use super::{CONTEXT, EmojiPicker, ExpressionTab};
 use crate::client_view::{ClientView, ResizeEdge};
 use crate::format::initials;
-use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
-use crate::prefs::{
-    EMOJI_PICKER_HEIGHT_MAX, EMOJI_PICKER_HEIGHT_MIN, EMOJI_PICKER_WIDTH_MAX, EMOJI_PICKER_WIDTH_MIN,
-    snap_emoji_picker_width,
-};
 use crate::theme::Theme;
 use crate::ui::{l10n, overlay};
 
@@ -125,15 +118,13 @@ pub fn render(
     let theme_copy = *theme;
     let media_owned = media.map(str::to_owned);
 
-    let vw = f32::from(viewport.width);
-    let vh = f32::from(viewport.height);
-    let min_top = if vh >= 700. { 92. } else { 16. };
-    let eff_right = f32::from(picker.anchor.x).clamp((EMOJI_PICKER_WIDTH_MIN as f32 + 16.).min(vw - 16.), (vw - 16.).max(EMOJI_PICKER_WIDTH_MIN as f32 + 16.));
-    let eff_bottom = f32::from(picker.anchor.y).clamp((min_top + EMOJI_PICKER_HEIGHT_MIN as f32).min(vh - 16.), (vh - 16.).max(min_top + EMOJI_PICKER_HEIGHT_MIN as f32));
-    let max_w = (eff_right - 16.).clamp(EMOJI_PICKER_WIDTH_MIN as f32, EMOJI_PICKER_WIDTH_MAX as f32);
-    let max_h = (eff_bottom - min_top).clamp(EMOJI_PICKER_HEIGHT_MIN as f32, EMOJI_PICKER_HEIGHT_MAX as f32);
-    let panel_w = snap_emoji_picker_width(view.emoji_picker_width, max_w) as f32;
-    let panel_h = view.emoji_picker_height.clamp(EMOJI_PICKER_HEIGHT_MIN as f32, max_h);
+    let bounds = overlay::expression_picker_bounds(
+        picker.anchor,
+        view.emoji_picker_width,
+        view.emoji_picker_height,
+        viewport,
+    );
+    let panel_w = bounds.width;
 
     let search_placeholder = picker
         .inspected()
@@ -549,10 +540,7 @@ pub fn render(
         "emoji-picker-container",
         "expressions.expression-picker-popout.container",
         content,
-        picker.anchor,
-        panel_w,
-        panel_h,
-        viewport,
+        bounds,
         theme,
         move |window, cx| {
             let _ = view_dismiss.update(cx, |v, cx| {

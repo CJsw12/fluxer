@@ -470,7 +470,7 @@
     {
       "id": "native-picker-bounds",
       "tier": "T2",
-      "status": "pending",
+      "status": "done",
       "title": "Share expression picker bounds across click, keyboard, layout and drag paths",
       "blueprints": ["fluxer_app/src/features/expressions/components/popouts/ExpressionPickerPopout.tsx"],
       "scope": [

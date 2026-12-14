@@ -46,20 +46,17 @@ impl ClientView {
         let viewport = window.viewport_size();
         let vw = f32::from(viewport.width);
         let vh = f32::from(viewport.height);
-        let min_top = if vh >= 700. { 44. } else { 16. };
         let anchor = match &self.overlay {
             crate::ui::overlay::Overlay::EmojiPicker(picker) => picker.anchor,
             _ => gpui_kit::point(px((vw - 16.).max(0.)), px((vh - 16.).max(0.))),
         };
-        let min_right = (EMOJI_PICKER_WIDTH_MIN as f32 + 16.).min(vw - 16.);
-        let max_right = (vw - 16.).max(EMOJI_PICKER_WIDTH_MIN as f32 + 16.);
-        let eff_right = f32::from(anchor.x).clamp(min_right, max_right);
-        let min_bottom = (min_top + EMOJI_PICKER_HEIGHT_MIN as f32).min(vh - 16.);
-        let max_bottom = (vh - 16.).max(min_top + EMOJI_PICKER_HEIGHT_MIN as f32);
-        let eff_bottom = f32::from(anchor.y).clamp(min_bottom, max_bottom);
-        let max_w = (eff_right - 16.).clamp(EMOJI_PICKER_WIDTH_MIN as f32, EMOJI_PICKER_WIDTH_MAX as f32);
-        let max_h = (eff_bottom - min_top).clamp(EMOJI_PICKER_HEIGHT_MIN as f32, EMOJI_PICKER_HEIGHT_MAX as f32);
-        (max_w, max_h)
+        let bounds = crate::ui::overlay::expression_picker_bounds(
+            anchor,
+            self.emoji_picker_width,
+            self.emoji_picker_height,
+            viewport,
+        );
+        (bounds.max_w, bounds.max_h)
     }
 
     pub(super) fn apply_emoji_picker_size(&mut self, width: u16, height: u16, persist: bool, _cx: &mut Context<Self>) {

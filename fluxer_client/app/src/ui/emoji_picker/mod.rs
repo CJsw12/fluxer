@@ -9,7 +9,7 @@ use fluxer_client_core::state::Snowflake;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, Context, Entity, EntityInputHandler as _, Focusable as _, Pixels, Point, ScrollStrategy,
-    Subscription, UniformListScrollHandle, Window, point, px,
+    Subscription, UniformListScrollHandle, Window,
 };
 
 use crate::accounts::now_ms;
@@ -136,14 +136,25 @@ impl EmojiPicker {
 }
 
 impl ClientView {
+    fn composer_expression_anchor(tab: ExpressionTab, fallback_click: Point<Pixels>) -> Point<Pixels> {
+        let trigger = match tab {
+            ExpressionTab::Gifs => "composer-gifs-btn",
+            ExpressionTab::Media => "composer-gif-btn",
+            ExpressionTab::Stickers => "composer-sticker-btn",
+            ExpressionTab::Emojis => "composer-emoji-btn",
+        };
+        // Official `useTextareaExpressionPicker` anchors every tab to `expressionPickerTriggerRef`
+        // (the rightmost emoji toggle) with fallback to the clicked tab trigger or original click.
+        crate::ui::channel_popouts::picker_anchor_with_fallback("composer-emoji-btn", trigger, fallback_click)
+    }
+
     pub(crate) fn toggle_emoji_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Overlay::EmojiPicker(_)) {
             self.close_overlay(window, cx);
         } else {
-            let bounds = window.bounds();
-            let x = (bounds.size.width - px(270.)).max(px(416.));
-            let y = (bounds.size.height - px(70.)).max(px(404.));
-            self.open_emoji_picker(PickerTarget::Composer, point(x, y), window, cx);
+            let fallback = Self::default_composer_anchor(window);
+            let anchor = Self::composer_expression_anchor(ExpressionTab::Emojis, fallback);
+            self.open_emoji_picker(PickerTarget::Composer, anchor, window, cx);
         }
     }
 
@@ -168,15 +179,7 @@ impl ClientView {
             self.expression_picker_select_tab(tab, window, cx);
             return;
         }
-        // Official ResizablePane: right edge 32px past the clicked toggle's centre
-        // (toggle right edge + 16), bottom 8px above the toggle; anchored to the trigger rect.
-        let trigger = match tab {
-            ExpressionTab::Gifs => "composer-gifs-btn",
-            ExpressionTab::Media => "composer-gif-btn",
-            ExpressionTab::Stickers => "composer-sticker-btn",
-            ExpressionTab::Emojis => "composer-emoji-btn",
-        };
-        let anchor = crate::ui::channel_popouts::picker_anchor(trigger, anchor);
+        let anchor = Self::composer_expression_anchor(tab, anchor);
         self.open_expression_picker(PickerTarget::Composer, tab, anchor, window, cx);
     }
 

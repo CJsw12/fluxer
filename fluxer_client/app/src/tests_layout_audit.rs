@@ -250,14 +250,21 @@ fn layout_audit_profile_popout_golden_invariants(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn layout_audit_emoji_picker_golden_invariants(cx: &mut TestAppContext) {
+    use crate::ui::emoji_picker::ExpressionTab;
+    use crate::ui::overlay::Overlay;
+
     let (_rt, view, cx) = open_guild_client(cx);
-    for (vw, vh) in [(1280.0_f32, 800.0_f32), (1024.0_f32, 700.0_f32)] {
+    for (vw, vh) in [(1280.0_f32, 800.0_f32), (1024.0_f32, 700.0_f32), (1024.0_f32, 699.0_f32)] {
         let label = format!("emoji_picker@{vw}x{vh}");
         cx.simulate_resize(size(px(vw), px(vh)));
         cx.run_until_parked();
-        view.update_in(cx, |v, window, cx| {
-            v.open_emoji_picker(PickerTarget::Composer, point(px(vw - 270.0), px(vh - 76.0)), window, cx);
-        });
+        draw(cx);
+
+        // 1. Open via actual composer Media button click (`composer-gif`) -> anchored to emoji trigger right + 16.
+        let media_btn = cx.debug_bounds("composer-gif").expect("composer media button visible");
+        let sticker_btn = cx.debug_bounds("composer-sticker").expect("composer sticker button visible");
+        let emoji_btn = cx.debug_bounds("composer-emoji").expect("composer emoji button visible");
+        cx.simulate_click(media_btn.center(), Default::default());
         cx.run_until_parked();
         let (_, entries) = test_capture(|| draw(cx));
 
@@ -265,12 +272,74 @@ fn layout_audit_emoji_picker_golden_invariants(cx: &mut TestAppContext) {
         let tabs = require_visible(&entries, "expressions.expression-picker-popout.tab-list", 0.9, &label);
         let content = require_visible(&entries, "expressions.expression-picker-popout.content", 0.9, &label);
         assert_inside_viewport(container, vw, vh, &label);
+        let min_y = if vh >= 700.0 { 84.0 } else { 15.0 };
         assert!(
-            container.y >= 84.0,
-            "[{label}] expression picker overlapped channel header (y={})",
+            container.y >= min_y,
+            "[{label}] expression picker violated top clearance (y={}, min={min_y})",
             container.y
         );
+        assert!(tabs.x >= container.x - 1.0 && tabs.right() <= container.right() + 1.0, "[{label}] tabs escaped container");
         assert!(tabs.bottom() <= content.y + 80.0, "[{label}] tab list misaligned with content");
+        assert!(
+            content.bottom() <= container.bottom() + 2.0,
+            "[{label}] content escaped container"
+        );
+        let clicked_rect = (container.x, container.y, container.w, container.h);
+        view.read_with(cx, |v, _| {
+            assert!(matches!(&v.overlay, Overlay::EmojiPicker(p) if p.active_tab == ExpressionTab::Media));
+        });
+
+        // 2. Switching tabs via composer triggers keeps identical container bounds.
+        cx.simulate_click(sticker_btn.center(), Default::default());
+        cx.run_until_parked();
+        let (_, sticker_entries) = test_capture(|| draw(cx));
+        let sticker_container = require_visible(&sticker_entries, "expressions.expression-picker-popout.container", 0.95, &label);
+        assert!(
+            (sticker_container.x - clicked_rect.0).abs() <= 1.0
+                && (sticker_container.y - clicked_rect.1).abs() <= 1.0
+                && (sticker_container.w - clicked_rect.2).abs() <= 1.0
+                && (sticker_container.h - clicked_rect.3).abs() <= 1.0,
+            "[{label}] sticker tab switch shifted container bounds"
+        );
+        view.read_with(cx, |v, _| {
+            assert!(matches!(&v.overlay, Overlay::EmojiPicker(p) if p.active_tab == ExpressionTab::Stickers));
+        });
+
+        cx.simulate_click(emoji_btn.center(), Default::default());
+        cx.run_until_parked();
+        draw(cx);
+        view.read_with(cx, |v, _| {
+            assert!(matches!(&v.overlay, Overlay::EmojiPicker(p) if p.active_tab == ExpressionTab::Emojis));
+        });
+
+        // 3. Close and reopen via Ctrl+E -> must share exact same anchor & container bounds as composer clicks.
+        view.update_in(cx, |v, window, cx| v.close_overlay(window, cx));
+        cx.run_until_parked();
+        draw(cx);
+        view.update_in(cx, |v, window, cx| v.focus_composer(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-e");
+        cx.run_until_parked();
+        let (_, key_entries) = test_capture(|| draw(cx));
+        let key_container = require_visible(&key_entries, "expressions.expression-picker-popout.container", 0.95, &label);
+        assert!(
+            (key_container.x - clicked_rect.0).abs() <= 1.0
+                && (key_container.y - clicked_rect.1).abs() <= 1.0
+                && (key_container.w - clicked_rect.2).abs() <= 1.0
+                && (key_container.h - clicked_rect.3).abs() <= 1.0,
+            "[{label}] Ctrl+E bounds ({:.1},{:.1},{:.1}x{:.1}) diverged from composer click ({:.1},{:.1},{:.1}x{:.1})",
+            key_container.x,
+            key_container.y,
+            key_container.w,
+            key_container.h,
+            clicked_rect.0,
+            clicked_rect.1,
+            clicked_rect.2,
+            clicked_rect.3,
+        );
+
+        view.update_in(cx, |v, window, cx| v.close_overlay(window, cx));
+        cx.run_until_parked();
     }
 }
 

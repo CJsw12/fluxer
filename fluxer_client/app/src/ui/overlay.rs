@@ -15,6 +15,10 @@ use crate::css_generated::{
 };
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
+use crate::prefs::{
+    EMOJI_PICKER_HEIGHT_MAX, EMOJI_PICKER_HEIGHT_MIN, EMOJI_PICKER_WIDTH_MAX, EMOJI_PICKER_WIDTH_MIN,
+    snap_emoji_picker_width,
+};
 use crate::theme::Theme;
 use crate::ui::l10n;
 use crate::ui::account_switcher::AccountSwitcherModal;
@@ -702,17 +706,61 @@ pub fn anchored_popout(
         .into_any_element()
 }
 
-/// Anchored bottom-right resizable popover positioned relative to `anchor_br`
+/// Shared expression picker sizing and placement bounds across click, keyboard,
+/// layout render, and drag/keyboard resize paths.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExpressionPickerBounds {
+    pub min_top: f32,
+    pub max_w: f32,
+    pub max_h: f32,
+    pub width: f32,
+    pub height: f32,
+    pub left: f32,
+    pub top: f32,
+}
+
+pub fn expression_picker_bounds(
+    anchor_br: Point<Pixels>,
+    requested_width: f32,
+    requested_height: f32,
+    viewport: Size<Pixels>,
+) -> ExpressionPickerBounds {
+    let vw = f32::from(viewport.width);
+    let vh = f32::from(viewport.height);
+    let min_top = if vh >= 700. { 92. } else { 16. };
+    let min_w = EMOJI_PICKER_WIDTH_MIN as f32;
+    let max_w_cap = EMOJI_PICKER_WIDTH_MAX as f32;
+    let min_h = EMOJI_PICKER_HEIGHT_MIN as f32;
+    let max_h_cap = EMOJI_PICKER_HEIGHT_MAX as f32;
+
+    let eff_right = f32::from(anchor_br.x).clamp((min_w + 16.).min(vw - 16.), (vw - 16.).max(min_w + 16.));
+    let eff_bottom = f32::from(anchor_br.y).clamp((min_top + min_h).min(vh - 16.), (vh - 16.).max(min_top + min_h));
+    let max_w = (eff_right - 16.).clamp(min_w, max_w_cap);
+    let max_h = (eff_bottom - min_top).clamp(min_h, max_h_cap);
+    let width = snap_emoji_picker_width(requested_width, max_w) as f32;
+    let height = requested_height.clamp(min_h, max_h);
+    let left = (eff_right - width).clamp(16., (vw - width - 16.).max(16.));
+    let top = (eff_bottom - height).clamp(min_top, (vh - height - 16.).max(min_top));
+
+    ExpressionPickerBounds {
+        min_top,
+        max_w,
+        max_h,
+        width,
+        height,
+        left,
+        top,
+    }
+}
+
+/// Anchored bottom-right resizable popover positioned using shared `ExpressionPickerBounds`
 /// within 16px viewport margins (official `ResizablePane` popout contract).
 #[allow(clippy::too_many_arguments)]
 pub fn resizable_popover(
     id: &'static str,
     flx: &'static str,
     content: impl IntoElement,
-    anchor_br: Point<Pixels>,
-    width: f32,
-    height: f32,
-    viewport: Size<Pixels>,
+    bounds: ExpressionPickerBounds,
     theme: &Theme,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
     on_drag_move: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
@@ -720,17 +768,10 @@ pub fn resizable_popover(
 ) -> AnyElement {
     let bg = theme.background_tertiary;
     let border = theme.background_modifier_accent;
-    let vw = f32::from(viewport.width);
-    let vh = f32::from(viewport.height);
-    let min_top = if vh >= 700. { 92. } else { 16. };
-    let eff_right = f32::from(anchor_br.x).clamp((width + 16.).min(vw - 16.), (vw - 16.).max(width + 16.));
-    let eff_bottom = f32::from(anchor_br.y).clamp((min_top + height).min(vh - 16.), (vh - 16.).max(min_top + height));
-    let left = (eff_right - width).clamp(16., (vw - width - 16.).max(16.));
-    let top = (eff_bottom - height).clamp(min_top, (vh - height - 16.).max(min_top));
     let panel = div()
         .id(id)
-        .w(px(width))
-        .h(px(height))
+        .w(px(bounds.width))
+        .h(px(bounds.height))
         .rounded(px(8.))
         .border_1()
         .border_color(border)
@@ -752,6 +793,6 @@ pub fn resizable_popover(
         // Outside clicks dismiss through the panel's `on_mouse_down_out`. Not occluding keeps
         // expression-tab triggers and edge-resize drags working while the picker is open.
         .flx("ui.popover.popouts.popouts")
-        .child(anchored().position(gpui_kit::point(px(left), px(top))).anchor(Anchor::TopLeft).child(panel))
+        .child(anchored().position(gpui_kit::point(px(bounds.left), px(bounds.top))).anchor(Anchor::TopLeft).child(panel))
         .into_any_element()
 }

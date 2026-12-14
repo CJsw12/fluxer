@@ -79,12 +79,27 @@ pub(crate) fn plus_anchor(id: &'static str, click: Point<Pixels>) -> Point<Pixel
     }
 }
 
-/// Anchor for the expression picker: (trigger right + 16, trigger top - 8).
+/// Anchor for the expression picker: (trigger right + 16, trigger top - 8),
+/// falling back to the original `click` position when the trigger rect is not measured.
 pub(crate) fn picker_anchor(id: &'static str, click: Point<Pixels>) -> Point<Pixels> {
     match trigger_rect(id) {
         Some(b) => gpui_kit::point(b.right() + px(16.), b.top() - px(8.)),
-        None => gpui_kit::point(click.x + px(32.), click.y - px(24.)),
+        None => click,
     }
+}
+
+/// Anchor for composer expression tabs: prefer `primary_id` (official
+/// `expressionPickerTriggerRef`, the rightmost emoji toggle), then `fallback_id`,
+/// and finally the original `click` position.
+pub(crate) fn picker_anchor_with_fallback(
+    primary_id: &'static str,
+    fallback_id: &'static str,
+    click: Point<Pixels>,
+) -> Point<Pixels> {
+    if let Some(b) = trigger_rect(primary_id).or_else(|| trigger_rect(fallback_id)) {
+        return gpui_kit::point(b.right() + px(16.), b.top() - px(8.));
+    }
+    picker_anchor(fallback_id, click)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

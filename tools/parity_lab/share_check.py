@@ -2,7 +2,8 @@
 and the official desktop app (CDP). No human needed; both apps must be logged in to the same test server.
 
     python -I tools/parity_lab/share_check.py --guild G --channel C --out DIR
-        [--attach 9334] [--launch-rust PATH_TO_EXE] [--restore-channel CH] [--source REGEX]
+        [--attach 9334] [--launch-rust PATH_TO_EXE] [--restore-channel CH]
+        [--source REGEX] [--rust-window TITLE]
 
 Steps: both join the voice channel with mics muted -> Rust opens screen-share picker via .flx,
 selects source/quality and clicks Go Live -> official watches and must receive moving video ->
@@ -14,6 +15,7 @@ Verdicts land in DIR/share_check.json.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -65,6 +67,7 @@ FLX_CONTROL_BAR_BTN = "voice.voice-control-bar.voice-control-bar-inner.button.un
 FLX_PANEL_MEDIA_BTN = "voice.voice-connection-status.local-participant-controls.media-button.undefined"
 FLX_PICKER_MODAL = "voice.screen-share-picker-modal.preloader.root"
 FLX_PICKER_TAB = "ui.tabs.tab.button"  # index 1 = "Entire screen"
+FLX_PICKER_APPLICATIONS_TAB = "voice.screen-share-picker-modal.tabs.tab-label"
 FLX_PICKER_SOURCE = "voice.screen-share-picker-modal.card.button"  # clicking a card starts the share
 FLX_WATCH_STREAM = "voice.voice-stage.watch-stream"
 FLX_VIEWER_HEADER = "voice.video-viewer.header"
@@ -97,6 +100,32 @@ def inspect_elements() -> list[dict]:
 
 def find_flx(elements: list[dict], flx_id: str) -> list[dict]:
     return [e for e in elements if e.get("flx") == flx_id]
+
+
+def pick_rust_source(window_title: str | None) -> dict:
+    picker_open = bool(find_flx(inspect_elements(), FLX_PICKER_MODAL))
+    steps = {"picker_open": picker_open, "go_live": {"ok": False}}
+    if not picker_open:
+        return steps
+    if window_title is None:
+        tab = rp.send("probe_click", flx=FLX_PICKER_TAB, index=1)
+    else:
+        tab = rp.send("probe_click", flx=FLX_PICKER_APPLICATIONS_TAB)
+    steps["select_source_tab"] = tab
+    if not tab.get("ok"):
+        return steps
+    time.sleep(1.0)
+    cards = find_flx(inspect_elements(), FLX_PICKER_SOURCE)
+    steps["source_count"] = len(cards)
+    if window_title is None:
+        matches = [0] if cards else []
+    else:
+        matches = [i for i, card in enumerate(cards) if card.get("text") == window_title]
+    steps["matching_sources"] = len(matches)
+    if len(matches) == 1:
+        # shortcut: probe clicks use snapshot indices, match titles in the probe if windows change during a run.
+        steps["go_live"] = rp.send("probe_click", flx=FLX_PICKER_SOURCE, index=matches[0])
+    return steps
 
 
 def click_share_button() -> dict:
@@ -155,33 +184,34 @@ def ensure_rust_mic_muted() -> str:
     return "unknown (mic state not found)"
 
 
-def parse_args(argv: list[str]) -> dict[str, str]:
-    opts: dict[str, str] = {}
-    i = 0
-    while i < len(argv):
-        key = argv[i]
-        if key.startswith("--") and i + 1 < len(argv):
-            opts[key] = argv[i + 1]
-            i += 2
-        else:
-            i += 1
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Check two-way screen sharing on the dedicated test server.")
+    parser.add_argument("--guild", required=True)
+    parser.add_argument("--channel", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--attach", type=int, default=9334)
+    parser.add_argument("--launch-rust", type=Path)
+    parser.add_argument("--restore-channel", default=DEFAULT_RESTORE_CHANNEL)
+    parser.add_argument("--source", default="Fluxer - #", help="Official client window-title regex")
+    parser.add_argument("--rust-window", help="Exact title to share from the Rust client's Applications tab")
+    opts = parser.parse_args(argv)
+    if opts.rust_window is not None and not opts.rust_window.strip():
+        parser.error("--rust-window requires a non-empty title")
     return opts
 
 
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     opts = parse_args(argv)
-    guild, channel, out = opts["--guild"], opts["--channel"], Path(opts["--out"])
-    attach = int(opts.get("--attach", "9334"))
-    restore_channel = opts.get("--restore-channel", DEFAULT_RESTORE_CHANNEL)
-    launch_rust = opts.get("--launch-rust")
+    guild, channel, out = opts.guild, opts.channel, opts.out
+    attach = opts.attach
     out.mkdir(parents=True, exist_ok=True)
     report: dict = {}
     rust_proc: subprocess.Popen | None = None
 
     try:
-        if launch_rust:
-            rust_proc = launch_rust_same_desktop(Path(launch_rust))
+        if opts.launch_rust:
+            rust_proc = launch_rust_same_desktop(opts.launch_rust)
             report["rust_launched_pid"] = rust_proc.pid
 
         rp.send("probe_resize", w=1280.0, h=800.0)
@@ -194,26 +224,20 @@ def main(argv: list[str]) -> int:
         # Rust -> official via Screen Share Picker modal (.flx driven)
         report["rust_share_open"] = click_share_button()
         time.sleep(1.5)
-        picker_els = inspect_elements()
-        picker_open = bool(find_flx(picker_els, FLX_PICKER_MODAL))
-        picker_steps = {"picker_open": picker_open, "select_screens_tab": rp.send("probe_click", flx=FLX_PICKER_TAB, index=1)}
-        time.sleep(1.0)
-        source_items = find_flx(inspect_elements(), FLX_PICKER_SOURCE)
-        picker_steps["source_count"] = len(source_items)
-        # The official-style picker has no Go Live button: the source card click starts sharing.
-        picker_steps["go_live"] = rp.send("probe_click", flx=FLX_PICKER_SOURCE, index=0) if source_items else {"ok": False}
+        picker_steps = pick_rust_source(opts.rust_window)
         report["rust_picker"] = picker_steps
+        if not picker_steps["go_live"].get("ok"):
+            print("Rust share source could not be selected. See share_check.json.", file=sys.stderr)
+            return 1
         time.sleep(6)
         rp.screenshot(out / "rust_sharing.png")
         watch = official(attach, "watch")
         vids = watch.get("videos") or []
         report["rust_to_official"] = {
             **watch,
-            "picker_ok": picker_open and bool(picker_steps["go_live"].get("ok")),
+            "picker_ok": True,
             "pass": (
-                picker_open
-                and bool(picker_steps["go_live"].get("ok"))
-                and bool(vids)
+                bool(vids)
                 and vids[0].get("width", 0) > 0
                 and vids[0].get("frames_2s", 0) > 0
             ),
@@ -222,7 +246,7 @@ def main(argv: list[str]) -> int:
         time.sleep(2)
 
         # official -> Rust (shares the Rust client window, so nothing private leaves the machine)
-        report["official_share"] = official(attach, "share", "--source", opts.get("--source", "Fluxer - #"))
+        report["official_share"] = official(attach, "share", "--source", opts.source)
         time.sleep(4)
         report["rust_watch_click"] = rp.send("probe_click", flx=FLX_WATCH_STREAM, index=0)
         time.sleep(8)
@@ -277,7 +301,7 @@ def main(argv: list[str]) -> int:
             report["official_leave_error"] = str(exc)
         try:
             report["official_restore"] = official(
-                attach, "restore", "--guild", guild, "--channel", restore_channel
+                attach, "restore", "--guild", guild, "--channel", opts.restore_channel
             )
         except Exception as exc:
             report["official_restore_error"] = str(exc)
@@ -295,7 +319,7 @@ def main(argv: list[str]) -> int:
                 except Exception:
                     pass
 
-    (out / "share_check.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        (out / "share_check.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     r2o = report.get("rust_to_official", {}).get("pass", False)
     o2r = report.get("official_to_rust", {}).get("pass", False)
     va = report.get("voice_audio", {}).get("pass", False)

@@ -589,6 +589,71 @@ fn layout_audit_voice_stage_invariants(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn layout_audit_stream_popout_invariants(cx: &mut TestAppContext) {
+    use fluxer_client_core::voice::DecodedVideoFrame;
+
+    use crate::backend::voice::{TrackSubscriptionKey, VoiceTrackSource};
+    use crate::ui::call_popout::{POPOUT_MIN_SIZE, TILE_POPOUT_SIZE, TilePopoutKey, TilePopoutSource};
+    use crate::ui::stream_popout::StreamPopout;
+    use crate::ui::video_viewer::decoded_frame_to_render_image;
+
+    let (_rt, view, _) = open_guild_client(cx);
+    let user_id = Snowflake(201);
+    let key = TilePopoutKey { user_id, source: TilePopoutSource::ScreenShare };
+    let client = view.clone();
+    let (_, cx) = cx.add_window_view(move |_, cx| StreamPopout::new(client, key, cx));
+    let track = TrackSubscriptionKey {
+        participant_identity: format!("user_{user_id}"),
+        participant_sid: "PA_popout".into(),
+        track_sid: "TR_popout".into(),
+        source: VoiceTrackSource::ScreenShare,
+    };
+    let frame = decoded_frame_to_render_image(&DecodedVideoFrame {
+        width: 2,
+        height: 1,
+        timestamp_us: 0,
+        codec: None,
+        data: vec![0, 0, 0, 255, 255, 255, 255, 255],
+    })
+    .expect("valid screen-share frame");
+
+    for (content_tag, preview) in [
+        ("standalone-user-content", None),
+        ("voice.voice-tile-popout-content.media", Some(frame)),
+    ] {
+        if let Some(frame) = preview {
+            view.update(cx, |v, cx| {
+                v.voice.published_tracks.push(track.clone());
+                v.voice.watched_video_tracks.push(track.clone());
+                v.extra_video_frames.insert(track.track_sid.clone(), (2, 1, frame));
+                cx.notify();
+            });
+        }
+        for (vw, vh) in [TILE_POPOUT_SIZE, POPOUT_MIN_SIZE] {
+            let label = format!("stream_popout {content_tag}@{vw}x{vh}");
+            let entries = capture_at(cx, vw, vh);
+            let titlebar = require_visible(&entries, "voice.popout-titlebar.titlebar", 0.95, &label);
+            let pin = require_visible(
+                &entries, "voice.popout-titlebar.control-button.toggle-always-on-top", 0.95, &label,
+            );
+            let restore = require_visible(&entries, "voice.popout-titlebar.control-button.restore", 0.95, &label);
+            let body = require_visible(&entries, "voice.voice-tile-popout-content.tile-content", 0.95, &label);
+            let content = require_visible(&entries, content_tag, 0.95, &label);
+            for entry in [titlebar, pin, restore, body, content] {
+                assert_inside_viewport(entry, vw, vh, &label);
+            }
+            assert!(pin.right() <= restore.x + 1.0, "[{label}] titlebar controls overlap");
+            assert!((titlebar.bottom() - body.y).abs() <= 1.0, "[{label}] body does not follow titlebar");
+            assert!((body.bottom() - vh).abs() <= 1.0, "[{label}] body does not fill remaining height");
+            assert!(
+                content.y >= body.y - 1.0 && content.bottom() <= body.bottom() + 1.0,
+                "[{label}] tile content escapes its body"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn css_line_height_inheritance_preserves_explicit_parent(cx: &mut TestAppContext) {
     use fluxer_client_theme::CssStyleExt as _;
     use fluxer_client_theme::css_generated::{account_security_card, live_badge, profile_card_user_info};

@@ -224,6 +224,13 @@ pub(crate) fn user_area_bottom_reserve() -> f32 {
     (if h > 0.0 { h } else { 58.0 }) + 7.0 + 8.0
 }
 
+/// Measured height of the floating user area (voice connection panel + user card), or `None`
+/// before the first frame has recorded it.
+pub(crate) fn measured_user_area_height() -> Option<f32> {
+    let h = USER_AREA_HEIGHT.with(Cell::get);
+    (h > 0.0).then_some(h)
+}
+
 /// Invisible child recording the user area height each frame; a change re-renders once so the
 /// channel list spacer follows the voice connection panel appearing or growing.
 fn track_user_area_height() -> impl IntoElement {

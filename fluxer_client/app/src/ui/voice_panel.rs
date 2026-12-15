@@ -10,7 +10,6 @@ use gpui_kit::base::{
     slider::{SliderEvent, SliderState},
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
@@ -32,8 +31,12 @@ use super::settings::voice_video::SettingsSlider;
 #[derive(Clone, Copy)]
 pub(crate) enum VoiceMenuKind {
     Connection,
+    InputSettings,
+    OutputSettings,
     Camera,
     ScreenShare,
+    ScreenShareQuality,
+    MoreOptions,
     LocalScreenTile,
     ParticipantTile(Snowflake),
     ParticipantAvatar(Snowflake),
@@ -47,6 +50,91 @@ pub(crate) struct VoiceContextMenu {
     anchor: Point<Pixels>,
 }
 
+impl ClientView {
+    pub(crate) fn show_voice_context_menu(
+        &mut self,
+        kind: VoiceMenuKind,
+        anchor: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.user_area_popout_open = false;
+        self.user_area_submenu = None;
+        self.guild_header_popout_open = false;
+        self.voice_popout = None;
+        if matches!(kind, VoiceMenuKind::Camera) {
+            self.backend.request_camera_devices();
+        } else if matches!(kind, VoiceMenuKind::InputSettings | VoiceMenuKind::OutputSettings) {
+            self.refresh_audio_devices(cx);
+        }
+        self.voice_context_menu = Some(VoiceContextMenu { kind, anchor });
+        cx.notify();
+    }
+
+    /// Applies screen-share quality picks from the live/context menu. An active share restarts
+    /// its capture/encoding with the new numbers while keeping the current source and audio.
+    pub(crate) fn apply_stream_quality_settings(
+        &mut self,
+        resolution: Option<String>,
+        fps: Option<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        let (res, fps) = (resolution.unwrap_or_else(|| self.prefs.data.video_resolution.clone()), fps.unwrap_or(self.prefs.data.video_fps));
+        self.prefs.set_video_resolution(&res);
+        self.prefs.set_video_fps(fps);
+        self.prefs.set_streaming_mode("custom");
+        if self.voice.self_stream {
+            let (width, height) = match res.as_str() {
+                "480p" => (Some(854), Some(480)),
+                "720p" => (Some(1280), Some(720)),
+                "1080p" => (Some(1920), Some(1080)),
+                "1440p" => (Some(2560), Some(1440)),
+                _ => (None, None),
+            };
+            let max_bitrate =
+                (self.prefs.data.video_bitrate_kbps > 0).then(|| u64::from(self.prefs.data.video_bitrate_kbps) * 1000);
+            if let Err(err) = self
+                .backend
+                .update_active_screen_share_quality(width, height, Some(u32::from(fps)), max_bitrate)
+            {
+                self.error = Some(l10n::tr(err).into());
+            }
+            self.set_voice(self.backend.voice_snapshot());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn apply_stream_quality_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
+        self.prefs.set_streaming_mode(mode);
+        let (res, fps) = match mode {
+            "gaming" => ("1440p".to_owned(), 60),
+            "screenshare" => ("1080p".to_owned(), 30),
+            _ => (self.prefs.data.video_resolution.clone(), self.prefs.data.video_fps),
+        };
+        if mode != "custom" {
+            self.prefs.set_video_resolution(&res);
+            self.prefs.set_video_fps(fps);
+            if self.voice.self_stream {
+                let (width, height) = match res.as_str() {
+                    "1440p" => (Some(2560), Some(1440)),
+                    "1080p" => (Some(1920), Some(1080)),
+                    "720p" => (Some(1280), Some(720)),
+                    _ => (None, None),
+                };
+                let max_bitrate = (self.prefs.data.video_bitrate_kbps > 0)
+                    .then(|| u64::from(self.prefs.data.video_bitrate_kbps) * 1000);
+                let _ = self.backend.update_active_screen_share_quality(
+                    width,
+                    height,
+                    Some(u32::from(fps)),
+                    max_bitrate,
+                );
+                self.set_voice(self.backend.voice_snapshot());
+            }
+        }
+        cx.notify();
+    }
+}
+
 pub(crate) fn open_context_menu(
     kind: VoiceMenuKind,
     cx: &Context<ClientView>,
@@ -55,12 +143,7 @@ pub(crate) fn open_context_menu(
     move |event: &MouseDownEvent, _: &mut Window, cx: &mut App| {
         cx.stop_propagation();
         let _ = handle.update(cx, |view, cx| {
-            view.user_area_popout_open = false;
-            view.user_area_submenu = None;
-            view.guild_header_popout_open = false;
-            view.voice_popout = None;
-            view.voice_context_menu = Some(VoiceContextMenu { kind, anchor: event.position });
-            cx.notify();
+            view.show_voice_context_menu(kind, event.position, cx);
         });
     }
 }
@@ -240,6 +323,72 @@ fn voice_menu_row(
         })
 }
 
+fn voice_menu_row_owned(
+    id: impl Into<gpui_kit::ElementId>,
+    tag: &'static str,
+    label: String,
+    checked: Option<bool>,
+    theme: &Theme,
+) -> Stateful<Div> {
+    primitives::context_menu_item_shell(id, false, false, theme)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .flx(tag)
+        .child(div().min_w_0().truncate().child(label))
+        .when_some(checked, |d, checked| {
+            d.child(div().flex().justify_end().children(
+                checked.then(|| Icon::new(AppIcon::Check).with_size(theme.rem(1.0)).text_color(theme.brand)),
+            ))
+        })
+}
+
+fn voice_menu_group_label(label: &'static str, theme: &Theme) -> AnyElement {
+    primitives::context_menu_group_label(l10n::tr(label), theme).into_any_element()
+}
+
+fn voice_volume_presets(
+    prefix: &'static str,
+    volume: u16,
+    is_input: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .gap_1()
+        .px_2()
+        .pb_1()
+        .children([0u16, 50, 100, 150, 200].into_iter().map(|pct| {
+            let sel_id = format!("{prefix}-{pct}");
+            let debug_id = sel_id.clone();
+            div()
+                .id(SharedString::from(sel_id))
+                .debug_selector(move || debug_id.clone())
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("{pct}%")))
+                .flex_1()
+                .h(theme.scaled_px(26.))
+                .rounded(theme.scaled_px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_xs()
+                .when(volume == pct, |d| d.bg(theme.control_hover_bg).text_color(theme.brand))
+                .hover(|style| style.bg(theme.control_hover_bg))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if is_input {
+                        view.settings_set_voice_input_volume(pct, cx);
+                    } else {
+                        view.settings_set_voice_output_volume(pct, cx);
+                    }
+                }))
+                .child(format!("{pct}%"))
+        }))
+        .into_any_element()
+}
+
 #[inline(never)]
 fn popout_menu_row(
     id: &'static str,
@@ -283,6 +432,7 @@ pub(crate) fn render_context_menu(
 
     let content = primitives::context_menu_shell(theme)
         .id("voice-context-menu")
+        .debug_selector(|| "voice-context-menu".to_owned())
         .w(width)
         .max_h((viewport.height - margin).max(px(1.)))
         .overflow_y_scroll()
@@ -291,6 +441,138 @@ pub(crate) fn render_context_menu(
         .text_color(theme.foreground);
 
     let content = match menu.kind {
+        VoiceMenuKind::InputSettings | VoiceMenuKind::OutputSettings => {
+            let input = matches!(menu.kind, VoiceMenuKind::InputSettings);
+            let (devices, selected, volume) = if input {
+                (
+                    view.audio_devices.input_devices.clone(),
+                    view.prefs.data.voice_input_device.clone(),
+                    view.prefs.data.voice_input_volume,
+                )
+            } else {
+                (
+                    view.audio_devices.output_devices.clone(),
+                    view.prefs.data.voice_output_device.clone(),
+                    view.prefs.data.voice_output_volume,
+                )
+            };
+            let mut m = content.flx(if input {
+                "voice.voice-settings-menus.voice-input-settings-menu.voice-device-settings-menu"
+            } else {
+                "voice.voice-settings-menus.voice-output-settings-menu.voice-device-settings-menu"
+            });
+            m = m.child(voice_menu_group_label(if input { "Input device" } else { "Output device" }, theme));
+            let selected_norm = selected.as_deref().filter(|s| *s != "default").map(ToOwned::to_owned);
+            let mut options: Vec<(Option<String>, String)> = vec![(None, l10n::tr("Default"))];
+            options.extend(devices.iter().map(|name| (Some(name.clone()), name.clone())));
+            if let Some(name) = selected_norm.as_ref().filter(|name| !devices.contains(name)) {
+                options.push((Some(name.clone()), name.clone()));
+            }
+            for (ix, (device, label)) in options.into_iter().enumerate() {
+                let is_selected = device == selected_norm;
+                let id = SharedString::from(format!("voice-menu-{}-device-{ix}", if input { "input" } else { "output" }));
+                m = m.child(
+                    voice_menu_row_owned(
+                        id,
+                        "voice.voice-settings-menus.audio-device-submenu.option",
+                        label,
+                        Some(is_selected),
+                        theme,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        if input {
+                            view.settings_set_voice_input_device(device.clone(), cx);
+                        } else {
+                            view.settings_set_voice_output_device(device.clone(), cx);
+                        }
+                    })),
+                );
+            }
+            if input {
+                m = m
+                    .child(primitives::context_menu_separator(theme))
+                    .child(voice_menu_group_label("Input profile", theme));
+                let current_mode = view.prefs.data.voice_processing_mode.clone();
+                for (value, label) in [
+                    ("voice", "Focused voice"),
+                    ("studio", "Direct input"),
+                    ("custom", "Custom"),
+                ] {
+                    let selected_mode = current_mode == value;
+                    let value_owned = value.to_owned();
+                    m = m.child(
+                        row(
+                            match value {
+                                "voice" => "voice-input-profile-voice",
+                                "studio" => "voice-input-profile-studio",
+                                _ => "voice-input-profile-custom",
+                            },
+                            "voice.voice-settings-menus.input-profile-submenu.option",
+                            label,
+                            Some(selected_mode),
+                        )
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.apply_settings_effect(
+                                SettingsEffect::VoiceProcessingModeChanged(value_owned.clone()),
+                                window,
+                                cx,
+                            );
+                        })),
+                    );
+                }
+            }
+            if input {
+                let ptt = view.prefs.data.voice_push_to_talk;
+                m = m
+                    .child(primitives::context_menu_separator(theme))
+                    .child(
+                        row(
+                            "voice-input-push-to-talk",
+                            "voice.voice-settings-menus.voice-audio-settings-menu.push-to-talk",
+                            "Push-to-talk",
+                            Some(ptt),
+                        )
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.apply_settings_effect(
+                                SettingsEffect::VoicePushToTalkChanged(!ptt),
+                                window,
+                                cx,
+                            );
+                        })),
+                    );
+            }
+            m = m
+                .child(primitives::context_menu_separator(theme))
+                .child(voice_menu_group_label(
+                    if input { "Input volume" } else { "Output volume" },
+                    theme,
+                ))
+                .child(div().px_2().pb_1().text_xs().text_color(theme.muted_foreground).child(format!("{volume}%")))
+                .child(voice_volume_presets(
+                    if input { "voice-menu-input" } else { "voice-menu-output" },
+                    volume,
+                    input,
+                    theme,
+                    cx,
+                ))
+                .child(primitives::context_menu_separator(theme))
+                .child(
+                    row(
+                        "voice-menu-settings",
+                        "voice.voice-settings-menus.voice-settings-menu-item",
+                        "Voice settings",
+                        None,
+                    )
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        close_context_menu(view, cx);
+                        view.open_voice_settings(window, cx);
+                    })),
+                );
+            m
+        }
         VoiceMenuKind::Connection => content
             .flx("voice.voice-connection-status.handle-voice-connection-status-context-menu.menu-group")
             .child(row("voice-show-call-avatars", "voice.voice-connection-status.handle-voice-connection-status-context-menu.checkbox-item", "Show call avatars", Some(view.voice_show_call_avatars))
@@ -351,32 +633,205 @@ pub(crate) fn render_context_menu(
             .child(row("voice-preview-camera", "voice.voice-settings-menus.voice-camera-settings-menu.menu-item.close", "Preview camera", None)
                 .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
-                    view.open_voice_settings(window, cx);
-                    if !view.voice.self_video && !view.backend.is_camera_preview_running() {
-                        view.toggle_standalone_camera_preview(cx);
-                    }
+                    view.open_camera_preview_modal(window, cx);
                 })))
             .child(row("voice-camera-video-settings", "voice.voice-settings-menus.voice-camera-settings-menu.menu-item.close--2", "Video settings", None)
                 .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
-                    view.open_voice_settings(window, cx);
+                    view.open_voice_video_settings(window, cx);
                 })))
         }
-        VoiceMenuKind::ScreenShare => content
-            .flx("voice.voice-connection-status.open-screen-share-menu.active-screen-share-menu")
-            .child(row("voice-share-stop", "voice.active-screen-share-menu.stop", "Stop streaming", None)
-                .text_color(theme.danger)
-                .on_click(cx.listener(|view, _, _, cx| {
+        VoiceMenuKind::ScreenShare => {
+            let mut m = content;
+            if view.voice.self_stream {
+                m = m
+                    .flx("voice.voice-control-bar.render-screen-share-menu.active-screen-share-menu")
+                    .child(
+                        row("voice-share-stop", "voice.active-screen-share-menu.stop", "Stop streaming", None)
+                            .text_color(theme.danger)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.backend.stop_screen_share();
+                                view.error = None;
+                                view.set_voice(view.backend.voice_snapshot());
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        row("voice-share-change", "voice.active-screen-share-menu.change", "Change stream", None)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.open_screen_share_picker(cx);
+                            })),
+                    )
+                    .child(primitives::context_menu_separator(theme));
+            }
+            m.child(
+                row("voice-share-quality", "voice.stream-settings-menu-content.menu-item-submenu", "Stream quality", None)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.show_voice_context_menu(VoiceMenuKind::ScreenShareQuality, anchor, cx);
+                    })),
+            )
+            .child(primitives::context_menu_separator(theme))
+            .child(
+                row(
+                    "voice-share-settings",
+                    "voice.voice-control-bar.render-screen-share-menu.menu-item.open-video-settings",
+                    "Screen share settings",
+                    None,
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
-                    if view.voice.self_stream {
-                        view.handle_screen_share_button(cx);
-                    }
-                })))
-            .child(row("voice-share-change", "voice.active-screen-share-menu.change", "Change stream", None)
+                    view.open_voice_video_settings(window, cx);
+                })),
+            )
+        }
+        VoiceMenuKind::ScreenShareQuality => {
+            let prefs = &view.prefs.data;
+            let mut m = content
+                .flx("voice.voice-settings-menus.voice-more-options-menu.menu-group")
+                .child(voice_menu_group_label("Streaming mode", theme));
+            for (mode, label) in [
+                ("gaming", "Gaming"),
+                ("screenshare", "Screen share"),
+                ("custom", "Custom"),
+            ] {
+                let selected = prefs.streaming_mode == mode;
+                let mode_owned = mode.to_owned();
+                m = m.child(
+                    voice_menu_row_owned(
+                        SharedString::from(format!("voice-quality-mode-{mode}")),
+                        "voice.stream-settings-menu-content.menu-item-radio.mode-select",
+                        l10n::tr(label),
+                        Some(selected),
+                        theme,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.apply_stream_quality_mode(&mode_owned, cx);
+                    })),
+                );
+            }
+            m = m
+                .child(primitives::context_menu_separator(theme))
+                .child(voice_menu_group_label("Resolution", theme));
+            for (res, label) in [("720p", "720p"), ("1080p", "1080p"), ("1440p", "1440p"), ("source", "Source")] {
+                let selected = prefs.video_resolution == res;
+                let res_owned = res.to_owned();
+                m = m.child(
+                    voice_menu_row_owned(
+                        SharedString::from(format!("voice-quality-res-{res}")),
+                        "voice.stream-settings-menu-content.menu-item-radio.resolution-select",
+                        l10n::tr(label),
+                        Some(selected),
+                        theme,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.apply_stream_quality_settings(Some(res_owned.clone()), None, cx);
+                    })),
+                );
+            }
+            m = m
+                .child(primitives::context_menu_separator(theme))
+                .child(voice_menu_group_label("Frame rate", theme));
+            for fps in [15u8, 30, 60] {
+                let selected = prefs.video_fps == fps;
+                m = m.child(
+                    voice_menu_row_owned(
+                        SharedString::from(format!("voice-quality-fps-{fps}")),
+                        "voice.stream-settings-menu-content.menu-item-radio.frame-rate-select",
+                        format!("{fps} FPS"),
+                        Some(selected),
+                        theme,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.apply_stream_quality_settings(None, Some(fps), cx);
+                    })),
+                );
+            }
+            if view.voice.self_stream {
+                m = m
+                    .child(primitives::context_menu_separator(theme))
+                    .child(
+                        row(
+                            "voice-share-system-audio",
+                            "voice.stream-settings-menu-content.checkbox-item",
+                            "Share system audio",
+                            Some(view.voice.screen_share_audio),
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.toggle_screen_share_audio(cx);
+                        })),
+                    );
+            }
+            m
+        }
+        VoiceMenuKind::MoreOptions => content
+            .flx("voice.voice-settings-menus.voice-more-options-menu.menu-group")
+            .child(
+                row(
+                    "voice-more-grid",
+                    "voice.voice-settings-menus.voice-more-options-menu.checkbox-item",
+                    "Grid view",
+                    Some(view.voice_stream_grid),
+                )
                 .on_click(cx.listener(|view, _, _, cx| {
+                    view.voice_stream_grid = !view.voice_stream_grid;
+                    cx.notify();
+                })),
+            )
+            .child(
+                row(
+                    "voice-more-own-camera",
+                    "voice.voice-settings-menus.voice-more-options-menu.checkbox-item--2",
+                    "Show my own camera",
+                    Some(!view.voice_hide_my_camera),
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.voice_hide_my_camera = !view.voice_hide_my_camera;
+                    cx.notify();
+                })),
+            )
+            .child(
+                row(
+                    "voice-more-own-screen",
+                    "voice.voice-settings-menus.voice-more-options-menu.checkbox-item.show-my-screen-share",
+                    "Show my screen share",
+                    Some(view.voice_show_my_screen_share),
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.voice_show_my_screen_share = !view.voice_show_my_screen_share;
+                    cx.notify();
+                })),
+            )
+            .child(
+                row(
+                    "voice-more-non-video",
+                    "voice.voice-settings-menus.voice-more-options-menu.checkbox-item--3",
+                    "Show non-video participants",
+                    Some(view.voice_show_non_video_participants),
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.voice_show_non_video_participants = !view.voice_show_non_video_participants;
+                    cx.notify();
+                })),
+            )
+            .child(primitives::context_menu_separator(theme))
+            .child(
+                row(
+                    "voice-more-settings",
+                    "voice.voice-settings-menus.voice-more-options-menu.menu-item.close",
+                    "Voice & video settings",
+                    None,
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
                     close_context_menu(view, cx);
-                    view.open_screen_share_picker(cx);
-                }))),
+                    view.open_voice_settings(window, cx);
+                })),
+            ),
         VoiceMenuKind::LocalScreenTile => {
             let self_uid = view.user.as_ref().map(|u| u.id);
             let focused = view.voice_focus_local_screen;
@@ -1054,10 +1509,20 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
     ) {
         ("studio", _) => "Audio processing (direct input, raw)",
         ("voice", _) => "Audio processing (focused voice)",
-        (_, "deep_filter" | "gtcrn" | "rnnoise") => "Audio processing (custom, enhanced)",
-        (_, "none") => "Audio processing (custom, no suppression)",
+        ("custom", "deepfilternet" | "deep_filter" | "gtcrn" | "rnnoise") => {
+            "Audio processing (custom, enhanced)"
+        }
+        ("custom", "off" | "none") => "Audio processing (custom, no suppression)",
         _ => "Audio processing (custom)",
     });
+    let processing_active = match (
+        view.prefs.data.voice_processing_mode.as_str(),
+        view.prefs.data.voice_noise_suppression_backend.as_str(),
+    ) {
+        ("voice", _) => true,
+        ("custom", backend) => !matches!(backend, "off" | "none"),
+        _ => false,
+    };
     let participants = channel_id
         .map(|cid| view.voice.members_in_channel(cid))
         .unwrap_or_default();
@@ -1086,9 +1551,13 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             }))
                             .child(
                                 voice_css::apply_status_button(div(), theme)
-                                    .id("voice-panel-open-stage")
-                                    .debug_selector(|| "voice-panel-open-stage".to_owned())
-                                    .on_click(cx.listener(|this, _, _, cx| this.open_voice_stage(cx)))
+                                    .id("voice-panel-status-btn")
+                                    .role(Role::Button)
+                                    .aria_label(l10n::tr("Voice connection"))
+                                    .debug_selector(|| "voice-panel-status-btn".to_owned())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_voice_popout(VoicePopoutKind::Details, cx);
+                                    }))
                                     .truncate()
                                     .text_color(status_color)
                                     .when(!is_failed, |d| {
@@ -1102,25 +1571,30 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                 voice_css::apply_controls(div(), theme)
                                     .flx("voice.voice-connection-status.voice-connection-status-inner.controls")
                                     .when(!is_failed, |d| {
-                                        let details_open = view.voice_popout == Some(VoicePopoutKind::Details);
+                                        let button = voice_css::apply_control_button(div(), theme);
+                                        let button = if processing_active {
+                                            voice_css::apply_control_button_selected(button, theme)
+                                        } else {
+                                            button
+                                        };
                                         d.child(
-                                            voice_css::apply_control_button(div(), theme)
+                                            button
                                                 .id("voice-noise-suppression-btn")
                                                 .role(Role::Button)
                                                 .aria_label(processing_label.clone())
+                                                .aria_selected(processing_active)
                                                 .tooltip(move |window, cx| Tooltip::new(processing_label.clone()).build(window, cx))
                                                 .debug_selector(|| "voice-noise-suppression-btn".to_owned())
-                                                .when(details_open, |b| b.bg(theme.control_hover_bg))
-                                                .hover(|s| s.bg(theme.control_hover_bg))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.toggle_voice_popout(VoicePopoutKind::Details, cx);
+                                                .when(!processing_active, |b| b.hover(|s| s.bg(theme.control_hover_bg)))
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.open_audio_processing_modal(window, cx);
                                                 }))
                                                 .flx("voice.voice-connection-status.audio-processing-button.control-button.click")
                                                 .flx("voice.voice-connection-status.audio-processing-button.tooltip")
                                                 .child(
                                                     Icon::new(AppIcon::Waveform)
                                                         .with_size(theme.scaled_px(voice_css::ICON_WIDTH))
-                                                        .text_color(if details_open {
+                                                        .text_color(if processing_active {
                                                             theme.foreground
                                                         } else {
                                                             theme.muted_foreground
@@ -1385,17 +1859,13 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                     s.bg(theme.control_hover_bg)
                                                 }
                                             })
-                                            .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
-                                                cx.stop_propagation();
-                                                this.backend.request_camera_devices();
-                                                this.voice_context_menu = Some(VoiceContextMenu {
-                                                    kind: VoiceMenuKind::Camera,
-                                                    anchor: event.position,
-                                                });
-                                                cx.notify();
-                                            }))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.toggle_voice_camera(cx);
+                                            .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::Camera, cx))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                if this.voice.self_video {
+                                                    this.toggle_voice_camera(cx);
+                                                } else {
+                                                    this.open_camera_preview_modal(window, cx);
+                                                }
                                             }))
                                         })
                                         .flx("voice.voice-connection-status.local-participant-controls.media-button.undefined")
@@ -1433,12 +1903,18 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                     s.bg(theme.control_hover_bg)
                                                 }
                                             })
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.handle_screen_share_button(cx);
+                                            .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
+                                                if this.voice.self_stream {
+                                                    this.show_voice_context_menu(
+                                                        VoiceMenuKind::ScreenShare,
+                                                        ev.position(),
+                                                        cx,
+                                                    );
+                                                } else {
+                                                    this.open_screen_share_picker(cx);
+                                                }
                                             }))
-                                            .when(view.voice.self_stream, |b| {
-                                                b.on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ScreenShare, cx))
-                                            })
+                                            .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ScreenShare, cx))
                                         })
                                         .flx("voice.voice-connection-status.local-participant-controls.media-button.undefined")
                                         .flx("voice.voice-connection-status.local-participant-controls.tooltip--2")
@@ -1455,97 +1931,5 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         )
                     }),
             )
-            // Inline `VoiceDetailsPopout` (`VoiceDetailsPopout.tsx` / `NoiseSuppressionPopout.tsx`)
-            .when(!is_failed && view.voice_popout == Some(VoicePopoutKind::Details), |d| {
-                let ns_checked = view.prefs.data.voice_noise_suppression;
-                let in_vol = view.prefs.data.voice_input_volume;
-                let out_vol = view.prefs.data.voice_output_volume;
-                d.child(
-                    div()
-                        .id("voice-details-popout")
-                        .on_mouse_up_out(MouseButton::Left, cx.listener(ClientView::dismiss_voice_popout_outside))
-                        .debug_selector(|| "voice-details-popout".to_owned())
-                        .p(theme.rem(0.5))
-                        .rounded(theme.rem(0.375))
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .flex()
-                        .flex_col()
-                        .gap(theme.rem(0.375))
-                        .when_some(view.voice.connection_id.as_ref().filter(|id| !id.is_empty()), |d, id| {
-                            let id = id.clone();
-                            d.child(div().flex().justify_between().gap_2().text_xs()
-                                .child(l10n::tr("Device"))
-                                .child(div().id("voice-details-device")
-                                    .tooltip(move |window, cx| Tooltip::new(id.clone()).build(window, cx))
-                                    .flx("voice.voice-connection-status.voice-details-popout.tooltip")
-                                    .child(l10n::tr("Desktop"))))
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(status_color)
-                                        .child(l10n::tr("RTC Connected · Opus")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(theme.rem(0.625))
-                                        .text_color(theme.muted_foreground)
-                                        .child(format!("In {in_vol}% · Out {out_vol}%")),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(l10n::tr("Noise Suppression")),
-                                )
-                                .child(
-                                    div()
-                                        .debug_selector(|| "voice-popout-noise-suppression".to_owned())
-                                        .child(
-                                            Switch::new("voice-popout-noise-suppression")
-                                                .checked(ns_checked)
-                                                .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                                                    this.apply_settings_effect(
-                                                        SettingsEffect::VoiceNoiseSuppressionChanged(*checked),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                })),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| "voice-details-open-settings".to_owned())
-                                .child(
-                                    Button::new("voice-details-open-settings")
-                                        .ghost()
-                                        .xsmall()
-                                        .w_full()
-                                        .label(l10n::tr("Voice & video settings"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.open_voice_settings(window, cx);
-                                        })),
-                                ),
-                        ),
-                )
-            }),
     )
 }

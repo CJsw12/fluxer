@@ -89,6 +89,8 @@ pub enum Overlay {
     PurgePersonalNotes(PurgePersonalNotesModal),
     DiscoveryPreview(Box<DiscoveryPreviewModal>),
     ScreenSharePicker(ScreenSharePickerModal),
+    AudioProcessing(crate::ui::voice_modals::AudioProcessingModal),
+    CameraPreview(crate::ui::voice_modals::CameraPreviewModal),
     ImageCrop(ImageCropModal),
     ReactionsModal(crate::ui::reactions_modal::ReactionsModal),
     ReportMessage(crate::ui::report_modal::ReportMessageModal),

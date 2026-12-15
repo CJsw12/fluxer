@@ -694,6 +694,28 @@ fn voice_stage_lifecycle_tiles_screen_share_controls_and_back_to_chat(cx: &mut T
     assert!(vcx.debug_bounds("voice-stage-more-btn").is_some());
     assert!(vcx.debug_bounds("voice-stage-control-separator").is_some());
     assert!(vcx.debug_bounds("voice-stage-tile-100").is_some(), "self participant tile rendered");
+    // Connected header shows only the channel title/stats button; the chat toggle is the bottom-left icon pill.
+    let stage_bounds = vcx.debug_bounds("voice-stage").expect("voice stage bounds");
+    let toggle_bounds = vcx.debug_bounds("voice-stage-expand-btn").expect("bottom-left chat toggle");
+    assert!(
+        toggle_bounds.origin.x < stage_bounds.origin.x + stage_bounds.size.width * 0.2,
+        "chat toggle belongs at the bottom-left of the stage"
+    );
+    assert!(
+        toggle_bounds.origin.y > stage_bounds.origin.y + stage_bounds.size.height * 0.6,
+        "chat toggle belongs at the bottom of the stage"
+    );
+    let stats_btn = vcx.debug_bounds("voice-stage-stats-btn").expect("header stats button").center();
+    vcx.simulate_click(stats_btn, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("voice-details-popout").is_some(), "header stats button opens VoiceDetailsPopout");
+    assert!(vcx.debug_bounds("voice-details-advanced-toggle").is_some());
+    let stats_close = vcx.debug_bounds("voice-details-close").unwrap().center();
+    vcx.simulate_click(stats_close, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("voice-details-popout").is_none());
 
     // Remote muted peer joins and publishes a screen share track.
     backend.feed_voice_dispatch_for_test(&Dispatch {
@@ -724,24 +746,37 @@ fn voice_stage_lifecycle_tiles_screen_share_controls_and_back_to_chat(cx: &mut T
     assert!(vcx.debug_bounds("voice-member-live-200").is_some(), "channel sidebar row renders LIVE badge");
     assert!(vcx.debug_bounds("voice-member-muted-200").is_some(), "channel sidebar row renders muted icon");
 
-    // Caret buttons on grouped split controls open inline voice control popouts; bottom-left noise suppression button opens inline details popout.
+    // Caret buttons on grouped split controls open anchored settings menus (`VoiceInputSettingsMenu`).
     let in_caret = vcx.debug_bounds("voice-stage-input-settings-btn").unwrap().center();
     vcx.simulate_click(in_caret, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
-    assert!(vcx.debug_bounds("voice-control-popout").is_some(), "input caret opens inline voice control popout");
+    assert!(vcx.debug_bounds("voice-context-menu").is_some(), "input caret opens the input settings menu");
     vcx.simulate_click(in_caret, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
-    assert!(vcx.debug_bounds("voice-control-popout").is_none());
+    assert!(vcx.debug_bounds("voice-context-menu").is_none());
 
+    // Waveform button in the sidebar opens the small centered Audio processing modal.
     let ns_btn = vcx.debug_bounds("voice-noise-suppression-btn").unwrap().center();
     vcx.simulate_click(ns_btn, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
-    assert!(vcx.debug_bounds("voice-details-popout").is_some(), "bottom-left sliders icon opens inline voice details popout");
-    let ns_btn_after = vcx.debug_bounds("voice-noise-suppression-btn").unwrap().center();
-    vcx.simulate_click(ns_btn_after, gpui_kit::Modifiers::default());
+    assert!(vcx.debug_bounds("audio-processing-modal").is_some(), "audio processing button opens its centered modal");
+    let close_btn = vcx.debug_bounds("audio-processing-modal-close").unwrap().center();
+    vcx.simulate_click(close_btn, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("audio-processing-modal").is_none());
+
+    // Sidebar status button opens the VoiceDetailsPopout above the status row.
+    let status_btn = vcx.debug_bounds("voice-panel-status-btn").unwrap().center();
+    vcx.simulate_click(status_btn, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("voice-details-popout").is_some(), "status button opens VoiceDetailsPopout");
+    let details_close = vcx.debug_bounds("voice-details-close").unwrap().center();
+    vcx.simulate_click(details_close, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
     assert!(vcx.debug_bounds("voice-details-popout").is_none());
@@ -848,7 +883,7 @@ fn voice_control_bar_tooltips_and_right_click_context_menus(cx: &mut TestAppCont
         assert!(vcx.debug_bounds(id).is_some(), "missing voice control button {id}");
     }
 
-    // 1. Right-click mute opens Input popout (even when server_mute locks left-click).
+    // 1. Right-click mute opens the input settings menu (even when server_mute locks left-click).
     view.update(vcx, |v, cx| {
         v.voice.server_mute = true;
         cx.notify();
@@ -859,39 +894,83 @@ fn voice_control_bar_tooltips_and_right_click_context_menus(cx: &mut TestAppCont
     vcx.run_until_parked();
     draw(vcx);
     view.read_with(vcx, |v, _| {
-        assert_eq!(v.voice_popout, Some(crate::client_view::VoicePopoutKind::Input));
+        assert!(matches!(
+            v.voice_context_menu.as_ref().map(|m| m.kind),
+            Some(crate::ui::voice_panel::VoiceMenuKind::InputSettings)
+        ));
     });
-    assert!(vcx.debug_bounds("voice-control-popout").is_some());
+    assert!(vcx.debug_bounds("voice-context-menu").is_some());
+    view.update(vcx, |v, cx| {
+        v.voice_context_menu = None;
+        cx.notify();
+    });
+    vcx.run_until_parked();
 
-    // 2. Right-click deafen opens Output popout.
+    // 2. Right-click deafen opens the output settings menu.
     let deaf_pos = vcx.debug_bounds("voice-stage-deaf-btn").unwrap().center();
     vcx.simulate_mouse_down(deaf_pos, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
     view.read_with(vcx, |v, _| {
-        assert_eq!(v.voice_popout, Some(crate::client_view::VoicePopoutKind::Output));
+        assert!(matches!(
+            v.voice_context_menu.as_ref().map(|m| m.kind),
+            Some(crate::ui::voice_panel::VoiceMenuKind::OutputSettings)
+        ));
     });
-    assert!(vcx.debug_bounds("voice-control-popout").is_some());
+    assert!(vcx.debug_bounds("voice-context-menu").is_some());
+    view.update(vcx, |v, cx| {
+        v.voice_context_menu = None;
+        cx.notify();
+    });
+    vcx.run_until_parked();
 
-    // 3. Right-click screen share opens Stream popout.
+    // 3. Right-click screen share opens the screen share settings menu.
     let share_pos = vcx.debug_bounds("voice-stage-share-btn").unwrap().center();
     vcx.simulate_mouse_down(share_pos, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
     view.read_with(vcx, |v, _| {
-        assert_eq!(v.voice_popout, Some(crate::client_view::VoicePopoutKind::Stream));
+        assert!(matches!(
+            v.voice_context_menu.as_ref().map(|m| m.kind),
+            Some(crate::ui::voice_panel::VoiceMenuKind::ScreenShare)
+        ));
     });
-    assert!(vcx.debug_bounds("voice-control-popout").is_some());
+    assert!(vcx.debug_bounds("voice-context-menu").is_some());
+    view.update(vcx, |v, cx| {
+        v.voice_context_menu = None;
+        cx.notify();
+    });
+    vcx.run_until_parked();
 
-    // 4. Right-click camera opens Camera settings popout.
+    // 4. Right-click camera opens the camera settings menu.
     let cam_pos = vcx.debug_bounds("voice-stage-camera-btn").unwrap().center();
     vcx.simulate_mouse_down(cam_pos, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
     view.read_with(vcx, |v, _| {
-        assert_eq!(v.voice_popout, Some(crate::client_view::VoicePopoutKind::Camera));
+        assert!(matches!(
+            v.voice_context_menu.as_ref().map(|m| m.kind),
+            Some(crate::ui::voice_panel::VoiceMenuKind::Camera)
+        ));
     });
-    assert!(vcx.debug_bounds("voice-control-popout").is_some());
+    assert!(vcx.debug_bounds("voice-context-menu").is_some());
+
+    // 5. Clicking the camera button while the camera is off opens Camera preview instead of toggling it.
+    view.update(vcx, |v, cx| {
+        v.voice_context_menu = None;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    vcx.simulate_click(cam_pos, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("camera-preview-modal").is_some(), "camera off click opens Camera preview modal");
+    let cancel_pos = vcx.debug_bounds("camera-preview-cancel").unwrap().center();
+    vcx.simulate_click(cancel_pos, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("camera-preview-modal").is_none());
 }
 
 #[gpui_kit::test]

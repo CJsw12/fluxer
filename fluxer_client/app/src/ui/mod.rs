@@ -56,6 +56,7 @@ pub mod slash_commands;
 pub mod user_panel;
 pub(crate) mod video_viewer;
 pub mod voice_join;
+pub mod voice_modals;
 pub mod voice_panel;
 pub mod voice_stage;
 pub mod radio_group;

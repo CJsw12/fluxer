@@ -11,6 +11,7 @@ impl ClientView {
             && self.voice.state != crate::backend::voice::VoiceConnectionState::Disconnected
         {
             self.voice_stage_open = true;
+            self.voice_popout = None;
             cx.notify();
         }
     }

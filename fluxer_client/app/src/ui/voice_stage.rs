@@ -3,7 +3,7 @@
 //! displayed in the main content pane when the user joins or clicks an active
 //! voice channel. Supports:
 //! 1. Split mode (top compact call surface + bottom channel text chat) vs Full-height mode
-//!    (`voice-stage-expand-btn` toggle) + `"Back to Chat"` header button (`voice-stage-back-btn`).
+//!    (bottom-left `voice-stage-expand-btn` chat toggle) + `"Back to Chat"` header button (`voice-stage-back-btn`).
 //! 2. Audio-only wrapped circular avatar list (`VoiceParticipantWrappedAvatarList`,
 //!    `voice-stage-avatar-list`) when no video/screen-share stream is active, switching
 //!    automatically to 16:9 participant tiles + `ui::video_viewer` stage when streaming.
@@ -22,7 +22,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, ClickEvent, Context, FontWeight, Hsla, ImageSource, KeyDownEvent, MouseButton, MouseDownEvent,
-    ObjectFit, RenderImage, Role, SharedString, StyledImage as _, div, img, prelude::*, px,
+    ObjectFit, RenderImage, Role, SharedString, StyledImage as _, deferred, div, img, prelude::*, px,
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
@@ -1367,14 +1367,20 @@ fn wrap_main_tile_popout(
 }
 
 /// Renders the central Voice/Video Call Stage (`CompactVoiceCallView` / `VoiceCallView`).
-pub fn render(view: &ClientView, theme: &Theme, split_height: f32, cx: &mut Context<ClientView>) -> AnyElement {
-    render_stage(view, theme, split_height, false, cx)
+pub fn render(
+    view: &ClientView,
+    theme: &Theme,
+    split_height: f32,
+    viewport_height: f32,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    render_stage(view, theme, split_height, false, viewport_height, cx)
 }
 
 /// The same call view inside the pop-out window (`inPopout`): no header, split handle, fullscreen
 /// or pop-out buttons.
 pub fn render_popout(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    render_stage(view, theme, 0., true, cx)
+    render_stage(view, theme, 0., true, 0., cx)
 }
 
 #[inline(never)]
@@ -1384,6 +1390,7 @@ fn render_stage(
     theme: &Theme,
     split_height: f32,
     in_popout: bool,
+    viewport_height: f32,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let Some(channel_id) = view.voice.channel_id else {
@@ -1391,19 +1398,24 @@ fn render_stage(
     };
     let channel_name = view.voice_channel_name(channel_id);
     let is_connected = view.voice.state == VoiceConnectionState::Connected;
-    let (status_text, status_color): (SharedString, Hsla) = match &view.voice.state {
-        VoiceConnectionState::Disconnected => (l10n::tr("Disconnected").into(), theme.status_offline),
+    // `VoiceCallView.tsx` `useConnectionStateText`: the header badge only exists while connecting,
+    // reconnecting or disconnected; a healthy connected call shows no status pill at all.
+    let connection_status: Option<(SharedString, Hsla)> = match &view.voice.state {
+        VoiceConnectionState::Disconnected => Some((l10n::tr("Disconnected").into(), theme.status_offline)),
         VoiceConnectionState::Connecting if view.voice.is_reconnecting() => {
-            (l10n::tr("Reconnecting...").into(), theme.status_connecting)
+            Some((l10n::tr("Reconnecting...").into(), theme.status_connecting))
         }
-        VoiceConnectionState::Connecting => (l10n::tr("Connecting...").into(), theme.status_connecting),
-        VoiceConnectionState::Connected => (l10n::tr("In Voice").into(), theme.status_online),
-        VoiceConnectionState::Reconnecting => (l10n::tr("Reconnecting...").into(), theme.status_connecting),
-        VoiceConnectionState::Failed(reason) => (reason.to_string().into(), theme.danger),
+        VoiceConnectionState::Connecting => Some((l10n::tr("Connecting...").into(), theme.status_connecting)),
+        VoiceConnectionState::Connected => None,
+        VoiceConnectionState::Reconnecting => Some((l10n::tr("Reconnecting...").into(), theme.status_connecting)),
+        VoiceConnectionState::Failed(reason) => Some((reason.to_string().into(), theme.danger)),
     };
+    let channel_icon_color = connection_status
+        .as_ref()
+        .map(|(_, color)| *color)
+        .unwrap_or(theme.vc_control_fg);
 
     let participants = build_participants(view, channel_id);
-    let participant_count = participants.len();
     let watched_track = view.voice.watched_video_track.clone();
     let watched_sid = watched_track.as_ref().map(|t| t.track_sid.as_str());
     // Focus layout (`VoiceCallLayout` pin): the user's own screen share, the watched stream, or the grid.
@@ -1438,13 +1450,50 @@ fn render_stage(
         Vec::new()
     };
 
-    let expand_label = if view.voice_stage_expanded {
-        l10n::tr("Show Text Chat")
-    } else {
-        l10n::tr("Expand Call View")
-    };
-
     let back_label = l10n::tr("Back to Chat");
+    let stats_label = l10n::tr("Connection stats");
+    let stats_open = view.voice_popout == Some(crate::client_view::VoicePopoutKind::StageDetails);
+    let mut header_right = channel_header::apply_header_right_section(div(), theme).gap_2();
+    if let Some((status_text, status_color)) = connection_status {
+        header_right = header_right.child(
+            voice_call_view::apply_connection_status_container(div(), theme)
+                .border_color(status_color.opacity(0.18))
+                .text_color(status_color)
+                .flex_none()
+                .flx("voice.voice-call-view.voice-call-view-inner.connection-status-container")
+                .child(
+                    voice_call_view::apply_connection_status_dot(div(), theme)
+                        .bg(status_color)
+                        .flx("voice.voice-call-view.voice-call-view-inner.connection-status-dot"),
+                )
+                .child(status_text),
+        );
+    }
+    header_right = header_right.child(
+        voice_call_view::apply_voice_header_icon_button(div(), theme)
+            .id("voice-stage-stats-btn")
+            .role(Role::Button)
+            .aria_label(stats_label.clone())
+            .aria_selected(stats_open)
+            .tooltip({
+                let tip = stats_label.clone();
+                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+            })
+            .debug_selector(|| "voice-stage-stats-btn".to_owned())
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|s| voice_call_view::apply_voice_header_icon_button_hover(s, theme))
+            .when(stats_open, |d| {
+                voice_call_view::apply_voice_header_icon_button_aria_expanded_true(d, theme)
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::StageDetails, cx);
+            }))
+            .flx("voice.voice-call-view.voice-call-view-inner.channel-header-icon.stats-desktop")
+            .child(Icon::new(AppIcon::ChartBar).with_size(theme.rem(1.125)).text_color(theme.vc_control_fg)),
+    );
     let header = voice_call_view::apply_voice_header(
         channel_header::apply_header_container(div(), theme),
         theme,
@@ -1481,7 +1530,7 @@ fn render_stage(
             .child(
                 channel_header::apply_left_content_container(div(), theme).child(
                     channel_header::apply_channel_info_container(div(), theme)
-                        .child(Icon::new(AppIcon::SpeakerHigh).small().text_color(status_color))
+                        .child(Icon::new(AppIcon::SpeakerHigh).small().text_color(channel_icon_color))
                         .child(
                             channel_header::apply_channel_name(div(), theme)
                                 .text_color(gpui_kit::white())
@@ -1490,38 +1539,7 @@ fn render_stage(
                 ),
             ),
     )
-    .child(
-        channel_header::apply_header_right_section(div(), theme)
-            .gap_2()
-            .child(
-                voice_call_view::apply_connection_status_container(div(), theme)
-                    .border_color(status_color.opacity(0.18))
-                    .text_color(status_color)
-                    .flx("voice.voice-call-view.voice-call-view-inner.connection-status-container")
-                    .child(
-                        voice_call_view::apply_connection_status_dot(div(), theme)
-                            .bg(status_color)
-                            .flx("voice.voice-call-view.voice-call-view-inner.connection-status-dot"),
-                    )
-                    .child(status_text),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("{participant_count}")),
-            )
-            .child(
-                div().debug_selector(|| "voice-stage-expand-btn".to_owned()).child(
-                    Button::new("voice-stage-expand-btn")
-                        .ghost()
-                        .small()
-                        .label(expand_label.clone())
-                        .accessibility_label(expand_label.clone())
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_voice_stage_expanded(cx))),
-                ),
-            ),
-    );
+    .child(header_right);
 
     let focus_has_participants = has_main && !participants.is_empty();
     let focus_participants_expanded = focus_has_participants && view.voice_focus_participants_expanded;
@@ -1720,12 +1738,12 @@ fn render_stage(
             true,
             theme,
             cx.listener(|this, _, _, cx| this.toggle_voice_mute(cx)),
-            cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Input, cx);
+            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                this.show_voice_context_menu(VoiceMenuKind::InputSettings, ev.position, cx);
             }),
-            cx.listener(|this, _, _, cx| {
-                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Input, cx);
+            cx.listener(|this, ev: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.show_voice_context_menu(VoiceMenuKind::InputSettings, ev.position(), cx);
             }),
         ))
         .child(split_control_group(
@@ -1747,12 +1765,12 @@ fn render_stage(
             true,
             theme,
             cx.listener(|this, _, _, cx| this.toggle_voice_deaf(cx)),
-            cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Output, cx);
+            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                this.show_voice_context_menu(VoiceMenuKind::OutputSettings, ev.position, cx);
             }),
-            cx.listener(|this, _, _, cx| {
-                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Output, cx);
+            cx.listener(|this, ev: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.show_voice_context_menu(VoiceMenuKind::OutputSettings, ev.position(), cx);
             }),
         ))
         .child(split_control_group(
@@ -1777,13 +1795,19 @@ fn render_stage(
             !is_connected,
             false,
             theme,
-            cx.listener(|this, _, _, cx| this.toggle_voice_camera(cx)),
-            cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Camera, cx);
+            cx.listener(|this, _, window, cx| {
+                if this.voice.self_video {
+                    this.toggle_voice_camera(cx);
+                } else {
+                    this.open_camera_preview_modal(window, cx);
+                }
             }),
-            cx.listener(|this, _, _, cx| {
-                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Camera, cx);
+            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                this.show_voice_context_menu(VoiceMenuKind::Camera, ev.position, cx);
+            }),
+            cx.listener(|this, ev: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.show_voice_context_menu(VoiceMenuKind::Camera, ev.position(), cx);
             }),
         ))
         .child(split_control_group(
@@ -1801,12 +1825,12 @@ fn render_stage(
             false,
             theme,
             cx.listener(|this, _, _, cx| this.handle_screen_share_button(cx)),
-            cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Stream, cx);
+            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                this.show_voice_context_menu(VoiceMenuKind::ScreenShare, ev.position, cx);
             }),
-            cx.listener(|this, _, _, cx| {
-                this.toggle_voice_popout(crate::client_view::VoicePopoutKind::Stream, cx);
+            cx.listener(|this, ev: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.show_voice_context_menu(VoiceMenuKind::ScreenShare, ev.position(), cx);
             }),
         ))
         .child(single_control_button(
@@ -1817,7 +1841,10 @@ fn render_stage(
             false,
             false,
             theme,
-            cx.listener(|this, _, window, cx| this.open_voice_settings(window, cx)),
+            cx.listener(|this, ev: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.show_voice_context_menu(VoiceMenuKind::MoreOptions, ev.position(), cx);
+            }),
         ))
         .child(
             voice_control_bar::apply_button_separator(
@@ -1841,7 +1868,7 @@ fn render_stage(
         .when_some(watched_track, |d, track| {
             d.child(single_control_button(
                 "voice-stage-stop-watching-btn",
-                "voice.voice-control-bar.voice-control-bar-inner.button.stop-watching",
+                "voice.voice-control-bar.voice-control-bar-inner.stop-watching-button",
                 AppIcon::EyeSlash,
                 l10n::tr("Stop watching stream"),
                 false,
@@ -2186,6 +2213,8 @@ fn render_stage(
     );
 
     let is_split_view = !in_popout && !view.voice_stage_expanded && !fullscreen && view.selected_channel.is_some();
+    let chat_hidden = view.voice_stage_expanded;
+    let chat_toggle_label = if chat_hidden { l10n::tr("Show chat") } else { l10n::tr("Hide chat") };
     let pill_opacity = if matches!(
         view.active_resize,
         Some(crate::client_view::ActiveResize::VoiceCallHeight { .. })
@@ -2203,6 +2232,56 @@ fn render_stage(
         render_pin_button(view.call_popout.as_ref().is_some_and(|p| p.always_on_top), corner_visible, theme, cx)
     });
     let popped_out_overlay = (!in_popout && view.call_popout.is_some()).then(|| render_popped_out_overlay(theme, cx));
+    let chat_toggle = (!in_popout && !fullscreen).then(|| {
+        compact_voice_call_view::apply_height_toggle_button_wrap(div(), theme)
+            .left(theme.rem(0.75))
+            .bottom(theme.rem(0.75))
+            .opacity(corner_visible)
+            .child(
+                compact_voice_call_view::apply_height_toggle_button_shell(div(), theme).child(
+                    compact_voice_call_view::apply_height_toggle_pill(
+                        div()
+                            .id("voice-stage-expand-btn")
+                            .role(Role::Button)
+                            .aria_label(chat_toggle_label.clone())
+                            .aria_expanded(!chat_hidden)
+                            .tooltip({
+                                let tip = chat_toggle_label.clone();
+                                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                            })
+                            .debug_selector(|| "voice-stage-expand-btn".to_owned()),
+                        theme,
+                    )
+                    .hover(|s| compact_voice_call_view::apply_height_toggle_pill_hover(s, theme))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_voice_stage_expanded(cx)))
+                    .flx("voice.compact-voice-call-view.compact-call-height-toggle-button.height-toggle-pill")
+                    .child(
+                        Icon::new(AppIcon::ChatTeardropFill)
+                            .with_size(theme.rem(1.3))
+                            .text_color(theme.vc_control_fg),
+                    ),
+                ),
+            )
+    });
+    let stage_details = (!in_popout
+        && view.voice_popout == Some(crate::client_view::VoicePopoutKind::StageDetails))
+    .then(|| {
+        let available = if is_split_view {
+            (split_height - 16.0).max(120.0)
+        } else {
+            (viewport_height - theme.sizes.header_height - 16.0).max(120.0)
+        };
+        deferred(
+            div()
+                .absolute()
+                .top(px(theme.sizes.header_height + 8.))
+                .right(theme.rem(1.0))
+                .flx("voice.voice-call-view.voice-call-view-inner.voice-details-popout")
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(super::voice_modals::render_voice_details_popout(view, available, theme, cx)),
+        )
+        .with_priority(5)
+    });
 
     let stage_root = if is_split_view {
         compact_voice_call_view::apply_container(div(), theme)
@@ -2243,10 +2322,12 @@ fn render_stage(
         .when(!is_split_view && !in_popout, |d| d.child(header))
         .child(stage_body)
         .child(controls)
+        .children(chat_toggle)
         .children(corner_controls)
         .children(pin_button)
         .children(focus_toggles)
         .children(popped_out_overlay)
+        .children(stage_details)
         .when(is_split_view, |d| {
             d.child(
                 compact_voice_call_view::apply_resize_handle(
@@ -2281,29 +2362,6 @@ fn render_stage(
                         .opacity(pill_opacity)
                         .flx("voice.compact-voice-call-view.compact-voice-call-view-inner.resize-pill"),
                 ),
-            )
-            .child(
-                compact_voice_call_view::apply_height_toggle_button_wrap(div(), theme)
-                    .left(theme.rem(0.75))
-                    .bottom(theme.rem(0.75))
-                    .child(
-                        compact_voice_call_view::apply_height_toggle_pill(
-                            div()
-                                .id("voice-stage-expand-btn")
-                                .role(Role::Button)
-                                .aria_label(expand_label)
-                                .debug_selector(|| "voice-stage-expand-btn".to_owned()),
-                            theme,
-                        )
-                        .hover(|s| compact_voice_call_view::apply_height_toggle_pill_hover(s, theme))
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_voice_stage_expanded(cx)))
-                        .flx("voice.compact-voice-call-view.compact-call-height-toggle-button.height-toggle-pill")
-                        .child(
-                            Icon::new(AppIcon::ChatTeardropFill)
-                                .with_size(theme.rem(1.3))
-                                .text_color(theme.vc_control_fg),
-                        ),
-                    ),
             )
         });
 

@@ -70,6 +70,7 @@ pub(crate) enum VoicePopoutKind {
     Camera,
     Stream,
     Details,
+    StageDetails,
 }
 
 /// Which left Guild Rail item is currently hovered (`GuildListIndicator.ts` / `GuildsLayout.module.css`).
@@ -399,7 +400,7 @@ pub struct ClientView {
     /// UI-safe snapshot of the active voice session and channel voice members.
     pub(crate) voice: crate::backend::voice::VoiceSnapshot,
     /// When the local user last joined a voice channel (silences the initial roster's join sounds).
-    voice_joined_at: Option<std::time::Instant>,
+    pub(crate) voice_joined_at: Option<std::time::Instant>,
     /// The app badge last pushed to the taskbar and tray (measurement probe).
     pub(crate) applied_badge: i32,
     /// When true and voice is active, the central pane renders `ui::voice_stage`.
@@ -452,6 +453,7 @@ pub struct ClientView {
     /// Floating stream PiP: live geometry while dragging/resizing (`ui::pip_overlay`).
     pub(crate) pip: crate::ui::pip_overlay::PipState,
     pub(crate) voice_show_connection_id: bool,
+    pub(crate) voice_details_advanced_open: bool,
     pub(crate) voice_screen_share_pip_enabled: bool,
     /// When true, the dedicated bottom-left `UserAreaPopout` menu (`UserArea.tsx`) is open above the user row.
     pub(crate) user_area_popout_open: bool,
@@ -845,6 +847,7 @@ impl ClientView {
             extra_video_frames: std::collections::BTreeMap::new(),
             pip: crate::ui::pip_overlay::PipState::default(),
             voice_show_connection_id: true,
+            voice_details_advanced_open: false,
             voice_screen_share_pip_enabled: true,
             user_area_popout_open: false,
             dismissed_expression_tab: None,
@@ -1089,12 +1092,20 @@ impl ClientView {
                 | Overlay::PurgePersonalNotes(_)
                 | Overlay::DiscoveryPreview(_)
                 | Overlay::ScreenSharePicker(_)
+                | Overlay::AudioProcessing(_)
+                | Overlay::CameraPreview(_)
                 | Overlay::ImageCrop(_)
                 | Overlay::ReactionsModal(_)
                 | Overlay::ReportMessage(_)
         );
         if matches!(self.overlay, Overlay::MediaViewer(_)) {
             self.stop_video_playback(cx);
+        }
+        if matches!(self.overlay, Overlay::CameraPreview(_)) {
+            self.backend.stop_camera_preview();
+            if let Some(previous) = self.standalone_camera_preview.take() {
+                cx.drop_image(previous, Some(window));
+            }
         }
         self.overlay = Overlay::None;
         if let Some(parent) = parent_modal {
@@ -1530,6 +1541,7 @@ impl Render for ClientView {
             })
             .children(ui::user_panel::render_popout(self, &theme, window.viewport_size(), cx))
             .children(ui::downloads_panel::render_popout(self, &theme, cx))
+            .children(ui::voice_modals::render_side_popover(self, window.viewport_size(), &theme, cx))
             .when(!call_fs, |d| d.child(self.render_sidebar_resize_handle(sidebar_w, theme.sizes.rail_width, cx)))
             .children(overlay_parent)
             .children(overlay)

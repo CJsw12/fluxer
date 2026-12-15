@@ -216,6 +216,7 @@ impl ClientView {
                     "output" => Some(VoicePopoutKind::Output),
                     "stream" => Some(VoicePopoutKind::Stream),
                     "details" => Some(VoicePopoutKind::Details),
+                    "stage-details" => Some(VoicePopoutKind::StageDetails),
                     _ => None,
                 };
                 cx.notify();

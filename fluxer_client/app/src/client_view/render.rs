@@ -241,6 +241,8 @@ impl ClientView {
             }
             Overlay::DiscoveryPreview(modal) => Some(ui::explore::render_preview_modal(self, modal, theme, cx)),
             Overlay::ScreenSharePicker(modal) => Some(ui::screen_share_modal::render(self, modal, theme, window, cx)),
+            Overlay::AudioProcessing(modal) => Some(ui::voice_modals::render_audio_processing(self, modal, theme, cx)),
+            Overlay::CameraPreview(modal) => Some(ui::voice_modals::render_camera_preview(self, modal, theme, cx)),
             Overlay::ImageCrop(modal) => Some(ui::image_crop::render(modal, theme, cx)),
             Overlay::ReactionsModal(modal) => Some(ui::reactions_modal::render(self, modal, theme, cx)),
             Overlay::ReportMessage(modal) => Some(ui::report_modal::render(self, modal, theme, cx)),
@@ -308,7 +310,7 @@ impl ClientView {
                     .group("attachment-drop-target")
                     .on_drop(cx.listener(|v, paths: &ExternalPaths, window, cx| v.drop_paths(paths.paths(), window, cx)))
                     .child(ui::header::render(self, theme, cx))
-                    .child(ui::voice_stage::render(self, theme, split_height, cx))
+                    .child(ui::voice_stage::render(self, theme, split_height, f32::from(window.viewport_size().height), cx))
                     .child(
                         div()
                             .flex()
@@ -347,7 +349,7 @@ impl ClientView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(ui::voice_stage::render(self, theme, split_height, cx))
+                    .child(ui::voice_stage::render(self, theme, split_height, f32::from(window.viewport_size().height), cx))
                     // Keep composer mounted in a 0px hidden slot so shortcut contexts stay live.
                     .child(div().h(px(0.)).overflow_hidden().child(composer))
                     .into_any_element()

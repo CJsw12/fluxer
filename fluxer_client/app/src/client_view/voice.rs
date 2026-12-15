@@ -27,14 +27,37 @@ impl ClientView {
             self.voice_popout = None;
         } else {
             self.voice_popout = Some(kind);
+            self.voice_details_advanced_open = false;
             self.user_area_popout_open = false;
             self.guild_header_popout_open = false;
+            self.voice_context_menu = None;
             self.refresh_audio_devices(cx);
             if kind == VoicePopoutKind::Camera {
                 self.backend.request_camera_devices();
             }
         }
         cx.notify();
+    }
+
+    /// Mouse-down outside an open `VoiceDetailsPopout`. Deferred so the button under the pointer
+    /// can switch or reopen the popout on the same click without being dismissed afterwards.
+    pub(crate) fn dismiss_voice_popup_outside(
+        &mut self,
+        _: &gpui_kit::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open_kind = self.voice_popout;
+        cx.defer_in(window, move |this, _, cx| {
+            if matches!(
+                open_kind,
+                Some(VoicePopoutKind::Details | VoicePopoutKind::StageDetails)
+            ) && this.voice_popout == open_kind
+            {
+                this.voice_popout = None;
+                cx.notify();
+            }
+        });
     }
 
     pub(crate) fn dismiss_voice_popout_outside(&mut self, _: &gpui_kit::MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -56,6 +79,15 @@ impl ClientView {
             self.open_settings(window, cx);
         }
         self.select_settings_tab(ui::settings::SettingsTab::VoiceVideo, cx);
+    }
+
+    /// Opens Voice & video settings on its Video sub-section (`openVoiceVideoSettings(..., 'video')`).
+    pub(crate) fn open_voice_video_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_voice_settings(window, cx);
+        if let Overlay::Settings(modal) = &mut self.overlay {
+            modal.active_section = Some("video");
+        }
+        cx.notify();
     }
 
     /// Stores the new voice snapshot and plays the voice/screen-share sounds its change implies.
@@ -1574,7 +1606,9 @@ impl ClientView {
             }
         }
 
-        if !matches!(self.overlay, Overlay::Settings(_)) && self.backend.is_camera_preview_running() {
+        if !matches!(self.overlay, Overlay::Settings(_) | Overlay::CameraPreview(_))
+            && self.backend.is_camera_preview_running()
+        {
             self.backend.stop_camera_preview();
         }
         if let Some(frame) = self.backend.take_standalone_camera_preview() {

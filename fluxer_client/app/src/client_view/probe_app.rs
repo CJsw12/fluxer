@@ -1183,6 +1183,8 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::DeleteMyGuildMessages(_) => "DeleteMyGuildMessages",
         O::PurgePersonalNotes(_) => "PurgePersonalNotes",
         O::DiscoveryPreview(_) => "DiscoveryPreview",
+        O::AudioProcessing(_) => "AudioProcessing",
+        O::CameraPreview(_) => "CameraPreview",
         O::ScreenSharePicker(_) => "ScreenSharePicker",
         O::ImageCrop(_) => "ImageCrop",
     }

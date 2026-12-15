@@ -2734,6 +2734,7 @@ pub mod live_badge {
             .py(gpui_kit::px(0.0))
             .px(theme.rem(0.375))
             .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF1A))
             .rounded(theme.rem(0.4375))
             .text_size(theme.rem(0.625))
     }
@@ -8995,7 +8996,7 @@ pub mod voice_call_view {
     pub fn apply_status_connecting<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(gpui_kit::black())
-            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::STATUS_WARNING_RGBA, crate::generated_tokens::light::STATUS_WARNING_RGBA, crate::generated_tokens::coal::STATUS_WARNING_RGBA, crate::generated_tokens::dark_legacy::STATUS_WARNING_RGBA))
+            .text_color(theme.alert_warning)
     }
 
     pub fn apply_status_disconnected<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9007,7 +9008,7 @@ pub mod voice_call_view {
     pub fn apply_status_reconnecting<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .bg(gpui_kit::black())
-            .text_color(super::palette_rgba(theme, crate::generated_tokens::dark::STATUS_WARNING_RGBA, crate::generated_tokens::light::STATUS_WARNING_RGBA, crate::generated_tokens::coal::STATUS_WARNING_RGBA, crate::generated_tokens::dark_legacy::STATUS_WARNING_RGBA))
+            .text_color(theme.alert_warning)
     }
 
     pub fn apply_stream_focus_info<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9483,6 +9484,8 @@ pub mod compact_voice_call_view {
         el
             .flex()
             .flex_col()
+            .bg(crate::rgba_u32(0x0D0D0FFF))
+            .text_color(gpui_kit::white())
             .min_w(gpui_kit::px(0.0))
             .min_h(gpui_kit::px(0.0))
             .relative()
@@ -9683,11 +9686,9 @@ pub mod compact_voice_call_view {
     // Unresolved dim: .layoutHostFullHeight { padding-inline-end: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { padding-inline-start: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { width: 100%; }
-    // Unsupported GPUI style declarations (14):
+    // Unsupported GPUI style declarations (12):
     //   .audioAvatarLayoutFullBleed -> unsupported justify-content:stretch
     //   .audioAvatarLayoutInner -> unsupported width:min(100%, 48rem)
-    //   .container -> unmapped color background-color:var(--voice-surface-0)
-    //   .container -> unmapped color color:var(--voice-text-strong)
     //   .contentArea -> unsupported z-index:1
     //   .controlBarSection -> unsupported z-index:12
     //   .fullscreenButtonWrap -> unsupported z-index:13
@@ -9870,6 +9871,711 @@ pub mod voice_participant_avatar_list {
     //   .wrapContainer -> unsupported align-content:center
     //   .wrapContainer -> unsupported max-width:calc(100% + 0.75rem)
     //   .wrapContainer -> unsupported width:calc(100% + 0.75rem)
+}
+
+// features/voice/components/VoiceParticipantTile.module.css
+pub mod voice_participant_tile {
+    use super::{Styled, Theme};
+
+    pub const AVATAR_RING_BORDER_RADIUS: f32 = 9999.0;
+    pub const AVATAR_RING_SPEAKING_BORDER_RADIUS: f32 = 9999.0;
+    pub const FOCUSED_PLACEHOLDER_CAMERA_OVERLAY_BORDER_RADIUS: f32 = 8.0;
+    pub const FOCUSED_PLACEHOLDER_ICON_HEIGHT: f32 = 33.6;
+    pub const FOCUSED_PLACEHOLDER_ICON_WIDTH: f32 = 33.6;
+    pub const FOCUSED_PLACEHOLDER_SCREEN_SURFACE_BORDER_RADIUS: f32 = 8.0;
+    pub const FOCUS_OVERLAY_BORDER_RADIUS: f32 = 8.0;
+    pub const FOCUS_OVERLAY_ICON_HEIGHT: f32 = 24.0;
+    pub const FOCUS_OVERLAY_ICON_WIDTH: f32 = 24.0;
+    pub const FROZEN_FRAME_BORDER_RADIUS: f32 = 8.0;
+    pub const GROUP_EXPAND_PILL_SLOT_FONT_SIZE: f32 = 10.0;
+    pub const GROUP_EXPAND_PILL_SLOT_FONT_WEIGHT: f32 = 700.0;
+    pub const GROUP_EXPAND_PILL_SLOT_GAP: f32 = 1.0;
+    pub const GROUP_EXPAND_PILL_SLOT_MIN_WIDTH: f32 = 22.0;
+    pub const GROUP_EXPAND_PILL_SLOT_PADDING_BOTTOM: f32 = 0.0;
+    pub const GROUP_EXPAND_PILL_SLOT_PADDING_LEFT: f32 = 4.0;
+    pub const GROUP_EXPAND_PILL_SLOT_PADDING_RIGHT: f32 = 4.0;
+    pub const GROUP_EXPAND_PILL_SLOT_PADDING_TOP: f32 = 0.0;
+    pub const PARTICIPANT_CONNECTION_TEXT_FONT_SIZE: f32 = 11.0;
+    pub const PARTICIPANT_ICON_MUTED_HEIGHT: f32 = 14.0;
+    pub const PARTICIPANT_ICON_MUTED_WIDTH: f32 = 14.0;
+    pub const PARTICIPANT_ICON_RED_HEIGHT: f32 = 14.0;
+    pub const PARTICIPANT_ICON_RED_WIDTH: f32 = 14.0;
+    pub const PARTICIPANT_ICON_WHITE_HEIGHT: f32 = 14.0;
+    pub const PARTICIPANT_ICON_WHITE_WIDTH: f32 = 14.0;
+    pub const PARTICIPANT_NAME_TEXT_FONT_SIZE: f32 = 12.0;
+    pub const PARTICIPANT_NAME_TEXT_FONT_WEIGHT: f32 = 500.0;
+    pub const PAUSED_TEXT_FONT_WEIGHT: f32 = 600.0;
+    pub const PREVIEW_POPOVER_BORDER_RADIUS: f32 = 6.0;
+    pub const PREVIEW_POPOVER_GAP: f32 = 8.0;
+    pub const PREVIEW_POPOVER_HEIGHT: f32 = 96.0;
+    pub const PREVIEW_POPOVER_PADDING: f32 = 4.0;
+    pub const PREVIEW_POPOVER_WIDTH: f32 = 152.0;
+    pub const SCREENSHARE_PREVIEW_BACKGROUND_BORDER_RADIUS: f32 = 8.0;
+    pub const SCREEN_SHARE_BUFFERING_FRAME_BORDER_RADIUS: f32 = 8.0;
+    pub const SELF_STREAM_OVERLAY_BORDER_RADIUS: f32 = 8.0;
+    pub const STREAM_ENDED_BUTTON_MIN_WIDTH: f32 = 144.0;
+    pub const STREAM_ENDED_OVERLAY_BORDER_RADIUS: f32 = 8.0;
+    pub const STREAM_ENDED_TITLE_FONT_WEIGHT: f32 = 600.0;
+    pub const STREAM_PREVIEW_UNAVAILABLE_SURFACE_BORDER_RADIUS: f32 = 8.0;
+    pub const TILE_PILL_ICON_HEIGHT: f32 = 14.0;
+    pub const TILE_PILL_ICON_WIDTH: f32 = 14.0;
+    pub const VIDEO_DISABLED_ICON_HEIGHT: f32 = 24.0;
+    pub const VIDEO_DISABLED_ICON_WIDTH: f32 = 24.0;
+    pub const WATCH_STREAM_BUTTONS_GAP: f32 = 6.0;
+    pub const WATCH_STREAM_BUTTONS_MIN_WIDTH: f32 = 0.0;
+    pub const WATCH_STREAM_BUTTON_LABEL_MIN_WIDTH: f32 = 0.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_BORDER_RADIUS: f32 = 8.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_FONT_SIZE: f32 = 13.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_FONT_WEIGHT: f32 = 600.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_GAP: f32 = 6.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_HEIGHT: f32 = 32.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_MIN_HEIGHT: f32 = 32.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_PADDING_BOTTOM: f32 = 0.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_PADDING_LEFT: f32 = 12.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_PADDING_RIGHT: f32 = 12.0;
+    pub const WATCH_STREAM_BUTTON_WATCH_STREAM_BUTTON_PADDING_TOP: f32 = 0.0;
+    pub const WATCH_STREAM_OVERLAY_BORDER_RADIUS: f32 = 8.0;
+
+    pub fn apply_avatar_flex_shrink<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    pub fn apply_avatar_ring<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_full()
+    }
+
+    pub fn apply_avatar_ring_speaking<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .rounded_full()
+            .shadow(vec![gpui_kit::BoxShadow { color: theme.status_online, offset: gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)), blur_radius: gpui_kit::px(0.0), spread_radius: theme.rem(0.1875), inset: false }])
+    }
+
+    pub fn apply_cursor_pointer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_pointer()
+    }
+
+    pub fn apply_focus_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.5))
+            .bg(crate::rgba_u32(0x00000075))
+    }
+
+    pub fn apply_focus_overlay_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(0.5))
+            .right(theme.rem(0.5))
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_focused_placeholder_avatar_dimmed<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .opacity(0.58)
+    }
+
+    pub fn apply_focused_placeholder_camera_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .bg(crate::rgba_u32(0x0000009E))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_focused_placeholder_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(2.1))
+            .h(theme.rem(2.1))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_focused_placeholder_icon_layer<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_focused_placeholder_live_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(0.375))
+            .right(theme.rem(0.375))
+    }
+
+    pub fn apply_focused_placeholder_screen_surface<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w_full()
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::rgba_u32(0x2A2A2DFF))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_frozen_frame<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w_full()
+            .h_full()
+            .bg(crate::rgba_u32(0x0D0D0FFF))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_group_expand_pill_sign<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .line_height(gpui_kit::relative(1.0))
+    }
+
+    pub fn apply_group_expand_pill_slot<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(theme.rem(1.375))
+            .gap(theme.rem(0.0625))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.25))
+            .text_size(theme.rem(0.625))
+            .font_weight(gpui_kit::FontWeight::BOLD)
+            .line_height(gpui_kit::relative(1.0))
+    }
+
+    pub fn apply_participant_connection_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_color(crate::rgba_u32(0xFFFFFFB8))
+            .text_size(theme.rem(0.6875))
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_participant_icon_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.875))
+            .w(theme.rem(0.875))
+            .flex_shrink_0()
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_participant_icon_red<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.875))
+            .w(theme.rem(0.875))
+            .flex_shrink_0()
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_participant_icon_white<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(0.875))
+            .w(theme.rem(0.875))
+            .flex_shrink_0()
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_participant_name_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .overflow_hidden()
+            .text_ellipsis()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.75))
+            .line_height(gpui_kit::relative(1.2))
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_paused_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_paused_subtext<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_secondary)
+            .line_height(gpui_kit::relative(1.25))
+    }
+
+    pub fn apply_paused_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.foreground)
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_preview_popover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(theme.rem(-10.0))
+            .w(theme.rem(9.5))
+            .h(theme.rem(6.0))
+            .bg(crate::rgba_u32(0x232326FF))
+            .rounded(theme.rem(0.375))
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .p(theme.rem(0.25))
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_screen_share_buffering_frame<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_screenshare_preview_background<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w_full()
+            .h_full()
+            .bg(crate::rgba_u32(0x0D0D0FFF))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_self_stream_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_self_stream_overlay_paused<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(crate::rgba_u32(0x000000C7))
+    }
+
+    pub fn apply_self_stream_preview_paused<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .text_center()
+    }
+
+    pub fn apply_stream_audio_slot_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_stream_ended_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .min_w(theme.rem(9.0))
+    }
+
+    pub fn apply_stream_ended_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_center()
+    }
+
+    pub fn apply_stream_ended_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::rgba_u32(0x000000C7))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_stream_ended_title<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.foreground)
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_stream_info_hud<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(theme.rem(0.375))
+            .right(theme.rem(0.375))
+    }
+
+    pub fn apply_stream_preview_unavailable_surface<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w_full()
+            .h_full()
+            .bg(crate::mix_srgb(crate::rgba_u32(0x2A2A2DFF), 0.8, crate::rgba_u32(0x0D0D0FFF)))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_tile_avatar_ring<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_none()
+    }
+
+    pub fn apply_tile_pill_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(0.875))
+            .h(theme.rem(0.875))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_video_disabled_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .w(theme.rem(1.5))
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_video_disabled_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::rgba_u32(0x000000C7))
+    }
+
+    pub fn apply_watch_stream_button_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .min_w(gpui_kit::px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_watch_stream_button_watch_stream_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+            .h(theme.rem(2.0))
+            .min_h(theme.rem(2.0))
+            .min_w(gpui_kit::px(0.0))
+            .rounded(theme.rem(0.5))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.75))
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .cursor_pointer()
+    }
+
+    pub fn apply_watch_stream_buttons<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .gap(theme.rem(0.375))
+            .items_center()
+            .justify_center()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_watch_stream_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::rgba_u32(0x000000C7))
+            .rounded(theme.rem(0.5))
+    }
+
+    pub fn apply_watch_stream_secondary_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex_shrink_0()
+    }
+
+    // Unresolved dim: .focusedPlaceholderScreenSurface { height: 100%; }
+    // Unresolved dim: .focusedPlaceholderScreenSurface { width: 100%; }
+    // Unresolved dim: .frozenFrame { height: 100%; }
+    // Unresolved dim: .frozenFrame { width: 100%; }
+    // Unresolved dim: .groupExpandPillSign { font-size: inherit; }
+    // Unresolved dim: .groupExpandPillSign { line-height: 1; }
+    // Unresolved dim: .groupExpandPillSlot { line-height: 1; }
+    // Unresolved dim: .participantConnectionText { line-height: 1.2; }
+    // Unresolved dim: .participantNameText { line-height: 1.2; }
+    // Unresolved dim: .pausedIcon { height: clamp(1.75rem, 18cqh, 3.5rem); }
+    // Unresolved dim: .pausedIcon { width: clamp(1.75rem, 18cqh, 3.5rem); }
+    // Unresolved dim: .pausedSubtext { font-size: clamp(0.6875rem, 4.5cqh, 0.875rem); }
+    // Unresolved dim: .pausedSubtext { line-height: 1.25; }
+    // Unresolved dim: .pausedText { font-size: clamp(0.8125rem, 7cqh, 1.25rem); }
+    // Unresolved dim: .pausedText { line-height: 1.2; }
+    // Unresolved dim: .screensharePreviewBackground { height: 100%; }
+    // Unresolved dim: .screensharePreviewBackground { width: 100%; }
+    // Unresolved dim: .selfStreamPreviewPaused { gap: clamp(0.375rem, 5cqh, 0.75rem); }
+    // Unresolved dim: .selfStreamPreviewPaused { max-width: calc(100cqw - 1rem); }
+    // Unresolved dim: .selfStreamPreviewPaused { padding: clamp(0.5rem, 8cqh, 1.5rem); }
+    // Unresolved dim: .streamEndedContent { gap: clamp(0.375rem, 5cqh, 0.75rem); }
+    // Unresolved dim: .streamEndedContent { padding: clamp(0.5rem, 6cqh, 1rem); }
+    // Unresolved dim: .streamEndedTitle { font-size: clamp(0.8125rem, 6cqh, 1rem); }
+    // Unresolved dim: .streamEndedTitle { line-height: 1.2; }
+    // Unresolved dim: .streamPreviewUnavailableSurface { height: 100%; }
+    // Unresolved dim: .streamPreviewUnavailableSurface { width: 100%; }
+    // Unresolved dim: .tileAvatarRing { height: var(--tile-avatar-size); }
+    // Unresolved dim: .tileAvatarRing { width: var(--tile-avatar-size); }
+    // Unresolved dim: .watchStreamButtonLabel { line-height: 1.2; }
+    // Unresolved dim: .watchStreamButtons { max-width: calc(100cqw - 1rem); }
+    // Unsupported GPUI style declarations (39):
+    //   .cornerBufferingIndicator -> unsupported z-index:13
+    //   .dimmedLastFrame -> unsupported filter:brightness(0.5)
+    //   .dimmedLastFrame -> unsupported z-index:11
+    //   .focusOverlay -> unsupported z-index:9
+    //   .focusOverlayIcon -> unsupported filter:drop-shadow(0 0.0625rem 0.125rem var(--voice-shadow-strong))
+    //   .focusedPlaceholderAvatarDimmed -> unsupported filter:saturate(0.52)
+    //   .focusedPlaceholderCameraOverlay -> unsupported z-index:2
+    //   .focusedPlaceholderIcon -> unsupported filter:drop-shadow(0 0.125rem 0.5rem var(--voice-shadow-strong))
+    //   .focusedPlaceholderIconLayer -> unsupported z-index:3
+    //   .focusedPlaceholderLiveBadge -> unsupported z-index:4
+    //   .frozenFrame -> unsupported object-fit:contain
+    //   .groupExpandPillSign -> unmapped color color:color-mix(in srgb, currentcolor 76%, transparent)
+    //   .groupExpandPillSign -> unsupported display:inline
+    //   .groupExpandPillSign -> unsupported font-size:inherit
+    //   .mirroredVideo -> unsupported transform:scaleX(-1)
+    //   .pausedIcon -> unsupported height:clamp(1.75rem, 18cqh, 3.5rem)
+    //   .pausedIcon -> unsupported width:clamp(1.75rem, 18cqh, 3.5rem)
+    //   .pausedSubtext -> unsupported font-size:clamp(0.6875rem, 4.5cqh, 0.875rem)
+    //   .pausedText -> unsupported font-size:clamp(0.8125rem, 7cqh, 1.25rem)
+    //   .previewPopover -> unsupported box-shadow:var(--shadow-lg)
+    //   .previewPopover -> unsupported z-index:25
+    //   .screenShareBufferingFrame -> unsupported z-index:12
+    //   .screensharePreviewBackground -> unsupported filter:brightness(0.4)
+    //   .screensharePreviewBackground -> unsupported object-fit:contain
+    //   .selfStreamOverlay -> unsupported z-index:5
+    //   .selfStreamPreviewPaused -> unsupported gap:clamp(0.375rem, 5cqh, 0.75rem)
+    //   .selfStreamPreviewPaused -> unsupported max-width:calc(100cqw - 1rem)
+    //   .selfStreamPreviewPaused -> unsupported padding:clamp(0.5rem, 8cqh, 1.5rem)
+    //   .streamEndedContent -> unsupported gap:clamp(0.375rem, 5cqh, 0.75rem)
+    //   .streamEndedContent -> unsupported padding:clamp(0.5rem, 6cqh, 1rem)
+    //   .streamEndedOverlay -> unsupported z-index:10
+    //   .streamEndedTitle -> unsupported font-size:clamp(0.8125rem, 6cqh, 1rem)
+    //   .streamInfoHud -> unsupported z-index:11
+    //   .tileAvatarRing -> unsupported height:max( 2.75rem, min(clamp(5rem, min(32cqw, 32cqh), 12rem), calc(100cqw - 1.5rem), calc(100cqh - 1.5rem)) )
+    //   .tileAvatarRing -> unsupported width:max( 2.75rem, min(clamp(5rem, min(32cqw, 32cqh), 12rem), calc(100cqw - 1.5rem), calc(100cqh - 1.5rem)) )
+    //   .videoDisabledOverlay -> unsupported z-index:10
+    //   .watchStreamButton.watchStreamButton -> unsupported box-shadow:var(--shadow-sm)
+    //   .watchStreamButtons -> unsupported max-width:calc(100cqw - 1rem)
+    //   .watchStreamOverlay -> unsupported z-index:10
+}
+
+// features/voice/components/SignalStrengthIcon.module.css
+pub mod signal_strength_icon {
+    use super::{Styled, Theme};
+
+
+    pub fn apply_green<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.status_online)
+    }
+
+    pub fn apply_orange<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.status_idle)
+    }
+
+    pub fn apply_red<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_svg<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .block()
+    }
+
+    pub fn apply_tertiary<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary)
+    }
+
+    pub fn apply_tertiary_muted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.text_tertiary_muted)
+    }
+
+    pub fn apply_yellow<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.status_idle)
+    }
+
+}
+
+// features/voice/components/VoiceE2EEIndicator.module.css
+pub mod voice_e2ee_indicator {
+    use super::{Styled, Theme};
+
+    pub const INDICATOR_BASE_FONT_SIZE: f32 = 13.0;
+    pub const INDICATOR_BASE_FONT_WEIGHT: f32 = 500.0;
+
+    pub fn apply_indicator_base<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(gpui_kit::relative(1.3))
+            .text_center()
+            .max_w(theme.rem(32.0))
+    }
+
+    pub fn apply_indicator_broken<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(gpui_kit::relative(1.3))
+            .text_center()
+            .max_w(theme.rem(32.0))
+            .text_color(theme.danger)
+    }
+
+    pub fn apply_indicator_encrypted<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(gpui_kit::relative(1.3))
+            .text_center()
+            .max_w(theme.rem(32.0))
+            .text_color(theme.status_online)
+    }
+
+    pub fn apply_indicator_p2p<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(gpui_kit::relative(1.3))
+            .text_center()
+            .max_w(theme.rem(32.0))
+            .text_color(theme.status_online)
+            .mx_auto()
+    }
+
+    pub fn apply_indicator_p2p_broken<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .line_height(gpui_kit::relative(1.3))
+            .text_center()
+            .max_w(theme.rem(32.0))
+            .text_color(theme.danger)
+            .mx_auto()
+    }
+
+    // Unresolved dim: .indicatorBase { letter-spacing: 0.005em; }
+    // Unresolved dim: .indicatorBase { line-height: 1.3; }
+    // Unresolved dim: .indicatorBase { max-width: min(100%, 32rem); }
+    // Unresolved dim: .indicatorP2p { margin-inline: auto; }
+    // Unresolved dim: .indicatorP2p { width: fit-content; }
+    // Unresolved dim: .indicatorP2pBroken { margin-inline: auto; }
+    // Unresolved dim: .indicatorP2pBroken { width: fit-content; }
+    // Unsupported GPUI style declarations (1):
+    //   .indicatorBase -> unsupported letter-spacing:0.005em
+}
+
+// features/voice/components/VoiceSettingsMenus.module.css
+pub mod voice_settings_menus {
+    use super::{Styled, Theme};
+
+    pub const ICON_HEIGHT: f32 = 16.0;
+    pub const ICON_WIDTH: f32 = 16.0;
+    pub const INPUT_LEVEL_ITEM_BORDER_WIDTH: f32 = 1.0;
+    pub const INPUT_LEVEL_ITEM_PADDING_BOTTOM: f32 = 6.0;
+    pub const INPUT_LEVEL_ITEM_PADDING_LEFT: f32 = 8.0;
+    pub const INPUT_LEVEL_ITEM_PADDING_RIGHT: f32 = 8.0;
+    pub const INPUT_LEVEL_ITEM_PADDING_TOP: f32 = 6.0;
+    pub const INPUT_LEVEL_LABEL_FONT_SIZE: f32 = 13.0;
+    pub const INPUT_LEVEL_LABEL_FONT_WEIGHT: f32 = 500.0;
+    pub const INPUT_LEVEL_METER_HEIGHT: f32 = 24.0;
+    pub const INPUT_LEVEL_METER_MARGIN_TOP: f32 = 4.0;
+    pub const LEADING_ACTION_LABEL_GAP: f32 = 8.0;
+
+    pub fn apply_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.0))
+            .w(theme.rem(1.0))
+    }
+
+    pub fn apply_input_level_item<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .py(theme.rem(0.375))
+            .px(theme.rem(0.5))
+            .border(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_input_level_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.foreground)
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+    }
+
+    pub fn apply_input_level_meter<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.5))
+            .mt(theme.rem(0.25))
+    }
+
+    pub fn apply_leading_action_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+    }
+
 }
 
 // features/voice/components/popout/PoppedOutOverlay.module.css
@@ -10057,6 +10763,243 @@ pub mod popout_titlebar {
 
     // Unresolved dim: .actions { height: 100%; }
     // Unresolved dim: .actions { margin-inline-start: auto; }
+}
+
+// features/voice/components/PiPOverlay.module.css
+pub mod pip_overlay {
+    use super::{Styled, Theme};
+
+    pub const ACTION_BUTTON_BORDER_RADIUS: f32 = 6.0;
+    pub const ACTION_BUTTON_HEIGHT: f32 = 28.0;
+    pub const ACTION_BUTTON_WIDTH: f32 = 28.0;
+    pub const ACTION_ICON_HEIGHT: f32 = 16.0;
+    pub const ACTION_ICON_WIDTH: f32 = 16.0;
+    pub const CONTAINER_BORDER_RADIUS: f32 = 12.0;
+    pub const CONTAINER_WIDTH: f32 = 320.0;
+    pub const FOOTER_CONTENT_GAP: f32 = 8.0;
+    pub const FOOTER_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const FOOTER_GRADIENT_HEIGHT: f32 = 48.0;
+    pub const FOOTER_GRADIENT_PADDING_BOTTOM: f32 = 8.0;
+    pub const FOOTER_GRADIENT_PADDING_LEFT: f32 = 20.0;
+    pub const FOOTER_GRADIENT_PADDING_RIGHT: f32 = 20.0;
+    pub const FOOTER_GRADIENT_PADDING_TOP: f32 = 8.0;
+    pub const FOOTER_LEFT_MIN_WIDTH: f32 = 0.0;
+    pub const FOOTER_RIGHT_GAP: f32 = 6.0;
+    pub const HEADER_CONTENT_MIN_WIDTH: f32 = 0.0;
+    pub const HEADER_GRADIENT_HEIGHT: f32 = 48.0;
+    pub const HEADER_GRADIENT_PADDING_BOTTOM: f32 = 8.0;
+    pub const HEADER_GRADIENT_PADDING_LEFT: f32 = 20.0;
+    pub const HEADER_GRADIENT_PADDING_RIGHT: f32 = 20.0;
+    pub const HEADER_GRADIENT_PADDING_TOP: f32 = 8.0;
+    pub const HEADER_LEFT_MIN_WIDTH: f32 = 0.0;
+    pub const RETURN_TO_CALL_BUTTON_BORDER_BOTTOM_WIDTH: f32 = 1.0;
+    pub const RETURN_TO_CALL_BUTTON_GAP: f32 = 6.0;
+    pub const RETURN_TO_CALL_BUTTON_MIN_WIDTH: f32 = 0.0;
+    pub const RETURN_TO_CALL_BUTTON_PADDING: f32 = 0.0;
+    pub const RETURN_TO_CALL_ICON_HEIGHT: f32 = 14.0;
+    pub const RETURN_TO_CALL_ICON_WIDTH: f32 = 14.0;
+    pub const RETURN_TO_CALL_LABEL_FONT_SIZE: f32 = 13.0;
+    pub const RETURN_TO_CALL_LABEL_FONT_WEIGHT: f32 = 600.0;
+    pub const SPECTATOR_BADGE_FONT_SIZE: f32 = 12.0;
+    pub const SPECTATOR_BADGE_FONT_WEIGHT: f32 = 500.0;
+    pub const SPECTATOR_BADGE_GAP: f32 = 3.0;
+    pub const SPECTATOR_ICON_HEIGHT: f32 = 14.0;
+    pub const SPECTATOR_ICON_WIDTH: f32 = 14.0;
+    pub const STREAMER_NAME_FONT_SIZE: f32 = 12.0;
+    pub const STREAMER_NAME_FONT_WEIGHT: f32 = 500.0;
+
+    pub fn apply_action_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(theme.rem(1.75))
+            .h(theme.rem(1.75))
+            .rounded(theme.rem(0.375))
+            .cursor_pointer()
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_action_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(1.0))
+            .h(theme.rem(1.0))
+    }
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w(theme.rem(20.0))
+            .rounded(theme.rem(0.75))
+            .overflow_hidden()
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000066), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(2.0), spread_radius: gpui_kit::px(0.0), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000033), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.5), spread_radius: gpui_kit::px(0.0), inset: false }])
+            .bg(crate::rgba_u32(0x1C1C1EFF))
+    }
+
+    pub fn apply_disconnect_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
+    }
+
+    pub fn apply_footer_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .min_w(gpui_kit::px(0.0))
+            .gap(theme.rem(0.5))
+    }
+
+    pub fn apply_footer_gradient<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .h(theme.rem(3.0))
+            .bg(gpui_kit::linear_gradient(0.0, gpui_kit::linear_color_stop(crate::rgba_u32(0x000000C7), 0.0), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 1.0)))
+            .flex()
+            .items_end()
+            .py(theme.rem(0.5))
+            .px(theme.rem(1.25))
+    }
+
+    pub fn apply_footer_left<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .min_w(gpui_kit::px(0.0))
+            .flex_1()
+    }
+
+    pub fn apply_footer_right<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_header_content<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_between()
+            .min_w(gpui_kit::px(0.0))
+            .w_full()
+    }
+
+    pub fn apply_header_gradient<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .h(theme.rem(3.0))
+            .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(crate::rgba_u32(0x000000C7), 0.0), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 1.0)))
+            .flex()
+            .items_start()
+            .py(theme.rem(0.5))
+            .px(theme.rem(1.25))
+    }
+
+    pub fn apply_header_left<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_hover_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .opacity(0.0)
+    }
+
+    pub fn apply_return_to_call_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+            .min_w(gpui_kit::px(0.0))
+            .max_w_full()
+            .text_color(gpui_kit::white())
+            .cursor_pointer()
+            .bg(gpui_kit::transparent_black())
+            .border(gpui_kit::px(0.0))
+            .p(gpui_kit::px(0.0))
+            .border_b(theme.rem(0.0625))
+            .border_color(gpui_kit::transparent_black())
+    }
+
+    pub fn apply_return_to_call_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(0.875))
+            .h(theme.rem(0.875))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_return_to_call_label<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.8125))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .overflow_hidden()
+            .text_ellipsis()
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_spectator_badge<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.1875))
+            .text_color(crate::rgba_u32(0xFFFFFFB8))
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+    }
+
+    pub fn apply_spectator_icon<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(0.875))
+            .h(theme.rem(0.875))
+    }
+
+    pub fn apply_streamer_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(gpui_kit::white())
+            .overflow_hidden()
+            .text_ellipsis()
+    }
+
+    // Unresolved dim: .footerContent { width: 100%; }
+    // Unresolved dim: .headerContent { width: 100%; }
+    // Unresolved dim: .returnToCallButton { border: none; }
+    // Unresolved dim: .returnToCallButton { max-width: 100%; }
+    // Unresolved dim: .returnToCallLabel { line-height: 1.2; }
+    // Unsupported GPUI style declarations (13):
+    //   .container -> unsupported aspect-ratio:16 / 9
+    //   .container -> unsupported cursor:grab
+    //   .container -> unsupported z-index:calc(var(--z-index-modal) - 2)
+    //   .container:active -> unsupported cursor:grabbing
+    //   .container[data-resize-edge='bottom'] -> unsupported cursor:ns-resize
+    //   .container[data-resize-edge='bottom-left'] -> unsupported cursor:nesw-resize
+    //   .container[data-resize-edge='bottom-right'] -> unsupported cursor:nwse-resize
+    //   .container[data-resize-edge='left'] -> unsupported cursor:ew-resize
+    //   .container[data-resize-edge='right'] -> unsupported cursor:ew-resize
+    //   .container[data-resize-edge='top'] -> unsupported cursor:ns-resize
+    //   .container[data-resize-edge='top-left'] -> unsupported cursor:nwse-resize
+    //   .container[data-resize-edge='top-right'] -> unsupported cursor:nesw-resize
+    //   .hoverOverlay -> unsupported z-index:30
 }
 
 // features/voice/components/modals/ScreenSharePickerModal.module.css
@@ -10805,6 +11748,391 @@ pub mod stream_settings_menu_content {
     // Unsupported GPUI style declarations (2):
     //   .compactLiveGroupLabel -> unsupported letter-spacing:0
     //   .compactLiveGroupLabel -> unsupported text-transform:none
+}
+
+// features/voice/components/StreamInfoPill.module.css
+pub mod stream_info_pill {
+    use super::{Styled, Theme};
+
+    pub const CONTAINER_GAP: f32 = 6.0;
+    pub const CONTAINER_ON_TILE_GAP: f32 = 4.0;
+    pub const CONTAINER_ON_TILE_HEIGHT: f32 = 20.0;
+    pub const PILL_BORDER_RADIUS: f32 = 9999.0;
+    pub const PILL_FONT_SIZE: f32 = 11.0;
+    pub const PILL_FONT_WEIGHT: f32 = 500.0;
+    pub const PILL_ON_TILE_BORDER_RADIUS: f32 = 7.0;
+    pub const PILL_ON_TILE_BORDER_WIDTH: f32 = 1.0;
+    pub const PILL_ON_TILE_FONT_SIZE: f32 = 10.0;
+    pub const PILL_ON_TILE_FONT_WEIGHT: f32 = 600.0;
+    pub const PILL_ON_TILE_HEIGHT: f32 = 20.0;
+    pub const PILL_ON_TILE_PADDING_BOTTOM: f32 = 0.0;
+    pub const PILL_ON_TILE_PADDING_LEFT: f32 = 6.0;
+    pub const PILL_ON_TILE_PADDING_RIGHT: f32 = 6.0;
+    pub const PILL_ON_TILE_PADDING_TOP: f32 = 0.0;
+    pub const PILL_PADDING_BOTTOM: f32 = 2.0;
+    pub const PILL_PADDING_LEFT: f32 = 8.0;
+    pub const PILL_PADDING_RIGHT: f32 = 8.0;
+    pub const PILL_PADDING_TOP: f32 = 2.0;
+
+    pub fn apply_container<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.375))
+            .flex_shrink_0()
+    }
+
+    pub fn apply_container_on_tile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .items_stretch()
+            .h(theme.rem(1.25))
+            .gap(theme.rem(0.25))
+    }
+
+    pub fn apply_pill<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(crate::rgba_u32(0x2A2A2DFF))
+            .py(theme.rem(0.125))
+            .px(theme.rem(0.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_size(theme.rem(0.6875))
+            .text_color(theme.text_secondary)
+            .line_height(gpui_kit::relative(1.2))
+    }
+
+    pub fn apply_pill_on_tile<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .h(theme.rem(1.25))
+            .py(gpui_kit::px(0.0))
+            .px(theme.rem(0.375))
+            .border(theme.rem(0.0625))
+            .border_color(crate::rgba_u32(0xFFFFFF1A))
+            .rounded(theme.rem(0.4375))
+            .bg(gpui_kit::black())
+            .text_color(gpui_kit::white())
+            .text_size(theme.rem(0.625))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .line_height(gpui_kit::relative(1.2))
+            .opacity(1.0)
+    }
+
+    // Unresolved dim: .pill { line-height: 1.2; }
+    // Unresolved dim: .pillOnTile { line-height: 1.2; }
+    // Unsupported GPUI style declarations (1):
+    //   .pillOnTile -> unsupported box-shadow:var(--voice-hud-material-shadow)
+}
+
+// features/voice/components/StreamWatchHoverCard.module.css
+pub mod stream_watch_hover_card {
+    use super::{Styled, Theme};
+
+    pub const ACTION_BUTTONS_GAP: f32 = 8.0;
+    pub const ACTION_ROW_PADDING_BOTTOM: f32 = 12.0;
+    pub const ACTION_ROW_PADDING_LEFT: f32 = 13.6;
+    pub const ACTION_ROW_PADDING_RIGHT: f32 = 13.6;
+    pub const ACTION_ROW_PADDING_TOP: f32 = 12.0;
+    pub const CARD_BORDER_RADIUS: f32 = 6.0;
+    pub const COMPACT_BUTTON_FONT_SIZE: f32 = 14.0;
+    pub const COMPACT_BUTTON_FONT_WEIGHT: f32 = 600.0;
+    pub const COMPACT_BUTTON_PADDING_BOTTOM: f32 = 8.0;
+    pub const COMPACT_BUTTON_PADDING_LEFT: f32 = 16.0;
+    pub const COMPACT_BUTTON_PADDING_RIGHT: f32 = 16.0;
+    pub const COMPACT_BUTTON_PADDING_TOP: f32 = 8.0;
+    pub const LIST_BUTTON_FONT_SIZE: f32 = 14.0;
+    pub const LIST_BUTTON_FONT_WEIGHT: f32 = 600.0;
+    pub const LIST_BUTTON_PADDING_BOTTOM: f32 = 8.0;
+    pub const LIST_BUTTON_PADDING_LEFT: f32 = 16.0;
+    pub const LIST_BUTTON_PADDING_RIGHT: f32 = 16.0;
+    pub const LIST_BUTTON_PADDING_TOP: f32 = 8.0;
+    pub const PREVIEW_FALLBACK_FONT_SIZE: f32 = 13.6;
+    pub const PREVIEW_FALLBACK_PADDING: f32 = 12.0;
+    pub const PREVIEW_HOVER_TEXT_FONT_SIZE: f32 = 13.6;
+    pub const PREVIEW_HOVER_TEXT_FONT_WEIGHT: f32 = 600.0;
+    pub const PREVIEW_LIST_HEIGHT: f32 = 120.0;
+    pub const PROTIP_ROW_MARGIN_TOP: f32 = 6.4;
+    pub const PROTIP_TEXT_FONT_SIZE: f32 = 11.2;
+    pub const VARIANT_LIST_WIDTH: f32 = 240.0;
+
+    pub fn apply_action_buttons<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .gap(theme.rem(0.5))
+            .items_center()
+    }
+
+    pub fn apply_action_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .py(theme.rem(0.75))
+            .px(theme.rem(0.85))
+            .bg(crate::rgba_u32(0x232326FF))
+    }
+
+    pub fn apply_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.background_secondary)
+            .rounded(theme.rem(0.375))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .text_color(theme.foreground)
+    }
+
+    pub fn apply_compact_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .py(theme.rem(0.5))
+            .px(theme.rem(1.0))
+    }
+
+    pub fn apply_compact_button_wrap<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+    }
+
+    pub fn apply_list_button<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .justify_center()
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .py(theme.rem(0.5))
+            .px(theme.rem(1.0))
+    }
+
+    pub fn apply_preview<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .relative()
+            .bg(crate::rgba_u32(0x1C1C1EFF))
+    }
+
+    pub fn apply_preview_clickable<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_pointer()
+    }
+
+    pub fn apply_preview_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h_full()
+    }
+
+    pub fn apply_preview_fallback<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.85))
+            .text_center()
+            .p(theme.rem(0.75))
+    }
+
+    pub fn apply_preview_hover_overlay<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui_kit::transparent_black())
+            .opacity(0.0)
+    }
+
+    pub fn apply_preview_hover_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(gpui_kit::white())
+            .text_size(theme.rem(0.85))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+    }
+
+    pub fn apply_preview_image<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .absolute()
+            .top(gpui_kit::px(0.0))
+            .right(gpui_kit::px(0.0))
+            .bottom(gpui_kit::px(0.0))
+            .left(gpui_kit::px(0.0))
+            .w_full()
+            .h_full()
+            .bg(crate::rgba_u32(0x0D0D0FFF))
+    }
+
+    pub fn apply_preview_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h(theme.rem(7.5))
+    }
+
+    pub fn apply_protip_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .mt(theme.rem(0.4))
+    }
+
+    pub fn apply_protip_text<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_color(theme.muted_foreground)
+            .text_size(theme.rem(0.7))
+            .line_height(gpui_kit::relative(1.3))
+            .text_center()
+            .block()
+    }
+
+    pub fn apply_variant_compact<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w_full()
+            .h_full()
+            .bg(gpui_kit::transparent_black())
+            .shadow(vec![])
+    }
+
+    pub fn apply_variant_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .w(theme.rem(15.0))
+    }
+
+    // Unresolved dim: .listButton { width: 100%; }
+    // Unresolved dim: .previewCompact { height: 100%; }
+    // Unresolved dim: .previewCompact { width: 100%; }
+    // Unresolved dim: .previewImage { height: 100%; }
+    // Unresolved dim: .previewImage { width: 100%; }
+    // Unresolved dim: .previewList { width: 100%; }
+    // Unresolved dim: .protipRow { width: 100%; }
+    // Unresolved dim: .protipText { line-height: 1.3; }
+    // Unresolved dim: .variantCompact { height: 100%; }
+    // Unresolved dim: .variantCompact { width: 100%; }
+    // Unsupported GPUI style declarations (5):
+    //   .card -> unsupported box-shadow:var(--shadow-lg)
+    //   .previewHoverOverlay -> unsupported z-index:1
+    //   .previewHoverText -> unsupported text-shadow:0 0.0625rem 0.1875rem var(--voice-shadow-strong)
+    //   .previewImage -> unsupported filter:brightness(0.6)
+    //   .previewImage -> unsupported object-fit:contain
+}
+
+// features/voice/components/StreamSpectatorsPopout.module.css
+pub mod stream_spectators_popout {
+    use super::{Styled, Theme};
+
+    pub const CARD_BORDER_RADIUS: f32 = 4.0;
+    pub const CARD_BORDER_WIDTH: f32 = 1.0;
+    pub const CARD_MAX_HEIGHT: f32 = 320.0;
+    pub const CARD_WIDTH: f32 = 220.0;
+    pub const HEADER_FONT_SIZE: f32 = 12.0;
+    pub const HEADER_FONT_WEIGHT: f32 = 600.0;
+    pub const HEADER_PADDING_BOTTOM: f32 = 8.0;
+    pub const HEADER_PADDING_LEFT: f32 = 12.0;
+    pub const HEADER_PADDING_RIGHT: f32 = 12.0;
+    pub const HEADER_PADDING_TOP: f32 = 12.0;
+    pub const LIST_MIN_HEIGHT: f32 = 0.0;
+    pub const LIST_PADDING_BOTTOM: f32 = 4.0;
+    pub const LIST_PADDING_LEFT: f32 = 4.0;
+    pub const LIST_PADDING_RIGHT: f32 = 4.0;
+    pub const LIST_PADDING_TOP: f32 = 0.0;
+    pub const SPECTATOR_NAME_FONT_SIZE: f32 = 14.0;
+    pub const SPECTATOR_NAME_FONT_WEIGHT: f32 = 500.0;
+    pub const SPECTATOR_NAME_MIN_WIDTH: f32 = 0.0;
+    pub const SPECTATOR_ROW_BORDER_RADIUS: f32 = 4.0;
+    pub const SPECTATOR_ROW_GAP: f32 = 8.0;
+    pub const SPECTATOR_ROW_PADDING_BOTTOM: f32 = 6.0;
+    pub const SPECTATOR_ROW_PADDING_LEFT: f32 = 8.0;
+    pub const SPECTATOR_ROW_PADDING_RIGHT: f32 = 8.0;
+    pub const SPECTATOR_ROW_PADDING_TOP: f32 = 6.0;
+
+    pub fn apply_card<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.background)
+            .border(theme.rem(0.0625))
+            .border_color(theme.background_modifier_accent)
+            .rounded(theme.rem(0.25))
+            .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000004D), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: gpui_kit::px(0.0), spread_radius: gpui_kit::px(0.0), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000033), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.25)), blur_radius: theme.rem(0.5), spread_radius: gpui_kit::px(0.0), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000033), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(1.0), spread_radius: gpui_kit::px(0.0), inset: false }])
+            .w(theme.rem(13.75))
+            .max_h(theme.rem(20.0))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+    }
+
+    pub fn apply_header<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(theme.rem(0.75))
+            .px(theme.rem(0.75))
+            .pb(theme.rem(0.5))
+            .text_size(theme.rem(0.75))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.muted_foreground)
+            .flex_shrink_0()
+    }
+
+    pub fn apply_list<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .pt(gpui_kit::px(0.0))
+            .px(theme.rem(0.25))
+            .pb(theme.rem(0.25))
+            .flex_1()
+            .min_h(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_spectator_device<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .text_color(theme.muted_foreground)
+    }
+
+    pub fn apply_spectator_name<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .text_size(theme.rem(0.875))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+            .overflow_hidden()
+            .text_ellipsis()
+            .flex_1()
+            .min_w(gpui_kit::px(0.0))
+    }
+
+    pub fn apply_spectator_row<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .flex()
+            .items_center()
+            .gap(theme.rem(0.5))
+            .py(theme.rem(0.375))
+            .px(theme.rem(0.5))
+            .rounded(theme.rem(0.25))
+            .cursor_pointer()
+    }
+
+    pub fn apply_spectator_row_hover<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .bg(theme.hover_bg)
+    }
+
+    // Unsupported GPUI style declarations (1):
+    //   .list -> unsupported overflow-y:auto
 }
 
 // features/app/components/dialogs/components/DesktopSettingsView.module.css

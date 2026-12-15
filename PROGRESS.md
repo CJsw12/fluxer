@@ -9,6 +9,7 @@
 - 원본 `fluxer_app`의 CSS·토큰과 TSX 구조를 기준으로 삼는다. 글리프 픽셀은 제외하고 비텍스트 요소의 위치·크기·색·상태와 사용자 동작을 확인한다.
 
 ## Done (최근 핵심)
+- 음성 채널 UI를 원본 동작에 맞췄다: Audio processing 중앙 모달과 VoiceDetailsPopout, 헤더의 비공식 연결 상태·참가자 수·Show Text Chat 제거 및 좌하단 채팅 아이콘, 카메라 미리보기 모달과 입력·출력·카메라·화면공유·더보기 컨텍스트 메뉴, 화면공유 720p 프리뷰와 640px JPEG 프리뷰 인코딩, 코드젠의 리사이즈 커서·flex·기본값 처리 확장을 적용했다.
 - 화면 공유 실기 러너에 `--rust-window`를 추가해 Applications 탭에서 정확히 일치하는 창 하나를 고르게 했다. 선택 테스트 5개와 음성 워커 테스트 63개가 통과했다(하드웨어 테스트 1개 제외).
 - 화면 공유 타일 팝아웃의 기본·최소 창에서 대체 아바타와 합성 원격 영상, 상단 고정·복귀 버튼의 위치와 잘림을 검증했다. `audit --run-headless`에 공식 `VoiceTilePopoutContent.tsx` 대응을 등록했다.
 - `tools/client/auto.py` 라우팅을 `claude`(DeepSeek Flash T0)·`codex`·`agy` 3개 도구 체계로 정리했다. `dev.py check`, 팝아웃 계약, `parity actions` `empty=15`를 확인했다.

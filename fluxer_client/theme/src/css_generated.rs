@@ -692,6 +692,7 @@ pub mod modal {
             .left(gpui_kit::px(0.0))
             .flex()
             .items_stretch()
+            .justify_start()
             .m(gpui_kit::px(0.0))
     }
 
@@ -875,13 +876,12 @@ pub mod modal {
     // Unresolved dim: :global(html.mobile-layout) .layout.footer > * { width: 100% !important; }
     // Unresolved dim: :global(html.mobile-layout) .layout.footer button { width: 100% !important; }
     // Unresolved dim: :global(html.platform-native.platform-macos) .root { max-height: calc(100svh - 3rem - var(--native-titlebar-height, 2rem)); }
-    // Unsupported GPUI style declarations (17):
+    // Unsupported GPUI style declarations (16):
     //   .backdropCentered -> unsupported -webkit-backdrop-filter:blur(0.5rem)
     //   .backdropCentered -> unsupported backdrop-filter:blur(0.5rem)
     //   .content -> unsupported overflow-y:auto
     //   .insetCloseButton -> unsupported backdrop-filter:blur(0.625rem)
     //   .insetCloseButtonContainer -> unsupported z-index:10
-    //   .layer.layerFullscreen -> unsupported justify-content:stretch
     //   .layer.layerFullscreen -> unsupported padding:clamp(0.5rem, 1.5vh, 1rem) clamp(0.75rem, calc(var(--modal-layer-width) * 0.02), 1.5rem)
     //   .layout -> unsupported z-index:1
     //   .root -> unsupported max-height:calc(100svh - 3rem)
@@ -1359,6 +1359,7 @@ pub mod slider {
             .border_color(crate::mix_srgb(theme.background, 0.8, theme.brand))
             .rounded_full()
             .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000038), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.0625)), blur_radius: theme.rem(0.125), spread_radius: gpui_kit::px(0.0), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x0000002E), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.375)), blur_radius: theme.rem(0.875), spread_radius: gpui_kit::px(0.0), inset: false }])
+            .cursor_grab()
             .block()
             .h(theme.rem(1.0))
             .w(theme.rem(1.0))
@@ -1548,10 +1549,9 @@ pub mod slider {
     // Unresolved dim: .vertical .sliderControl { height: 100%; }
     // Unresolved dim: .vertical .sliderControl { width: 100%; }
     // Unresolved dim: .vertical .track { height: 100%; }
-    // Unsupported GPUI style declarations (8):
+    // Unsupported GPUI style declarations (7):
     //   .barFill -> unsupported border-radius:inherit
     //   .grabber -> unsupported background:linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(245, 246, 248, 0.92)), var(--background-primary, #fff)
-    //   .grabber -> unsupported cursor:grab
     //   .mark -> unsupported transform:translateX(calc(-50% * var(--slider-mark-direction, 1)))
     //   .markEndpointEnd -> unsupported transform:translateX(calc(-100% * var(--slider-mark-direction, 1)))
     //   .markEndpointStart -> unsupported transform:translateX(0)
@@ -7450,19 +7450,12 @@ pub mod voice_control_bar {
     // Unresolved dim: .button { border: none; }
     // Unresolved dim: .container { max-width: calc(100vw - 2rem); }
     // Unresolved dim: .stopWatchingButton { border: none; }
-    // Unsupported GPUI style declarations (14):
+    // Unsupported GPUI style declarations (7):
     //   .button:active -> unsupported transform:translateY(0.0625rem)
-    //   .button:disabled -> unsupported transform:none
-    //   .container -> unsupported -webkit-backdrop-filter:var(--vc-control-material-filter)
-    //   .container -> unsupported backdrop-filter:var(--vc-control-material-filter)
     //   .container -> unsupported grid-auto-columns:max-content
     //   .container -> unsupported grid-auto-flow:column
     //   .container -> unsupported max-width:calc(100vw - 2rem)
-    //   .settingsButton -> unsupported -webkit-backdrop-filter:var(--vc-settings-material-filter)
-    //   .settingsButton -> unsupported backdrop-filter:var(--vc-settings-material-filter)
     //   .settingsButton:active -> unsupported transform:translateY(0.0625rem)
-    //   .settingsButton:disabled -> unsupported filter:none
-    //   .settingsButton:disabled -> unsupported transform:none
     //   .settingsButton[data-context-menu-open='true'] -> unsupported filter:brightness(1.12)
     //   .stopWatchingButton:active -> unsupported transform:translateY(0.0625rem)
 }
@@ -8175,19 +8168,17 @@ pub mod voice_connection_status {
     // Unresolved dim: .statusButton { border: none; }
     // Unresolved dim: .voiceConnectionContainer { border: none; }
     // Unresolved dim: .voiceConnectionContainer { width: 100%; }
-    // Unsupported GPUI style declarations (12):
+    // Unsupported GPUI style declarations (10):
     //   .channelSourceLink -> unsupported text-decoration-color:currentColor
     //   .chartLine -> unsupported fill:none
     //   .chartLine -> unsupported stroke:currentColor
     //   .chartLine -> unsupported stroke-width:0.125rem
     //   .chartPoint -> unsupported fill:currentColor
-    //   .detailedStatsButtonText -> unsupported letter-spacing:0
     //   .gridLine -> unsupported stroke:currentColor
     //   .gridLine -> unsupported stroke-width:0.0625rem
     //   .gridText -> unsupported fill:var(--text-tertiary)
     //   .popoutBodyScroller -> unsupported max-height:calc(100vh - 5rem - 1.5rem - 0.75rem - 0.75rem - 0.75rem - 0.125rem)
     //   .popoutContainer -> unsupported max-height:calc(100vh - 5rem)
-    //   .popoutStatsSectionTitle -> unsupported letter-spacing:0
 }
 
 // features/voice/components/VoiceCallView.module.css
@@ -9461,6 +9452,7 @@ pub mod compact_voice_call_view {
     pub fn apply_audio_avatar_layout_full_bleed<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .items_stretch()
+            .justify_start()
             .p(gpui_kit::px(0.0))
     }
 
@@ -9665,6 +9657,7 @@ pub mod compact_voice_call_view {
             .flex()
             .items_center()
             .justify_center()
+            .cursor_ns_resize()
     }
 
     pub fn apply_resize_pill<E: Styled>(el: E, theme: &Theme) -> E {
@@ -9686,18 +9679,15 @@ pub mod compact_voice_call_view {
     // Unresolved dim: .layoutHostFullHeight { padding-inline-end: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { padding-inline-start: var(--voice-call-horizontal-padding); }
     // Unresolved dim: .layoutHostFullHeight { width: 100%; }
-    // Unsupported GPUI style declarations (12):
-    //   .audioAvatarLayoutFullBleed -> unsupported justify-content:stretch
+    // Unsupported GPUI style declarations (9):
     //   .audioAvatarLayoutInner -> unsupported width:min(100%, 48rem)
     //   .contentArea -> unsupported z-index:1
     //   .controlBarSection -> unsupported z-index:12
     //   .fullscreenButtonWrap -> unsupported z-index:13
     //   .heightToggleButtonWrap -> unsupported z-index:13
-    //   .heightToggleUnreadBadge -> unsupported letter-spacing:0
     //   .heightToggleUnreadBadge -> unsupported z-index:2
     //   .layoutHostFullHeight -> unsupported padding-inline-end:clamp(1rem, 8vw, 14rem)
     //   .layoutHostFullHeight -> unsupported padding-inline-start:clamp(1rem, 8vw, 14rem)
-    //   .resizeHandle -> unsupported cursor:ns-resize
     //   .resizeHandle -> unsupported z-index:14
 }
 
@@ -10835,7 +10825,53 @@ pub mod pip_overlay {
             .rounded(theme.rem(0.75))
             .overflow_hidden()
             .shadow(vec![gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000066), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.5)), blur_radius: theme.rem(2.0), spread_radius: gpui_kit::px(0.0), inset: false }, gpui_kit::BoxShadow { color: crate::rgba_u32(0x00000033), offset: gpui_kit::point(gpui_kit::px(0.0), theme.rem(0.125)), blur_radius: theme.rem(0.5), spread_radius: gpui_kit::px(0.0), inset: false }])
+            .cursor_grab()
             .bg(crate::rgba_u32(0x1C1C1EFF))
+    }
+
+    pub fn apply_container_active<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_grabbing()
+    }
+
+    pub fn apply_container_data_resize_edge_bottom<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_ns_resize()
+    }
+
+    pub fn apply_container_data_resize_edge_bottom_left<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_nesw_resize()
+    }
+
+    pub fn apply_container_data_resize_edge_bottom_right<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_nwse_resize()
+    }
+
+    pub fn apply_container_data_resize_edge_left<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_ew_resize()
+    }
+
+    pub fn apply_container_data_resize_edge_right<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_ew_resize()
+    }
+
+    pub fn apply_container_data_resize_edge_top<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_ns_resize()
+    }
+
+    pub fn apply_container_data_resize_edge_top_left<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_nwse_resize()
+    }
+
+    pub fn apply_container_data_resize_edge_top_right<E: Styled>(el: E, theme: &Theme) -> E {
+        el
+            .cursor_nesw_resize()
     }
 
     pub fn apply_disconnect_button<E: Styled>(el: E, theme: &Theme) -> E {
@@ -10986,19 +11022,9 @@ pub mod pip_overlay {
     // Unresolved dim: .returnToCallButton { border: none; }
     // Unresolved dim: .returnToCallButton { max-width: 100%; }
     // Unresolved dim: .returnToCallLabel { line-height: 1.2; }
-    // Unsupported GPUI style declarations (13):
+    // Unsupported GPUI style declarations (3):
     //   .container -> unsupported aspect-ratio:16 / 9
-    //   .container -> unsupported cursor:grab
     //   .container -> unsupported z-index:calc(var(--z-index-modal) - 2)
-    //   .container:active -> unsupported cursor:grabbing
-    //   .container[data-resize-edge='bottom'] -> unsupported cursor:ns-resize
-    //   .container[data-resize-edge='bottom-left'] -> unsupported cursor:nesw-resize
-    //   .container[data-resize-edge='bottom-right'] -> unsupported cursor:nwse-resize
-    //   .container[data-resize-edge='left'] -> unsupported cursor:ew-resize
-    //   .container[data-resize-edge='right'] -> unsupported cursor:ew-resize
-    //   .container[data-resize-edge='top'] -> unsupported cursor:ns-resize
-    //   .container[data-resize-edge='top-left'] -> unsupported cursor:nwse-resize
-    //   .container[data-resize-edge='top-right'] -> unsupported cursor:nesw-resize
     //   .hoverOverlay -> unsupported z-index:30
 }
 
@@ -11218,6 +11244,9 @@ pub mod screen_share_picker_modal {
     pub fn apply_download_copy<E: Styled>(el: E, theme: &Theme) -> E {
         el
             .flex()
+            .flex_grow(1.0)
+            .flex_shrink(1.0)
+            .flex_basis(theme.rem(16.25))
             .flex_col()
             .gap(theme.rem(0.25))
             .min_w(gpui_kit::px(0.0))
@@ -11583,10 +11612,9 @@ pub mod screen_share_picker_modal {
     // Unresolved dim: .stateTitle { line-height: 1.45; }
     // Unresolved dim: .tabs { width: 100%; }
     // Unresolved dim: .topBar { padding: var(--picker-pad) var(--picker-pad) 0; }
-    // Unsupported GPUI style declarations (16):
+    // Unsupported GPUI style declarations (15):
     //   .cardSourceIconImage -> unsupported object-fit:contain
     //   .devicePreviewVideo -> unsupported object-fit:cover
-    //   .downloadCopy -> unsupported flex:1 1 16.25rem
     //   .downloadCta -> unsupported background:linear-gradient(135deg, rgb(255 255 255 / 0.04), transparent 55%), color-mix(in srgb, var(--background-tertiary) 76%, transparent)
     //   .downloadCta -> unsupported width:min(100%, 42.5rem)
     //   .footer -> unsupported padding:0.875rem clamp(0.625rem, 1.6vw, 1.25rem) clamp(0.625rem, 1.6vw, 1.25rem)
@@ -11745,9 +11773,6 @@ pub mod stream_settings_menu_content {
             .text_ellipsis()
     }
 
-    // Unsupported GPUI style declarations (2):
-    //   .compactLiveGroupLabel -> unsupported letter-spacing:0
-    //   .compactLiveGroupLabel -> unsupported text-transform:none
 }
 
 // features/voice/components/StreamInfoPill.module.css
@@ -14807,8 +14832,7 @@ pub mod keybinds_tab {
     // Unresolved dim: .emptyState { border: none; }
     // Unresolved dim: .permissionSectionHelper { line-height: 1.4; }
     // Unresolved dim: .systemShortcutsCommands { line-height: 1.4; }
-    // Unsupported GPUI style declarations (4):
-    //   .customFieldLabel -> unsupported letter-spacing:0
+    // Unsupported GPUI style declarations (3):
     //   .defaultChip -> unsupported font-family:var(--font-keybind)
     //   .systemShortcutsCommands -> unsupported font-family:var(--font-mono)
     //   .systemShortcutsCommands -> unsupported overflow-x:auto
@@ -19784,7 +19808,7 @@ pub mod message {
     // Unresolved dim: .typingClusterComposerStatus { width: auto; }
     // Unresolved dim: .typingContainer { max-height: none; }
     // Unresolved dim: .unstyled { line-height: var(--reply-height); }
-    // Unsupported GPUI style declarations (62):
+    // Unsupported GPUI style declarations (61):
     //   .authorDashSeparator -> unsupported display:inline
     //   .compactAuthorPrefix -> unsupported display:inline
     //   .compactContentWrapper -> ambiguous grid-area:content
@@ -19800,7 +19824,6 @@ pub mod message {
     //   .message -> ambiguous grid-template-areas:'. . . reply' 'gutter-left avatar gutter-right content' '. . . container'
     //   .messageAuthorPart -> unsupported display:inline
     //   .messageAvatar -> ambiguous grid-area:avatar
-    //   .messageAvatar -> unsupported transform:none
     //   .messageAvatar -> unsupported z-index:1
     //   .messageCompact -> ambiguous grid-template-areas:'. reply' '. content' '. container'
     //   .messageContent -> ambiguous grid-area:content

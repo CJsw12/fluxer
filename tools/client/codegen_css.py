@@ -1052,6 +1052,7 @@ def translate_declaration(
             "end": ".justify_end()",
             "space-between": ".justify_between()",
             "space-around": ".justify_around()",
+            "stretch": ".justify_start()",
         }
         if val in mapping:
             return [mapping[val]], None
@@ -1078,6 +1079,13 @@ def translate_declaration(
         if len(parts) == 3 and parts[0] == "1" and parts[1] == "0":
             if (basis := length_expr(parts[2])):
                 return [".flex_grow(1.0)", ".flex_shrink_0()", f".flex_basis({basis})"], None
+        if len(parts) == 3 and re.fullmatch(NUMBER, parts[0]) and re.fullmatch(NUMBER, parts[1]):
+            if (basis := length_expr(parts[2])):
+                return [
+                    f".flex_grow({format_f32(Decimal(parts[0]))})",
+                    f".flex_shrink({format_f32(Decimal(parts[1]))})",
+                    f".flex_basis({basis})",
+                ], None
         return [], f"unsupported flex:{val}"
 
     if prop == "flex-shrink":
@@ -1165,6 +1173,12 @@ def translate_declaration(
             "not-allowed": ".cursor_not_allowed()",
             "default": ".cursor_default()",
             "text": ".cursor_text()",
+            "grab": ".cursor_grab()",
+            "grabbing": ".cursor_grabbing()",
+            "ns-resize": ".cursor_ns_resize()",
+            "ew-resize": ".cursor_ew_resize()",
+            "nesw-resize": ".cursor_nesw_resize()",
+            "nwse-resize": ".cursor_nwse_resize()",
         }
         if val in mapping:
             return [mapping[val]], None
@@ -1475,6 +1489,14 @@ def translate_declaration(
                     f".{prefix}l({exprs[3]})",
                 ], None
         return [], f"unsupported {prop}:{val}"
+
+    # Default-valued declarations that have no visual effect and need no GPUI call.
+    if prop == "letter-spacing" and val.lower() in ("0", "normal", "0px", "0rem"):
+        return [], None
+    if prop == "text-transform" and val.lower() == "none":
+        return [], None
+    if prop in ("transform", "filter", "backdrop-filter", "-webkit-backdrop-filter") and val.lower() == "none":
+        return [], None
 
     return [], f"unsupported {prop}:{raw_value}"
 

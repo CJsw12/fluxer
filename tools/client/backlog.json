@@ -521,6 +521,44 @@
         "fluxer_client/core/src/rest/"
       ],
       "acceptance": "Trace AdvancedChatControls and the official selection handler. Test default, both toggle states, restoration and failed save with offline fixtures. Assert the intended draft or send action exactly once. Verify the empty handler disappeared from parity actions. Require independent cross-family review before commit."
+    },
+    {
+      "id": "chat-settings-strip-tracking",
+      "tier": "T3",
+      "status": "pending",
+      "title": "Wire chat-settings-strip-tracking to synced sanitizeUrls and outgoing URL sanitization",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/tabs/chat_settings_tab/ChatSettingsTabLinksTab.tsx",
+        "fluxer_app/src/features/messaging/utils/UrlSanitizationUtils.ts"
+      ],
+      "scope": [
+        "fluxer_client/app/src/ui/settings/advanced_rows.rs",
+        "fluxer_client/app/src/backend/settings.rs",
+        "fluxer_client/core/src/rest/",
+        "fluxer_client/core/src/state/",
+        "fluxer_client/app/src/tests_settings.rs"
+      ],
+      "acceptance": "Persist syncedPreferences.sanitizeUrls through the existing synced preference path and strip tracking parameters from outgoing message URLs to match TrackingUrlSanitizer. Add fixed-input sanitizer tests plus toggle, restore, failed-save and account-isolation tests with offline fixtures. Verify the empty handler disappears from parity actions. Require independent cross-family review before commit."
+    },
+    {
+      "id": "chat-settings-save-gif-favorites",
+      "tier": "T3",
+      "status": "pending",
+      "title": "Wire chat-settings-save-gif-favorites to FavoriteGif saveAsSavedMedia synchronization",
+      "blueprints": [
+        "fluxer_app/src/features/user/components/modals/tabs/advanced_settings_tab/AdvancedChatControls.tsx",
+        "fluxer_app/src/features/expressions/state/FavoriteGif.ts",
+        "fluxer_app/src/features/expressions/utils/FavoriteGifUtils.ts"
+      ],
+      "scope": [
+        "fluxer_client/app/src/ui/settings/advanced_rows.rs",
+        "fluxer_client/app/src/backend/settings.rs",
+        "fluxer_client/core/src/rest/",
+        "fluxer_client/core/src/state/",
+        "fluxer_client/app/src/ui/emoji_picker/",
+        "fluxer_client/app/src/tests_settings.rs"
+      ],
+      "acceptance": "Persist favoriteGifs.saveAsSavedMedia in the same synchronized favoriteGifs bundle and honor it when starring or previewing GIF favorites. Serialize the bundle write and verify restoration, failed-save and account-isolation behavior with offline fixtures. Verify the empty handler disappears from parity actions. Require independent cross-family review before commit."
     }
   ]
 }

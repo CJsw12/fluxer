@@ -9,24 +9,28 @@
 - 원본 `fluxer_app`의 CSS·토큰과 TSX 구조를 기준으로 삼는다. 글리프 픽셀은 제외하고 비텍스트 요소의 위치·크기·색·상태와 사용자 동작을 확인한다.
 
 ## Done (최근 핵심)
+- 화면 공유 실기 러너에 `--rust-window`를 추가해 Applications 탭에서 정확히 일치하는 창 하나를 고르게 했다. 선택 테스트 5개와 음성 워커 테스트 63개가 통과했다(하드웨어 테스트 1개 제외).
+- 화면 공유 타일 팝아웃의 기본·최소 창에서 대체 아바타와 합성 원격 영상, 상단 고정·복귀 버튼의 위치와 잘림을 검증했다. `audit --run-headless`에 공식 `VoiceTilePopoutContent.tsx` 대응을 등록했다.
+- `tools/client/auto.py` 라우팅을 `claude`(DeepSeek Flash T0)·`codex`·`agy` 3개 도구 체계로 정리했다. `dev.py check`, 팝아웃 계약, `parity actions` `empty=15`를 확인했다.
 - `fd05e6db1` (`native-voice-layout`): 오프라인 음성 픽스처로 분할·리사이즈·확장·채팅 복귀 계약을 추가해 `audit --run-headless` 9개 계약(`voice_stage.rs` 포함)이 모두 통과했다.
 - `d40b5b95c` (`native-gif-send-setting`, T3 Codex PASS): `accessibility.auto_send_klipy_gifs`(필드 20) Protobuf/CAS 저장·복원·실패 처리와 GIF 자동 전송/초안·Shift 클릭·Klipy/Tenor URL 정규화를 연결했다.
-- `becba5d3b`: `chat-settings-skip-mark-all-as-read-confirmation` 로컬 설정과 받은편지함 "Mark inbox as read?" 확인창("Don't ask me again" 체크박스 포함)을 연결하고 단위·UI·단축키 회귀 테스트를 추가했다.
-- `8d86904` (T3 `gpt-6.2-sol high` 교차 검토 PASS): `chat-settings-trust-domains` 양방향 확인창, `trusted_domains_write_lock` 직렬화·서버 응답 검증·지연 Gateway 에코 억제·계정 간 `*`/`null` 격리·설정 모달 위 실패 토스트·Privacy 0 카운트를 구현했다(`parity actions` `empty=16`).
+- `becba5d3b`: `chat-settings-skip-mark-all-as-read-confirmation` 로컬 설정과 받은편지함 확인창을 연결하고 회귀 테스트를 추가했다.
+- `8d86904` (T3 교차 검토 PASS): `chat-settings-trust-domains` 양방향 확인창, 직렬화 저장, 지연 Gateway 에코 억제, 계정 간 격리, 실패 토스트와 Privacy 0 카운트를 구현했다.
 
 ## Decisions
 - `parity actions`/`layout`은 `python -I tools/client/dev.py`로 실행하며 `--json`을 지원한다(종료값 1=차이, 2=입력/도구 오류).
 - 같은 상태에서 웹 `DOM_DUMP`와 GPUI `probe_inspect`를 로컬 캡처로 비교한다. 중복 태그는 고유 컨테이너를 선택한다.
 - Klipy 공유 URL은 서버 언펄 계약(`fluxer_common::klipy`·`fluxer_unfurl`)에 맞춰 원본 URL의 `clips` 경로를 보존하고, Tenor는 공식 `TenorUtils.ts`의 로캘/비이중 인코딩 규칙을 따른다.
-- 모델 라우팅 재정비 완료: 평소 순차 개발은 AGY `Orchestrator (Neon/Carbon)`(실행기 Hydrogen), T0 탐색·반복은 DeepSeek-V4.1-Flash, T1은 Sonnet 5.5/Hydrogen/Sol, T3 교차 검토는 `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high`(Codex 기본값 `gpt-6.2-sol`/`medium`, `astra` 기본 금지).
+- 모델 라우팅: T0는 Claude Code `deepseek-flash`, T1은 `codex`/`agy`, T2는 `agy`/`codex`, T3 교차 검토는 구현 계열과 다른 계열만 사용한다. Codex 기본값은 `gpt-6.2-sol`이며 `astra`는 기본으로 쓰지 않는다.
+- T3 교차 검토는 구현 계열과 다른 계열만 허용한다. Codex가 최신 hide-muted 수정을 맡았으므로 최종 검토는 AGY `gemini-4-neon-high`가 필요하다.
 
 ## Blockers / WIP
+- `chat-settings-hide-muted-channels` 기본값·길드 일괄 적용과 HTTP `204` 뒤 역순 Gateway 동기화 수정이 워크트리에 있으며 미커밋 상태다. v49 P1 2건 대응 수정과 회귀 테스트를 반영해 `dev.py check`, 코어 373개, 앱 777개 테스트, `parity actions` `empty=15`를 통과했고, 최신 수정본의 T3 교차 검토와 커밋이 남았다.
 - 골든 4종(프로필·표현 선택기·설정 등) 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)이 아직 미실행이다.
-- 실서버 2계정 음성·화면 공유 미디어 검증이 남아 있다(헤드리스 계약 통과와 별개).
+- 실서버 2계정 음성·화면 공유 검증은 시험 터널이 내려가 있고 공식 시험 클라이언트 실행 파일과 Rust 시험 프로필이 없어 대기 중이다.
 - `t3-notify-overrides` 1건 보류(패치 `Logs/auto/parked_t3-notify-overrides.patch` 보존).
-- `claude` CLI 로컬 OAuth 세션 만료(`claude login` 재인증 시 T2/T3 자동 합류).
 
 ## Next Steps
-1. 새 세션(`Orchestrator (Neon)` 또는 `Orchestrator (Carbon)`)에서 `chat-settings-hide-muted-channels`(`default_hide_muted_channels` + 길드 일괄 갱신 확인창, T3) → `chat-settings-strip-tracking` → `chat-settings-save-gif-favorites` 순으로 남은 빈 스위치 16개를 연결한다.
-2. 로컬 시험 서버에서 골든 4종 `parity layout` 실측과 2계정 음성·화면 공유 실기 검증을 수행한다.
-3. 보류 중인 `t3-notify-overrides`를 재검토하거나 필요 시 새 백로그 항목을 `tools/client/backlog.json`에 등록한다.
+1. AGY 한도 회복 후 `chat-settings-hide-muted-channels` 최신 수정본을 교차 검토받아 커밋한다. 같은 유형의 P1이 다시 나오면 검토를 반복하기 전에 HTTP `204`·Gateway 버전 처리 규칙부터 재정리한다.
+2. 백로그에 등록한 `chat-settings-strip-tracking`, `chat-settings-save-gif-favorites`를 순서대로 구현하고 각각 다른 계열의 교차 검토를 통과한 뒤 커밋한다.
+3. 터널과 시험 클라이언트를 복구한 뒤 골든 4종 `parity layout` 실측과 2계정 미디어 검증을 수행한다. 화면 공유는 `--rust-window`와 `--source`로 시험 창을 지정한다.

@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Lightweight, self-improving autonomous dev loop routing across all 4 CLI toolchains:
-  - opencode (DeepSeek): T0 pre-scout, context extraction, log/retro summarization
+"""Lightweight, self-improving autonomous dev loop routing across CLI toolchains:
+  - claude (DeepSeek):   T0 pre-scout, context extraction, log/retro summarization (`~/.claude/settings.json`)
   - codex:               T1/T2/T3 implementation & cross-family review
-  - claude:              T1/T2/T3 implementation & cross-family review
   - agy (Gemini 4):      T1 (hydrogen-medium), T2 (neon-medium), T3/review (neon-high)
 
 Design principles:
   - Fresh bounded CLI session per task -> zero context bloat, automatic session rotation.
-  - Automatic T0 pre-scout via opencode (DeepSeek) shrinks expensive worker context.
+  - Automatic T0 pre-scout via claude (DeepSeek) shrinks expensive worker context.
   - Quota-aware routing via `~/.agent-rules/usage.py` with automatic fallback across CLIs.
   - Deterministic preflight & post-task verification (`dev.py check`) outside the LLM.
   - Continuous self-improvement: logs 1-line retro per task (`Logs/auto/retro.jsonl`) and
     inserts a small `META` improvement task every 5 tasks or on repeated friction.
-  - Safe by default: single-instance lock, T3 cross-family review gate (claude <-> codex <-> agy),
+  - Safe by default: single-instance lock, T3 cross-family review gate (codex <-> agy),
     2-failure circuit breaker, clean working tree check, optional `--push`.
 
 Usage:
   python -I tools/client/auto.py --dry-run
-  python -I tools/client/auto.py --once [--provider auto|codex|claude|agy] [--no-scout] [--push]
+  python -I tools/client/auto.py --once [--provider auto|codex|agy] [--no-scout] [--push]
   python -I tools/client/auto.py --max-tasks 5 [--push]
   python -I tools/client/auto.py --selftest
 """
@@ -54,46 +53,40 @@ SCOUT_TIMEOUT_S = 180
 # Exact model routing per (tier, provider). Never use Gemini Flash or Orchestrator modes.
 TIER_MODELS: dict[str, dict[str, str | None]] = {
     "T0": {
-        "opencode": "deepseek/deepseek-flash",
+        "claude": "deepseek-flash",
         "codex": "gpt-6-luna",
-        "claude": "haiku",
         "agy": "gemini-4-hydrogen-low",
     },
     "T1": {
         "codex": None,  # default Terra/medium
-        "claude": "sonnet",
         "agy": "gemini-4-hydrogen-medium",
     },
     "T2": {
-        "claude": "opus",
         "agy": "gemini-4-neon-medium",
         "codex": None,
     },
     "META": {
-        "claude": "opus",
         "agy": "gemini-4-neon-medium",
         "codex": None,
     },
     "T3": {
-        "claude": "opus",
         "codex": None,
         "agy": "gemini-4-neon-high",
     },
     "T3_REVIEW": {
         "agy": "gemini-4-neon-high",
-        "claude": "opus",
         "codex": None,
     },
 }
 
 # Base preference order per tier before applying live quota adjustments.
 TIER_ORDER: dict[str, list[str]] = {
-    "T0": ["opencode", "codex", "claude", "agy"],
-    "T1": ["codex", "claude", "agy"],
-    "T2": ["claude", "agy", "codex"],
-    "META": ["claude", "agy", "codex"],
-    "T3": ["claude", "codex", "agy"],
-    "T3_REVIEW": ["agy", "codex", "claude"],
+    "T0": ["claude", "codex", "agy"],
+    "T1": ["codex", "agy"],
+    "T2": ["agy", "codex"],
+    "META": ["agy", "codex"],
+    "T3": ["codex", "agy"],
+    "T3_REVIEW": ["agy", "codex"],
 }
 
 
@@ -167,7 +160,7 @@ def find_cli(name: str) -> str | None:
 
 
 def detect_providers() -> list[str]:
-    return [p for p in ("opencode", "codex", "claude", "agy") if find_cli(p)]
+    return [p for p in ("claude", "codex", "agy") if find_cli(p)]
 
 
 def parse_usage_quotas(text: str) -> dict[str, int]:
@@ -226,7 +219,7 @@ def choose_provider(
     non_empty = [p for p in candidates if q.get(p, 100) > 0]
     pool = non_empty or candidates
 
-    # For T1 implementation, balance Codex and AGY by higher remaining weekly quota when Claude is unmeasured/fallback.
+    # For T1 implementation, balance Codex and AGY by higher remaining weekly quota.
     if tier_key == "T1" and "codex" in pool and "agy" in pool:
         if q.get("agy", -1) > q.get("codex", -1) + 15:
             # Prefer AGY hydrogen-medium ahead of Codex when AGY has substantially more weekly headroom.
@@ -339,7 +332,7 @@ def build_task_prompt(
     if blueprints:
         lines.append("\n## Official TSX Blueprint(s)\n" + blueprints[:4500])
     if scout_notes:
-        lines.append("\n## T0 Scout Notes (opencode/DeepSeek)\n" + scout_notes[:1800])
+        lines.append("\n## T0 Scout Notes (claude/DeepSeek)\n" + scout_notes[:1800])
     if retry_error:
         lines.append(f"\nPrevious attempt failed verification with:\n{retry_error[-1200:]}")
     return "\n".join(lines)
@@ -377,11 +370,21 @@ def invoke_worker(
     if not exe:
         return 127, f"CLI binary not found: {provider}"
 
-    if provider == "opencode":
-        # Global rule: use DeepSeek only in opencode, pass empty stdin, archive session.
-        mdl = model or "deepseek/deepseek-flash"
-        cmd = [exe, "run", "-m", mdl, "--archived", "--title", f"auto-{title}", prompt]
-        rc, stdout, stderr = run_cmd(cmd, timeout=timeout, stdin_text="")
+    if provider == "claude":
+        mode = "plan" if read_only else "acceptEdits"
+        mdl = model or "deepseek-flash"
+        cmd = [
+            exe,
+            "-p",
+            "--permission-mode",
+            mode,
+            "--no-session-persistence",
+            "--output-format",
+            "text",
+            "--model",
+            mdl,
+        ]
+        rc, stdout, stderr = run_cmd(cmd, timeout=timeout, stdin_text=prompt)
         combined = (stdout + "\n" + stderr).strip()
         out_file.write_text(combined, encoding="utf-8", newline="\n")
         return rc, combined
@@ -395,16 +398,6 @@ def invoke_worker(
         rc, stdout, stderr = run_cmd(cmd, timeout=timeout, stdin_text=prompt)
         body = out_file.read_text(encoding="utf-8", errors="replace") if out_file.is_file() else (stdout + "\n" + stderr)
         return rc, body
-
-    if provider == "claude":
-        mode = "plan" if read_only else "acceptEdits"
-        cmd = [exe, "-p", "--permission-mode", mode, "--output-format", "text"]
-        if model:
-            cmd += ["--model", model]
-        rc, stdout, stderr = run_cmd(cmd, timeout=timeout, stdin_text=prompt)
-        combined = (stdout + "\n" + stderr).strip()
-        out_file.write_text(combined, encoding="utf-8", newline="\n")
-        return rc, combined
 
     if provider == "agy":
         mode = "plan" if read_only else "auto"
@@ -485,17 +478,17 @@ def run_selftest() -> int:
     q = parse_usage_quotas(sample)
     assert q == {"codex": 34, "agy": 60}, f"unexpected quotas: {q}"
 
-    # 2. Tier routing across all 4 toolchains
-    all_4 = ["opencode", "codex", "claude", "agy"]
-    assert choose_provider("T0", quotas=q, available_override=all_4) == ("opencode", "deepseek/deepseek-flash")
+    # 2. Tier routing across configured toolchains (claude=DeepSeek T0, codex, agy)
+    all_3 = ["claude", "codex", "agy"]
+    assert choose_provider("T0", quotas=q, available_override=all_3) == ("claude", "deepseek-flash")
     # T1 balances toward agy when agy has >15% more weekly headroom than codex
-    assert choose_provider("T1", quotas={"codex": 20, "agy": 60}, available_override=all_4) == ("agy", "gemini-4-hydrogen-medium")
-    assert choose_provider("T1", quotas={"codex": 50, "agy": 45}, available_override=all_4) == ("codex", None)
-    assert choose_provider("T2", quotas=q, available_override=all_4) == ("claude", "opus")
-    assert choose_provider("T2", exclude={"claude"}, quotas=q, available_override=all_4) == ("agy", "gemini-4-neon-medium")
+    assert choose_provider("T1", quotas={"codex": 20, "agy": 60}, available_override=all_3) == ("agy", "gemini-4-hydrogen-medium")
+    assert choose_provider("T1", quotas={"codex": 50, "agy": 45}, available_override=all_3) == ("codex", None)
+    assert choose_provider("T2", quotas=q, available_override=all_3) == ("agy", "gemini-4-neon-medium")
+    assert choose_provider("T2", exclude={"agy"}, quotas=q, available_override=all_3) == ("codex", None)
     # T3 independent cross-family review must exclude implementer
-    assert choose_provider("T3_REVIEW", exclude={"claude"}, quotas=q, available_override=all_4) == ("agy", "gemini-4-neon-high")
-    assert choose_provider("T3_REVIEW", exclude={"agy"}, quotas=q, available_override=all_4) == ("codex", None)
+    assert choose_provider("T3_REVIEW", exclude={"codex"}, quotas=q, available_override=all_3) == ("agy", "gemini-4-neon-high")
+    assert choose_provider("T3_REVIEW", exclude={"agy"}, quotas=q, available_override=all_3) == ("codex", None)
     # 0% quota provider skipped automatically
     assert choose_provider("T1", quotas={"codex": 0, "agy": 40}, available_override=["codex", "agy"]) == ("agy", "gemini-4-hydrogen-medium")
 
@@ -517,12 +510,12 @@ def run_selftest() -> int:
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="4-toolchain autonomous self-improving Fluxer GPUI runner")
-    parser.add_argument("--dry-run", action="store_true", help="Print preflight, 4-tool routing, and next prompt without running LLM")
+    parser = argparse.ArgumentParser(description="Multi-toolchain autonomous self-improving Fluxer GPUI runner")
+    parser.add_argument("--dry-run", action="store_true", help="Print preflight, routing, and next prompt without running LLM")
     parser.add_argument("--once", action="store_true", help="Execute at most 1 task and exit")
     parser.add_argument("--max-tasks", type=int, default=5, help="Maximum tasks per run (default: 5)")
-    parser.add_argument("--provider", choices=("auto", "codex", "claude", "agy"), default="auto", help="Worker CLI provider")
-    parser.add_argument("--no-scout", action="store_true", help="Skip T0 opencode/DeepSeek pre-scout")
+    parser.add_argument("--provider", choices=("auto", "codex", "agy"), default="auto", help="Worker CLI provider")
+    parser.add_argument("--no-scout", action="store_true", help="Skip T0 claude/DeepSeek pre-scout")
     parser.add_argument("--push", action="store_true", help="Push desktop-rs after each verified commit")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TASK_TIMEOUT_S, help="Timeout per task in seconds")
     parser.add_argument("--selftest", action="store_true", help="Run internal unit self-tests")
@@ -585,11 +578,11 @@ def main(argv: list[str] | None = None) -> int:
             tier = item.get("tier", "T1")
             blueprints = collect_blueprints(item)
 
-            # Optional T0 pre-scout via opencode (DeepSeek) to shrink expensive worker context.
+            # Optional T0 pre-scout via claude (DeepSeek) to shrink expensive worker context.
             scout_notes: str | None = None
             if not args.no_scout:
                 sc = choose_provider("T0", quotas=quotas)
-                if sc and sc[0] == "opencode":
+                if sc and sc[0] == "claude":
                     print(f"=== T0 scout ({sc[0]}:{sc[1]}) for {item['id']} ===", flush=True)
                     try:
                         s_rc, s_out = invoke_worker(

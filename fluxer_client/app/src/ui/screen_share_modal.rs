@@ -409,7 +409,6 @@ fn render_settings_menu(
     pad: f32,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let hover = theme.hover_bg;
     let custom = modal.mode == StreamMode::Custom;
     let popup_width = theme.rem(13.6);
 

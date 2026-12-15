@@ -11,9 +11,10 @@ use gpui_kit::{
 };
 
 use crate::client_view::ClientView;
+use crate::css_generated::voice_e2ee_indicator as e2ee_css;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
-use crate::theme::Theme;
+use crate::theme::{CssStyleExt as _, Theme};
 use crate::ui::l10n;
 
 /// `clamp(3rem, 11cqh, 4.25rem)` of the pane height, in px.
@@ -123,32 +124,24 @@ impl ClientView {
 /// TODO(backlog): the P2P variant and the DM call banner (`variant="call"`) are not ported.
 #[inline(never)]
 fn e2ee_indicator(status: ChannelE2eeStatus, theme: &Theme) -> Option<AnyElement> {
-    let (text, color, flx) = match status {
+    let (text, flx) = match status {
         ChannelE2eeStatus::None => return None,
         ChannelE2eeStatus::Encrypted => (
             l10n::tr("Microphone, camera, and screen share content are end-to-end encrypted."),
-            theme.status_online,
             "voice.voice-e2ee-indicator.encrypted.voice_channel",
         ),
         ChannelE2eeStatus::Broken => (
             l10n::tr("End-to-end encryption is unavailable because an unsupported participant is in this voice channel."),
-            theme.danger,
             "voice.voice-e2ee-indicator.broken.voice_channel",
         ),
     };
-    Some(
-        div()
-            .debug_selector(|| "voice-e2ee-indicator".to_owned())
-            .max_w(theme.rem(32.0))
-            .text_size(theme.rem(0.8125))
-            .font_weight(FontWeight::MEDIUM)
-            .line_height(gpui_kit::relative(1.3))
-            .text_center()
-            .text_color(color)
-            .flx(flx)
-            .child(text)
-            .into_any_element(),
-    )
+    let indicator = div().debug_selector(|| "voice-e2ee-indicator".to_owned()).flx(flx).child(text);
+    let indicator = match status {
+        ChannelE2eeStatus::Encrypted => indicator.css(e2ee_css::apply_indicator_encrypted, theme),
+        ChannelE2eeStatus::Broken => indicator.css(e2ee_css::apply_indicator_broken, theme),
+        ChannelE2eeStatus::None => return None,
+    };
+    Some(indicator.into_any_element())
 }
 
 /// Header (channel glyph and name) plus the join pane.

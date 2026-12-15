@@ -1315,9 +1315,11 @@ fn watched_stream_floats_as_pip_outside_the_call_view(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("pip-overlay").is_none(), "the call view shows the stream, not the PiP");
 
     view.update(vcx, |v, cx| v.close_voice_stage(cx));
+    view.update(vcx, |v, _| v.pip.hovered = true);
     draw(vcx);
     assert!(vcx.debug_bounds("pip-overlay").is_some());
     assert!(vcx.debug_bounds("video-viewer").is_none(), "the frame is drawn once");
+    assert!(vcx.debug_bounds("pip-disconnect").is_none(), "screen-share PiP has no disconnect action");
 
     view.update(vcx, |v, cx| v.return_to_call(cx));
     draw(vcx);
@@ -1329,6 +1331,38 @@ fn watched_stream_floats_as_pip_outside_the_call_view(cx: &mut TestAppContext) {
     view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_screen, cx));
     draw(vcx);
     assert!(vcx.debug_bounds("pip-overlay").is_none());
+}
+
+#[gpui_kit::test]
+fn camera_pip_footer_disconnects_the_voice_call(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    let remote_camera = TrackSubscriptionKey {
+        participant_identity: "peer:conn-peer".into(),
+        participant_sid: "PA_peer".into(),
+        track_sid: "TR_camera_peer".into(),
+        source: VoiceTrackSource::Camera,
+    };
+    room.subscribed_tracks.lock().unwrap().push(remote_camera.clone());
+    view.update(vcx, |v, cx| v.refresh(cx));
+    view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_camera, cx));
+    view.update(vcx, |v, cx| v.close_voice_stage(cx));
+    view.update(vcx, |v, _| v.pip.hovered = true);
+    draw(vcx);
+    assert!(vcx.debug_bounds("pip-overlay").is_some());
+    let disconnect = vcx
+        .debug_bounds("pip-disconnect")
+        .expect("camera PiP shows the official disconnect action")
+        .center();
+    vcx.simulate_click(disconnect, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.voice.state, VoiceConnectionState::Disconnected);
+    });
 }
 
 #[gpui_kit::test]

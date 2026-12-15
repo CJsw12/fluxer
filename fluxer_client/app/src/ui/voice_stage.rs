@@ -15,7 +15,7 @@ use std::sync::Arc;
 use fluxer_client_core::state::Snowflake;
 use fluxer_client_theme::css_generated::{
     channel_header, compact_voice_call_view, popped_out_overlay, voice_call_view, voice_control_bar,
-    voice_participant_avatar_list,
+    voice_participant_avatar_list, voice_participant_tile as tile_css,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
@@ -34,7 +34,7 @@ use crate::backend::voice::{
 use crate::client_view::ClientView;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
-use crate::theme::Theme;
+use crate::theme::{CssStyleExt as _, Theme};
 
 /// A call stage tile that can take keyboard focus.
 #[derive(Clone)]
@@ -242,7 +242,7 @@ fn render_focus_toggles(
         .absolute()
         .opacity(hud_opacity)
         .right_3()
-        .bottom(px(52.))
+        .bottom(theme.scaled_px(52.))
         .flex()
         .gap_1()
         .child(
@@ -392,7 +392,7 @@ fn render_audio_avatar_slot(
             .flex()
             .items_center()
             .justify_center()
-            .p(px(2.))
+            .p(theme.scaled_px(2.))
             .rounded_full()
             .border_2()
             .border_color(ring_color)
@@ -413,8 +413,8 @@ fn render_audio_avatar_slot(
                     d.child(
                         div()
                             .absolute()
-                            .right(px(-2.))
-                            .bottom(px(-2.))
+                            .right(theme.scaled_px(-2.))
+                            .bottom(theme.scaled_px(-2.))
                             .px_1()
                             .py_0p5()
                             .rounded_full()
@@ -431,7 +431,7 @@ fn render_audio_avatar_slot(
                                         .debug_selector(move || format!("voice-tile-muted-{}", uid.0))
                                         .child(
                                             Icon::new(AppIcon::MicrophoneSlash)
-                                                .with_size(px(14.))
+                                                .with_size(theme.scaled_px(tile_css::PARTICIPANT_ICON_RED_WIDTH))
                                                 .text_color(theme.danger),
                                         ),
                                 )
@@ -442,7 +442,7 @@ fn render_audio_avatar_slot(
                                         .debug_selector(move || format!("voice-tile-deaf-{}", uid.0))
                                         .child(
                                             Icon::new(AppIcon::SpeakerSlash)
-                                                .with_size(px(14.))
+                                                .with_size(theme.scaled_px(tile_css::PARTICIPANT_ICON_RED_WIDTH))
                                                 .text_color(theme.danger),
                                         ),
                                 )
@@ -635,17 +635,13 @@ fn render_participant_tile(
         .when(remote_video_disabled, |d| {
             d.child(
                 div()
-                    .absolute()
-                    .top_2()
-                    .left_2()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded(px(4.))
-                    .bg(theme.background)
-                    .text_color(theme.muted_foreground)
-                    .text_size(px(10.))
-                    .flx("voice.voice-participant-tile.video-disabled")
-                    .child(l10n::tr("Video disabled")),
+                    .css(tile_css::apply_video_disabled_overlay, theme)
+                    .flx("voice.voice-participant-tile.voice-participant-tile-inner.video-disabled-overlay")
+                    .child(
+                        Icon::new(AppIcon::CameraSlash)
+                            .with_size(theme.scaled_px(tile_css::VIDEO_DISABLED_ICON_WIDTH))
+                            .text_color(theme.danger),
+                    ),
             )
         })
         .when(stream_ended, |d| {
@@ -738,7 +734,11 @@ fn render_participant_tile(
                                     .debug_selector(move || format!("voice-tile-muted-{}", uid.0))
                                     .flx("voice.voice-participant-tile.voice-participant-tile-inner.tooltip--2")
                                     .tooltip(move |window, cx| Tooltip::new(mute_tip.clone()).build(window, cx))
-                                    .child(Icon::new(AppIcon::MicrophoneSlash).with_size(px(14.)).text_color(theme.danger)),
+                                    .child(
+                                        Icon::new(AppIcon::MicrophoneSlash)
+                                            .with_size(theme.scaled_px(tile_css::TILE_PILL_ICON_WIDTH))
+                                            .text_color(theme.danger),
+                                    ),
                             )
                         })
                         .when(participant.deafened, |d| {
@@ -759,7 +759,11 @@ fn render_participant_tile(
                                     .debug_selector(move || format!("voice-tile-deaf-{}", uid.0))
                                     .flx("voice.voice-participant-tile.voice-participant-tile-inner.tooltip--3")
                                     .tooltip(move |window, cx| Tooltip::new(deaf_tip.clone()).build(window, cx))
-                                    .child(Icon::new(AppIcon::SpeakerSlash).with_size(px(14.)).text_color(theme.danger)),
+                                    .child(
+                                        Icon::new(AppIcon::SpeakerSlash)
+                                            .with_size(theme.scaled_px(tile_css::TILE_PILL_ICON_WIDTH))
+                                            .text_color(theme.danger),
+                                    ),
                             )
                         })
                         .child(
@@ -769,7 +773,11 @@ fn render_participant_tile(
                                 .tooltip(move |window, cx| {
                                     Tooltip::new(l10n::tr("Desktop device")).build(window, cx)
                                 })
-                                .child(Icon::new(AppIcon::Monitor).with_size(px(14.)).text_color(theme.on_fill)),
+                                .child(
+                                    Icon::new(AppIcon::Monitor)
+                                        .with_size(theme.scaled_px(tile_css::TILE_PILL_ICON_WIDTH))
+                                        .text_color(theme.on_fill),
+                                ),
                         ),
                 ),
         );
@@ -791,20 +799,36 @@ fn render_participant_tile(
         let tile_track = track.clone();
         tile = tile.child(
             div()
-                .absolute()
-                .top_2()
-                .left_2()
-                .debug_selector(move || track_id_sel.clone())
-                .flx("voice.voice-stage.watch-stream")
+                .css(tile_css::apply_watch_stream_overlay, theme)
+                .flx("voice.voice-participant-tile.watch-stream-overlay")
                 .child(
-                    Button::new(SharedString::from(format!("stage-watch-{}", track.track_sid)))
-                        .primary()
-                        .xsmall()
-                        .label(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.focus_stream_tile(track.clone(), cx);
-                        })),
+                    div()
+                        .css(tile_css::apply_watch_stream_buttons, theme)
+                        .flx("voice.voice-participant-tile.watch-stream-buttons")
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("stage-watch-{}", track.track_sid)))
+                                .role(Role::Button)
+                                .aria_label(label.clone())
+                                .debug_selector(move || track_id_sel.clone())
+                                .css(tile_css::apply_watch_stream_button_watch_stream_button, theme)
+                                .bg(theme.brand)
+                                .border_1()
+                                .border_color(theme.brand_button_border)
+                                .text_color(theme.on_fill)
+                                .hover(|s| s.opacity(0.9))
+                                .flx("voice.voice-participant-tile.watch-stream-button")
+                                .flx("voice.voice-stage.watch-stream")
+                                .child(
+                                    div()
+                                        .css(tile_css::apply_watch_stream_button_label, theme)
+                                        .child(label),
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.focus_stream_tile(track.clone(), cx);
+                                })),
+                        ),
                 ),
         );
         // `VoiceParticipantTile.tsx` `handleTileClick`/`handleTileKeyDown`: click, Enter and Space
@@ -961,9 +985,9 @@ fn render_camera_popout(
         .id("voice-control-popout")
         .on_mouse_up_out(MouseButton::Left, cx.listener(ClientView::dismiss_voice_popout_outside))
         .debug_selector(|| "voice-control-popout".to_owned())
-        .w(px(300.))
+        .w(theme.scaled_px(300.))
         .p_3()
-        .rounded(px(10.))
+        .rounded(theme.rem(0.625))
         .border_1()
         .border_color(theme.border)
         .flx("voice.voice-control-bar.render-camera-settings-menu.voice-camera-settings-menu")
@@ -1843,9 +1867,9 @@ fn render_stage(
                     .id("voice-control-popout")
                     .on_mouse_up_out(MouseButton::Left, cx.listener(ClientView::dismiss_voice_popout_outside))
                     .debug_selector(|| "voice-control-popout".to_owned())
-                    .w(px(320.))
+                    .w(theme.scaled_px(320.))
                     .p_3()
-                    .rounded(px(10.))
+                    .rounded(theme.rem(0.625))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.background_secondary)
@@ -1937,9 +1961,9 @@ fn render_stage(
                     .id("voice-control-popout")
                     .on_mouse_up_out(MouseButton::Left, cx.listener(ClientView::dismiss_voice_popout_outside))
                     .debug_selector(|| "voice-control-popout".to_owned())
-                    .w(px(320.))
+                    .w(theme.scaled_px(320.))
                     .p_3()
-                    .rounded(px(10.))
+                    .rounded(theme.rem(0.625))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.background_secondary)
@@ -2043,9 +2067,9 @@ fn render_stage(
                     .id("voice-control-popout")
                     .on_mouse_up_out(MouseButton::Left, cx.listener(ClientView::dismiss_voice_popout_outside))
                     .debug_selector(|| "voice-control-popout".to_owned())
-                    .w(px(340.))
+                    .w(theme.scaled_px(340.))
                     .p_3()
-                    .rounded(px(10.))
+                    .rounded(theme.rem(0.625))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.background_secondary)

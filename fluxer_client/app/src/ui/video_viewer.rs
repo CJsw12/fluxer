@@ -21,9 +21,12 @@ use crate::backend::voice::{
     ChannelVoiceMember, TrackSubscriptionKey, VoiceTrackSource, parse_participant_user_id,
 };
 use crate::client_view::ClientView;
+use crate::css_generated::{
+    stream_info_pill as pill_css, stream_watch_hover_card as hover_css,
+};
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
-use crate::theme::Theme;
+use crate::theme::{CssStyleExt as _, Theme};
 
 /// Converts a decoded RGBA `DecodedVideoFrame` into a GPUI `RenderImage` (BGRA).
 /// Returns `None` without panicking if dimensions are zero or the buffer length
@@ -208,19 +211,37 @@ pub(crate) struct StreamPreviewCard {
 
 impl Render for StreamPreviewCard {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        let disabled = watch_disabled(self.own, self.watching, true);
+        let label = l10n::tr(watch_label(self.own, self.watching));
+        let watch_text = label.clone();
         let view = self.view.clone();
+        let preview_view = self.view.clone();
         let channel = self.channel;
         let user_id = self.user_id;
         let track = self.track.clone();
+        let preview_track = self.track.clone();
         let close_on_watch = self.close_on_watch;
         let bounds = self.bounds.clone();
+        let group = SharedString::from(format!("stream-hover-card-{}-{}", channel.0, user_id.0));
+        let preview_id = SharedString::from(format!("stream-hover-preview-{}-{}", channel.0, user_id.0));
+        let activate = move |view: gpui_kit::WeakEntity<ClientView>,
+                             track: Option<TrackSubscriptionKey>,
+                             cx: &mut App| {
+            let _ = view.update(cx, |view, cx| {
+                if close_on_watch {
+                    view.close_stream_hover(cx);
+                }
+                if let Some(track) = track {
+                    view.focus_stream_tile(track, cx);
+                } else {
+                    view.watch_and_focus_member_stream(channel, user_id, cx);
+                }
+            });
+        };
         div()
-            .w(px(240.))
-            .rounded(px(8.))
-            .overflow_hidden()
-            .border_1()
-            .border_color(self.theme.border)
-            .bg(self.theme.background_secondary)
+            .css(hover_css::apply_card, theme)
+            .css(hover_css::apply_variant_list, theme)
             .shadow_lg()
             .flx("voice.stream-watch-hover-card.card")
             .when_some(bounds, |card, bounds| {
@@ -232,51 +253,63 @@ impl Render for StreamPreviewCard {
             })
             .child(
                 div()
-                    .h(px(120.))
-                    .w_full()
-                    .bg(self.theme.background)
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .css(hover_css::apply_preview, theme)
+                    .css(hover_css::apply_preview_list, theme)
+                    .css_when(!disabled, hover_css::apply_preview_clickable, theme)
+                    .id(preview_id)
+                    .group(group.clone())
                     .flx("voice.stream-watch-hover-card.preview")
-                    .map(|surface| match self.image.clone() {
-                        Some(image) => surface.child(
-                            img(ImageSource::Render(image))
-                                .object_fit(ObjectFit::Contain)
-                                .size_full(),
-                        ),
-                        None => surface.child(
+                    .when(!disabled, |preview| {
+                        preview.on_click(move |_, _, cx| activate(preview_view.clone(), preview_track.clone(), cx))
+                    })
+                    .child(match self.image.clone() {
+                        Some(image) => div()
+                            .css(hover_css::apply_preview_image, theme)
+                            .flx("voice.stream-watch-hover-card.preview-image")
+                            .child(img(ImageSource::Render(image)).object_fit(ObjectFit::Contain).size_full())
+                            .into_any_element(),
+                        None => div()
+                            .css(hover_css::apply_preview_fallback, theme)
+                            .flx("voice.stream-watch-hover-card.preview-fallback")
+                            .child(l10n::tr(if self.loading {
+                                "Loading preview…"
+                            } else {
+                                "Preview unavailable"
+                            }))
+                            .into_any_element(),
+                    })
+                    .when(!disabled, |preview| {
+                        preview.child(
                             div()
-                                .text_xs()
-                                .text_color(self.theme.muted_foreground)
-                                .child(l10n::tr(if self.loading {
-                                    "Loading preview…"
-                                } else {
-                                    "Preview unavailable"
-                                })),
-                        ),
+                                .css(hover_css::apply_preview_hover_overlay, theme)
+                                .group_hover(group.clone(), move |s| {
+                                    s.opacity(1.).bg(gpui_kit::black().opacity(0.62))
+                                })
+                                .flx("voice.stream-watch-hover-card.preview-hover-overlay")
+                                .child(
+                                    div()
+                                        .css(hover_css::apply_preview_hover_text, theme)
+                                        .flx("voice.stream-watch-hover-card.preview-hover-text")
+                                        .child(watch_text.clone()),
+                                ),
+                        )
                     }),
             )
             .child(
-                div().p_2().flex().justify_center().child(
-                    Button::new("watch-stream-preview")
-                        .small()
-                        .primary()
-                        .label(l10n::tr(watch_label(self.own, self.watching)))
-                        .disabled(watch_disabled(self.own, self.watching, true))
-                        .on_click(move |_, _, cx| {
-                            let _ = view.update(cx, |view, cx| {
-                                if close_on_watch {
-                                    view.close_stream_hover(cx);
-                                }
-                                if let Some(track) = track.clone() {
-                                    view.focus_stream_tile(track, cx);
-                                } else {
-                                    view.watch_and_focus_member_stream(channel, user_id, cx);
-                                }
-                            });
-                        }),
-                ),
+                div()
+                    .css(hover_css::apply_action_row, theme)
+                    .flex()
+                    .justify_center()
+                    .flx("voice.stream-watch-hover-card.action-row")
+                    .child(
+                        Button::new("watch-stream-preview")
+                            .small()
+                            .primary()
+                            .label(label)
+                            .disabled(disabled)
+                            .flx("voice.stream-watch-hover-card.list-button")
+                            .on_click(move |_, _, cx| activate(view.clone(), track.clone(), cx)),
+                    ),
             )
     }
 }
@@ -354,7 +387,7 @@ pub(crate) fn render_local_stage(
         .flex()
         .flex_col()
         .flex_1()
-        .min_h(px(120.))
+        .min_h(theme.scaled_px(120.))
         .gap_2()
         .px_3()
         .py_2()
@@ -375,9 +408,9 @@ pub(crate) fn render_local_stage(
                 .id("video-viewer-body")
                 .debug_selector(|| "video-viewer-local-body".to_owned())
                 .flex_1()
-                .min_h(px(80.))
+                .min_h(theme.scaled_px(80.))
                 .w_full()
-                .rounded(px(6.))
+                .rounded(theme.rem(0.375))
                 .overflow_hidden()
                 .bg(theme.background)
                 .flex()
@@ -484,7 +517,7 @@ fn render_inner(
         })
         .flex()
         .flex_col()
-        .when(expanded, |d| d.flex_1().min_h(px(120.)))
+        .when(expanded, |d| d.flex_1().min_h(theme.scaled_px(120.)))
         .when(!expanded, |d| d.flex_none())
         .gap_2()
         .px_3()
@@ -520,36 +553,30 @@ fn render_inner(
                     row.child(
                         div()
                             .id("video-viewer-spectators")
-                            .px(px(6.))
-                            .py(px(2.))
-                            .rounded(px(4.))
-                            .bg(theme.background)
-                            .border_1()
-                            .border_color(theme.border)
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted_foreground)
-                            .flx_text("voice.stream-spectators.pill", label.clone())
+                            .css(pill_css::apply_container_on_tile, theme)
+                            .flx("voice.stream-spectators.container")
                             .tooltip(move |window, cx| {
                                 gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                             })
-                            .child(label),
+                            .child(
+                                div()
+                                    .css(pill_css::apply_pill_on_tile, theme)
+                                    .flx_text("voice.stream-spectators.pill", label.clone())
+                                    .child(label),
+                            ),
                     )
                 })
                 .when_some(quality_pill, |row, pill| {
                     row.child(
                         div()
-                            .px(px(6.))
-                            .py(px(2.))
-                            .rounded(px(4.))
-                            .bg(theme.background)
-                            .border_1()
-                            .border_color(theme.border)
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted_foreground)
-                            .flx_text("voice.stream-info-pill.pill", pill.clone())
-                            .child(pill),
+                            .css(pill_css::apply_container_on_tile, theme)
+                            .flx("voice.stream-info-pill.container")
+                            .child(
+                                div()
+                                    .css(pill_css::apply_pill_on_tile, theme)
+                                    .flx("voice.stream-info-pill.pill")
+                                    .child(pill),
+                            ),
                     )
                 })
                 .when_some(owner_uid, |row, uid| {
@@ -562,18 +589,18 @@ fn render_inner(
                         div()
                             .id("video-viewer-audio-mute")
                             .debug_selector(|| "video-viewer-audio-mute".to_owned())
-                            .px(px(6.))
-                            .py(px(2.))
-                            .rounded(px(4.))
+                            .px(theme.scaled_px(6.))
+                            .py(theme.scaled_px(2.))
+                            .rounded(theme.rem(0.25))
                             .bg(theme.background)
-                            .border_1()
+                            .border(theme.rem(0.0625))
                             .border_color(theme.border)
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap_1()
+                            .gap(theme.rem(0.25))
                             .cursor_pointer()
-                            .text_size(px(11.))
+                            .text_size(theme.rem(0.6875))
                             .text_color(if stream_muted { theme.danger } else { theme.foreground })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_user_playback_mute(uid, cx);
@@ -581,7 +608,7 @@ fn render_inner(
                             .flx_text("voice.focused-stream-volume-control.audio-toggle", vol_label.clone())
                             .child(
                                 Icon::new(if stream_muted { AppIcon::SpeakerSlash } else { AppIcon::SpeakerHigh })
-                                    .with_size(px(12.)),
+                                    .with_size(theme.scaled_px(12.)),
                             )
                             .child(vol_label),
                     )
@@ -604,7 +631,7 @@ fn render_inner(
         .child(
             div()
                 .id("video-viewer-body")
-                .when(expanded, |d| d.flex_1().min_h(px(80.0)).cursor_pointer().on_click({
+                .when(expanded, |d| d.flex_1().min_h(theme.scaled_px(80.0)).cursor_pointer().on_click({
                     let track = track.clone();
                     cx.listener(move |this, ev: &ClickEvent, _, cx| {
                         // Clicking the focused stream returns to the grid (`handleTileClick`).
@@ -613,10 +640,10 @@ fn render_inner(
                         }
                     })
                 }))
-                .when(!expanded, |d| d.h(px(260.0)))
+                .when(!expanded, |d| d.h(theme.scaled_px(260.0)))
                 .when(viewer_is_waiting(dims), |d| d.debug_selector(|| "video-viewer-waiting-body".to_owned()))
                 .w_full()
-                .rounded(px(6.))
+                .rounded(theme.rem(0.375))
                 .overflow_hidden()
                 .bg(theme.background)
                 .flex()

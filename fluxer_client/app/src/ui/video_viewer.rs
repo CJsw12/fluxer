@@ -373,49 +373,44 @@ pub(crate) fn render_stage(
 }
 
 /// Focused view of the user's own screen share inside `ui::voice_stage`; click returns to the grid.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_local_stage(
+    display_name: SharedString,
+    muted: bool,
+    deafened: bool,
     frame: Option<Arc<RenderImage>>,
+    available_height: f32,
+    hud_opacity: f32,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     let header = l10n::tr("Your screen");
+    // Official `VoiceCallView.module.css`: compact focus main keeps a 16:9 tile centered in the
+    // content area (`max-height: min(90dvh, 100cqh - 0.5rem)`); the control bar floats over it.
+    let tile_h = (available_height - 8.0).max(120.0);
+    let tile_w = tile_h * (16.0 / 9.0);
     div()
         .id("video-viewer")
         .role(Role::Region)
-        .aria_label(header.clone())
+        .aria_label(header)
         .debug_selector(|| "video-viewer".to_owned())
         .flex()
-        .flex_col()
         .flex_1()
         .min_h(theme.scaled_px(120.))
-        .gap_2()
-        .px_3()
-        .py_2()
-        .border_b_1()
-        .border_color(theme.border)
-        .bg(theme.background_secondary)
+        .w_full()
+        .items_center()
+        .justify_center()
         .flx("voice.video-viewer.stage")
-        .child(
-            div()
-                .flx_text("voice.video-viewer.header", header.clone())
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.foreground)
-                .child(header),
-        )
         .child(
             div()
                 .id("video-viewer-body")
                 .debug_selector(|| "video-viewer-local-body".to_owned())
-                .flex_1()
-                .min_h(theme.scaled_px(80.))
+                .relative()
                 .w_full()
-                .rounded(theme.rem(0.375))
+                .max_w(px(tile_w))
+                .aspect_ratio(16.0 / 9.0)
                 .overflow_hidden()
-                .bg(theme.background)
-                .flex()
-                .items_center()
-                .justify_center()
+                .bg(gpui_kit::black())
                 .cursor_pointer()
                 .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
                     if ev.click_count() < 2 {
@@ -423,14 +418,70 @@ pub(crate) fn render_local_stage(
                     }
                 }))
                 .map(|d| match frame {
-                    Some(image) => d.child(img(ImageSource::Render(image)).object_fit(ObjectFit::Contain).size_full()),
+                    Some(image) => d.child(
+                        div().absolute().top_0().left_0().size_full().child(
+                            img(ImageSource::Render(image))
+                                .object_fit(ObjectFit::Contain)
+                                .size_full(),
+                        ),
+                    ),
                     None => d.child(
                         div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(l10n::tr("Waiting for video frames...")),
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(l10n::tr("Waiting for video frames...")),
+                            ),
                     ),
-                }),
+                })
+                .child(
+                    div()
+                        .debug_selector(|| "voice-stage-local-metadata".to_owned())
+                        .absolute()
+                        .left(theme.rem(0.375))
+                        .right(theme.rem(0.375))
+                        .bottom(theme.rem(0.375))
+                        .opacity(hud_opacity)
+                        .flex()
+                        .items_center()
+                        .gap(theme.rem(0.25))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(theme.rem(0.75))
+                                .text_color(theme.on_fill)
+                                .child(display_name),
+                        )
+                        .when(muted, |d| {
+                            d.child(
+                                Icon::new(AppIcon::MicrophoneSlash)
+                                    .with_size(theme.scaled_px(12.))
+                                    .text_color(theme.danger),
+                            )
+                        })
+                        .when(deafened, |d| {
+                            d.child(
+                                Icon::new(AppIcon::SpeakerSlash)
+                                    .with_size(theme.scaled_px(12.))
+                                    .text_color(theme.danger),
+                            )
+                        })
+                        .child(
+                            Icon::new(AppIcon::Monitor)
+                                .with_size(theme.scaled_px(12.))
+                                .text_color(theme.on_fill),
+                        ),
+                ),
         )
 }
 

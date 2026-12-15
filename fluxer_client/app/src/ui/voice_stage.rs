@@ -214,67 +214,54 @@ fn render_extra_streams_bar(
 #[inline(never)]
 fn render_focus_toggles(
     view: &ClientView,
-    focus_participants_expanded: bool,
     hud_opacity: f32,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let focus_toggle = |id: &'static str, label: &'static str, visible, tooltip_tag, button_tag| {
-        let label = l10n::tr(label);
-        voice_call_view::apply_focus_members_toggle(
-            div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(label.clone())
-                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx)),
-            theme,
-        )
-        .hover(|style| voice_call_view::apply_focus_members_toggle_hover(style, theme))
-        .flx(tooltip_tag)
-        .flx(button_tag)
-        .child(Icon::new(AppIcon::Users).with_size(theme.rem(1.0)).text_color(theme.vc_control_fg))
-        .child({
-            let caret = Icon::new(AppIcon::CaretDown).with_size(theme.rem(0.75)).text_color(theme.vc_control_fg);
-            if visible { caret } else { caret.rotate(gpui_kit::radians(std::f32::consts::PI)) }
-        })
-    };
+    // Official `VoiceCallLayoutPresentationStateMachine`: in the compact (split) call view
+    // `fillsCallArea` is false, so no participants-grid or members toggle is rendered. In the
+    // full-height view only the members toggle appears, centered above the control bar.
+    let visible = view.voice_focus_members_visible;
+    let label = l10n::tr(if visible { "Hide members" } else { "Show members" });
     div()
         .absolute()
-        .opacity(hud_opacity)
-        .right_3()
-        .bottom(theme.scaled_px(52.))
+        .left_0()
+        .right_0()
+        .bottom(theme.rem(4.5))
         .flex()
-        .gap_1()
+        .items_center()
+        .justify_center()
+        .opacity(hud_opacity)
+        .flx("voice.voice-call-layout-content.focus-layout-node.members-toggle-wrap")
         .child(
-            focus_toggle(
-                "voice-focus-participants-toggle",
-                if focus_participants_expanded { "Hide participants" } else { "Show participants" },
-                focus_participants_expanded,
-                "voice.voice-call-layout-content.focus-layout-node.tooltip",
-                "voice.voice-call-layout-content.focus-layout-node.carousel-toggle.toggle-participants-grid.button",
+            voice_call_view::apply_focus_members_toggle(
+                div()
+                    .id("voice-focus-members-toggle")
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .aria_expanded(visible)
+                    .tooltip({
+                        let tip = label.clone();
+                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .debug_selector(|| "voice-focus-members-toggle".to_owned()),
+                theme,
+            )
+            .hover(|style| voice_call_view::apply_focus_members_toggle_hover(style, theme))
+            .flx("voice.voice-call-layout-content.focus-layout-node.members-toggle-button")
+            .child(Icon::new(AppIcon::Users).with_size(theme.rem(1.0)).text_color(theme.vc_control_fg))
+            .child(
+                Icon::new(AppIcon::CaretDown)
+                    .with_size(theme.rem(1.0))
+                    .text_color(theme.vc_control_fg)
+                    .when(!visible, |icon| icon.rotate(gpui_kit::radians(std::f32::consts::PI))),
             )
             .on_click(cx.listener(|view, _, _, cx| {
-                view.voice_focus_participants_expanded = !view.voice_focus_participants_expanded;
+                view.voice_focus_members_visible = !view.voice_focus_members_visible;
+                view.prefs.set_voice_focus_members_hidden(!view.voice_focus_members_visible);
                 cx.notify();
             })),
         )
-        .when(!focus_participants_expanded, |d| {
-            let visible = view.voice_focus_members_visible;
-            d.child(
-                focus_toggle(
-                    "voice-focus-members-toggle",
-                    if visible { "Hide members" } else { "Show members" },
-                    visible,
-                    "voice.voice-call-layout-content.focus-layout-node.members-toggle-tooltip",
-                    "voice.voice-call-layout-content.focus-layout-node.members-toggle-button",
-                )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.voice_focus_members_visible = !view.voice_focus_members_visible;
-                    view.prefs.set_voice_focus_members_hidden(!view.voice_focus_members_visible);
-                    cx.notify();
-                })),
-            )
-        })
         .into_any_element()
 }
 
@@ -282,6 +269,7 @@ fn render_focus_toggles(
 fn wrap_focus_members_row(
     view: &ClientView,
     tiles_grid: AnyElement,
+    lift_for_controls: bool,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -292,6 +280,7 @@ fn wrap_focus_members_row(
         .relative()
         .w_full()
         .h(px(row_h))
+        .when(lift_for_controls, |d| d.mb(theme.rem(4.5)))
         .flex_none()
         .flex()
         .flex_col()
@@ -1379,8 +1368,8 @@ pub fn render(
 
 /// The same call view inside the pop-out window (`inPopout`): no header, split handle, fullscreen
 /// or pop-out buttons.
-pub fn render_popout(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    render_stage(view, theme, 0., true, 0., cx)
+pub fn render_popout(view: &ClientView, theme: &Theme, viewport_height: f32, cx: &mut Context<ClientView>) -> AnyElement {
+    render_stage(view, theme, 0., true, viewport_height, cx)
 }
 
 #[inline(never)]
@@ -1541,9 +1530,31 @@ fn render_stage(
     )
     .child(header_right);
 
+    let is_split_view = !in_popout && !view.voice_stage_expanded && !fullscreen && view.selected_channel.is_some();
+    let overlay_controls = !in_popout;
     let focus_has_participants = has_main && !participants.is_empty();
     let focus_participants_expanded = focus_has_participants && view.voice_focus_participants_expanded;
     let compact_tiles = has_main && !focus_participants_expanded;
+    let member_row_shown =
+        compact_tiles && focus_has_participants && view.voice_focus_members_visible && !is_split_view;
+    let stage_height_est = if is_split_view {
+        split_height
+    } else if in_popout {
+        viewport_height
+    } else {
+        (viewport_height - theme.sizes.titlebar_height - theme.sizes.header_height).max(160.0)
+    };
+    let stage_clearance = if overlay_controls { f32::from(theme.rem(4.5)) } else { 76.0 };
+    let local_available_height = if member_row_shown {
+        let row_h = view
+            .voice_focus_members_height
+            .unwrap_or(crate::client_view::resize::VOICE_FOCUS_MEMBERS_HEIGHT_DEFAULT);
+        (stage_height_est - row_h - stage_clearance).max(120.0)
+    } else if overlay_controls {
+        stage_height_est
+    } else {
+        (stage_height_est - 76.0).max(120.0)
+    };
     let mut tiles_grid = div()
         .id("voice-stage-grid")
         .debug_selector(|| "voice-stage-grid".to_owned())
@@ -1679,8 +1690,19 @@ fn render_stage(
     }
 
     if local_focus {
+        let self_participant = participants.iter().find(|p| p.is_self);
+        let self_name: SharedString = self_participant
+            .map(|p| p.display_name.clone())
+            .unwrap_or_else(|| l10n::tr("Your screen").into());
+        let self_muted = self_participant.is_some_and(|p| p.muted);
+        let self_deafened = self_participant.is_some_and(|p| p.deafened);
         stage_body = stage_body.child(video_viewer::render_local_stage(
+            self_name,
+            self_muted,
+            self_deafened,
             view.local_screen_preview.as_ref().map(|(_, frame)| frame.clone()),
+            local_available_height,
+            hud_opacity,
             theme,
             cx,
         ));
@@ -1690,16 +1712,22 @@ fn render_stage(
         stage_body = stage_body.child(render_extra_streams_bar(view, extra_streams, watched_sid, cx));
     }
 
-    if !focus_has_participants || focus_participants_expanded || view.voice_focus_members_visible {
-        if compact_tiles && focus_has_participants && view.voice_focus_members_visible {
-            stage_body = stage_body.child(wrap_focus_members_row(view, tiles_grid.into_any_element(), theme, cx));
-        } else {
-            stage_body = stage_body.child(tiles_grid);
-        }
+    if member_row_shown {
+        stage_body = stage_body.child(wrap_focus_members_row(
+            view,
+            tiles_grid.into_any_element(),
+            overlay_controls,
+            theme,
+            cx,
+        ));
+    } else if !compact_tiles
+        && (!focus_has_participants || focus_participants_expanded || view.voice_focus_members_visible)
+    {
+        stage_body = stage_body.child(tiles_grid);
     }
 
-    let focus_toggles = focus_has_participants
-        .then(|| render_focus_toggles(view, focus_participants_expanded, hud_opacity, theme, cx));
+    let focus_toggles = (!is_split_view && focus_has_participants && !focus_participants_expanded)
+        .then(|| render_focus_toggles(view, hud_opacity, theme, cx));
 
     let effective_muted = view.voice.effective_muted();
     let effective_deafened = view.voice.effective_deafened();
@@ -2199,7 +2227,8 @@ fn render_stage(
     )
     .flex_none()
     .pb(theme.rem(0.75))
-    .bg(gpui_kit::black())
+    .when(overlay_controls, |d| d.absolute().left_0().right_0().bottom_0())
+    .when(!overlay_controls, |d| d.bg(gpui_kit::black()))
     .opacity(hud_opacity)
     .flex_col()
     .items_center()
@@ -2212,7 +2241,6 @@ fn render_stage(
             .child(control_pill),
     );
 
-    let is_split_view = !in_popout && !view.voice_stage_expanded && !fullscreen && view.selected_channel.is_some();
     let chat_hidden = view.voice_stage_expanded;
     let chat_toggle_label = if chat_hidden { l10n::tr("Show chat") } else { l10n::tr("Hide chat") };
     let pill_opacity = if matches!(

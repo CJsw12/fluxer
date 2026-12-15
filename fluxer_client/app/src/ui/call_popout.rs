@@ -79,12 +79,13 @@ impl CallPopout {
 
 impl Render for CallPopout {
     #[inline(never)]
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
+        let viewport_height = f32::from(window.viewport_size().height);
         let stage = self.client.update(cx, |view, vcx| {
             // The main window pulls new frames while it renders; keep them flowing when it is minimized.
             view.sync_watched_video_frame();
-            voice_stage::render_popout(view, &theme, vcx)
+            voice_stage::render_popout(view, &theme, viewport_height, vcx)
         });
         div().size_full().flex().flex_col().bg(theme.vc_surface_bg).child(stage)
     }

@@ -1690,3 +1690,51 @@ fn join_screen_shows_the_voice_e2ee_indicator(cx: &mut TestAppContext) {
     draw(vcx);
     assert!(vcx.debug_bounds("voice-e2ee-indicator").is_some(), "broken state still shows the line");
 }
+
+#[gpui_kit::test]
+fn voice_focus_self_screen_share_uses_compact_tile_without_duplicate_toggles(cx: &mut TestAppContext) {
+    let (_rt, _backend, view, vcx) = open_connected_voice_with_chat(cx);
+    view.update(vcx, |v, cx| {
+        v.voice.self_stream = true;
+        v.voice_focus_local_screen = true;
+        v.voice_focus_members_visible = true;
+        v.voice_stage_open = true;
+        v.voice_stage_expanded = false;
+        cx.notify();
+    });
+    draw(vcx);
+
+    assert!(vcx.debug_bounds("voice-focus-members-toggle").is_none(), "compact split view hides members toggle");
+    assert!(
+        vcx.debug_bounds("voice-focus-participants-toggle").is_none(),
+        "compact split view hides participants-grid toggle"
+    );
+    assert!(vcx.debug_bounds("voice-stage-local-metadata").is_some(), "local focus tile shows participant metadata");
+    let stage = vcx.debug_bounds("voice-stage").expect("voice stage");
+    let body = vcx.debug_bounds("video-viewer-local-body").expect("compact focus tile");
+    let ratio = f32::from(body.size.width) / f32::from(body.size.height);
+    assert!((ratio - 16.0 / 9.0).abs() < 0.05, "compact focus tile keeps 16:9 ratio, got {ratio}");
+    let stage_center = stage.origin.x + stage.size.width / 2.0;
+    let body_center = body.origin.x + body.size.width / 2.0;
+    assert!(
+        (stage_center - body_center).abs() <= gpui_kit::px(2.0),
+        "compact focus tile centered in stage"
+    );
+
+    view.update(vcx, |v, cx| {
+        v.voice_stage_expanded = true;
+        cx.notify();
+    });
+    draw(vcx);
+    let toggle = vcx
+        .debug_bounds("voice-focus-members-toggle")
+        .expect("full-height focus view shows a single members toggle");
+    assert!(vcx.debug_bounds("voice-focus-participants-toggle").is_none());
+    let stage = vcx.debug_bounds("voice-stage").expect("voice stage");
+    let stage_center = stage.origin.x + stage.size.width / 2.0;
+    let toggle_center = toggle.origin.x + toggle.size.width / 2.0;
+    assert!(
+        (stage_center - toggle_center).abs() <= gpui_kit::px(2.0),
+        "members toggle centered above the control bar"
+    );
+}

@@ -88,6 +88,29 @@ impl Backend {
         Ok(())
     }
 
+    /// Restarts the active screen share capture with new encoding quality while keeping its
+    /// current source, audio and preview settings.
+    pub fn update_active_screen_share_quality(
+        &self,
+        width: Option<u32>,
+        height: Option<u32>,
+        fps: Option<u32>,
+        max_bitrate: Option<u64>,
+    ) -> Result<(), &'static str> {
+        let mut opts = {
+            let mgr = lock(&self.voice);
+            if mgr.state != VoiceConnectionState::Connected || !mgr.self_stream {
+                return Err("voice session is not streaming");
+            }
+            mgr.last_screen_share_options.clone()
+        };
+        opts.width = width;
+        opts.height = height;
+        opts.fps = fps;
+        opts.max_bitrate = max_bitrate;
+        self.start_screen_share_with_options(opts)
+    }
+
     /// Stores the Advanced-tab encoder picks used by the next screen share start (a running share keeps its encoder).
     pub fn set_screen_share_encoder(&self, prefs: ScreenShareEncoderPrefs) {
         lock(&self.voice).screen_share_encoder = prefs;
@@ -218,15 +241,7 @@ impl Backend {
             let (width, height, rgba) = (frame.width, frame.height, frame.data.clone());
             mgr.screen_preview_request_task = Some(self.runtime.spawn(async move {
                 let jpeg = tokio::task::spawn_blocking(move || {
-                    let rgb: Vec<u8> = rgba
-                        .chunks_exact(4)
-                        .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
-                        .collect();
-                    let mut jpeg = Vec::new();
-                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 72)
-                        .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
-                        .ok()?;
-                    Some(jpeg)
+                    encode_stream_preview_jpeg(width, height, rgba)
                 })
                 .await
                 .ok()
@@ -311,5 +326,94 @@ impl Backend {
             .ok()
             .flatten()
         })
+    }
+}
+
+
+/// Longest-edge bound for uploaded stream previews (`STREAM_PREVIEW_MAX_DIMENSION_PX` = 640).
+const STREAM_PREVIEW_MAX_DIMENSION_PX: u32 = 640;
+const STREAM_PREVIEW_MIN_DIMENSION_PX: u32 = 160;
+const STREAM_PREVIEW_MAX_BYTES: usize = 1_000_000;
+
+fn preview_dimensions(width: u32, height: u32, max_dimension: u32) -> (u32, u32) {
+    if width <= max_dimension && height <= max_dimension {
+        return (width.max(1), height.max(1));
+    }
+    let scale = f64::from(max_dimension) / f64::from(width.max(height));
+    (
+        ((f64::from(width) * scale).round() as u32).max(1),
+        ((f64::from(height) * scale).round() as u32).max(1),
+    )
+}
+
+/// Encodes the self screen-share preview as JPEG matching the official limits: 640px longest edge,
+/// starting quality 70 and stepping down quality (to 40) then dimensions when the payload exceeds
+/// 1 MB. The source frame is the 720p local preview, which is downscaled with a bicubic filter so
+/// text stays legible in the hover/voice-activity thumbnail.
+fn encode_stream_preview_jpeg(width: u32, height: u32, rgba: Vec<u8>) -> Option<Vec<u8>> {
+    let expected = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+    if width == 0 || height == 0 || rgba.len() != expected {
+        return None;
+    }
+    let mut max_dimension = width.max(height).min(STREAM_PREVIEW_MAX_DIMENSION_PX);
+    let mut quality = 70_u8;
+    for _ in 0..6 {
+        let (dst_w, dst_h) = preview_dimensions(width, height, max_dimension);
+        let rgb: Vec<u8> = if (dst_w, dst_h) == (width, height) {
+            rgba.chunks_exact(4)
+                .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
+                .collect()
+        } else {
+            let source = image::RgbaImage::from_raw(width, height, rgba.clone())?;
+            let resized = image::imageops::resize(
+                &source,
+                dst_w,
+                dst_h,
+                image::imageops::FilterType::CatmullRom,
+            );
+            let mut rgb = Vec::with_capacity((dst_w as usize) * (dst_h as usize) * 3);
+            for pixel in resized.pixels() {
+                rgb.extend_from_slice(&pixel.0[..3]);
+            }
+            rgb
+        };
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality)
+            .encode(&rgb, dst_w, dst_h, image::ExtendedColorType::Rgb8)
+            .ok()?;
+        if jpeg.len() <= STREAM_PREVIEW_MAX_BYTES {
+            return Some(jpeg);
+        }
+        if quality > 40 {
+            quality = quality.saturating_sub(15).max(40);
+        } else if max_dimension > STREAM_PREVIEW_MIN_DIMENSION_PX {
+            max_dimension = ((max_dimension * 4) / 5).max(STREAM_PREVIEW_MIN_DIMENSION_PX);
+        } else {
+            break;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod preview_encoding_tests {
+    use super::*;
+
+    #[test]
+    fn preview_dimensions_bound_the_longest_edge() {
+        assert_eq!(preview_dimensions(1920, 1080, 640), (640, 360));
+        assert_eq!(preview_dimensions(1280, 720, 640), (640, 360));
+        assert_eq!(preview_dimensions(600, 400, 640), (600, 400));
+        assert_eq!(preview_dimensions(300, 1200, 640), (160, 640));
+    }
+
+    #[test]
+    fn preview_jpeg_is_bounded_to_640px_long_edge() {
+        let rgba = vec![128_u8; 1280 * 720 * 4];
+        let jpeg = encode_stream_preview_jpeg(1280, 720, rgba).expect("jpeg");
+        assert!(!jpeg.is_empty());
+        assert!(jpeg.len() <= STREAM_PREVIEW_MAX_BYTES);
+        let decoded = image::load_from_memory(&jpeg).expect("decode");
+        assert_eq!((decoded.width(), decoded.height()), (640, 360));
     }
 }

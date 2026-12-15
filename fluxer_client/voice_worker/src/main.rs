@@ -40,12 +40,17 @@ mod window_icon;
 
 use camera::CameraDeviceInfo;
 
-const MAX_VIDEO_WIDTH: u32 = 960;
-const MAX_VIDEO_HEIGHT: u32 = 540;
+const MAX_VIDEO_WIDTH: u32 = 1280;
+const MAX_VIDEO_HEIGHT: u32 = 720;
+const MAX_SCREEN_PREVIEW_WIDTH: u32 = 1280;
+const MAX_SCREEN_PREVIEW_HEIGHT: u32 = 720;
+const MAX_CAMERA_PREVIEW_WIDTH: u32 = 640;
+const MAX_CAMERA_PREVIEW_HEIGHT: u32 = 360;
 const VIDEO_FRAME_MIN_INTERVAL: Duration = Duration::from_millis(66);
 const LOCAL_PREVIEW_INTERVAL: Duration = Duration::from_millis(80);
-/// The self screen preview is RGBA over the stdout pipe (about 1.2 MB base64 per frame) and the app
-/// repaints for each one, so it runs at 5 fps; the encoded stream itself is not affected.
+/// The self screen preview is RGBA over the stdout pipe and the app repaints for each one, so it
+/// runs at 5 fps; the encoded stream itself is not affected. 720p keeps text readable in the
+/// focused viewer and gives the uploaded stream preview enough detail to downscale cleanly.
 const SCREEN_PREVIEW_INTERVAL: Duration = Duration::from_millis(200);
 const MAX_WORKER_COMMAND_LINE_BYTES: usize = 128 * 1024;
 
@@ -449,18 +454,86 @@ fn scaled_preview_rgba(
     if stride < row_bytes || bgra.len() < end {
         return None;
     }
-    // Source column offsets are computed once per call instead of once per pixel.
-    let columns: Vec<usize> = (0..dst_width)
-        .map(|x| (u64::from(x) * u64::from(width) / u64::from(dst_width)) as usize * 4)
-        .collect();
     let mut rgba = vec![255_u8; (dst_width as usize) * (dst_height as usize) * 4];
-    for (y, out_row) in rgba.chunks_exact_mut(dst_width as usize * 4).enumerate() {
-        let row = (y as u64 * u64::from(height) / u64::from(dst_height)) as usize * stride;
-        for (out, &col) in out_row.chunks_exact_mut(4).zip(&columns) {
-            let at = row + col;
-            out[0] = bgra[at + 2];
-            out[1] = bgra[at + 1];
-            out[2] = bgra[at];
+    if dst_width == width && dst_height == height {
+        for (y, out_row) in rgba.chunks_exact_mut(width as usize * 4).enumerate() {
+            let row = &bgra[y * stride..y * stride + row_bytes];
+            for (out, src) in out_row.chunks_exact_mut(4).zip(row.chunks_exact(4)) {
+                out[0] = src[2];
+                out[1] = src[1];
+                out[2] = src[0];
+            }
+        }
+        return Some((dst_width, dst_height, rgba));
+    }
+    // Area averaging (box filter) rather than nearest-neighbor sampling: downscaling a 1080p
+    // desktop to a preview with nearest-neighbor aliases text into unreadable noise.
+    let scale_x = f64::from(width) / f64::from(dst_width);
+    let scale_y = f64::from(height) / f64::from(dst_height);
+    let x_weights: Vec<Vec<(usize, f32)>> = (0..dst_width as usize)
+        .map(|dx| {
+            let start = dx as f64 * scale_x;
+            let end = (dx + 1) as f64 * scale_x;
+            let mut weights = Vec::new();
+            let mut col = start.floor() as usize;
+            let end_col = (end.ceil() as usize).min(width as usize);
+            while col < end_col {
+                let lo = start.max(col as f64);
+                let hi = end.min((col + 1) as f64);
+                let weight = (hi - lo).max(0.0) as f32;
+                if weight > 0.0 {
+                    weights.push((col, weight));
+                }
+                col += 1;
+            }
+            let total: f32 = weights.iter().map(|(_, weight)| *weight).sum();
+            if total > 0.0 {
+                for (_, weight) in &mut weights {
+                    *weight /= total;
+                }
+            }
+            weights
+        })
+        .collect();
+    let mut accum = vec![[0.0_f32; 3]; dst_width as usize];
+    for (dy, out_row) in rgba.chunks_exact_mut(dst_width as usize * 4).enumerate() {
+        for px in accum.iter_mut() {
+            *px = [0.0; 3];
+        }
+        let start = dy as f64 * scale_y;
+        let end = (dy + 1) as f64 * scale_y;
+        let mut row_idx = start.floor() as usize;
+        let end_row = (end.ceil() as usize).min(height as usize);
+        let mut total_y = 0.0_f32;
+        while row_idx < end_row {
+            let lo = start.max(row_idx as f64);
+            let hi = end.min((row_idx + 1) as f64);
+            let weight_y = (hi - lo).max(0.0) as f32;
+            row_idx += 1;
+            if weight_y <= 0.0 {
+                continue;
+            }
+            total_y += weight_y;
+            let row_start = (row_idx - 1) * stride;
+            let row_slice = &bgra[row_start..row_start + row_bytes];
+            for (dx, xw) in x_weights.iter().enumerate() {
+                let (mut r, mut g, mut b) = (0.0_f32, 0.0_f32, 0.0_f32);
+                for &(col, weight_x) in xw {
+                    let at = col * 4;
+                    r += f32::from(row_slice[at + 2]) * weight_x;
+                    g += f32::from(row_slice[at + 1]) * weight_x;
+                    b += f32::from(row_slice[at]) * weight_x;
+                }
+                accum[dx][0] += r * weight_y;
+                accum[dx][1] += g * weight_y;
+                accum[dx][2] += b * weight_y;
+            }
+        }
+        let total_y = total_y.max(1e-6);
+        for (out, px) in out_row.chunks_exact_mut(4).zip(accum.iter()) {
+            out[0] = (px[0] / total_y).round().clamp(0.0, 255.0) as u8;
+            out[1] = (px[1] / total_y).round().clamp(0.0, 255.0) as u8;
+            out[2] = (px[2] / total_y).round().clamp(0.0, 255.0) as u8;
         }
     }
     Some((dst_width, dst_height, rgba))
@@ -1590,7 +1663,12 @@ async fn run_worker() -> i32 {
                                             now.duration_since(last) >= LOCAL_PREVIEW_INTERVAL
                                         }) && let Ok(slot) = preview_tx.try_reserve()
                                             && let Some((pw, ph, rgba)) = scaled_preview_rgba(
-                                                bgra, stride, src_w, src_h, 480, 270,
+                                                bgra,
+                                                stride,
+                                                src_w,
+                                                src_h,
+                                                MAX_CAMERA_PREVIEW_WIDTH,
+                                                MAX_CAMERA_PREVIEW_HEIGHT,
                                             )
                                         {
                                             last_preview = Some(now);
@@ -1892,7 +1970,12 @@ async fn run_worker() -> i32 {
                                                 if last_preview.is_none_or(|last| now.duration_since(last) >= SCREEN_PREVIEW_INTERVAL)
                                                     && let Ok(slot) = preview_tx.try_reserve()
                                                     && let Some((width, height, rgba)) = scaled_preview_rgba(
-                                                        src_data, src_stride, src_w, src_h, 640, 360,
+                                                        src_data,
+                                                        src_stride,
+                                                        src_w,
+                                                        src_h,
+                                                        MAX_SCREEN_PREVIEW_WIDTH,
+                                                        MAX_SCREEN_PREVIEW_HEIGHT,
                                                     )
                                                 {
                                                     last_preview = Some(now);
@@ -2295,7 +2378,14 @@ async fn run_camera_preview_cli(device_id: Option<String>) -> i32 {
         let now = Instant::now();
         if last_preview.is_none_or(|last| now.duration_since(last) >= LOCAL_PREVIEW_INTERVAL)
             && let Ok(slot) = tx.try_reserve()
-            && let Some((pw, ph, rgba)) = scaled_preview_rgba(bgra, stride, src_w, src_h, 480, 270)
+            && let Some((pw, ph, rgba)) = scaled_preview_rgba(
+                bgra,
+                stride,
+                src_w,
+                src_h,
+                MAX_CAMERA_PREVIEW_WIDTH,
+                MAX_CAMERA_PREVIEW_HEIGHT,
+            )
         {
             last_preview = Some(now);
             slot.send((pw, ph, rgba));
@@ -2654,6 +2744,30 @@ mod tests {
             Some((1, 2, vec![3, 2, 1, 255, 6, 5, 4, 255]))
         );
         assert!(scaled_preview_rgba(&bgra[..11], 8, 1, 2, 320, 180).is_none());
+    }
+
+    #[test]
+    fn scaled_preview_downscale_averages_source_pixels() {
+        // 4x4 BGRA checkerboard of blue (BGR 200,0,0) and red (BGR 0,0,200).
+        // Downscaling to 2x2 averages each 2x2 group of 2 blue + 2 red to purple (100, 0, 100).
+        let mut bgra = vec![0u8; 4 * 4 * 4];
+        for y in 0..4 {
+            for x in 0..4 {
+                let at = (y * 4 + x) * 4;
+                if (x + y) % 2 == 0 {
+                    bgra[at] = 200;
+                } else {
+                    bgra[at + 2] = 200;
+                }
+                bgra[at + 3] = 0;
+            }
+        }
+        let (w, h, rgba) = scaled_preview_rgba(&bgra, 16, 4, 4, 2, 2).expect("scaled");
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(rgba.len(), 2 * 2 * 4);
+        for px in rgba.chunks_exact(4) {
+            assert_eq!(px, [100, 0, 100, 255]);
+        }
     }
 
     #[test]

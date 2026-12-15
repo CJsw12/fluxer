@@ -10,7 +10,7 @@
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, ClickEvent, Context, FontWeight, Hsla, ImageSource, MouseButton, MouseDownEvent, ObjectFit,
-    Role, SharedString, StyledImage as _, Window, div, img, prelude::*, px, rgb,
+    Role, SharedString, StyledImage as _, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use super::video_viewer;
@@ -282,77 +282,107 @@ impl ClientView {
         let stop_track = track.clone();
         let viewers = screen_share_viewers(self, &track);
 
-        let mut shade: Hsla = rgb(0x000000).into();
-        shade.a = 0.6;
-        let mut pill: Hsla = rgb(0x000000).into();
-        pill.a = 0.55;
+        let overlay_strong = gpui_kit::black().opacity(0.78);
+        let overlay_transparent = gpui_kit::black().opacity(0.0);
+        let hover_overlay = Hsla::white().opacity(0.12);
+        let pill_bg = gpui_kit::black().opacity(0.55);
+        let on_fill = theme.on_fill;
 
         let header = div()
             .absolute()
             .top_0()
             .left_0()
             .right_0()
-            .h(px(40.))
-            .px_2()
-            .bg(shade)
+            .h(theme.rem(3.0))
+            .py(theme.rem(0.5))
+            .px(theme.rem(1.25))
+            .bg(linear_gradient(
+                180.,
+                linear_color_stop(overlay_strong, 0.),
+                linear_color_stop(overlay_transparent, 1.),
+            ))
             .flex()
             .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_2()
+            .items_start()
             .flx("voice.pi-p-overlay.pi-p-overlay-inner.header-gradient")
             .child(
                 div()
-                    .id("pip-return-to-call")
-                    .role(Role::Button)
-                    .aria_label(l10n::tr("Back to call"))
-                    .debug_selector(|| "pip-return-to-call".to_owned())
+                    .w_full()
                     .min_w_0()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_1()
-                    .px_1()
-                    .py_0p5()
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.return_to_call(cx)))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(channel_tooltip.clone()).build(window, cx)
-                    })
-                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.return-to-call-button")
-                    .child(Icon::new(AppIcon::ArrowLeftBold).with_size(px(14.)).text_color(theme.on_fill))
+                    .justify_between()
+                    .gap(theme.rem(0.5))
+                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.header-content")
                     .child(
                         div()
-                            .truncate()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.on_fill)
-                            .flx("voice.pi-p-overlay.pi-p-overlay-inner.return-to-call-label")
-                            .child(channel_name),
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .flx("voice.pi-p-overlay.pi-p-overlay-inner.header-left")
+                            .child(
+                                div()
+                                    .id("pip-return-to-call")
+                                    .role(Role::Button)
+                                    .aria_label(l10n::tr("Back to call"))
+                                    .debug_selector(|| "pip-return-to-call".to_owned())
+                                    .min_w_0()
+                                    .max_w_full()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(theme.rem(0.375))
+                                    .border_b(theme.rem(0.0625))
+                                    .border_color(gpui_kit::transparent_black())
+                                    .hover(move |s| s.border_color(on_fill))
+                                    .cursor_pointer()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.return_to_call(cx)))
+                                    .tooltip(move |window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(channel_tooltip.clone()).build(window, cx)
+                                    })
+                                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.return-to-call-button")
+                                    .child(
+                                        Icon::new(AppIcon::ArrowLeftBold)
+                                            .with_size(theme.rem(0.875))
+                                            .text_color(on_fill),
+                                    )
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_size(theme.rem(0.8125))
+                                            .line_height(gpui_kit::relative(1.2))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(on_fill)
+                                            .flx("voice.pi-p-overlay.pi-p-overlay-inner.return-to-call-label")
+                                            .child(channel_name),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("pip-close")
+                            .role(Role::Button)
+                            .aria_label(l10n::tr("Stop watching stream"))
+                            .debug_selector(|| "pip-close".to_owned())
+                            .flex_none()
+                            .size(theme.rem(1.75))
+                            .rounded(theme.rem(0.375))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_overlay))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.pip.hovered = false;
+                                this.toggle_watch_video_track(stop_track.clone(), cx);
+                            }))
+                            .flx("voice.pi-p-overlay.pi-p-overlay-inner.close-button")
+                            .child(Icon::new(AppIcon::X).with_size(theme.rem(1.0)).text_color(on_fill)),
                     ),
-            )
-            .child(
-                div()
-                    .id("pip-close")
-                    .role(Role::Button)
-                    .aria_label(l10n::tr("Stop watching stream"))
-                    .debug_selector(|| "pip-close".to_owned())
-                    .flex_none()
-                    .size(px(24.))
-                    .rounded(px(6.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.pip.hovered = false;
-                        this.toggle_watch_video_track(stop_track.clone(), cx);
-                    }))
-                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.close-button")
-                    .child(Icon::new(AppIcon::X).with_size(px(14.)).text_color(theme.on_fill)),
             );
 
         let footer = div()
@@ -360,45 +390,68 @@ impl ClientView {
             .bottom_0()
             .left_0()
             .right_0()
-            .h(px(32.))
-            .px_3()
-            .bg(shade)
+            .h(theme.rem(3.0))
+            .py(theme.rem(0.5))
+            .px(theme.rem(1.25))
+            .bg(linear_gradient(
+                0.,
+                linear_color_stop(overlay_strong, 0.),
+                linear_color_stop(overlay_transparent, 1.),
+            ))
             .flex()
             .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .flx("voice.pi-p-overlay.pi-p-overlay-inner.footer-content")
+            .items_end()
+            .flx("voice.pi-p-overlay.pi-p-overlay-inner.footer-gradient")
             .child(
                 div()
-                    .truncate()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.on_fill)
-                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.streamer-name")
-                    .child(label),
-            )
-            .child(
-                div()
-                    .flex_none()
+                    .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_2()
-                    .children(quality.map(|text| {
+                    .justify_between()
+                    .gap(theme.rem(0.5))
+                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.footer-content")
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .flx("voice.pi-p-overlay.pi-p-overlay-inner.footer-left")
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(theme.rem(0.75))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(on_fill)
+                                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.streamer-name")
+                                    .child(label),
+                            ),
+                    )
+                    .child(
                         div()
                             .flex_none()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded(px(4.))
-                            .bg(pill)
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme.on_fill)
-                            .flx("voice.pi-p-overlay.pi-p-overlay-inner.stream-info-pill")
-                            .child(text)
-                    }))
-                    .children(viewer_badge(theme, viewers)),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.rem(0.375))
+                            .flx("voice.pi-p-overlay.pi-p-overlay-inner.footer-right")
+                            .children(quality.map(|text| {
+                                div()
+                                    .flex_none()
+                                    .px(theme.rem(0.375))
+                                    .py(theme.rem(0.125))
+                                    .rounded(theme.rem(0.25))
+                                    .bg(pill_bg)
+                                    .text_size(theme.rem(0.625))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(on_fill)
+                                    .flx("voice.pi-p-overlay.pi-p-overlay-inner.stream-info-pill")
+                                    .child(text)
+                            }))
+                            .children(viewer_badge(theme, viewers)),
+                    ),
             );
 
         let grip = div()
@@ -411,7 +464,7 @@ impl ClientView {
             .when(!grip_on_right, |d| d.left_0())
             .when(grip_on_bottom, |d| d.bottom_0())
             .when(!grip_on_bottom, |d| d.top_0())
-            .size(px(24.))
+            .size(theme.scaled_px(24.))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, cx.listener(Self::begin_pip_resize))
             .flx("voice.pi-p-overlay.pi-p-overlay-inner.resize-handle");
@@ -427,11 +480,9 @@ impl ClientView {
                 .top(px(y))
                 .w(px(width))
                 .h(px(height))
-                .rounded(px(12.))
+                .rounded(theme.rem(0.75))
                 .overflow_hidden()
-                .border_1()
-                .border_color(theme.border)
-                .bg(rgb(0x000000))
+                .bg(theme.background_secondary_alt)
                 .shadow_lg()
                 .cursor_pointer()
                 .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.set_pip_hovered(*hovered, cx)))
@@ -524,19 +575,19 @@ fn viewer_badge(theme: &Theme, viewers: usize) -> Option<AnyElement> {
     if viewers == 0 {
         return None;
     }
-    let muted = theme.on_fill.opacity(0.7);
+    let muted = theme.on_fill.opacity(0.72);
     Some(
         div()
             .flex_none()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(3.))
-            .text_size(px(12.))
+            .gap(theme.rem(0.1875))
+            .text_size(theme.rem(0.75))
             .font_weight(FontWeight::MEDIUM)
             .text_color(muted)
-            .flx("voice.pi-p-overlay.pi-p-overlay-inner.viewer-badge")
-            .child(Icon::new(AppIcon::Eye).with_size(px(14.)).text_color(muted))
+            .flx("voice.pi-p-overlay.pi-p-overlay-inner.spectator-badge")
+            .child(Icon::new(AppIcon::Eye).with_size(theme.rem(0.875)).text_color(muted))
             .child(viewers.to_string())
             .into_any_element(),
     )

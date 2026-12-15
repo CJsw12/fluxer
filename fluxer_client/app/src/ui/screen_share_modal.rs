@@ -16,7 +16,8 @@ use super::primitives::{self, FluxerButtonSize, FluxerButtonVariant};
 use crate::backend::voice::{CameraDeviceInfo, ScreenShareOptions, ScreenSourceInfo};
 use crate::client_view::ClientView;
 use crate::css_generated::{
-    screen_share_picker_modal as picker_css, stream_settings_menu_content as stream_menu_css,
+    button as button_css, context_menu as context_menu_css, screen_share_picker_modal as picker_css,
+    stream_settings_menu_content as stream_menu_css,
 };
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
@@ -231,13 +232,23 @@ fn source_title(src: &ScreenSourceInfo) -> String {
 }
 
 /// `ScreenSharePickerModal.module.css` root metrics for a window `vw`×`vh`:
-/// `(width, height, pad, gap)`.
-fn layout_metrics(vw: f32, vh: f32) -> (f32, f32, f32, f32) {
-    let viewport_gap = (vw * 0.04).clamp(32., 64.);
-    let width = 1180f32.min(vw - viewport_gap);
-    let height = 760f32.min(vh - viewport_gap);
-    let pad = (vw * 0.016).clamp(10., 20.);
-    let gap = (vw * 0.014).clamp(8., 18.);
+/// `(width, height, pad, gap)`, including the 900px and 520px media queries.
+fn layout_metrics(theme: &Theme, vw: f32, vh: f32) -> (f32, f32, f32, f32) {
+    let rem = |v: f32| f32::from(theme.rem(v));
+    let (viewport_gap, pad, gap) = if vw <= 520. {
+        (rem(1.0), rem(0.75), rem(0.5))
+    } else {
+        let viewport_gap = (vw * 0.04).clamp(rem(2.0), rem(4.0));
+        let pad = (vw * 0.016).clamp(rem(0.625), rem(1.25));
+        let gap = (vw * 0.014).clamp(rem(0.5), rem(1.125));
+        (viewport_gap, pad, gap)
+    };
+    let width = rem(73.75).min(vw - viewport_gap);
+    let max_height = if vw <= 900. { 45.0 } else { 47.5 };
+    let min_height = if vw <= 900. { 28.75 } else { 32.5 };
+    let height = rem(max_height)
+        .min(vh - viewport_gap)
+        .max(rem(min_height).min(vh - rem(1.0)));
     (width, height, pad, gap)
 }
 
@@ -271,33 +282,25 @@ pub fn summary_parts(modal: &ScreenSharePickerModal) -> (String, Vec<String>) {
     }
 }
 
-fn menu_row(id: &'static str, hover: Hsla) -> Stateful<Div> {
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
+fn styled_menu_item(id: impl Into<gpui_kit::ElementId>, theme: &Theme) -> Stateful<Div> {
+    primitives::context_menu_item_shell(id, false, false, theme)
         .role(Role::Button)
-        .px(px(8.))
-        .py(px(5.))
-        .border_1()
-        .border_color(Hsla::transparent_black())
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
         .flex()
         .flex_row()
         .items_center()
         .justify_between()
-        .gap(px(8.))
-        .text_size(px(13.))
-        .line_height(px(18.))
-        .font_weight(FontWeight::MEDIUM)
+        .gap(theme.rem(0.5))
+}
+
+fn menu_row(id: &'static str, theme: &Theme) -> Stateful<Div> {
+    styled_menu_item(id, theme).debug_selector(move || id.to_owned())
 }
 
 fn radio_indicator(selected: bool, theme: &Theme) -> AnyElement {
     let mut circle = div()
-        .size(px(16.))
+        .size(theme.rem(1.0))
         .rounded_full()
-        .border_1()
+        .border(theme.rem(0.0625))
         .flex()
         .items_center()
         .justify_center()
@@ -305,7 +308,7 @@ fn radio_indicator(selected: bool, theme: &Theme) -> AnyElement {
     circle = if selected {
         circle.bg(theme.brand).border_color(theme.brand).child(
             div()
-                .size(px(6.))
+                .size(theme.scaled_px(6.))
                 .rounded_full()
                 .bg(Hsla::white())
                 .flx("ui.action-menu.menu-item-radio.div--2"),
@@ -314,7 +317,7 @@ fn radio_indicator(selected: bool, theme: &Theme) -> AnyElement {
         circle.bg(theme.background_tertiary).border_color(theme.background_modifier_accent)
     };
     div()
-        .size(px(18.))
+        .size(theme.rem(1.125))
         .flex_none()
         .flex()
         .items_center()
@@ -325,60 +328,90 @@ fn radio_indicator(selected: bool, theme: &Theme) -> AnyElement {
 }
 
 fn checkbox_indicator(checked: bool, theme: &Theme) -> AnyElement {
-    let mut boxed = div()
-        .size(px(16.))
-        .rounded(px(4.))
-        .border_1()
-        .flex()
-        .items_center()
-        .justify_center()
+    let boxed = div()
+        .css(context_menu_css::apply_checkbox, theme)
+        .css_when(checked, context_menu_css::apply_checkbox_checked, theme)
+        .when(checked, |d| {
+            d.child(
+                Icon::new(AppIcon::Check)
+                    .with_size(theme.scaled_px(context_menu_css::CHECKBOX_HEIGHT * 0.75))
+                    .text_color(Hsla::white()),
+            )
+        })
         .flx("ui.action-menu.context-menu.checkbox-item.checkbox");
-    boxed = if checked {
-        boxed
-            .bg(theme.brand)
-            .border_color(theme.brand)
-            .child(Icon::new(AppIcon::Check).with_size(px(12.)).text_color(Hsla::white()))
-    } else {
-        boxed.bg(theme.background_tertiary).border_color(theme.background_modifier_accent)
-    };
     div()
-        .size(px(18.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
+        .css(context_menu_css::apply_checkbox_indicator, theme)
         .flx("ui.action-menu.context-menu.checkbox-item.checkbox-indicator")
         .child(boxed)
         .into_any_element()
 }
 
 fn menu_separator(theme: &Theme) -> Div {
-    div()
-        .mx(px(2.))
-        .my(px(4.))
-        .h(px(1.))
-        .flex_none()
-        .bg(theme.background_modifier_accent)
-        .flx("ui.action-menu.context-menu.separator")
+    primitives::context_menu_separator(theme).flx("ui.action-menu.context-menu.separator")
 }
 
 fn menu_popup(theme: &Theme) -> Div {
     div()
         .absolute()
-        .p(px(6.))
-        .rounded(px(8.))
-        .border_1()
+        .p(theme.scaled_px(context_menu_css::CONTEXT_MENU_PADDING))
+        .rounded(theme.scaled_px(context_menu_css::CONTEXT_MENU_BORDER_RADIUS))
+        .border(theme.scaled_px(context_menu_css::CONTEXT_MENU_BORDER_WIDTH))
         .border_color(theme.background_modifier_accent)
-        .bg(theme.background_tertiary)
+        .bg(theme.form_surface_background)
         .shadow_lg()
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
+fn sub_trigger_row(
+    id: &'static str,
+    label: &'static str,
+    menu: ShareMenu,
+    open: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> Stateful<Div> {
+    let hover = theme.hover_bg;
+    menu_row(id, theme)
+        .when(open, move |d| d.bg(hover))
+        .flx("ui.action-menu.context-menu.sub-menu.trigger")
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let next = if open { ShareMenu::Settings } else { menu };
+            this.set_screen_share_picker_menu(Some(next), cx);
+        }))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .h(theme.rem(1.125))
+                .text_color(theme.foreground)
+                .flx("ui.action-menu.context-menu.sub-menu.item-label-container")
+                .flx("ui.action-menu.context-menu.sub-menu.item-label-text")
+                .child(l10n::tr(label)),
+        )
+        .child(
+            div()
+                .size(theme.scaled_px(context_menu_css::SUBMENU_CARET_WIDTH))
+                .flex_none()
+                .flx("ui.action-menu.context-menu.sub-menu.submenu-caret")
+                .child(
+                    Icon::new(AppIcon::CaretRight)
+                        .with_size(theme.scaled_px(context_menu_css::SUBMENU_CARET_HEIGHT))
+                        .text_color(theme.text_tertiary),
+                ),
+        )
+}
+
 /// The gear menu (`stream-settings-menu-content`) plus its open submenu.
-fn render_settings_menu(modal: &ScreenSharePickerModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn render_settings_menu(
+    modal: &ScreenSharePickerModal,
+    theme: &Theme,
+    pad: f32,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     let hover = theme.hover_bg;
     let custom = modal.mode == StreamMode::Custom;
+    let popup_width = theme.rem(13.6);
 
     let mode_rows = [
         (StreamMode::Gaming, "screen-share-mode-gaming", "Gaming", "Smooth 60 FPS at up to 1440p"),
@@ -388,34 +421,32 @@ fn render_settings_menu(modal: &ScreenSharePickerModal, theme: &Theme, cx: &mut 
     .into_iter()
     .map(|(mode, id, title, desc)| {
         let selected = modal.mode == mode;
-        menu_row(id, hover)
+        menu_row(id, theme)
             .flx_text("ui.action-menu.context-menu.selectable-menu-item.radio-item", l10n::tr(title))
             .on_click(cx.listener(move |this, _, _, cx| this.set_screen_share_picker_mode(mode, cx)))
             .child(
-                div().flex_1().min_w_0().flex().flex_row().flx("ui.action-menu.menu-item-radio.item-label").child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .flx("ui.action-menu.menu-item-radio.div")
-                    .flx("ui.action-menu.menu-item-radio.span--2")
-                    .flx("voice.stream-settings-menu-content.mode-item")
-                    .child(div().flex().flex_col().flx("voice.stream-settings-menu-content.mode-label-column").child(
-                        div()
-                            .css(stream_menu_css::apply_mode_title, theme)
-                            .h(theme.rem(1.125))
-                            .flx("voice.stream-settings-menu-content.mode-title")
-                            .child(l10n::tr(title)),
-                    )
+                div().css(stream_menu_css::apply_mode_item, theme)
+                    .flx("ui.action-menu.menu-item-radio.item-label")
                     .child(
-                        div()
-                            .css(stream_menu_css::apply_mode_description, theme)
-                            .mt(theme.scaled_px(2.))
-                            .h(theme.scaled_px(14.))
-                            .flx("voice.stream-settings-menu-content.mode-description")
-                            .child(l10n::tr(desc)),
-                    ))),
+                        div().css(stream_menu_css::apply_mode_label_column, theme)
+                            .flx("ui.action-menu.menu-item-radio.div")
+                            .flx("ui.action-menu.menu-item-radio.span--2")
+                            .flx("voice.stream-settings-menu-content.mode-item")
+                            .child(
+                                div().css(stream_menu_css::apply_mode_title, theme)
+                                    .flx("voice.stream-settings-menu-content.mode-label-column")
+                                    .child(
+                                        div().css(stream_menu_css::apply_mode_title, theme)
+                                            .flx("voice.stream-settings-menu-content.mode-title")
+                                            .child(l10n::tr(title)),
+                                    ),
+                            )
+                            .child(
+                                div().css(stream_menu_css::apply_mode_description, theme)
+                                    .flx("voice.stream-settings-menu-content.mode-description")
+                                    .child(l10n::tr(desc)),
+                            ),
+                    ),
             )
             .child(radio_indicator(selected, theme))
     });
@@ -423,62 +454,23 @@ fn render_settings_menu(modal: &ScreenSharePickerModal, theme: &Theme, cx: &mut 
     let mode_group = div()
         .flex()
         .flex_col()
-        .pt(px(2.))
         .child(
-            div()
-                .px(px(8.))
-                .pt(px(4.))
-                .pb(px(2.))
-                .h(px(22.))
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_tertiary)
-                .flx("voice.stream-settings-menu-content.menu-group-label.streaming-mode")
-                .child(l10n::tr("Streaming mode")),
+            primitives::context_menu_group_label(l10n::tr("Streaming mode"), theme)
+                .flx("voice.stream-settings-menu-content.menu-group-label.streaming-mode"),
         )
         .children(mode_rows);
 
-    let sub_trigger = |id: &'static str, label: &'static str, menu: ShareMenu, open: bool| {
-        menu_row(id, hover)
-            .when(open, move |d| d.bg(hover))
-            .h(px(32.))
-            .flx("ui.action-menu.context-menu.sub-menu.trigger")
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let next = if open { ShareMenu::Settings } else { menu };
-                this.set_screen_share_picker_menu(Some(next), cx);
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(18.))
-                    .text_color(theme.foreground)
-                    .flx("ui.action-menu.context-menu.sub-menu.item-label-container")
-                    .flx("ui.action-menu.context-menu.sub-menu.item-label-text")
-                    .child(l10n::tr(label)),
-            )
-            .child(
-                div()
-                    .size(px(14.))
-                    .flex_none()
-                    .flx("ui.action-menu.context-menu.sub-menu.submenu-caret")
-                    .child(Icon::new(AppIcon::CaretRight).with_size(px(14.)).text_color(theme.text_tertiary)),
-            )
-    };
-
     let check_row = |id: &'static str, label: &'static str, checked: bool, on: Box<dyn Fn(&mut ClientView, &mut Context<ClientView>)>| {
-        menu_row(id, hover)
-            .h(px(32.))
+        menu_row(id, theme)
             .flx("ui.action-menu.context-menu.checkbox-item.item")
             .on_click(cx.listener(move |this, _, _, cx| on(this, cx)))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h(px(18.))
+                    .h(theme.rem(1.125))
                     .text_color(theme.foreground)
-                    .flx("ui.action-menu.context-menu.checkbox-item.item-label")
+                    .flx("ui.action-menu.context-menu.checkbox-item.label")
                     .child(l10n::tr(label)),
             )
             .child(checkbox_indicator(checked, theme))
@@ -502,82 +494,94 @@ fn render_settings_menu(modal: &ScreenSharePickerModal, theme: &Theme, cx: &mut 
             Box::new(move |this, cx| this.set_screen_share_picker_preview(hide_preview, cx)),
         ));
 
+    let trigger_bottom = f32::from(theme.scaled_px(button_css::BUTTON_HEIGHT)) + f32::from(theme.scaled_px(8.0));
     let mut popup = menu_popup(theme)
         .id("screen-share-settings-menu")
         .debug_selector(|| "screen-share-settings-menu".to_owned())
         .flx("ui.action-menu.context-menu.popup")
-        .w(px(217.6))
-        .right(px(20.4))
-        .bottom(px(70.5))
+        .w(popup_width)
+        .right(px(pad))
+        .bottom(px(pad + trigger_bottom))
         .flex()
         .flex_col()
         .child(mode_group);
 
+    let submenu_right = popup_width + theme.scaled_px(2.0)
+        - theme.scaled_px(context_menu_css::CONTEXT_MENU_PADDING);
     if custom {
-        popup = popup
-            .child(menu_separator(theme))
-            .child(
-                div()
+        popup = popup.child(menu_separator(theme));
+        let res_open = modal.menu == Some(ShareMenu::Resolution);
+        let fps_open = modal.menu == Some(ShareMenu::FrameRate);
+        let res_row = sub_trigger_row(
+            "screen-share-menu-resolution",
+            "Resolution",
+            ShareMenu::Resolution,
+            res_open,
+            theme,
+            cx,
+        );
+        popup = popup.child(div().relative().child(res_row).when(res_open, |d| {
+            d.child(
+                menu_popup(theme)
+                    .flx("ui.action-menu.context-menu.sub-menu.popup")
+                    .w(theme.rem(13.0))
+                    .top_0()
+                    .right(submenu_right)
                     .flex()
                     .flex_col()
-                    .child(sub_trigger(
-                        "screen-share-menu-resolution",
-                        "Resolution",
-                        ShareMenu::Resolution,
-                        modal.menu == Some(ShareMenu::Resolution),
-                    ))
-                    .child(sub_trigger(
-                        "screen-share-menu-framerate",
-                        "Frame rate",
-                        ShareMenu::FrameRate,
-                        modal.menu == Some(ShareMenu::FrameRate),
-                    )),
-            );
+                    .children(submenu_rows(modal, true, theme, cx)),
+            )
+        }));
+        let fps_row = sub_trigger_row(
+            "screen-share-menu-framerate",
+            "Frame rate",
+            ShareMenu::FrameRate,
+            fps_open,
+            theme,
+            cx,
+        );
+        popup = popup.child(div().relative().child(fps_row).when(fps_open, |d| {
+            d.child(
+                menu_popup(theme)
+                    .flx("ui.action-menu.context-menu.sub-menu.popup")
+                    .w(theme.rem(13.0))
+                    .top_0()
+                    .right(submenu_right)
+                    .flex()
+                    .flex_col()
+                    .children(submenu_rows(modal, false, theme, cx)),
+            )
+        }));
+        popup = popup.child(menu_separator(theme));
     }
-    popup = popup.child(menu_separator(theme)).child(option_group);
+    popup = popup.child(option_group);
+    popup.into_any_element()
+}
 
-    if custom && matches!(modal.menu, Some(ShareMenu::Resolution | ShareMenu::FrameRate)) {
-        let resolution_menu = modal.menu == Some(ShareMenu::Resolution);
-        let (top, entries): (f32, Vec<(String, String, bool)>) = if resolution_menu {
-            (
-                177.,
-                ["480p", "720p", "1080p", "1440p", "source"]
-                    .into_iter()
-                    .map(|v| (v.to_owned(), resolution_label(v), modal.resolution == v))
-                    .collect(),
-            )
-        } else {
-            (
-                209.,
-                [15u32, 30, 60, 120]
-                    .into_iter()
-                    .map(|v| (v.to_string(), format!("{v} FPS"), modal.fps == v))
-                    .collect(),
-            )
-        };
-        let rows = entries.into_iter().map(|(value, label, selected)| {
+fn submenu_rows(
+    modal: &ScreenSharePickerModal,
+    resolution_menu: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> Vec<AnyElement> {
+    let entries: Vec<(String, String, bool)> = if resolution_menu {
+        ["480p", "720p", "1080p", "1440p", "source"]
+            .into_iter()
+            .map(|v| (v.to_owned(), resolution_label(v), modal.resolution == v))
+            .collect()
+    } else {
+        [15u32, 30, 60, 120]
+            .into_iter()
+            .map(|v| (v.to_string(), format!("{v} FPS"), modal.fps == v))
+            .collect()
+    };
+    entries
+        .into_iter()
+        .map(|(value, label, selected)| {
             let id = SharedString::from(format!("screen-share-sub-{value}"));
             let debug_id = id.clone();
-            div()
-                .id(id)
+            styled_menu_item(id, theme)
                 .debug_selector(move || debug_id.to_string())
-                .role(Role::Button)
-                .h(px(32.))
-                .px(px(8.))
-                .py(px(5.))
-                .border_1()
-                .border_color(Hsla::transparent_black())
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .font_weight(FontWeight::MEDIUM)
                 .flx_text("ui.action-menu.context-menu.selectable-menu-item.radio-item", label.clone())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if resolution_menu {
@@ -587,32 +591,28 @@ fn render_settings_menu(modal: &ScreenSharePickerModal, theme: &Theme, cx: &mut 
                     }
                 }))
                 .child(
-                    div().flex_1().min_w_0().flex().flex_row().flx("ui.action-menu.menu-item-radio.item-label").child(
-                        div()
-                            .flex_none()
-                            .h(px(18.))
-                            .text_color(theme.foreground)
-                            .flx("ui.action-menu.menu-item-radio.div")
-                            .flx("ui.action-menu.menu-item-radio.span--2")
-                            .flx("voice.stream-settings-menu-content.row")
-                            .flx("voice.stream-settings-menu-content.row-label")
-                            .child(label),
-                    ),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .flx("ui.action-menu.menu-item-radio.item-label")
+                        .child(
+                            div()
+                                .flex_none()
+                                .h(theme.rem(1.125))
+                                .text_color(theme.foreground)
+                                .flx("ui.action-menu.menu-item-radio.div")
+                                .flx("ui.action-menu.menu-item-radio.span--2")
+                                .flx("voice.stream-settings-menu-content.row")
+                                .flx("voice.stream-settings-menu-content.row-label")
+                                .child(label),
+                        ),
                 )
                 .child(radio_indicator(selected, theme))
-        });
-        popup = popup.child(
-            menu_popup(theme)
-                .flx("ui.action-menu.context-menu.sub-menu.popup")
-                .w(px(208.))
-                .top(px(top))
-                .right(px(219.6))
-                .flex()
-                .flex_col()
-                .children(rows),
-        );
-    }
-    popup.into_any_element()
+                .into_any_element()
+        })
+        .collect()
 }
 
 pub fn render(
@@ -624,9 +624,12 @@ pub fn render(
 ) -> AnyElement {
     let viewport = window.viewport_size();
     let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
-    let (panel_w, panel_h, pad, gap) = layout_metrics(vw, vh);
+    let (panel_w, panel_h, pad, gap) = layout_metrics(theme, vw, vh);
     let card_w = (panel_w - 2. - 2. * pad - gap) / 2.;
     let preview_h = (card_w * 9. / 16.).round();
+    let tab_height = picker_css::TABS_BUTTON_PADDING_TOP
+        + picker_css::TABS_BUTTON_LINE_HEIGHT
+        + picker_css::TABS_BUTTON_PADDING_BOTTOM;
 
     let is_devices_tab = modal.tab == ScreenShareTab::Devices;
     let sources = if is_devices_tab {
@@ -664,16 +667,15 @@ pub fn render(
             .role(Role::Tab)
             .flex_1()
             .min_w_0()
-            .h(px(44.))
-            .rounded(px(10.))
+            .h(theme.scaled_px(tab_height))
+            .rounded(theme.scaled_px(picker_css::TABS_BUTTON_BORDER_RADIUS))
             .flex()
             .flex_row()
             .items_center()
             .justify_center()
-            .gap(px(8.))
             .cursor_pointer()
-            .text_size(px(15.))
-            .line_height(px(20.))
+            .text_size(theme.rem(picker_css::TABS_BUTTON_FONT_SIZE / 16.0))
+            .line_height(theme.rem(picker_css::TABS_BUTTON_LINE_HEIGHT / 16.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if selected { theme.foreground } else { theme.text_secondary })
             .when(selected, |d| d.bg(theme.background_secondary))
@@ -751,7 +753,7 @@ pub fn render(
                 .py_4()
                 .flex()
                 .justify_center()
-                .text_size(px(13.))
+                .text_size(theme.rem(0.8125))
                 .text_color(theme.text_tertiary)
                 .flx("voice.screen-share-picker-modal.empty")
                 .child(l10n::tr(text)),
@@ -922,6 +924,7 @@ pub fn render(
         .items_center()
         .gap(theme.rem(0.5))
         .px(px(pad))
+        .pt(theme.rem(0.875))
         .pb(px(pad))
         .flx("voice.screen-share-picker-modal.footer")
         .child(
@@ -962,29 +965,29 @@ pub fn render(
         }))
         .child(
             div()
+                .css(button_css::apply_button, theme)
+                .css(button_css::apply_button_secondary, theme)
                 .id("screen-share-settings-btn")
                 .debug_selector(|| "screen-share-settings-btn".to_owned())
                 .role(Role::Button)
                 .aria_label(l10n::tr("Stream settings"))
-                .size(px(36.))
+                .w(theme.scaled_px(button_css::BUTTON_SQUARE_WIDTH))
+                .min_w(theme.scaled_px(button_css::BUTTON_SQUARE_WIDTH))
+                .h(theme.scaled_px(button_css::BUTTON_HEIGHT))
+                .p(px(0.))
                 .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(theme.background_modifier_accent)
-                .bg(theme.background_tertiary)
-                .cursor_pointer()
                 .hover(|s| s.opacity(0.85))
                 .when(gear_active, |d| d.opacity(0.85))
                 .flx("voice.screen-share-picker-modal.button.settings-click")
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share_picker_menu(cx)))
                 .child(
                     div()
-                        .size(px(16.))
+                        .size(theme.scaled_px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .flx("voice.screen-share-picker-modal.gear-icon")
-                        .child(Icon::new(AppIcon::Gear).with_size(px(16.)).text_color(theme.foreground)),
+                        .child(Icon::new(AppIcon::Gear).with_size(theme.scaled_px(18.)).text_color(theme.foreground)),
                 ),
         );
 
@@ -1000,8 +1003,8 @@ pub fn render(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(16.))
-        .border_1()
+        .rounded(theme.rem(picker_css::ROOT_CLASS_BORDER_RADIUS / 16.0))
+        .border(theme.rem(0.0625))
         .border_color(theme.background_header_secondary)
         .bg(theme.background_secondary)
         .shadow_lg()
@@ -1025,7 +1028,7 @@ pub fn render(
                         }),
                     ),
             )
-            .child(render_settings_menu(modal, theme, cx));
+            .child(render_settings_menu(modal, theme, pad, cx));
     }
 
     let view_handle = cx.entity().downgrade();
@@ -1085,7 +1088,7 @@ fn source_icon_element(
         } else {
             AppIcon::AppWindowFill
         })
-        .with_size(px(20.))
+        .with_size(theme.rem(1.25))
         .text_color(theme.text_secondary)
         .into_any_element(),
     }

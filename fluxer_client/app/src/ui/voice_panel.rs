@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
-use super::{l10n, overlay};
+use super::{l10n, overlay, primitives};
 use crate::backend::voice::VoiceConnectionState;
 use crate::client_view::{ClientView, VoicePopoutKind};
 use crate::css_generated::{modal as modal_css, slider as slider_css, voice_connection_status as voice_css};
@@ -122,49 +122,50 @@ impl RenderOnce for EntranceSoundVolumeSlider {
             gpui_kit::linear_color_stop(self.theme.brand, 0.),
             gpui_kit::linear_color_stop(self.theme.brand.blend(self.theme.foreground.opacity(0.65)), 1.),
         );
+        let theme = self.theme;
         let marks = MARKS.iter().copied().map(|mark| {
-            let color = if mark == max { self.theme.status_online } else { self.theme.foreground };
+            let color = if mark == max { theme.status_online } else { theme.foreground };
             div()
                 .absolute()
                 .left(fraction(mark))
-                .when(mark != min, |d| d.ml(px(if mark == max { -28. } else { -14. })))
-                .w(px(28.))
+                .when(mark != min, |d| d.ml(theme.scaled_px(if mark == max { -28. } else { -14. })))
+                .w(theme.scaled_px(28.))
                 .flex()
                 .flex_col()
-                .gap(px(slider_css::MARK_GAP))
+                .gap(theme.scaled_px(slider_css::MARK_GAP))
                 .when(mark == min, |d| d.items_start())
                 .when(mark == max, |d| d.items_end())
                 .when(mark != min && mark != max, |d| d.items_center())
                 .child(
                     div()
-                        .text_size(px(slider_css::MARK_VALUE_FONT_SIZE))
-                        .line_height(px(slider_css::MARK_VALUE_LINE_HEIGHT))
+                        .text_size(theme.scaled_px(slider_css::MARK_VALUE_FONT_SIZE))
+                        .line_height(theme.scaled_px(slider_css::MARK_VALUE_LINE_HEIGHT))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(color)
                         .child(format!("{mark}%")),
                 )
                 .child(
                     div()
-                        .w(px(slider_css::MARK_DASH_WIDTH))
-                        .h(px(slider_css::MARK_DASH_HEIGHT))
-                        .rounded(px(slider_css::MARK_DASH_BORDER_RADIUS))
+                        .w(theme.scaled_px(slider_css::MARK_DASH_WIDTH))
+                        .h(theme.scaled_px(slider_css::MARK_DASH_HEIGHT))
+                        .rounded(theme.scaled_px(slider_css::MARK_DASH_BORDER_RADIUS))
                         .bg(if mark == max { color } else { track_color }),
                 )
         });
 
         div()
             .w_full()
-            .h(px(50.))
-            .px(px(slider_css::SLIDER_CONTROL_PADDING_INLINE))
+            .h(theme.scaled_px(50.))
+            .px(theme.scaled_px(slider_css::SLIDER_CONTROL_PADDING_INLINE))
             .debug_selector(|| "voice-participant-entrance-volume".to_owned())
             .flx("ui.slider.control")
-            .child(div().relative().h(px(slider_css::MARKS_HEIGHT)).w_full().children(marks))
+            .child(div().relative().h(theme.scaled_px(slider_css::MARKS_HEIGHT)).w_full().children(marks))
             .child(
                 Slider::new(&state)
                     .track_focus(&focus)
                     .accessibility_label(self.label)
                     .relative()
-                    .h(px(slider_css::SLIDER_CONTROL_HEIGHT))
+                    .h(theme.scaled_px(slider_css::SLIDER_CONTROL_HEIGHT))
                     .w_full()
                     .flex()
                     .items_center()
@@ -172,16 +173,16 @@ impl RenderOnce for EntranceSoundVolumeSlider {
                         div()
                             .absolute()
                             .w_full()
-                            .h(px(slider_css::TRACK_HEIGHT))
-                            .rounded(px(slider_css::TRACK_BORDER_RADIUS))
+                            .h(theme.scaled_px(slider_css::TRACK_HEIGHT))
+                            .rounded(theme.scaled_px(slider_css::TRACK_BORDER_RADIUS))
                             .bg(track_color),
                     )
                     .child(
                         div()
                             .absolute()
                             .w(fraction(value))
-                            .h(px(slider_css::TRACK_HEIGHT))
-                            .rounded(px(slider_css::TRACK_BORDER_RADIUS))
+                            .h(theme.scaled_px(slider_css::TRACK_HEIGHT))
+                            .rounded(theme.scaled_px(slider_css::TRACK_BORDER_RADIUS))
                             .bg(fill),
                     )
                     .child(
@@ -196,28 +197,47 @@ impl RenderOnce for EntranceSoundVolumeSlider {
                                 SliderIndicator::new(&state)
                                     .relative()
                                     .w_full()
-                                    .h(px(slider_css::TRACK_HEIGHT))
+                                    .h(theme.scaled_px(slider_css::TRACK_HEIGHT))
                                     .child(
                                         SliderThumb::new(&state)
                                             .absolute()
-                                            .top(px(-5.))
+                                            .top(theme.scaled_px(-5.))
                                             .left(thumb)
-                                            .ml(px(-8.))
-                                            .w(px(slider_css::GRABBER_WIDTH))
-                                            .h(px(slider_css::GRABBER_HEIGHT))
-                                            .rounded(px(slider_css::GRABBER_BORDER_RADIUS))
-                                            .bg(self.theme.foreground)
-                                            .border(px(slider_css::GRABBER_BORDER_WIDTH))
+                                            .ml(theme.scaled_px(-8.))
+                                            .w(theme.scaled_px(slider_css::GRABBER_WIDTH))
+                                            .h(theme.scaled_px(slider_css::GRABBER_HEIGHT))
+                                            .rounded(theme.scaled_px(slider_css::GRABBER_BORDER_RADIUS))
+                                            .bg(theme.foreground)
+                                            .border(theme.scaled_px(slider_css::GRABBER_BORDER_WIDTH))
                                             .border_color(if focus.is_focused(window) {
-                                                self.theme.brand
+                                                theme.brand
                                             } else {
-                                                self.theme.background_tertiary
+                                                theme.background_tertiary
                                             }),
                                     ),
                             ),
                     ),
             )
     }
+}
+
+fn voice_menu_row(
+    id: &'static str,
+    tag: &'static str,
+    label: &'static str,
+    checked: Option<bool>,
+    theme: &Theme,
+) -> Stateful<Div> {
+    primitives::context_menu_item_shell(id, false, false, theme)
+        .role(Role::Button)
+        .aria_label(l10n::tr(label))
+        .flx(tag)
+        .child(div().min_w_0().child(l10n::tr(label)))
+        .when_some(checked, |d, checked| {
+            d.child(div().flex().justify_end().children(
+                checked.then(|| Icon::new(AppIcon::Check).with_size(theme.rem(1.0)).text_color(theme.brand)),
+            ))
+        })
 }
 
 #[inline(never)]
@@ -230,20 +250,9 @@ fn popout_menu_row(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    div()
-        .id(id)
+    primitives::context_menu_item_shell(id, false, false, theme)
         .role(Role::Button)
         .aria_label(l10n::tr(label))
-        .min_h(px(30.))
-        .px_2()
-        .py_1()
-        .rounded(px(4.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.control_hover_bg))
         .flx(tag)
         .child(div().min_w_0().child(l10n::tr(label)))
         .on_click(cx.listener(move |view, _, _, cx| {
@@ -261,40 +270,23 @@ pub(crate) fn render_context_menu(
     cx: &mut Context<ClientView>,
 ) -> Option<AnyElement> {
     let menu = view.voice_context_menu.as_ref()?;
-    let width = px(280.).min((viewport.width - px(18.)).max(px(1.)));
+    let margin = theme.scaled_px(18.);
+    let width = theme.scaled_px(280.).min((viewport.width - margin).max(px(1.)));
     let anchor = menu.anchor;
     let handle = cx.entity().downgrade();
     let dismiss = move |_: &mut Window, cx: &mut App| {
         let _ = handle.update(cx, close_context_menu);
     };
-    let row = |id: &'static str, tag, label, checked: Option<bool>| {
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(l10n::tr(label))
-            .min_h(px(30.))
-            .px_2()
-            .py_1()
-            .rounded(px(4.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.control_hover_bg))
-            .flx(tag)
-            .child(div().min_w_0().child(l10n::tr(label)))
-            .when_some(checked, |d, checked| {
-                d.child(if checked { "☑" } else { "☐" })
-            })
+    let row = |id: &'static str, tag: &'static str, label: &'static str, checked: Option<bool>| {
+        voice_menu_row(id, tag, label, checked, theme)
     };
 
-    let content = div()
+    let content = primitives::context_menu_shell(theme)
         .id("voice-context-menu")
         .w(width)
-        .max_h((viewport.height - px(18.)).max(px(1.)))
+        .max_h((viewport.height - margin).max(px(1.)))
         .overflow_y_scroll()
-        .p_1()
+        .border_0()
         .text_sm()
         .text_color(theme.foreground);
 
@@ -334,22 +326,17 @@ pub(crate) fn render_context_menu(
                 let dev_id = dev.id.clone();
                 let dev_name = dev.name.clone();
                 m = m.child(
-                    div()
-                        .id(("voice-camera-device-item", idx))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .rounded(px(4.))
-                        .text_size(px(13.))
+                    primitives::context_menu_item_shell(("voice-camera-device-item", idx), false, false, theme)
                         .text_color(theme.foreground)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(theme.control_hover_bg))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(div().flex_1().truncate().child(dev_name))
-                        .when(is_sel, |d| d.child(div().text_color(theme.accent).child("✓")))
+                        .child(div().min_w_0().truncate().child(dev_name))
+                        .when(is_sel, |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .justify_end()
+                                    .child(Icon::new(AppIcon::Check).with_size(theme.rem(1.0)).text_color(theme.accent)),
+                            )
+                        })
                         .on_click(cx.listener(move |view, _, _, cx| {
                             close_context_menu(view, cx);
                             view.select_camera_device(Some(dev_id.clone()), cx);
@@ -472,14 +459,14 @@ pub(crate) fn render_context_menu(
                 }))),
         VoiceMenuKind::ConfirmDisableScreenSharePopouts => {
             let confirmation = div()
-                .p(px(modal_css::LAYOUT_PADDING))
+                .p(theme.scaled_px(modal_css::LAYOUT_PADDING))
                 .flex()
                 .flex_col()
                 .gap_3()
                 .flx("voice.disable-screen-share-pi-p-confirm-modal.modal-root")
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(l10n::tr("Disable screen share picture-in-picture popouts?")))
                 .child(div().text_sm().child(l10n::tr("The stream will move to the call view. You can turn popouts back on from the stream’s context menu.")))
-                .child(div().flex().justify_end().gap(px(modal_css::LAYOUT_FOOTER_GAP))
+                .child(div().flex().justify_end().gap(theme.scaled_px(modal_css::LAYOUT_FOOTER_GAP))
                     .child(Button::new("voice-pip-cancel").label(l10n::tr("Cancel"))
                         .on_click(cx.listener(|view, _, _, cx| close_context_menu(view, cx))))
                     .child(Button::new("voice-pip-confirm").primary().label(l10n::tr("Disable popouts"))
@@ -505,26 +492,8 @@ fn render_participant_context_menu(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let row = |id: &'static str, tag, label, checked: Option<bool>| {
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(l10n::tr(label))
-            .min_h(px(30.))
-            .px_2()
-            .py_1()
-            .rounded(px(4.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.control_hover_bg))
-            .flx(tag)
-            .child(div().min_w_0().child(l10n::tr(label)))
-            .when_some(checked, |d, checked| {
-                d.child(if checked { "☑" } else { "☐" })
-            })
+    let row = |id: &'static str, tag: &'static str, label: &'static str, checked: Option<bool>| {
+        voice_menu_row(id, tag, label, checked, theme)
     };
     let is_self = view.user.as_ref().is_some_and(|user| user.id == user_id);
     let guild_id = view.voice.guild_id;
@@ -948,31 +917,14 @@ fn render_participant_context_menu(
                         .flex_col()
                         .pt_1()
                         .flx("voice.participant-context-menu.move-to")
-                        .child(
-                            div()
-                                .px_2()
-                                .py(px(2.))
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.muted_foreground)
-                                .child(l10n::tr("Move to")),
-                        );
+                        .child(primitives::context_menu_group_label(l10n::tr("Move to"), theme));
                     for (idx, (_, target_ch_id, target_name)) in move_targets.iter().enumerate() {
                         let target_ch_id = *target_ch_id;
                         let conn_id = conn_id_for_move.clone();
                         move_section = move_section.child(
-                            div()
-                                .id(("voice-participant-move-target", idx))
+                            primitives::context_menu_item_shell(("voice-participant-move-target", idx), false, false, theme)
                                 .role(Role::Button)
                                 .aria_label(target_name.clone())
-                                .min_h(px(28.))
-                                .px_2()
-                                .py_1()
-                                .rounded(px(4.))
-                                .flex()
-                                .items_center()
-                                .cursor_pointer()
-                                .hover(|style| style.bg(theme.control_hover_bg))
                                 .child(div().min_w_0().truncate().child(target_name.clone()))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     close_context_menu(view, cx);
@@ -1030,11 +982,11 @@ fn render_participant_context_menu(
 }
 
 /// Renders the 3-bar signal strength indicator (`SignalStrengthIcon.tsx`).
-fn render_signal_strength_icon(color: Hsla) -> Stateful<Div> {
+fn render_signal_strength_icon(color: Hsla, theme: &Theme) -> Stateful<Div> {
     div()
         .id("voice-signal-icon")
         .debug_selector(|| "voice-signal-icon".to_owned())
-        .size(px(24.))
+        .size(theme.scaled_px(voice_css::SIGNAL_ICON_WIDTH))
         .flex_none()
         .flex()
         .items_center()
@@ -1042,17 +994,17 @@ fn render_signal_strength_icon(color: Hsla) -> Stateful<Div> {
         .flx("voice.voice-connection-status.voice-connection-status-inner.signal-icon")
         .child(
             div()
-                .size(px(16.))
+                .size(theme.scaled_px(voice_css::ICON_SMALL_WIDTH))
                 .flex()
                 .flex_row()
                 .items_end()
                 .justify_center()
-                .gap(px(1.5))
-                .pb(px(1.5))
+                .gap(theme.scaled_px(1.5))
+                .pb(theme.scaled_px(1.5))
                 .flx("voice.signal-strength-icon.svg")
-                .child(div().w(px(2.5)).h(px(5.)).rounded(px(1.)).bg(color))
-                .child(div().w(px(2.5)).h(px(9.)).rounded(px(1.)).bg(color))
-                .child(div().w(px(2.5)).h(px(13.)).rounded(px(1.)).bg(color)),
+                .child(div().w(theme.scaled_px(2.5)).h(theme.scaled_px(5.)).rounded(theme.scaled_px(1.)).bg(color))
+                .child(div().w(theme.scaled_px(2.5)).h(theme.scaled_px(9.)).rounded(theme.scaled_px(1.)).bg(color))
+                .child(div().w(theme.scaled_px(2.5)).h(theme.scaled_px(13.)).rounded(theme.scaled_px(1.)).bg(color)),
         )
 }
 
@@ -1110,11 +1062,6 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         .map(|cid| view.voice.members_in_channel(cid))
         .unwrap_or_default();
 
-    let mut share_active_bg = theme.status_online;
-    share_active_bg.a = 0.16;
-    let mut share_active_border = theme.status_online;
-    share_active_border.a = 0.35;
-
     Some(
         div()
             .id("voice-panel")
@@ -1130,10 +1077,9 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                     // Row 1: `.statusRow` — Signal icon + status button on left, audio processing + disconnect icon buttons on right.
                     .child(
                         voice_css::apply_status_row(div(), theme)
-                            .h(px(32.))
                             .justify_between()
                             .flx("voice.voice-connection-status.voice-connection-status-inner.status-row")
-                            .child(render_signal_strength_icon(status_color).when(is_connected, |d| {
+                            .child(render_signal_strength_icon(status_color, theme).when(is_connected, |d| {
                                 d.tooltip(move |window, cx| {
                                     Tooltip::new(SharedString::from(l10n::tr("Measuring latency..."))).build(window, cx)
                                 })
@@ -1143,7 +1089,6 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                     .id("voice-panel-open-stage")
                                     .debug_selector(|| "voice-panel-open-stage".to_owned())
                                     .on_click(cx.listener(|this, _, _, cx| this.open_voice_stage(cx)))
-                                    .h(px(18.))
                                     .truncate()
                                     .text_color(status_color)
                                     .when(!is_failed, |d| {
@@ -1174,7 +1119,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                 .flx("voice.voice-connection-status.audio-processing-button.tooltip")
                                                 .child(
                                                     Icon::new(AppIcon::Waveform)
-                                                        .with_size(px(20.))
+                                                        .with_size(theme.scaled_px(voice_css::ICON_WIDTH))
                                                         .text_color(if details_open {
                                                             theme.foreground
                                                         } else {
@@ -1206,7 +1151,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                         .flx("voice.voice-connection-status.failed-voice-connection-status.retry-button")
                                                         .child(
                                                             Icon::new(AppIcon::ArrowClockwise)
-                                                                .with_size(px(20.))
+                                                                .with_size(theme.scaled_px(voice_css::ICON_WIDTH))
                                                                 .text_color(theme.muted_foreground),
                                                         ),
                                                 ),
@@ -1244,7 +1189,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                         } else {
                                                             AppIcon::PhoneX
                                                         })
-                                                        .with_size(px(20.))
+                                                        .with_size(theme.scaled_px(voice_css::ICON_WIDTH))
                                                         .text_color(theme.muted_foreground),
                                                     ),
                                             ),
@@ -1257,29 +1202,17 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                             .flx("voice.voice-connection-status.voice-connection-status-inner.connection-info")
                             .when(!channel_label.is_empty(), |d| {
                                 d.child(
-                                    div()
-                                        .h(px(16.))
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
+                                    voice_css::apply_channel_source_row(div(), theme)
+                                        .h(theme.rem(1.0))
                                         .flx("voice.voice-connection-status.voice-connection-status-inner.channel-source-row")
                                         .child(
-                                            div()
+                                            voice_css::apply_channel_source_link(div(), theme)
                                                 .id("voice-channel-source-link")
                                                 .debug_selector(|| "voice-channel-source-link".to_owned())
-                                                .cursor_pointer()
                                                 .on_click(cx.listener(|this, _, _, cx| this.open_voice_stage(cx)))
                                                 .when(!is_failed, |d| {
                                                     d.on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::Connection, cx))
                                                 })
-                                                .flex()
-                                                .flex_row()
-                                                .items_center()
-                                                .min_w_0()
-                                                .max_w_full()
-                                                .text_size(px(12.))
-                                                .line_height(px(16.))
-                                                .text_color(theme.text_secondary)
                                                 .hover(|s| s.text_color(theme.foreground))
                                                 .flx("voice.voice-connection-status.voice-connection-status-inner.channel-source-link.voice-connection-status-context-menu")
                                                 .child(
@@ -1293,9 +1226,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                 )
                                                 .when_some(guild_label.as_ref().filter(|g| !g.is_empty()), |r, g| {
                                                     r.child(
-                                                        div()
-                                                            .flex_none()
-                                                            .mx(px(2.))
+                                                        voice_css::apply_channel_source_separator(div(), theme)
                                                             .flx_text(
                                                                 "voice.voice-connection-status.voice-connection-status-inner.channel-source-separator",
                                                                 "/",
@@ -1324,37 +1255,23 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                     .unwrap_or("RTC Connected")
                                     .to_owned();
                                 d.child(
-                                    div()
-                                        .h(px(16.))
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap(px(8.))
+                                    voice_css::apply_connection_id_row(div(), theme)
+                                        .h(theme.rem(1.0))
                                         .flx("voice.voice-connection-status.voice-connection-status-inner.connection-id-row")
                                         .child(
-                                            div()
-                                                .size(px(16.))
-                                                .flex_none()
+                                            voice_css::apply_connection_id_icon(div(), theme)
                                                 .flex()
                                                 .items_center()
                                                 .justify_center()
                                                 .flx("voice.voice-connection-status.voice-connection-status-inner.connection-id-icon")
                                                 .child(
                                                     Icon::new(AppIcon::Shield)
-                                                        .with_size(px(14.))
+                                                        .with_size(theme.scaled_px(voice_css::DEVICE_ICON_WIDTH))
                                                         .text_color(theme.text_tertiary),
                                                 ),
                                         )
                                         .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .flex()
-                                                .flex_row()
-                                                .items_center()
-                                                .text_size(px(12.))
-                                                .line_height(px(16.))
-                                                .text_color(theme.text_secondary)
+                                            voice_css::apply_connection_id_value(div(), theme)
                                                 .flx("voice.voice-connection-status.voice-connection-status-inner.connection-id-value")
                                                 .child(
                                                     div()
@@ -1366,12 +1283,8 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                             move |window, cx| Tooltip::new(SharedString::from(tip.clone())).build(window, cx)
                                                         })
                                                         .child(
-                                                            div()
-                                                                .max_w_full()
+                                                            voice_css::apply_connection_id_value_text(div(), theme)
                                                                 .truncate()
-                                                                .text_size(px(12.))
-                                                                .line_height(px(16.))
-                                                                .text_color(theme.text_secondary)
                                                                 .flx_text(
                                                                     "voice.voice-connection-status.voice-connection-status-inner.connection-id-value-text",
                                                                     conn_text.clone(),
@@ -1406,14 +1319,14 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                     .id("voice-channel-avatar-stack")
                                     .debug_selector(|| "voice-channel-avatar-stack".to_owned())
                                     .self_start()
-                                    .h(px(42.))
-                                    .pt(px(2.))
-                                    .pb(px(6.))
-                                    .pr(px(2.))
+                                    .h(theme.scaled_px(42.))
+                                    .pt(theme.scaled_px(2.))
+                                    .pb(theme.scaled_px(6.))
+                                    .pr(theme.scaled_px(2.))
                                     .flex()
                                     .flex_row()
                                     .items_center()
-                                    .gap(px(6.))
+                                    .gap(theme.scaled_px(6.))
                                     .flx("voice.voice-connection-status.voice-connection-status-inner.channel-avatar-stack");
                                 for member in participants.iter().take(4) {
                                     let name = view.voice_member_name(member.guild_id, member.user_id);
@@ -1450,55 +1363,40 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                     // Row 3: `.mediaSection` (`LocalParticipantControls.tsx`) — 2-column grid of Camera + Screen Share icon buttons.
                     .when(!is_failed, |d| {
                         d.child(
-                            div()
-                                .h(px(32.))
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(4.))
+                            voice_css::apply_media_section(div(), theme)
                                 .w_full()
                                 .flx("voice.voice-connection-status.voice-connection-status-inner.media-section")
                                 .child(
-                                    div()
+                                    voice_css::apply_media_button(div(), theme)
                                         .id("voice-camera-btn")
                                         .role(Role::Button)
                                         .aria_label(camera_label.clone())
                                         .tooltip(move |window, cx| Tooltip::new(camera_label.clone()).build(window, cx))
                                         .debug_selector(|| "voice-camera-btn".to_owned())
-                                        .flex_1()
-                                        .h(px(32.))
-                                        .rounded(px(6.))
-                                        .when(view.voice.self_video, |b| b.border_1().border_color(share_active_border))
-                                        .bg(if view.voice.self_video {
-                                            share_active_bg
-                                        } else {
-                                            theme.subtle_fill
+                                        .when(view.voice.self_video, |b| {
+                                            voice_css::apply_media_button_camera_active(b, theme)
                                         })
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .when(!is_connected, |b| b.opacity(0.5))
+                                        .when(!is_connected, |b| voice_css::apply_media_button_disabled(b, theme))
                                         .when(is_connected, |b| {
-                                            b.cursor_pointer()
-                                                .hover(|s| {
-                                                    s.bg(if view.voice.self_video {
-                                                        share_active_bg
-                                                    } else {
-                                                        theme.control_hover_bg
-                                                    })
-                                                })
-                                                .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.backend.request_camera_devices();
-                                                    this.voice_context_menu = Some(VoiceContextMenu {
-                                                        kind: VoiceMenuKind::Camera,
-                                                        anchor: event.position,
-                                                    });
-                                                    cx.notify();
-                                                }))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.toggle_voice_camera(cx);
-                                                }))
+                                            b.hover(|s| {
+                                                if view.voice.self_video {
+                                                    s.bg(theme.status_online.opacity(0.15))
+                                                } else {
+                                                    s.bg(theme.control_hover_bg)
+                                                }
+                                            })
+                                            .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                                                cx.stop_propagation();
+                                                this.backend.request_camera_devices();
+                                                this.voice_context_menu = Some(VoiceContextMenu {
+                                                    kind: VoiceMenuKind::Camera,
+                                                    anchor: event.position,
+                                                });
+                                                cx.notify();
+                                            }))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_voice_camera(cx);
+                                            }))
                                         })
                                         .flx("voice.voice-connection-status.local-participant-controls.media-button.undefined")
                                         .flx("voice.voice-connection-status.local-participant-controls.tooltip")
@@ -1508,7 +1406,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                             } else {
                                                 AppIcon::CameraSlash
                                             })
-                                            .with_size(px(20.))
+                                            .with_size(theme.scaled_px(voice_css::MEDIA_ICON_WIDTH))
                                             .text_color(if view.voice.self_video {
                                                 theme.status_online
                                             } else {
@@ -1517,49 +1415,41 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                         ),
                                 )
                                 .child(
-                                    div()
+                                    voice_css::apply_media_button(div(), theme)
                                         .id("voice-share-btn")
                                         .role(Role::Button)
                                         .aria_label(share_label.clone())
                                         .tooltip(move |window, cx| Tooltip::new(share_label.clone()).build(window, cx))
                                         .debug_selector(|| "voice-share-btn".to_owned())
-                                        .flex_1()
-                                        .h(px(32.))
-                                        .rounded(px(6.))
-                                        .when(view.voice.self_stream, |b| b.border_1().border_color(share_active_border))
-                                        .bg(if view.voice.self_stream {
-                                            share_active_bg
-                                        } else {
-                                            theme.subtle_fill
+                                        .when(view.voice.self_stream, |b| {
+                                            voice_css::apply_media_button_screen_share_active(b, theme)
                                         })
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .when(!is_connected, |b| b.opacity(0.5))
+                                        .when(!is_connected, |b| voice_css::apply_media_button_disabled(b, theme))
                                         .when(is_connected, |b| {
-                                            b.cursor_pointer()
-                                                .hover(|s| {
-                                                    s.bg(if view.voice.self_stream {
-                                                        share_active_bg
-                                                    } else {
-                                                        theme.control_hover_bg
-                                                    })
-                                                })
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.handle_screen_share_button(cx);
-                                                }))
-                                                .when(view.voice.self_stream, |b| {
-                                                    b.on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ScreenShare, cx))
-                                                })
+                                            b.hover(|s| {
+                                                if view.voice.self_stream {
+                                                    s.bg(theme.status_online.opacity(0.15))
+                                                } else {
+                                                    s.bg(theme.control_hover_bg)
+                                                }
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.handle_screen_share_button(cx);
+                                            }))
+                                            .when(view.voice.self_stream, |b| {
+                                                b.on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ScreenShare, cx))
+                                            })
                                         })
                                         .flx("voice.voice-connection-status.local-participant-controls.media-button.undefined")
                                         .flx("voice.voice-connection-status.local-participant-controls.tooltip--2")
                                         .child(
-                                            Icon::new(AppIcon::MonitorPlay).with_size(px(20.)).text_color(if view.voice.self_stream {
-                                                theme.status_online
-                                            } else {
-                                                theme.muted_foreground
-                                            }),
+                                            Icon::new(AppIcon::MonitorPlay)
+                                                .with_size(theme.scaled_px(voice_css::MEDIA_ICON_WIDTH))
+                                                .text_color(if view.voice.self_stream {
+                                                    theme.status_online
+                                                } else {
+                                                    theme.muted_foreground
+                                                }),
                                         ),
                                 ),
                         )
@@ -1575,14 +1465,14 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         .id("voice-details-popout")
                         .on_mouse_up_out(MouseButton::Left, cx.listener(ClientView::dismiss_voice_popout_outside))
                         .debug_selector(|| "voice-details-popout".to_owned())
-                        .p_2()
-                        .rounded(px(6.))
+                        .p(theme.rem(0.5))
+                        .rounded(theme.rem(0.375))
                         .border_1()
                         .border_color(theme.border)
                         .bg(theme.background)
                         .flex()
                         .flex_col()
-                        .gap_1p5()
+                        .gap(theme.rem(0.375))
                         .when_some(view.voice.connection_id.as_ref().filter(|id| !id.is_empty()), |d, id| {
                             let id = id.clone();
                             d.child(div().flex().justify_between().gap_2().text_xs()
@@ -1607,7 +1497,7 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(10.))
+                                        .text_size(theme.rem(0.625))
                                         .text_color(theme.muted_foreground)
                                         .child(format!("In {in_vol}% · Out {out_vol}%")),
                                 ),

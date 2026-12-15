@@ -7,7 +7,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Window, div, linear_color_stop, linear_gradient, prelude::*, px, rgba,
+    AnyElement, Context, FontWeight, Hsla, Window, div, linear_color_stop, linear_gradient, prelude::*, px, rgba,
 };
 
 use crate::client_view::ClientView;
@@ -24,6 +24,29 @@ pub fn mark_size(pane_height: f32) -> f32 {
 /// `clamp(1.15rem, 5.2cqh, 1.75rem)` of the pane height, in px.
 pub fn title_size(pane_height: f32) -> f32 {
     (pane_height * 0.052).clamp(18.4, 28.)
+}
+
+/// Metrics for the join empty state at default zoom, including the official
+/// `@container (max-height: 260px)` overrides (`ChannelIndexPage.module.css`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JoinEmptyMetrics {
+    pub mark: f32,
+    pub title: f32,
+    pub pad: f32,
+    pub gap: f32,
+}
+
+pub fn empty_state_metrics(pane_height: f32) -> JoinEmptyMetrics {
+    if pane_height <= 260. {
+        JoinEmptyMetrics { mark: 40., title: 16., pad: 12., gap: 12. }
+    } else {
+        JoinEmptyMetrics {
+            mark: mark_size(pane_height),
+            title: title_size(pane_height),
+            pad: (pane_height * 0.05).clamp(20., 32.),
+            gap: 16.,
+        }
+    }
 }
 
 impl ClientView {
@@ -116,10 +139,10 @@ fn e2ee_indicator(status: ChannelE2eeStatus, theme: &Theme) -> Option<AnyElement
     Some(
         div()
             .debug_selector(|| "voice-e2ee-indicator".to_owned())
-            .max_w(px(512.))
-            .text_size(px(13.))
+            .max_w(theme.rem(32.0))
+            .text_size(theme.rem(0.8125))
             .font_weight(FontWeight::MEDIUM)
-            .line_height(px(13. * 1.3))
+            .line_height(gpui_kit::relative(1.3))
             .text_center()
             .text_color(color)
             .flx(flx)
@@ -149,8 +172,9 @@ pub fn render(
     };
     // The pane is the window minus the title bar and channel header.
     let pane_height = (f32::from(window.viewport_size().height) - 32. - theme.sizes.header_height).max(200.);
-    let mark = mark_size(pane_height);
-    let title = title_size(pane_height);
+    let metrics = empty_state_metrics(pane_height);
+    let mark = metrics.mark;
+    let title = metrics.title;
 
     let header = div()
         .h(px(theme.sizes.header_height))
@@ -159,12 +183,16 @@ pub fn render(
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(8.))
-        .px_4()
+        .gap(theme.rem(0.5))
+        .px(theme.rem(1.0))
         .bg(theme.background_secondary_lighter)
-        .border_b_1()
+        .border_b(theme.rem(0.0625))
         .border_color(theme.user_area_divider)
-        .child(Icon::new(AppIcon::SpeakerHigh).with_size(px(20.)).text_color(theme.muted_foreground))
+        .child(
+            Icon::new(AppIcon::SpeakerHigh)
+                .with_size(theme.rem(1.25))
+                .text_color(theme.muted_foreground),
+        )
         .child(div().font_weight(FontWeight::BOLD).text_color(theme.foreground).truncate().child(name.clone()));
 
     let mut join = Button::new("voice-join-btn")
@@ -181,38 +209,66 @@ pub fn render(
     }
 
     let content = div()
-        .max_w(px(448.))
-        .p(px((pane_height * 0.05).clamp(20., 32.)))
+        .max_w(theme.rem(28.0))
+        .p(theme.scaled_px(metrics.pad))
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(16.))
+        .gap(theme.scaled_px(metrics.gap))
         .child(
             div()
                 .debug_selector(|| "voice-join-mark".to_owned())
-                .size(px(mark))
+                .size(theme.scaled_px(mark))
+                .relative()
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .border_1()
-                .border_color(rgba(0xffffff33))
-                .bg(linear_gradient(
-                    135.,
-                    linear_color_stop(rgba(0x76d0ff47), 0.),
-                    linear_color_stop(rgba(0x8274ff2e), 1.),
-                ))
-                .child(Icon::new(AppIcon::SpeakerHigh).with_size(px(mark * 0.62)).text_color(rgba(0xf8faffe6))),
+                .border(theme.rem(0.0625))
+                .border_color(Hsla::white().opacity(0.2))
+                .bg(Hsla::white().opacity(0.06))
+                .shadow(vec![
+                    gpui_kit::BoxShadow {
+                        color: Hsla::white().opacity(0.18),
+                        offset: gpui_kit::point(px(0.), theme.rem(0.0625)),
+                        blur_radius: px(0.),
+                        spread_radius: px(0.),
+                        inset: true,
+                    },
+                    gpui_kit::BoxShadow {
+                        color: gpui_kit::black().opacity(0.32),
+                        offset: gpui_kit::point(px(0.), theme.rem(1.125)),
+                        blur_radius: theme.rem(3.25),
+                        spread_radius: px(0.),
+                        inset: false,
+                    },
+                ])
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_full()
+                        .bg(linear_gradient(
+                            135.,
+                            linear_color_stop(rgba(0x76d0ff47), 0.),
+                            linear_color_stop(rgba(0x8274ff2e), 1.),
+                        )),
+                )
+                .child(
+                    Icon::new(AppIcon::SpeakerHigh)
+                        .with_size(theme.scaled_px(mark * 0.62))
+                        .text_color(Hsla::white().opacity(0.9)),
+                ),
         )
         .child(
             div()
                 .debug_selector(|| "voice-join-title".to_owned())
                 .max_w_full()
-                .text_size(px(title))
-                .line_height(px(title * 1.18))
+                .text_size(theme.scaled_px(title))
+                .line_height(theme.scaled_px(title * 1.18))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgba(0xf8faffeb))
+                .text_color(Hsla::white().opacity(0.92))
                 .truncate()
                 .child(name),
         )
@@ -252,5 +308,13 @@ mod tests {
         assert_eq!(mark_size(300.), 48.);
         assert_eq!(title_size(768.), 28.);
         assert_eq!(title_size(100.), 18.4);
+    }
+
+    #[test]
+    fn small_pane_uses_container_query_overrides() {
+        let small = empty_state_metrics(260.);
+        assert_eq!((small.mark, small.title, small.pad, small.gap), (40., 16., 12., 12.));
+        let normal = empty_state_metrics(261.);
+        assert_eq!((normal.mark, normal.title, normal.pad, normal.gap), (48., 18.4, 20., 16.));
     }
 }

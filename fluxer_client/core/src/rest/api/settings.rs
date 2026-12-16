@@ -251,6 +251,7 @@ const FAVORITES: u64 = 40;
 const FAVORITE_CHANNEL: u64 = 1;
 const SIDEBAR: u64 = 42;
 const INLINE_DMS_COLLAPSED: u64 = 1;
+const SANITIZE_URLS: u64 = 82;
 
 /// `AccessibilitySettings.channel_typing_indicator_mode` (`accessibility.proto`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -306,6 +307,38 @@ impl DmMessagePreviewMode {
     }
 }
 
+fn read_top_level_varint_pref(raw: &Value, field_number: u64) -> Option<u64> {
+    let snapshot = preference_snapshot(raw)?;
+    let mut found = None;
+    for field in preference_fields(&snapshot)? {
+        if field.number == field_number && field.wire == 0 {
+            found = Some(take_varint(&mut &*field.value)?);
+        }
+    }
+    found
+}
+
+fn write_top_level_varint_pref(raw: &Value, field_number: u64, value: Option<u64>) -> Option<UserSettingsPatch> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use sha2::{Digest as _, Sha256};
+    let snapshot = preference_snapshot(raw)?;
+    let mut bytes = Vec::with_capacity(snapshot.len() + 3);
+    for field in preference_fields(&snapshot)? {
+        if field.number != field_number || field.wire != 0 {
+            bytes.extend_from_slice(field.bytes);
+        }
+    }
+    if let Some(value) = value {
+        push_varint(&mut bytes, field_number << 3);
+        push_varint(&mut bytes, value);
+    }
+    Some(UserSettingsPatch {
+        synced_preferences: Some(STANDARD.encode(bytes)),
+        synced_preferences_base_hash: Some(format!("{:x}", Sha256::digest(snapshot))),
+        ..Default::default()
+    })
+}
+
 fn read_varint_pref(raw: &Value, group_id: u64, field_number: u64) -> Option<u64> {
     let snapshot = preference_snapshot(raw)?;
     let group = nested_preference(&snapshot, group_id)?;
@@ -353,6 +386,15 @@ fn clear_varint_pref(raw: &Value, group_id: u64, field_number: u64) -> Option<Us
 }
 
 impl UserSettingsPatch {
+    /// `SyncedPreferences.sanitize_urls` (field 82, proto3 bool, default off).
+    pub fn sanitize_urls(raw: &Value) -> bool {
+        read_top_level_varint_pref(raw, SANITIZE_URLS).is_some_and(|value| value != 0)
+    }
+
+    pub fn with_sanitize_urls(raw: &Value, enabled: bool) -> Option<Self> {
+        write_top_level_varint_pref(raw, SANITIZE_URLS, enabled.then_some(1))
+    }
+
     pub fn scroll_on_send(raw: &Value) -> bool {
         read_varint_pref(raw, ACCESSIBILITY, SCROLL_ON_SEND).map_or(true, |v| v != 0)
     }
@@ -606,11 +648,104 @@ impl UserSettingsPatch {
     pub fn with_favorites_hide_muted(raw: &Value, hide: bool) -> Option<Self> {
         write_varint_pref(raw, FAVORITES, FAVORITES_HIDE_MUTED, u64::from(hide))
     }
+
+    /// `FavoriteGifSettings.save_as_saved_media` (`favorite_gifs` group 25, field 2, default off).
+    pub fn favorite_gifs_save_as_saved_media(raw: &Value) -> bool {
+        read_varint_pref(raw, FAVORITE_GIFS, FAVORITE_GIF_SAVE_AS_SAVED_MEDIA).is_some_and(|value| value != 0)
+    }
+
+    /// Updates only `save_as_saved_media` inside the `favorite_gifs` bundle. Existing entries,
+    /// `seen_first_time_prompt`, unknown group fields, and every other synced preference are kept.
+    pub fn with_favorite_gifs_save_as_saved_media(raw: &Value, enabled: bool) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITE_GIFS)?;
+        let mut bytes = Vec::new();
+        for field in preference_fields(&group)? {
+            if field.number != FAVORITE_GIF_SAVE_AS_SAVED_MEDIA || field.wire != 0 {
+                bytes.extend_from_slice(field.bytes);
+            }
+        }
+        if enabled {
+            push_varint(&mut bytes, FAVORITE_GIF_SAVE_AS_SAVED_MEDIA << 3);
+            push_varint(&mut bytes, 1);
+        }
+        preference_patch(&snapshot, FAVORITE_GIFS, &bytes)
+    }
+
+    /// Decodes the synced `favorite_gifs` bundle (`preferences.proto` group 25).
+    pub fn favorite_gifs(raw: &Value) -> FavoriteGifSettings {
+        read_favorite_gifs(raw).unwrap_or_default()
+    }
+
+    /// Whether `url` is already in the URL-only favorite GIF list (`FavoriteGif.hasUrl`).
+    pub fn has_favorite_gif(raw: &Value, url: &str) -> bool {
+        Self::favorite_gifs(raw).entries.iter().any(|entry| entry.url == url)
+    }
+
+    /// Appends `entry` to the synchronized `favorite_gifs.entries` list, preserving every
+    /// existing entry byte-for-byte and every other field. Returns `None` for a duplicate,
+    /// empty URL, or when the `MAX_FAVORITE_GIFS` limit is reached.
+    pub fn with_favorite_gif_added(raw: &Value, entry: &FavoriteGifEntry) -> Option<Self> {
+        if entry.url.trim().is_empty() {
+            return None;
+        }
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITE_GIFS)?;
+        let fields = preference_fields(&group)?;
+        let mut entries = 0usize;
+        for field in &fields {
+            if field.number == FAVORITE_GIF_ENTRIES && field.wire == 2 {
+                entries += 1;
+                if read_favorite_gif_entry(field.value).is_some_and(|existing| existing.url == entry.url) {
+                    return None;
+                }
+            }
+        }
+        if entries >= MAX_FAVORITE_GIFS {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        for field in &fields {
+            bytes.extend_from_slice(field.bytes);
+        }
+        push_message(&mut bytes, FAVORITE_GIF_ENTRIES, &encode_favorite_gif_entry(entry)?);
+        preference_patch(&snapshot, FAVORITE_GIFS, &bytes)
+    }
+
+    /// Removes the URL-only favorite GIF whose URL matches `url`; other entries and fields are kept.
+    /// Returns `None` when no matching entry exists.
+    pub fn with_favorite_gif_removed(raw: &Value, url: &str) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITE_GIFS)?;
+        let fields = preference_fields(&group)?;
+        let mut found = false;
+        let mut bytes = Vec::new();
+        for field in &fields {
+            if field.number == FAVORITE_GIF_ENTRIES
+                && field.wire == 2
+                && read_favorite_gif_entry(field.value).is_some_and(|existing| existing.url == url)
+            {
+                found = true;
+                continue;
+            }
+            bytes.extend_from_slice(field.bytes);
+        }
+        if !found {
+            return None;
+        }
+        preference_patch(&snapshot, FAVORITE_GIFS, &bytes)
+    }
 }
 
 const FAVORITE_CATEGORY: u64 = 2;
 const FAVORITE_COLLAPSED: u64 = 3;
 const FAVORITES_HIDE_MUTED: u64 = 4;
+const FAVORITE_GIFS: u64 = 25;
+const FAVORITE_GIF_ENTRIES: u64 = 1;
+const FAVORITE_GIF_SAVE_AS_SAVED_MEDIA: u64 = 2;
+const FAVORITE_GIF_SEEN_FIRST_TIME_PROMPT: u64 = 3;
+/// Official `MAX_FAVORITE_GIFS` (`LimitConstants.ts`).
+pub const MAX_FAVORITE_GIFS: usize = 10000;
 
 /// `FavoriteChannel` (`preferences.proto`): `channel_id=1, guild_id=2, parent_id=3, position=4, nickname=5`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -708,6 +843,164 @@ fn with_favorite_position(entry: &[u8], position: u64) -> Option<Vec<u8>> {
     push_varint(&mut out, 4 << 3);
     push_varint(&mut out, position);
     Some(out)
+}
+
+/// `FavoriteGifMediaFormat` (`pickers.proto`): `src=1, proxy_src=2, width=3, height=4`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FavoriteGifMediaFormat {
+    pub src: String,
+    pub proxy_src: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// `FavoriteGifEntry` (`pickers.proto`): `url=1, proxy_url=2, width=3, height=4, media=5,
+/// content_type=6, placeholder=7`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FavoriteGifEntry {
+    pub url: String,
+    pub proxy_url: String,
+    pub width: u32,
+    pub height: u32,
+    pub media: BTreeMap<String, FavoriteGifMediaFormat>,
+    pub content_type: String,
+    pub placeholder: Option<String>,
+}
+
+/// `FavoriteGifSettings` (`pickers.proto` group 25).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FavoriteGifSettings {
+    pub entries: Vec<FavoriteGifEntry>,
+    pub save_as_saved_media: bool,
+    pub seen_first_time_prompt: bool,
+}
+
+fn read_favorite_gif_media_format(bytes: &[u8]) -> Option<FavoriteGifMediaFormat> {
+    let mut out = FavoriteGifMediaFormat::default();
+    for field in preference_fields(bytes)? {
+        match (field.number, field.wire) {
+            (1, 2) => out.src = utf8(field.value)?,
+            (2, 2) => out.proxy_src = utf8(field.value)?,
+            (3, 0) => out.width = u32::try_from(take_varint(&mut &*field.value)?).ok()?,
+            (4, 0) => out.height = u32::try_from(take_varint(&mut &*field.value)?).ok()?,
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
+fn read_favorite_gif_entry(bytes: &[u8]) -> Option<FavoriteGifEntry> {
+    let mut out = FavoriteGifEntry::default();
+    for field in preference_fields(bytes)? {
+        match (field.number, field.wire) {
+            (1, 2) => out.url = utf8(field.value)?,
+            (2, 2) => out.proxy_url = utf8(field.value)?,
+            (3, 0) => out.width = u32::try_from(take_varint(&mut &*field.value)?).ok()?,
+            (4, 0) => out.height = u32::try_from(take_varint(&mut &*field.value)?).ok()?,
+            (5, 2) => {
+                let mut key = None;
+                let mut value = None;
+                for map_field in preference_fields(field.value)? {
+                    match (map_field.number, map_field.wire) {
+                        (1, 2) => key = utf8(map_field.value),
+                        (2, 2) => value = read_favorite_gif_media_format(map_field.value),
+                        _ => {}
+                    }
+                }
+                if let Some(key) = key
+                    && !key.is_empty()
+                    && let Some(value) = value
+                {
+                    out.media.insert(key, value);
+                }
+            }
+            (6, 2) => out.content_type = utf8(field.value)?,
+            (7, 2) => out.placeholder = Some(utf8(field.value)?).filter(|s| !s.is_empty()),
+            _ => {}
+        }
+    }
+    (!out.url.is_empty()).then_some(out)
+}
+
+fn encode_favorite_gif_media_format(format: &FavoriteGifMediaFormat) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if !format.src.is_empty() {
+        push_message(&mut bytes, 1, format.src.as_bytes());
+    }
+    if !format.proxy_src.is_empty() {
+        push_message(&mut bytes, 2, format.proxy_src.as_bytes());
+    }
+    if format.width != 0 {
+        push_varint(&mut bytes, 3 << 3);
+        push_varint(&mut bytes, u64::from(format.width));
+    }
+    if format.height != 0 {
+        push_varint(&mut bytes, 4 << 3);
+        push_varint(&mut bytes, u64::from(format.height));
+    }
+    bytes
+}
+
+fn encode_favorite_gif_entry(entry: &FavoriteGifEntry) -> Option<Vec<u8>> {
+    if entry.url.trim().is_empty() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    push_message(&mut bytes, 1, entry.url.as_bytes());
+    if !entry.proxy_url.is_empty() {
+        push_message(&mut bytes, 2, entry.proxy_url.as_bytes());
+    }
+    if entry.width != 0 {
+        push_varint(&mut bytes, 3 << 3);
+        push_varint(&mut bytes, u64::from(entry.width));
+    }
+    if entry.height != 0 {
+        push_varint(&mut bytes, 4 << 3);
+        push_varint(&mut bytes, u64::from(entry.height));
+    }
+    for (key, format) in &entry.media {
+        let mut map_entry = Vec::new();
+        push_message(&mut map_entry, 1, key.as_bytes());
+        let value = encode_favorite_gif_media_format(format);
+        if !value.is_empty() {
+            push_message(&mut map_entry, 2, &value);
+        }
+        push_message(&mut bytes, 5, &map_entry);
+    }
+    if !entry.content_type.is_empty() {
+        push_message(&mut bytes, 6, entry.content_type.as_bytes());
+    }
+    if let Some(placeholder) = &entry.placeholder
+        && !placeholder.is_empty()
+    {
+        push_message(&mut bytes, 7, placeholder.as_bytes());
+    }
+    Some(bytes)
+}
+
+fn read_favorite_gifs(raw: &Value) -> Option<FavoriteGifSettings> {
+    let snapshot = preference_snapshot(raw)?;
+    let group = nested_preference(&snapshot, FAVORITE_GIFS)?;
+    let mut settings = FavoriteGifSettings::default();
+    for field in preference_fields(&group)? {
+        match (field.number, field.wire) {
+            (FAVORITE_GIF_ENTRIES, 2) => {
+                if let Some(entry) = read_favorite_gif_entry(field.value)
+                    && !settings.entries.iter().any(|existing| existing.url == entry.url)
+                {
+                    settings.entries.push(entry);
+                }
+            }
+            (FAVORITE_GIF_SAVE_AS_SAVED_MEDIA, 0) => {
+                settings.save_as_saved_media = take_varint(&mut &*field.value)? != 0;
+            }
+            (FAVORITE_GIF_SEEN_FIRST_TIME_PROMPT, 0) => {
+                settings.seen_first_time_prompt = take_varint(&mut &*field.value)? != 0;
+            }
+            _ => {}
+        }
+    }
+    Some(settings)
 }
 
 const SPELLCHECK: u64 = 101;
@@ -1324,6 +1617,109 @@ mod tests {
         assert_eq!(list.channels.len(), 4);
         assert_eq!(list.channels[0].nickname.as_deref(), Some("General"));
         assert_eq!(UserSettingsPatch::favorites_list(&serde_json::json!({})), FavoritesList::default());
+    }
+
+    #[test]
+    fn sanitize_urls_round_trips_preserving_other_top_level_fields() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded| serde_json::json!({"synced_preferences": encoded});
+        assert!(!UserSettingsPatch::sanitize_urls(&serde_json::json!({})));
+        let mut input = Vec::new();
+        push_message(&mut input, ACCESSIBILITY, &[0x28, 0x01]);
+        push_varint(&mut input, 7 << 3);
+        push_varint(&mut input, 9);
+        let base = raw(STANDARD.encode(&input));
+        let enabled = UserSettingsPatch::with_sanitize_urls(&base, true).unwrap();
+        assert!(enabled.synced_preferences_base_hash.is_some());
+        let enabled_raw = raw(enabled.synced_preferences.unwrap());
+        assert!(UserSettingsPatch::sanitize_urls(&enabled_raw));
+        assert!(UserSettingsPatch::scroll_on_send(&enabled_raw));
+        let bytes = preference_snapshot(&enabled_raw).unwrap();
+        assert!(bytes.windows(2).any(|w| w == [7 << 3, 0x09]), "unknown top-level field kept");
+        let disabled = UserSettingsPatch::with_sanitize_urls(&enabled_raw, false).unwrap();
+        let disabled_raw = raw(disabled.synced_preferences.unwrap());
+        assert!(!UserSettingsPatch::sanitize_urls(&disabled_raw));
+        assert!(UserSettingsPatch::scroll_on_send(&disabled_raw));
+        assert_eq!(preference_snapshot(&disabled_raw).unwrap(), input);
+    }
+
+    #[test]
+    fn favorite_gifs_bundle_persists_flag_and_entries_without_clobbering() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded| serde_json::json!({ "synced_preferences": encoded });
+        let mut group = Vec::new();
+        push_varint(&mut group, FAVORITE_GIF_SEEN_FIRST_TIME_PROMPT << 3);
+        push_varint(&mut group, 1);
+        push_message(&mut group, 9, b"future-group-field");
+        let mut input = Vec::new();
+        push_message(&mut input, ACCESSIBILITY, &[0x28, 0x01]);
+        push_message(&mut input, FAVORITE_GIFS, &group);
+        push_message(&mut input, 90, b"future-top-level");
+        let base = raw(STANDARD.encode(&input));
+        assert!(!UserSettingsPatch::favorite_gifs_save_as_saved_media(&base));
+        let initial = UserSettingsPatch::favorite_gifs(&base);
+        assert!(initial.entries.is_empty());
+        assert!(initial.seen_first_time_prompt);
+
+        let enabled = UserSettingsPatch::with_favorite_gifs_save_as_saved_media(&base, true).unwrap();
+        let enabled_raw = raw(enabled.synced_preferences.unwrap());
+        assert!(UserSettingsPatch::favorite_gifs_save_as_saved_media(&enabled_raw));
+        assert!(UserSettingsPatch::favorite_gifs(&enabled_raw).seen_first_time_prompt);
+        assert!(UserSettingsPatch::scroll_on_send(&enabled_raw));
+        let bytes = preference_snapshot(&enabled_raw).unwrap();
+        assert!(preference_fields(&bytes).unwrap().iter().any(|f| f.number == 90));
+        let group_bytes = nested_preference(&bytes, FAVORITE_GIFS).unwrap();
+        assert!(preference_fields(&group_bytes).unwrap().iter().any(|f| f.number == 9));
+
+        let first = FavoriteGifEntry {
+            url: "https://media.example.test/cat.gif".to_owned(),
+            proxy_url: "https://media.example.test/cat_proxy.gif".to_owned(),
+            width: 200,
+            height: 120,
+            media: BTreeMap::from([(
+                "mp4".to_owned(),
+                FavoriteGifMediaFormat {
+                    src: "https://media.example.test/cat.mp4".to_owned(),
+                    proxy_src: "https://media.example.test/cat_proxy.mp4".to_owned(),
+                    width: 640,
+                    height: 360,
+                },
+            )]),
+            content_type: "video/mp4".to_owned(),
+            placeholder: Some("thumbhash".to_owned()),
+        };
+        let second = FavoriteGifEntry {
+            url: "https://media.example.test/dog.gif".to_owned(),
+            proxy_url: String::new(),
+            width: 100,
+            height: 80,
+            ..Default::default()
+        };
+        let added_one = UserSettingsPatch::with_favorite_gif_added(&enabled_raw, &first).unwrap();
+        let added_one_raw = raw(added_one.synced_preferences.unwrap());
+        assert!(UserSettingsPatch::has_favorite_gif(&added_one_raw, &first.url));
+        assert!(UserSettingsPatch::favorite_gifs_save_as_saved_media(&added_one_raw));
+        let parsed = UserSettingsPatch::favorite_gifs(&added_one_raw);
+        assert_eq!(parsed.entries, vec![first.clone()]);
+        assert!(parsed.seen_first_time_prompt);
+        assert!(UserSettingsPatch::with_favorite_gif_added(&added_one_raw, &first).is_none());
+
+        let added_two = UserSettingsPatch::with_favorite_gif_added(&added_one_raw, &second).unwrap();
+        let added_two_raw = raw(added_two.synced_preferences.unwrap());
+        let parsed = UserSettingsPatch::favorite_gifs(&added_two_raw);
+        assert_eq!(parsed.entries, vec![first.clone(), second.clone()]);
+        assert!(UserSettingsPatch::favorite_gifs_save_as_saved_media(&added_two_raw));
+
+        let removed = UserSettingsPatch::with_favorite_gif_removed(&added_two_raw, &first.url).unwrap();
+        let removed_raw = raw(removed.synced_preferences.unwrap());
+        assert_eq!(UserSettingsPatch::favorite_gifs(&removed_raw).entries, vec![second]);
+        assert!(UserSettingsPatch::with_favorite_gif_removed(&removed_raw, &first.url).is_none());
+
+        let disabled = UserSettingsPatch::with_favorite_gifs_save_as_saved_media(&removed_raw, false).unwrap();
+        let disabled_raw = raw(disabled.synced_preferences.unwrap());
+        assert!(!UserSettingsPatch::favorite_gifs_save_as_saved_media(&disabled_raw));
+        assert_eq!(UserSettingsPatch::favorite_gifs(&disabled_raw).entries.len(), 1);
+        assert!(UserSettingsPatch::with_favorite_gifs_save_as_saved_media(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), true).is_none());
     }
 
     #[test]

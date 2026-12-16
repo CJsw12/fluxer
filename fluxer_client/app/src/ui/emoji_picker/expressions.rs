@@ -1,9 +1,10 @@
 //! Sticker and GIF tabs of the expression picker (`StickersPicker.tsx`, `GifPickerView.tsx`):
 //! cached sticker search, the REST-backed GIF list and their grids.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use fluxer_client_core::rest::Gif;
+use fluxer_client_core::rest::{FavoriteGifEntry, Gif, UserSettingsPatch};
 use fluxer_client_core::state::{FavoriteMeme, GuildSticker, Snowflake, Sticker};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _};
@@ -139,6 +140,78 @@ pub fn masonry_columns(sizes: &[(u32, u32)], columns: usize, tile_w: f32) -> Vec
         heights[target] += tile_h + GIF_GAP;
     }
     cols
+}
+
+fn find_saved_gif_meme<'a>(
+    memes: &'a [FavoriteMeme],
+    provider: &str,
+    slug: Option<&str>,
+    fallback_id: &str,
+) -> Option<&'a FavoriteMeme> {
+    if provider.trim().is_empty() {
+        return None;
+    }
+    let find = |target: &str| {
+        memes
+            .iter()
+            .find(|meme| meme.gif_provider.as_deref() == Some(provider) && meme.gif_slug.as_deref() == Some(target))
+    };
+    if let Some(slug) = slug
+        && let Some(meme) = find(slug)
+    {
+        return Some(meme);
+    }
+    if !fallback_id.is_empty() && slug != Some(fallback_id) {
+        return find(fallback_id);
+    }
+    None
+}
+
+fn favorite_gif_preview_url(entry: &FavoriteGifEntry) -> String {
+    if !entry.proxy_url.trim().is_empty() {
+        return entry.proxy_url.clone();
+    }
+    for format in entry.media.values() {
+        if !format.proxy_src.trim().is_empty() {
+            return format.proxy_src.clone();
+        }
+        if !format.src.trim().is_empty() {
+            return format.src.clone();
+        }
+    }
+    entry.url.clone()
+}
+
+fn favorite_gif_entry_to_gif(entry: &FavoriteGifEntry, provider: &str) -> Gif {
+    let mut best_src = String::new();
+    let mut best_proxy = entry.proxy_url.clone();
+    let mut width = entry.width;
+    let mut height = entry.height;
+    for format in entry.media.values() {
+        if !format.src.trim().is_empty() && best_src.is_empty() {
+            best_src = format.src.clone();
+        }
+        if best_proxy.trim().is_empty() && !format.proxy_src.trim().is_empty() {
+            best_proxy = format.proxy_src.clone();
+        }
+        if width == 0 && format.width != 0 {
+            width = format.width;
+        }
+        if height == 0 && format.height != 0 {
+            height = format.height;
+        }
+    }
+    Gif {
+        id: entry.url.clone(),
+        slug: String::new(),
+        provider: provider.to_owned(),
+        title: "GIF".to_owned(),
+        url: entry.url.clone(),
+        src: best_src,
+        proxy_src: best_proxy,
+        width,
+        height,
+    }
 }
 
 impl ClientView {
@@ -499,6 +572,82 @@ impl ClientView {
         }
     }
 
+    /// Toggles a GIF favorite honoring `favoriteGifs.saveAsSavedMedia`
+    /// (`GifPickerGridItem.tsx` `performFavoriteToggle`): URL-only `favoriteGifs` entries when off,
+    /// saved media memes (`POST /users/@me/memes`) when on.
+    pub(crate) fn emoji_picker_toggle_gif_favorite(&mut self, gif: Gif, cx: &mut Context<Self>) {
+        if self.gif_favorite_pending.contains_key(&gif.url) {
+            return;
+        }
+        let provider = if gif.provider.trim().is_empty() {
+            self.backend.gif_provider_name().to_owned()
+        } else {
+            gif.provider.clone()
+        };
+        let slug = resolve_gif_share_id(&provider, &gif);
+        let (save_as_saved_media, has_url_only, saved_meme_id) = {
+            let state = self.backend.state();
+            let raw = &state.user_settings.raw;
+            (
+                UserSettingsPatch::favorite_gifs_save_as_saved_media(raw),
+                UserSettingsPatch::has_favorite_gif(raw, &gif.url),
+                find_saved_gif_meme(&state.favorite_memes, &provider, slug.as_deref(), &gif.id)
+                    .map(|meme| meme.id.clone()),
+            )
+        };
+        if has_url_only || !save_as_saved_media {
+            self.gif_favorite_pending.insert(gif.url.clone(), None);
+            if has_url_only {
+                self.backend.remove_favorite_gif(gif.url.clone());
+            } else {
+                let proxy_url = if gif.proxy_src.trim().is_empty() {
+                    gif.src.clone()
+                } else {
+                    gif.proxy_src.clone()
+                };
+                self.backend.add_favorite_gif(FavoriteGifEntry {
+                    url: gif.url.clone(),
+                    proxy_url,
+                    width: gif.width,
+                    height: gif.height,
+                    media: BTreeMap::new(),
+                    content_type: String::new(),
+                    placeholder: None,
+                });
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(meme_id) = saved_meme_id {
+            self.gif_favorite_pending.insert(gif.url.clone(), Some(meme_id.clone()));
+            self.backend.delete_favorite_meme(meme_id);
+        } else {
+            self.gif_favorite_pending.insert(gif.url.clone(), None);
+            let media_url = if gif.proxy_src.trim().is_empty() {
+                gif.src.clone()
+            } else {
+                gif.proxy_src.clone()
+            };
+            let mut name = crate::ui::media_viewer::default_meme_name(if media_url.is_empty() {
+                &gif.url
+            } else {
+                &media_url
+            });
+            if name == "media" && !gif.title.trim().is_empty() {
+                name = gif.title.trim().chars().take(100).collect();
+            }
+            let req = fluxer_client_core::rest::CreateFavoriteMemeRequest {
+                url: media_url,
+                name,
+                gif_slug: slug.clone(),
+                gif_provider: slug.as_ref().map(|_| provider.clone()),
+                ..Default::default()
+            };
+            self.backend.save_favorite_meme_from_url(req, gif.url.clone());
+        }
+        cx.notify();
+    }
+
     pub(crate) fn expression_sticker_hover(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Overlay::EmojiPicker(picker) = &mut self.overlay
             && picker.hovered_sticker.as_deref() != Some(name.as_str())
@@ -762,8 +911,9 @@ pub fn render_stickers(
         .into_any_element()
 }
 
-/// GIF tab body: header, then the masonry grid or loading / error / empty states.
+/// GIF tab body: header, favorites preview, then the masonry grid or loading / error / empty states.
 pub fn render_gifs(
+    view: &ClientView,
     picker: &EmojiPicker,
     panel_w: f32,
     theme: &Theme,
@@ -779,6 +929,123 @@ pub fn render_gifs(
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.foreground)
         .child(heading);
+    let provider_name = view.backend.gif_provider_name().to_owned();
+    let (save_as_saved_media, favorite_gif_settings, favorite_memes) = {
+        let state = view.backend.state();
+        let raw = &state.user_settings.raw;
+        (
+            UserSettingsPatch::favorite_gifs_save_as_saved_media(raw),
+            UserSettingsPatch::favorite_gifs(raw),
+            state.favorite_memes.clone(),
+        )
+    };
+    let favorite_urls: BTreeSet<String> = favorite_gif_settings
+        .entries
+        .iter()
+        .map(|entry| entry.url.clone())
+        .collect();
+    let favorites_preview: Option<AnyElement> = if picker.gifs.query.is_empty() {
+        let weak = cx.weak_entity();
+        if !favorite_gif_settings.entries.is_empty() {
+            let entries = favorite_gif_settings.entries.clone();
+            let provider = provider_name.clone();
+            let tiles = entries.into_iter().enumerate().map(|(ix, entry)| {
+                let url = favorite_gif_preview_url(&entry);
+                let gif = favorite_gif_entry_to_gif(&entry, &provider);
+                let (pick, view) = (gif, weak.clone());
+                div()
+                    .id(("gif-favorite-preview", ix))
+                    .debug_selector(move || format!("gif-favorite-preview-{ix}"))
+                    .w(px(72.))
+                    .h(px(54.))
+                    .flex_none()
+                    .rounded(px(4.))
+                    .overflow_hidden()
+                    .bg(theme.background_secondary)
+                    .cursor_pointer()
+                    .on_click(move |ev, window, cx| {
+                        let keep_open = ev.modifiers().shift;
+                        let _ = view.update(cx, |v, cx| {
+                            v.emoji_picker_pick_gif(pick.clone(), keep_open, window, cx)
+                        });
+                    })
+                    .child(img(url).size_full().object_fit(ObjectFit::Cover))
+            });
+            Some(
+                div()
+                    .id("gif-favorites-preview")
+                    .flex_none()
+                    .px(px(GRID_PADDING))
+                    .pb_2()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(l10n::tr("Favorites")),
+                    )
+                    .child(div().flex().flex_row().gap_1().overflow_hidden().children(tiles))
+                    .into_any_element(),
+            )
+        } else if save_as_saved_media {
+            let gif_memes: Vec<FavoriteMeme> = favorite_memes
+                .iter()
+                .filter(|meme| is_gif_meme(meme))
+                .cloned()
+                .collect();
+            if gif_memes.is_empty() {
+                None
+            } else {
+                let tiles = gif_memes.into_iter().enumerate().map(|(ix, meme)| {
+                    let url = meme.url.clone();
+                    let (pick, view) = (meme.clone(), weak.clone());
+                    div()
+                        .id(("gif-favorite-preview", ix))
+                        .debug_selector(move || format!("gif-favorite-preview-{ix}"))
+                        .w(px(72.))
+                        .h(px(54.))
+                        .flex_none()
+                        .rounded(px(4.))
+                        .overflow_hidden()
+                        .bg(theme.background_secondary)
+                        .cursor_pointer()
+                        .on_click(move |ev, window, cx| {
+                            let keep_open = ev.modifiers().shift;
+                            let _ = view.update(cx, |v, cx| {
+                                v.emoji_picker_pick_meme(pick.clone(), keep_open, window, cx)
+                            });
+                        })
+                        .child(img(url).size_full().object_fit(ObjectFit::Cover))
+                });
+                Some(
+                    div()
+                        .id("gif-favorites-preview")
+                        .flex_none()
+                        .px(px(GRID_PADDING))
+                        .pb_2()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Favorites")),
+                        )
+                        .child(div().flex().flex_row().gap_1().overflow_hidden().children(tiles))
+                        .into_any_element(),
+                )
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let body: AnyElement = match &picker.gifs.load {
         GifLoad::Idle | GifLoad::Loading => div()
             .id("gif-loading")
@@ -821,9 +1088,20 @@ pub fn render_gifs(
                     };
                     let url = if gif.proxy_src.is_empty() { gif.src.clone() } else { gif.proxy_src.clone() };
                     let (pick, view) = (gif.clone(), weak.clone());
+                    let provider = if gif.provider.trim().is_empty() {
+                        provider_name.clone()
+                    } else {
+                        gif.provider.clone()
+                    };
+                    let slug = resolve_gif_share_id(&provider, gif);
+                    let favorited = favorite_urls.contains(&gif.url)
+                        || (save_as_saved_media
+                            && find_saved_gif_meme(&favorite_memes, &provider, slug.as_deref(), &gif.id).is_some());
+                    let fav_gif = gif.clone();
                     div()
                         .id(("gif-tile", ix))
                         .debug_selector(move || format!("gif-tile-{ix}"))
+                        .relative()
                         .w(px(tile_w))
                         .h(px(tile_h))
                         .flex_none()
@@ -836,6 +1114,31 @@ pub fn render_gifs(
                             let _ = view.update(cx, |v, cx| v.emoji_picker_pick_gif(pick.clone(), keep_open, window, cx));
                         })
                         .child(img(url).id(("gif-img", ix)).size_full().object_fit(ObjectFit::Cover))
+                        .child(
+                            div()
+                                .id(("gif-favorite", ix))
+                                .debug_selector(move || format!("gif-favorite-btn-{ix}"))
+                                .absolute()
+                                .top(px(4.))
+                                .right(px(4.))
+                                .size(px(24.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(theme.background_secondary_alt)
+                                .cursor_pointer()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.emoji_picker_toggle_gif_favorite(fav_gif.clone(), cx);
+                                }))
+                                .child(
+                                    Icon::new(if favorited { AppIcon::StarBold } else { AppIcon::Star })
+                                        .with_size(px(16.))
+                                        .text_color(if favorited { theme.brand } else { theme.foreground }),
+                                ),
+                        )
                 });
                 div().id(("gif-col", ci)).flex().flex_col().gap(px(GIF_GAP)).children(tiles)
             });
@@ -854,7 +1157,11 @@ pub fn render_gifs(
                 .into_any_element()
         }
     };
-    panel.child(header).child(body).into_any_element()
+    panel
+        .child(header)
+        .children(favorites_preview)
+        .child(body)
+        .into_any_element()
 }
 
 /// Media (saved memes) tab body: filter pills, optional delete confirmation, grid or empty states.

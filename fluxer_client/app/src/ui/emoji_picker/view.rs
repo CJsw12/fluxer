@@ -469,7 +469,7 @@ pub fn render(
             .child(inspector)
             .into_any_element(),
         ExpressionTab::Stickers => super::expressions::render_stickers(picker, media, panel_w, theme, cx),
-        ExpressionTab::Gifs => super::expressions::render_gifs(picker, panel_w, theme, cx),
+        ExpressionTab::Gifs => super::expressions::render_gifs(view, picker, panel_w, theme, cx),
         ExpressionTab::Media => super::expressions::render_memes(picker, panel_w, tab_active_bg, tab_hover_bg, theme, cx),
     };
 

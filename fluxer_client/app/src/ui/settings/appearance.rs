@@ -710,19 +710,13 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
     };
     let set_typing_mode = |mode: fluxer_client_core::rest::ChannelTypingIndicatorMode| {
         move |view: &mut ClientView, _: &gpui_kit::ClickEvent, _: &mut gpui_kit::Window, cx: &mut Context<ClientView>| {
-            let state = view.backend.state();
-            if state.current_user_id().is_none() {
+            if view.backend.state().current_user_id().is_none() {
                 return;
             }
-            let patch = fluxer_client_core::rest::UserSettingsPatch::with_channel_typing_indicator_mode(
-                &state.user_settings.raw,
-                mode,
-            );
-            drop(state);
-            if let Some(patch) = patch {
-                view.backend.update_user_settings(patch);
-                cx.notify();
-            }
+            view.backend.update_synced_preferences(move |raw| {
+                fluxer_client_core::rest::UserSettingsPatch::with_channel_typing_indicator_mode(raw, mode)
+            });
+            cx.notify();
         }
     };
 
@@ -779,19 +773,12 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             show_faded_muted_unread,
             theme,
             |view, checked, _, cx| {
-                let state = view.backend.state();
-                if state.current_user_id().is_none() {
-                    return;
-                }
-                let patch = fluxer_client_core::rest::UserSettingsPatch::with_show_faded_unread_on_muted_channels(
-                    &state.user_settings.raw,
+                patch_synced_flag(
+                    view,
                     *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_show_faded_unread_on_muted_channels,
+                    cx,
                 );
-                drop(state);
-                if let Some(patch) = patch {
-                    view.backend.update_user_settings(patch);
-                    cx.notify();
-                }
             },
             cx,
         ))

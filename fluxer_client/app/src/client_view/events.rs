@@ -111,6 +111,7 @@ impl ClientView {
                     // `sync`) by the refresh below.
                     if status == GatewayStatus::Ready {
                         self.clear_stale_session_error();
+                        self.gif_favorite_pending.clear();
                         self.gateway_ever_ready = true;
                         self.member_subscriptions.reset_session();
                         connected = true;
@@ -448,10 +449,29 @@ impl ClientView {
                     self.favorite_memes_loaded(seq, result, cx);
                 }
                 UiEvent::FavoriteMemeSaved { meme_id, attachment_id, url, error } => {
+                    self.gif_favorite_pending.remove(&url);
                     self.finish_favorite_meme_saved(meme_id, attachment_id, url, error, cx);
                 }
                 UiEvent::FavoriteMemeDeleted { meme_id, error } => {
+                    let completed: Vec<String> = self
+                        .gif_favorite_pending
+                        .iter()
+                        .filter(|(_, pending_meme)| pending_meme.as_deref() == Some(meme_id.as_str()))
+                        .map(|(url, _)| url.clone())
+                        .collect();
+                    for url in completed {
+                        self.gif_favorite_pending.remove(&url);
+                    }
                     self.finish_favorite_meme_deleted(meme_id, error, cx);
+                }
+                UiEvent::FavoriteGifsEdited { url, error } => {
+                    if let Some(url) = url {
+                        self.gif_favorite_pending.remove(&url);
+                    }
+                    if let Some(error) = error {
+                        self.show_error_toast(error, cx);
+                    }
+                    cx.notify();
                 }
                 UiEvent::AttachmentDeleted { channel_id, message_id, attachment_id, error } => {
                     self.finish_attachment_deleted(channel_id, message_id, attachment_id, error, cx);

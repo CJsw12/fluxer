@@ -1691,11 +1691,25 @@ fn advanced_auto_send_gifs_switch_persists_restores_and_handles_failed_save(cx: 
     });
     cx.run_until_parked();
     draw(cx);
+    let wait_sent = |cx: &mut gpui_kit::VisualTestContext, target: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if lock_sent(&backend.sent_settings).len() >= target {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for queued settings patch");
+            rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            });
+        }
+    };
 
     let sent_before = lock_sent(&backend.sent_settings).len();
     let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-auto-send-gifs");
     cx.simulate_click(switch_bounds.center(), Modifiers::default());
     cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
     draw(cx);
 
     // Verify a single synced_preferences patch requesting false was sent with CAS hash.
@@ -1749,6 +1763,7 @@ fn advanced_auto_send_gifs_switch_persists_restores_and_handles_failed_save(cx: 
     let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-auto-send-gifs");
     cx.simulate_click(switch_bounds.center(), Modifiers::default());
     cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
     draw(cx);
     {
         let sent = lock_sent(&backend.sent_settings);
@@ -1775,6 +1790,363 @@ fn advanced_auto_send_gifs_switch_persists_restores_and_handles_failed_save(cx: 
         !UserSettingsPatch::auto_send_klipy_gifs(&view2.read_with(cx2, |v, _| v.backend.state().user_settings.raw.clone())),
         "restored session from READY must read auto_send_klipy_gifs=false"
     );
+
+    drop(rt);
+}
+
+#[gpui_kit::test]
+fn advanced_strip_tracking_switch_persists_restores_and_handles_failed_save(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    // 1. Default state is OFF.
+    assert!(!UserSettingsPatch::sanitize_urls(&backend.state().user_settings.raw));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let wait_sent = |cx: &mut gpui_kit::VisualTestContext, target: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if lock_sent(&backend.sent_settings).len() >= target {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for queued settings patch");
+            rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            });
+        }
+    };
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-strip-tracking");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
+    draw(cx);
+
+    // 2. A single synced_preferences patch enables sanitize_urls with CAS hash.
+    let enabled_snapshot = {
+        let sent = lock_sent(&backend.sent_settings);
+        assert_eq!(sent.len(), sent_before + 1, "expected exactly one settings patch on switch toggle");
+        let patch = sent.last().unwrap();
+        assert!(patch.synced_preferences_base_hash.is_some(), "synced_preferences patch must carry CAS hash");
+        let encoded = patch.synced_preferences.clone().expect("synced_preferences payload");
+        assert!(UserSettingsPatch::sanitize_urls(&json!({ "synced_preferences": &encoded })));
+        encoded
+    };
+
+    // 3. Failed save keeps the prior OFF state and reports the error.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if view.read_with(cx, |v, _| {
+            v.error.as_deref().is_some_and(|e| e.contains("Could not save settings"))
+        }) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for failed settings save (error={:?})",
+            view.read_with(cx, |v, _| v.error.clone())
+        );
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+        cx.run_until_parked();
+    }
+    assert!(
+        !UserSettingsPatch::sanitize_urls(&backend.state().user_settings.raw),
+        "failed save must keep previous sanitize_urls=false"
+    );
+
+    // 4. Server-confirmed USER_SETTINGS_UPDATE enables it and clicking again disables it.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 20,
+        d: json!({ "synced_preferences": &enabled_snapshot }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(UserSettingsPatch::sanitize_urls(&backend.state().user_settings.raw));
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-strip-tracking");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
+    draw(cx);
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        assert_eq!(sent.len(), sent_before + 1, "expected second patch disabling sanitize_urls");
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        assert!(!UserSettingsPatch::sanitize_urls(&json!({ "synced_preferences": encoded })));
+    }
+
+    // 5. Restoration on a fresh session via READY carrying user_settings.synced_preferences.
+    let (backend2, events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    backend2.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-restore-sanitize",
+            "user": { "id": "100", "username": "me" },
+            "user_settings": { "synced_preferences": &enabled_snapshot },
+            "guilds": []
+        }),
+    });
+    assert!(UserSettingsPatch::sanitize_urls(&backend2.state().user_settings.raw));
+
+    // 6. Account isolation: a different account's READY without the preference falls back to OFF.
+    backend2.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 2,
+        d: json!({
+            "session_id": "sess-other-account",
+            "user": { "id": "300", "username": "other" },
+            "guilds": []
+        }),
+    });
+    assert!(!UserSettingsPatch::sanitize_urls(&backend2.state().user_settings.raw));
+
+    drop(rt);
+}
+
+#[gpui_kit::test]
+fn outgoing_messages_strip_tracking_urls_when_enabled(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, _events) = backend_with_fixture(&rt);
+    let general = fluxer_client_core::state::Snowflake(11);
+    let guild = fluxer_client_core::state::Snowflake(1);
+    let enabled = UserSettingsPatch::with_sanitize_urls(&json!({}), true)
+        .unwrap()
+        .synced_preferences
+        .unwrap();
+    let disabled = UserSettingsPatch::with_sanitize_urls(
+        &json!({ "synced_preferences": &enabled }),
+        false,
+    )
+    .unwrap()
+    .synced_preferences
+    .unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "synced_preferences": &enabled }),
+    });
+
+    let raw = "look https://example.com/post?utm_source=news&id=7 and `https://example.com/code?utm_source=keep`!";
+    assert!(backend.send_message(general, raw.to_owned()));
+    {
+        let sent = lock_sent(&backend.sent);
+        let (_, request) = sent.last().expect("message sent");
+        assert_eq!(
+            request.content.as_deref(),
+            Some("look https://example.com/post?id=7 and `https://example.com/code?utm_source=keep`!")
+        );
+    }
+
+    let target = crate::tests::msg_id(1);
+    assert!(backend.send_reply(general, "reply https://youtu.be/abc?si=trackme&t=5".to_owned(), target, false));
+    {
+        let sent = lock_sent(&backend.sent);
+        let (_, request) = sent.last().expect("reply sent");
+        assert_eq!(request.content.as_deref(), Some("reply https://youtu.be/abc?t=5"));
+    }
+
+    backend.forward_message(
+        1,
+        general,
+        Some(guild),
+        target,
+        vec![general],
+        Some("comment https://example.com/a?utm_medium=email".to_owned()),
+    );
+    {
+        let sent = lock_sent(&backend.sent);
+        let comment = sent
+            .iter()
+            .rev()
+            .find_map(|(_, request)| {
+                request
+                    .content
+                    .as_deref()
+                    .filter(|content| content.starts_with("comment "))
+                    .map(str::to_owned)
+            })
+            .expect("forward comment sent");
+        assert_eq!(comment, "comment https://example.com/a");
+    }
+
+    // Turning the preference off stops sanitizing new messages.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 3,
+        d: json!({ "synced_preferences": &disabled }),
+    });
+    assert!(backend.send_message(general, "plain https://example.com/post?utm_source=news".to_owned()));
+    {
+        let sent = lock_sent(&backend.sent);
+        let (_, request) = sent.last().expect("message sent");
+        assert_eq!(request.content.as_deref(), Some("plain https://example.com/post?utm_source=news"));
+    }
+
+    drop(rt);
+}
+
+#[gpui_kit::test]
+fn advanced_save_gif_favorites_switch_persists_bundle_restores_and_handles_failed_save(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::{FavoriteGifEntry, UserSettingsPatch};
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let entry = FavoriteGifEntry {
+        url: "https://media.example.test/cat.gif".to_owned(),
+        proxy_url: "https://media.example.test/cat_proxy.gif".to_owned(),
+        width: 200,
+        height: 120,
+        ..Default::default()
+    };
+    let seeded = UserSettingsPatch::with_favorite_gif_added(&json!({}), &entry)
+        .unwrap()
+        .synced_preferences
+        .unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "synced_preferences": &seeded }),
+    });
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+    assert!(!UserSettingsPatch::favorite_gifs_save_as_saved_media(&backend.state().user_settings.raw));
+    assert!(UserSettingsPatch::has_favorite_gif(&backend.state().user_settings.raw, &entry.url));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let wait_sent = |cx: &mut gpui_kit::VisualTestContext, target: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if lock_sent(&backend.sent_settings).len() >= target {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for queued settings patch");
+            rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            });
+        }
+    };
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-save-gif-favorites");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
+    let enabled_snapshot = {
+        let sent = lock_sent(&backend.sent_settings);
+        let patch = sent.last().unwrap();
+        assert!(patch.synced_preferences_base_hash.is_some(), "bundle patch must carry CAS hash");
+        let encoded = patch.synced_preferences.clone().expect("synced_preferences payload");
+        let parsed = UserSettingsPatch::favorite_gifs(&json!({ "synced_preferences": &encoded }));
+        assert!(parsed.save_as_saved_media);
+        assert_eq!(parsed.entries, vec![entry.clone()], "entry bundle must be preserved");
+        encoded
+    };
+
+    // Failed save keeps the previous OFF state and reports the error.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if view.read_with(cx, |v, _| {
+            v.error.as_deref().is_some_and(|e| e.contains("Could not save settings"))
+        }) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for failed settings save");
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+        cx.run_until_parked();
+    }
+    assert!(!UserSettingsPatch::favorite_gifs_save_as_saved_media(&backend.state().user_settings.raw));
+    assert!(UserSettingsPatch::has_favorite_gif(&backend.state().user_settings.raw, &entry.url));
+
+    // Confirmed snapshot enables the setting; clicking again disables it while keeping entries.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 3,
+        d: json!({ "synced_preferences": &enabled_snapshot }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(UserSettingsPatch::favorite_gifs_save_as_saved_media(&backend.state().user_settings.raw));
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-save-gif-favorites");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        let parsed = UserSettingsPatch::favorite_gifs(&json!({ "synced_preferences": encoded }));
+        assert!(!parsed.save_as_saved_media);
+        assert_eq!(parsed.entries, vec![entry.clone()]);
+    }
+
+    // Restoration on a fresh session via READY, then account isolation on another account.
+    let (backend2, events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    backend2.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-restore-fav-gif",
+            "user": { "id": "100", "username": "me" },
+            "user_settings": { "synced_preferences": &enabled_snapshot },
+            "guilds": []
+        }),
+    });
+    let restored = UserSettingsPatch::favorite_gifs(&backend2.state().user_settings.raw);
+    assert!(restored.save_as_saved_media);
+    assert_eq!(restored.entries, vec![entry]);
+    backend2.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 2,
+        d: json!({
+            "session_id": "sess-other-fav-gif",
+            "user": { "id": "300", "username": "other" },
+            "guilds": []
+        }),
+    });
+    let other = UserSettingsPatch::favorite_gifs(&backend2.state().user_settings.raw);
+    assert!(!other.save_as_saved_media);
+    assert!(other.entries.is_empty());
 
     drop(rt);
 }

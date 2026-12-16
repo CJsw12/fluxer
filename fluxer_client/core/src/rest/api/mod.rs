@@ -64,11 +64,12 @@ pub use invites::{
 pub use relationships::parse_user_tag;
 pub use sessions::{AuthSession, AuthSessionClientInfo, AuthSessionLocation};
 pub use settings::{
-    ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MAX_FAVORITE_EMOJI, MuteConfig,
-    FavoriteCategory, FavoriteChannel, FavoritesList, SpellcheckPrefs, UserSettingsPatch, serialize_guild_settings_patch,
+    ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MAX_FAVORITE_EMOJI, MAX_FAVORITE_GIFS, MuteConfig,
+    FavoriteCategory, FavoriteChannel, FavoriteGifEntry, FavoriteGifMediaFormat, FavoriteGifSettings, FavoritesList, SpellcheckPrefs, UserSettingsPatch, serialize_guild_settings_patch,
 };
 pub use memes::{
-    SaveMessageMemeRequest, delete_favorite_meme_path, save_message_meme_body, save_message_meme_path,
+    CreateFavoriteMemeRequest, SaveMessageMemeRequest, create_favorite_meme_body, delete_favorite_meme_path,
+    save_message_meme_body, save_message_meme_path,
 };
 pub(in crate::rest) use messages::message_body;
 pub use messages::{

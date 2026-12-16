@@ -518,14 +518,13 @@ impl ClientView {
     }
 
     pub(crate) fn settings_show_favorites(&mut self, show: bool, cx: &mut Context<Self>) {
-        let patch = {
-            let state = self.backend.state();
-            fluxer_client_core::rest::UserSettingsPatch::with_show_favorites(&state.user_settings.raw, show)
-        };
-        if let Some(patch) = patch {
-            self.backend.update_user_settings(patch);
-            cx.notify();
+        if self.backend.state().current_user_id().is_none() {
+            return;
         }
+        self.backend.update_synced_preferences(move |raw| {
+            fluxer_client_core::rest::UserSettingsPatch::with_show_favorites(raw, show)
+        });
+        cx.notify();
     }
 
     pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {

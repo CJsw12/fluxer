@@ -661,3 +661,171 @@ fn gif_pick_respects_auto_send_setting_and_shift_draft(cx: &mut TestAppContext) 
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn gif_favorites_honor_save_as_saved_media_for_starring_and_preview(cx: &mut TestAppContext) {
+    use crate::backend::{UiEvent, lock_sent};
+    use crate::ui::emoji_picker::ExpressionTab;
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::Gif;
+    use serde_json::json;
+
+    let (rt, backend, view, cx) = open_emoji_channel(cx);
+    let composer = focus_composer(&view, cx);
+    let _ = composer;
+    view.update(cx, |v, cx| {
+        v.backend.set_gif_enabled_for_test(true);
+        cx.notify();
+    });
+    draw(cx);
+    let gif = Gif {
+        id: "cat".to_owned(),
+        slug: "cat".to_owned(),
+        provider: "klipy".to_owned(),
+        title: "Cat".to_owned(),
+        url: "https://klipy.com/gifs/cat".to_owned(),
+        src: "https://cdn.example.test/cat.gif".to_owned(),
+        proxy_src: "https://cdn.example.test/cat_proxy.gif".to_owned(),
+        width: 200,
+        height: 120,
+    };
+    let gif_btn = cx.debug_bounds("composer-gifs").expect("GIF button").center();
+    cx.simulate_click(gif_btn, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    view.update(cx, |v, cx| {
+        let seq = match &v.overlay {
+            Overlay::EmojiPicker(p) if p.active_tab == ExpressionTab::Gifs => p.gifs.seq,
+            _ => panic!("GIF picker not open"),
+        };
+        v.handle_events(vec![UiEvent::GifsLoaded { seq, result: Ok(vec![gif.clone()]) }], cx);
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("gif-favorite-btn-0").is_some(), "GIF tile renders favorite star");
+    assert!(cx.debug_bounds("gif-favorites-preview").is_none(), "no favorites yet");
+
+    let wait_sent = |cx: &mut VisualTestContext, target: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if lock_sent(&backend.sent_settings).len() >= target {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for favorite GIF patch");
+            rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            });
+        }
+    };
+    let wait_pending_clear = |cx: &mut VisualTestContext, url: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if view.read_with(cx, |v, _| !v.gif_favorite_pending.contains_key(url)) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for favorite GIF completion");
+            rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            });
+        }
+    };
+
+    // Default `saveAsSavedMedia=false`: starring writes a URL-only favoriteGifs entry.
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let star = cx.debug_bounds("gif-favorite-btn-0").expect("star button").center();
+    cx.simulate_click(star, Modifiers::default());
+    cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
+    wait_pending_clear(cx, &gif.url);
+    let url_only_snapshot = {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        let parsed = fluxer_client_core::rest::UserSettingsPatch::favorite_gifs(&json!({ "synced_preferences": &encoded }));
+        assert!(!parsed.save_as_saved_media);
+        assert_eq!(parsed.entries.len(), 1);
+        let entry = &parsed.entries[0];
+        assert_eq!(entry.url, gif.url);
+        assert_eq!(entry.proxy_url, gif.proxy_src);
+        assert_eq!((entry.width, entry.height), (200, 120));
+        encoded
+    };
+
+    // Confirmed local entry previews in the GIF tab and toggling removes it.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 10,
+        d: json!({ "synced_preferences": &url_only_snapshot }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    draw(cx);
+    assert!(cx.debug_bounds("gif-favorite-preview-0").is_some(), "URL-only favorite preview rendered");
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    view.update(cx, |v, cx| v.emoji_picker_toggle_gif_favorite(gif.clone(), cx));
+    cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
+    wait_pending_clear(cx, &gif.url);
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        let parsed = fluxer_client_core::rest::UserSettingsPatch::favorite_gifs(&json!({ "synced_preferences": encoded }));
+        assert!(parsed.entries.is_empty(), "second star removes URL-only entry");
+    }
+
+    // `saveAsSavedMedia=true` uses saved media memes for previews instead of URL-only entries.
+    let enabled_snapshot = fluxer_client_core::rest::UserSettingsPatch::with_favorite_gifs_save_as_saved_media(
+        &json!({ "synced_preferences": &url_only_snapshot }),
+        true,
+    )
+    .unwrap()
+    .synced_preferences
+    .unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 11,
+        d: json!({ "synced_preferences": &enabled_snapshot }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    draw(cx);
+    assert!(
+        cx.debug_bounds("gif-favorite-preview-0").is_some(),
+        "existing URL-only entries remain previewed even after enabling saved media"
+    );
+    let saved_media_empty_snapshot = fluxer_client_core::rest::UserSettingsPatch::with_favorite_gifs_save_as_saved_media(
+        &json!({}),
+        true,
+    )
+    .unwrap()
+    .synced_preferences
+    .unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 12,
+        d: json!({ "synced_preferences": &saved_media_empty_snapshot }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    draw(cx);
+    assert!(
+        cx.debug_bounds("gif-favorites-preview").is_none(),
+        "with saved-media mode on and no local entries, no preview until a saved GIF meme exists"
+    );
+    backend.state().apply(&Dispatch {
+        t: "FAVORITE_MEME_CREATE".to_owned(),
+        s: 13,
+        d: json!({
+            "id": "900",
+            "name": "Cat",
+            "content_type": "image/gif",
+            "is_gifv": true,
+            "url": "https://cdn.example.test/cat_proxy.gif",
+            "gif_slug": "cat",
+            "gif_provider": "klipy"
+        }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    draw(cx);
+    assert!(cx.debug_bounds("gif-favorite-preview-0").is_some(), "saved media GIF preview rendered");
+
+    drop(rt);
+}

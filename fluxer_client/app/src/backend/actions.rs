@@ -5,6 +5,7 @@
 //! `UiEvent::StateChanged`; failures as `UiEvent::ActionFailed` with a message
 //! naming the action.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -173,9 +174,10 @@ impl Backend {
     /// Returns false before READY (no current user).
     pub fn send_reply(&self, channel_id: Snowflake, content: String, reply_to: Snowflake, mention: bool) -> bool {
         let nonce = self.next_nonce();
-        let guild_id = {
+        let (guild_id, content) = {
             let mut state = self.state();
             let Some(author) = state.current_user.clone() else { return false };
+            let content = super::sanitize_outgoing_content(&state, content);
             state.messages.insert_pending_with_reply(
                 channel_id,
                 nonce,
@@ -183,7 +185,7 @@ impl Backend {
                 author,
                 Some((reply_to, mention)),
             );
-            state.channels.get(&channel_id).and_then(|c| c.guild_id)
+            (state.channels.get(&channel_id).and_then(|c| c.guild_id), content)
         };
         let request = SendMessageRequest {
             content: Some(content),
@@ -490,15 +492,35 @@ impl Backend {
         let rest = self.rest.clone();
         let state = self.state.clone();
         let events = self.events.clone();
+        let expected_token_gen = self.rest.token_generation();
+        let (expected_user, expected_ready_gen) = {
+            let st = self.state();
+            (st.current_user_id(), st.ready_generation())
+        };
+        let closed = self.closed.clone();
         let attachment_id = req.attachment_id.clone();
         self.runtime.spawn(async move {
-            match rest.save_message_meme(&channel_id.to_string(), &message_id.to_string(), &req).await {
+            let result = rest
+                .save_message_meme_for_generation(
+                    &channel_id.to_string(),
+                    &message_id.to_string(),
+                    &req,
+                    expected_token_gen,
+                )
+                .await;
+            if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
+                return;
+            }
+            match result {
                 Ok(body) => {
+                    let mut st = lock(&state);
+                    if st.current_user_id() != expected_user || st.ready_generation() != expected_ready_gen {
+                        return;
+                    }
                     let meme_id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
                     if let Ok(meme) = serde_json::from_value::<fluxer_client_core::state::FavoriteMeme>(body.clone())
                         && !meme.id.is_empty()
                     {
-                        let mut st = lock(&state);
                         if let Some(existing) = st.favorite_memes.iter_mut().find(|m| m.id == meme.id) {
                             *existing = meme;
                         } else {
@@ -506,6 +528,7 @@ impl Backend {
                         }
                         let _ = events.send(UiEvent::StateChanged);
                     }
+                    drop(st);
                     // The source message attachment id (not the meme's own copy), used for favorite state.
                     let saved_attachment_id = attachment_id;
                     if meme_id.is_empty() {
@@ -525,9 +548,76 @@ impl Backend {
                     }
                 }
                 Err(err) => {
+                    let st = lock(&state);
+                    if st.current_user_id() != expected_user || st.ready_generation() != expected_ready_gen {
+                        return;
+                    }
+                    drop(st);
                     let _ = events.send(UiEvent::FavoriteMemeSaved {
                         meme_id: String::new(),
                         attachment_id,
+                        url,
+                        error: Some(format!("Could not save media to favorites: {err}")),
+                    });
+                }
+            }
+        });
+    }
+
+    /// Creates a saved favorite meme from a GIF URL (`POST /users/@me/memes`,
+    /// `FavoriteMemeCommands.createFavoriteMemeFromUrl`).
+    pub fn save_favorite_meme_from_url(&self, req: fluxer_client_core::rest::CreateFavoriteMemeRequest, url: String) {
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        let expected_token_gen = self.rest.token_generation();
+        let (expected_user, expected_ready_gen) = {
+            let st = self.state();
+            (st.current_user_id(), st.ready_generation())
+        };
+        let closed = self.closed.clone();
+        self.runtime.spawn(async move {
+            let result = rest.create_favorite_meme_from_url_for_generation(&req, expected_token_gen).await;
+            if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
+                return;
+            }
+            match result {
+                Ok(body) => {
+                    let mut st = lock(&state);
+                    if st.current_user_id() != expected_user || st.ready_generation() != expected_ready_gen {
+                        return;
+                    }
+                    let meme_id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                    if let Ok(meme) = serde_json::from_value::<fluxer_client_core::state::FavoriteMeme>(body.clone())
+                        && !meme.id.is_empty()
+                    {
+                        if let Some(existing) = st.favorite_memes.iter_mut().find(|m| m.id == meme.id) {
+                            *existing = meme;
+                        } else {
+                            st.favorite_memes.push(meme);
+                        }
+                        let _ = events.send(UiEvent::StateChanged);
+                    }
+                    drop(st);
+                    let error = meme_id
+                        .is_empty()
+                        .then(|| "Saved media response did not include an id.".to_owned());
+                    let _ = events.send(UiEvent::FavoriteMemeSaved {
+                        meme_id,
+                        attachment_id: None,
+                        url,
+                        error,
+                    });
+                }
+                Err(err) => {
+                    let st = lock(&state);
+                    if st.current_user_id() != expected_user || st.ready_generation() != expected_ready_gen {
+                        return;
+                    }
+                    drop(st);
+                    let _ = events.send(UiEvent::FavoriteMemeSaved {
+                        meme_id: String::new(),
+                        attachment_id: None,
                         url,
                         error: Some(format!("Could not save media to favorites: {err}")),
                     });
@@ -541,14 +631,34 @@ impl Backend {
         let rest = self.rest.clone();
         let state = self.state.clone();
         let events = self.events.clone();
+        let expected_token_gen = self.rest.token_generation();
+        let (expected_user, expected_ready_gen) = {
+            let st = self.state();
+            (st.current_user_id(), st.ready_generation())
+        };
+        let closed = self.closed.clone();
         self.runtime.spawn(async move {
-            match rest.delete_favorite_meme(&meme_id).await {
+            let result = rest.delete_favorite_meme_for_generation(&meme_id, expected_token_gen).await;
+            if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
+                return;
+            }
+            match result {
                 Ok(()) => {
-                    lock(&state).favorite_memes.retain(|m| m.id != meme_id);
+                    let mut st = lock(&state);
+                    if st.current_user_id() != expected_user || st.ready_generation() != expected_ready_gen {
+                        return;
+                    }
+                    st.favorite_memes.retain(|m| m.id != meme_id);
+                    drop(st);
                     let _ = events.send(UiEvent::StateChanged);
                     let _ = events.send(UiEvent::FavoriteMemeDeleted { meme_id, error: None });
                 }
                 Err(err) => {
+                    let st = lock(&state);
+                    if st.current_user_id() != expected_user || st.ready_generation() != expected_ready_gen {
+                        return;
+                    }
+                    drop(st);
                     let _ = events.send(UiEvent::FavoriteMemeDeleted {
                         meme_id,
                         error: Some(format!("Could not remove media from favorites: {err}")),
@@ -927,7 +1037,11 @@ impl Backend {
         }
         let trimmed_comment = comment
             .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty());
+            .filter(|s| !s.is_empty())
+            .map(|text| {
+                let state = self.state();
+                super::sanitize_outgoing_content(&state, text)
+            });
         let mut jobs: Vec<(Snowflake, SendMessageRequest, Option<SendMessageRequest>)> =
             Vec::with_capacity(target_channels.len());
         for &target in &target_channels {

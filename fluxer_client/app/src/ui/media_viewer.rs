@@ -8,7 +8,9 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use fluxer_client_core::rest::SaveMessageMemeRequest;
+use std::collections::BTreeMap;
+
+use fluxer_client_core::rest::{FavoriteGifEntry, SaveMessageMemeRequest, UserSettingsPatch};
 use fluxer_client_core::state::{Snowflake, animated_proxy_url, static_proxy_url};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::Disableable as _;
@@ -678,10 +680,35 @@ impl ClientView {
     pub(crate) fn open_media_viewer_context_menu(&mut self, anchor: Point<Pixels>, cx: &mut Context<Self>) {
         let Overlay::MediaViewer(modal) = &self.overlay else { return };
         let Some(item) = modal.items.get(modal.index) else { return };
-        let target = item.context_target(self.is_media_favorited(item.attachment_id.as_deref(), item.url.as_ref()));
+        let target = item.context_target(self.is_media_item_favorited(item));
         let Overlay::MediaViewer(modal) = &mut self.overlay else { return };
         modal.context_menu = Some((MediaContextMenu { target }, anchor));
         cx.notify();
+    }
+
+    fn is_media_favorited_for(&self, kind: MediaMenuKind, attachment_id: Option<&str>, url: &str) -> bool {
+        let saved = self
+            .favorite_memes
+            .iter()
+            .any(|m| attachment_id.is_some_and(|a| m.attachment_id.as_deref() == Some(a)) || m.url == url);
+        if matches!(kind, MediaMenuKind::Gif | MediaMenuKind::Gifv) {
+            let state = self.backend.state();
+            let raw = &state.user_settings.raw;
+            let has_url_only = UserSettingsPatch::has_favorite_gif(raw, url);
+            let save_as_saved_media = UserSettingsPatch::favorite_gifs_save_as_saved_media(raw);
+            return has_url_only || (save_as_saved_media && saved);
+        }
+        saved
+    }
+
+    /// Whether the media item is favorited, honoring `favoriteGifs.saveAsSavedMedia` for GIFs
+    /// (`useMediaFavorite.tsx`: URL-only GIF favorites unless saved media is enabled).
+    pub(crate) fn is_media_item_favorited(&self, item: &MediaViewerItem) -> bool {
+        self.is_media_favorited_for(item.menu_kind(), item.attachment_id.as_deref(), item.url.as_ref())
+    }
+
+    pub(crate) fn is_media_target_favorited(&self, target: &MediaContextMenuTarget) -> bool {
+        self.is_media_favorited_for(target.kind, target.attachment_id.as_deref(), target.url.as_ref())
     }
 
     /// Whether the session already saved this attachment/url as a favorite meme.
@@ -693,12 +720,51 @@ impl ClientView {
 
     /// Official `MediaControls` favorite button / `Add to favorites`: saves an unsaved message
     /// attachment (`POST .../memes`) or removes an already saved one (`DELETE /users/@me/memes/{id}`).
+    /// GIF favorites follow the URL-only `favoriteGifs` list when `saveAsSavedMedia` is off.
     pub(crate) fn toggle_media_favorite(
         &mut self,
         target: &MediaContextMenuTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(target.kind, MediaMenuKind::Gif | MediaMenuKind::Gifv) {
+            let (save_as_saved_media, has_url_only) = {
+                let state = self.backend.state();
+                let raw = &state.user_settings.raw;
+                (
+                    UserSettingsPatch::favorite_gifs_save_as_saved_media(raw),
+                    UserSettingsPatch::has_favorite_gif(raw, target.url.as_ref()),
+                )
+            };
+            if has_url_only || !save_as_saved_media {
+                let url = target.url.to_string();
+                if self.gif_favorite_pending.contains_key(&url) {
+                    return;
+                }
+                self.gif_favorite_pending.insert(url.clone(), None);
+                if has_url_only {
+                    self.backend.remove_favorite_gif(url);
+                } else {
+                    let proxy_url = target
+                        .proxy_url
+                        .as_deref()
+                        .filter(|p| !p.trim().is_empty())
+                        .unwrap_or(target.url.as_ref())
+                        .to_owned();
+                    self.backend.add_favorite_gif(FavoriteGifEntry {
+                        url,
+                        proxy_url,
+                        width: 0,
+                        height: 0,
+                        media: BTreeMap::new(),
+                        content_type: String::new(),
+                        placeholder: None,
+                    });
+                }
+                cx.notify();
+                return;
+            }
+        }
         let attachment_id = target.attachment_id.as_deref();
         if let Some(saved) = self
             .favorite_memes
@@ -1054,7 +1120,7 @@ pub fn render(
     let is_file = item.file.is_some();
     let copy_url = item.url.clone();
     let open_url = item.url.clone();
-    let is_favorited = client.is_media_favorited(item.attachment_id.as_deref(), item.url.as_ref());
+    let is_favorited = client.is_media_item_favorited(&item);
     let can_favorite = item.can_favorite();
     let favorite_color = theme.brand;
     let can_delete = item.can_delete_attachment();

@@ -282,16 +282,16 @@ fn composer_spellcheck_submenu(view: &ClientView, content: gpui_kit::Stateful<gp
 
 impl ClientView {
     /// Writes a change to the server `spellcheck` synced preference (no-op when logged out or the snapshot is unreadable).
-    pub(crate) fn update_spellcheck(&mut self, change: impl FnOnce(&mut fluxer_client_core::rest::SpellcheckPrefs)) {
-        let patch = {
-            let state = self.backend.state();
-            state
-                .current_user_id()
-                .and_then(|_| fluxer_client_core::rest::UserSettingsPatch::with_spellcheck(&state.user_settings.raw, change))
-        };
-        if let Some(patch) = patch {
-            self.backend.update_user_settings(patch);
+    pub(crate) fn update_spellcheck(
+        &mut self,
+        change: impl FnOnce(&mut fluxer_client_core::rest::SpellcheckPrefs) + Send + 'static,
+    ) {
+        if self.backend.state().current_user_id().is_none() {
+            return;
         }
+        self.backend.update_synced_preferences(move |raw| {
+            fluxer_client_core::rest::UserSettingsPatch::with_spellcheck(raw, change)
+        });
     }
 }
 
@@ -504,17 +504,13 @@ pub(crate) fn render_context_menu(
                     })))
                 .child(row("fluxer-menu-toggle-inline-dms", "ui.action-menu.fluxer-button-context-menu.menu-item.toggle-inline-dms", inline_dm_label)
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        let patch = {
-                            let state = view.backend.state();
-                            state.current_user_id().and_then(|_| {
+                        if view.backend.state().current_user_id().is_some() {
+                            view.backend.update_synced_preferences(move |raw| {
                                 fluxer_client_core::rest::UserSettingsPatch::with_inline_dms_collapsed(
-                                    &state.user_settings.raw,
+                                    raw,
                                     !inline_dms_collapsed,
                                 )
-                            })
-                        };
-                        if let Some(patch) = patch {
-                            view.backend.update_user_settings(patch);
+                            });
                         }
                         close_context_menu(view, cx);
                     })))

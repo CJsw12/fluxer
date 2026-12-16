@@ -90,6 +90,10 @@ impl Backend {
     pub fn send_invite_in_background(
         &self, recipient: Snowflake, channel_id: Option<Snowflake>, url: String,
     ) -> tokio::task::JoinHandle<Result<(), String>> {
+        let url = {
+            let state = self.state();
+            super::sanitize_outgoing_content(&state, url)
+        };
         let request = super::SendMessageRequest {
             content: Some(url), nonce: self.next_nonce().to_string(), ..Default::default()
         };

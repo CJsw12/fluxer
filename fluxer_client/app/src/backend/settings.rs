@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use fluxer_client_core::Dispatch;
-use fluxer_client_core::rest::{ChannelOverride, GuildSettingsPatch, MuteConfig, UserSettingsPatch};
+use fluxer_client_core::rest::{ChannelOverride, FavoriteGifEntry, GuildSettingsPatch, MuteConfig, UserSettingsPatch};
 use fluxer_client_core::state::{
     ChannelOverride as StoredChannelOverride, ClientState, Snowflake, UserGuildSettings,
     message_notifications::INHERIT,
@@ -22,6 +22,12 @@ fn guild_write_lock_for(
         .entry(guild)
         .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
         .clone()
+}
+
+enum FavoriteGifEdit {
+    SetSaveAsSavedMedia(bool),
+    Add(FavoriteGifEntry),
+    Remove(String),
 }
 
 /// Builds a `USER_SETTINGS_UPDATE` payload that restores the keys present in
@@ -1556,6 +1562,135 @@ impl Backend {
                 }
                 let _ = events.send(UiEvent::StateChanged);
                 break;
+            }
+        });
+    }
+
+    /// Updates the synced `favoriteGifs.saveAsSavedMedia` flag in the shared `favoriteGifs` bundle.
+    pub fn set_favorite_gifs_save_as_saved_media(&self, enabled: bool) {
+        self.queue_favorite_gifs_edit(FavoriteGifEdit::SetSaveAsSavedMedia(enabled));
+    }
+
+    /// Adds a URL-only favorite GIF to the synced `favoriteGifs` bundle (serialized with other bundle writes).
+    pub fn add_favorite_gif(&self, entry: FavoriteGifEntry) {
+        self.queue_favorite_gifs_edit(FavoriteGifEdit::Add(entry));
+    }
+
+    /// Removes a URL-only favorite GIF from the synced `favoriteGifs` bundle.
+    pub fn remove_favorite_gif(&self, url: String) {
+        self.queue_favorite_gifs_edit(FavoriteGifEdit::Remove(url));
+    }
+
+    /// Builds and sends a synced-preferences patch while holding the shared write lock, so the
+    /// payload always derives from the latest server-confirmed snapshot (no stale CAS base hash).
+    pub fn update_synced_preferences<F>(&self, build: F)
+    where
+        F: FnOnce(&Value) -> Option<UserSettingsPatch> + Send + 'static,
+    {
+        self.spawn_synced_preferences_update(build, None);
+    }
+
+    /// Queues a read-modify-write of the `favoriteGifs` synced preference bundle. The lock is held
+    /// across building the payload from the latest server-confirmed snapshot, the PATCH, and local
+    /// snapshot application so rapid stars/removals never reuse a stale CAS base hash.
+    fn queue_favorite_gifs_edit(&self, edit: FavoriteGifEdit) {
+        let completion_url = match &edit {
+            FavoriteGifEdit::Add(entry) => Some(entry.url.clone()),
+            FavoriteGifEdit::Remove(url) => Some(url.clone()),
+            FavoriteGifEdit::SetSaveAsSavedMedia(_) => None,
+        };
+        self.spawn_synced_preferences_update(
+            move |raw| match &edit {
+                FavoriteGifEdit::SetSaveAsSavedMedia(enabled) => {
+                    UserSettingsPatch::with_favorite_gifs_save_as_saved_media(raw, *enabled)
+                }
+                FavoriteGifEdit::Add(entry) => UserSettingsPatch::with_favorite_gif_added(raw, entry),
+                FavoriteGifEdit::Remove(url) => UserSettingsPatch::with_favorite_gif_removed(raw, url),
+            },
+            completion_url,
+        );
+    }
+
+    fn spawn_synced_preferences_update<F>(&self, build: F, completion_url: Option<String>)
+    where
+        F: FnOnce(&Value) -> Option<UserSettingsPatch> + Send + 'static,
+    {
+        let expected_token_gen = self.rest.token_generation();
+        let (expected_user, expected_ready_gen) = {
+            let state = self.state();
+            (state.current_user_id(), state.ready_generation())
+        };
+        let Some(expected_user) = expected_user else { return };
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        let closed = self.closed.clone();
+        let write_lock = self.favorite_gifs_write_lock.clone();
+        #[cfg(test)]
+        let sent_settings = self.sent_settings.clone();
+        self.runtime.spawn(async move {
+            let _guard = write_lock.lock().await;
+            if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
+                return;
+            }
+            let (previous, patch) = {
+                let st = lock(&state);
+                if st.current_user_id() != Some(expected_user) || st.ready_generation() != expected_ready_gen {
+                    return;
+                }
+                let previous = st.user_settings.raw.get("synced_preferences").cloned();
+                (previous, build(&st.user_settings.raw))
+            };
+            let Some(patch) = patch else {
+                if let Some(url) = completion_url {
+                    let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
+                }
+                return;
+            };
+            #[cfg(test)]
+            super::lock_sent(&sent_settings).push(patch.clone());
+            match rest.update_user_settings_for_generation(&patch, expected_token_gen).await {
+                Ok(response) => {
+                    if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
+                        return;
+                    }
+                    let mut st = lock(&state);
+                    if st.current_user_id() != Some(expected_user) || st.ready_generation() != expected_ready_gen {
+                        return;
+                    }
+                    let mut changed = false;
+                    if st.user_settings.raw.get("synced_preferences") == previous.as_ref()
+                        && let Some(snapshot) = response.get("synced_preferences")
+                    {
+                        st.apply_optimistic_user_settings(&json!({ "synced_preferences": snapshot }), false);
+                        changed = true;
+                    }
+                    drop(st);
+                    if let Some(url) = completion_url {
+                        let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
+                    }
+                    if changed {
+                        let _ = events.send(UiEvent::StateChanged);
+                    }
+                }
+                Err(err) => {
+                    let st = lock(&state);
+                    if !closed.load(Ordering::Acquire)
+                        && rest.token_generation() == expected_token_gen
+                        && st.current_user_id() == Some(expected_user)
+                        && st.ready_generation() == expected_ready_gen
+                    {
+                        let _ = events.send(UiEvent::SessionActionFailed {
+                            user_id: Some(expected_user),
+                            ready_gen: expected_ready_gen,
+                            guild_scopes: Vec::new(),
+                            error: format!("Could not save settings: {err}"),
+                        });
+                        if let Some(url) = completion_url {
+                            let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
+                        }
+                    }
+                }
             }
         });
     }
@@ -14013,5 +14148,200 @@ mod tests {
             base_vless_rev,
             base_ver,
         ));
+    }
+
+    #[tokio::test]
+    async fn favorite_gifs_bundle_writes_serialize_and_rebase_on_confirmed_snapshot() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use fluxer_client_core::rest::{
+            ClientIdentity, Endpoints, FavoriteGifEntry, RestClient, RestConfig, SecretToken, TransportPolicy,
+        };
+        use sha2::{Digest as _, Sha256};
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+        use tokio::sync::{mpsc, oneshot};
+        use tokio::time::timeout;
+
+        struct MockReq {
+            method: String,
+            path: String,
+            body: Value,
+            reply: oneshot::Sender<(u16, String)>,
+        }
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (req_tx, mut req_rx) = mpsc::unbounded_channel::<MockReq>();
+        let accept_loop = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let req_tx = req_tx.clone();
+                tokio::spawn(async move {
+                    let mut stream = BufReader::new(stream);
+                    let mut headers = String::new();
+                    loop {
+                        let mut line = String::new();
+                        if stream.read_line(&mut line).await.unwrap_or(0) == 0 || line == "\r\n" {
+                            break;
+                        }
+                        headers.push_str(&line);
+                    }
+                    let first_line = headers.lines().next().unwrap_or_default().to_owned();
+                    let mut parts = first_line.split_whitespace();
+                    let method = parts.next().unwrap_or_default().to_owned();
+                    let path = parts.next().unwrap_or_default().to_owned();
+                    let len: usize = headers
+                        .lines()
+                        .find_map(|l| {
+                            l.split_once(':')
+                                .filter(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                                .and_then(|(_, v)| v.trim().parse().ok())
+                        })
+                        .unwrap_or(0);
+                    let mut raw_body = vec![0u8; len];
+                    if len > 0 {
+                        stream.read_exact(&mut raw_body).await.unwrap();
+                    }
+                    let body: Value = serde_json::from_slice(&raw_body).unwrap_or(Value::Null);
+                    let (reply_tx, reply_rx) = oneshot::channel();
+                    if req_tx.send(MockReq { method, path, body, reply: reply_tx }).is_ok()
+                        && let Ok((status, body)) = reply_rx.await
+                    {
+                        let res = format!(
+                            "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.get_mut().write_all(res.as_bytes()).await;
+                        let _ = stream.get_mut().flush().await;
+                    }
+                });
+            }
+        });
+        let endpoints = Endpoints {
+            api_code_version: 1,
+            api: format!("http://{addr}/api"),
+            gateway: format!("ws://{addr}/gateway"),
+            media: None,
+            static_cdn: None,
+            upload_relay: None,
+            invite: None,
+            webapp: None,
+            discovery_url: format!("http://{addr}/.well-known/fluxer"),
+            document: json!({}),
+        };
+        let mut config = RestConfig::new(&endpoints, ClientIdentity::default());
+        config.policy = TransportPolicy { allow_insecure_loopback: true };
+        let rest = Arc::new(RestClient::new(config).unwrap());
+        rest.set_token(Some(SecretToken::new("tok-a"))).await;
+        let (backend, _events) = Backend::new(tokio::runtime::Handle::current(), rest.clone(), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-fav-gifs",
+                "user": { "id": "100", "username": "alice" },
+                "guilds": []
+            }),
+        });
+        let recv_req = async |rx: &mut mpsc::UnboundedReceiver<MockReq>| -> MockReq {
+            timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap()
+        };
+        let entry1 = FavoriteGifEntry {
+            url: "https://example.test/one.gif".to_owned(),
+            proxy_url: "https://cdn.example.test/one.gif".to_owned(),
+            width: 200,
+            height: 100,
+            ..Default::default()
+        };
+        let entry2 = FavoriteGifEntry {
+            url: "https://example.test/two.gif".to_owned(),
+            proxy_url: "https://cdn.example.test/two.gif".to_owned(),
+            width: 300,
+            height: 150,
+            ..Default::default()
+        };
+        // Queue both stars before the first response arrives: the second write must wait and rebase.
+        backend.add_favorite_gif(entry1.clone());
+        backend.add_favorite_gif(entry2.clone());
+
+        let req1 = recv_req(&mut req_rx).await;
+        assert_eq!((req1.method.as_str(), req1.path.as_str()), ("PATCH", "/api/v1/users/@me/settings"));
+        let snapshot1 = req1.body["synced_preferences"].as_str().expect("snapshot 1").to_owned();
+        assert_eq!(
+            req1.body["synced_preferences_base_hash"].as_str(),
+            Some(format!("{:x}", Sha256::digest(b"")).as_str())
+        );
+        let decoded1: Value = serde_json::json!({ "synced_preferences": &snapshot1 });
+        let parsed1 = fluxer_client_core::rest::UserSettingsPatch::favorite_gifs(&decoded1);
+        assert_eq!(parsed1.entries, vec![entry1.clone()]);
+        assert!(
+            timeout(Duration::from_millis(200), req_rx.recv()).await.is_err(),
+            "second favorite GIF write must wait for the first response"
+        );
+        req1.reply
+            .send((200, json!({ "synced_preferences": &snapshot1 }).to_string()))
+            .unwrap();
+
+        let req2 = recv_req(&mut req_rx).await;
+        assert_eq!((req2.method.as_str(), req2.path.as_str()), ("PATCH", "/api/v1/users/@me/settings"));
+        let snapshot2 = req2.body["synced_preferences"].as_str().expect("snapshot 2").to_owned();
+        let bytes1 = STANDARD.decode(&snapshot1).unwrap();
+        assert_eq!(
+            req2.body["synced_preferences_base_hash"].as_str(),
+            Some(format!("{:x}", Sha256::digest(&bytes1)).as_str()),
+            "second write must use the first server-confirmed snapshot as its CAS base"
+        );
+        let decoded2: Value = serde_json::json!({ "synced_preferences": &snapshot2 });
+        let parsed2 = fluxer_client_core::rest::UserSettingsPatch::favorite_gifs(&decoded2);
+        assert_eq!(parsed2.entries, vec![entry1, entry2]);
+        req2.reply
+            .send((200, json!({ "synced_preferences": &snapshot2 }).to_string()))
+            .unwrap();
+        for _ in 0..100 {
+            if fluxer_client_core::rest::UserSettingsPatch::favorite_gifs(&backend.state().user_settings.raw)
+                .entries
+                .len()
+                == 2
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            fluxer_client_core::rest::UserSettingsPatch::favorite_gifs(&backend.state().user_settings.raw)
+                .entries
+                .len(),
+            2
+        );
+
+        // Setting toggle is serialized through the same bundle lock and keeps both entries.
+        backend.set_favorite_gifs_save_as_saved_media(true);
+        let req3 = recv_req(&mut req_rx).await;
+        let snapshot3 = req3.body["synced_preferences"].as_str().expect("snapshot 3").to_owned();
+        let bytes2 = STANDARD.decode(&snapshot2).unwrap();
+        assert_eq!(
+            req3.body["synced_preferences_base_hash"].as_str(),
+            Some(format!("{:x}", Sha256::digest(&bytes2)).as_str())
+        );
+        let parsed3 = fluxer_client_core::rest::UserSettingsPatch::favorite_gifs(
+            &json!({ "synced_preferences": &snapshot3 }),
+        );
+        assert!(parsed3.save_as_saved_media);
+        assert_eq!(parsed3.entries.len(), 2);
+        req3.reply
+            .send((200, json!({ "synced_preferences": &snapshot3 }).to_string()))
+            .unwrap();
+        for _ in 0..100 {
+            if fluxer_client_core::rest::UserSettingsPatch::favorite_gifs_save_as_saved_media(
+                &backend.state().user_settings.raw,
+            ) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(fluxer_client_core::rest::UserSettingsPatch::favorite_gifs_save_as_saved_media(
+            &backend.state().user_settings.raw
+        ));
+        accept_loop.abort();
     }
 }

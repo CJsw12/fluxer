@@ -73,13 +73,14 @@ impl Backend {
         flags: u32,
     ) -> Option<Snowflake> {
         let nonce = self.next_nonce();
-        let (guild_id, author_id) = {
+        let (guild_id, author_id, content) = {
             let mut state = self.state();
             if !state.can_attach_files(channel_id) {
                 return None;
             }
             let author = state.current_user.clone()?;
             let author_id = author.id;
+            let content = super::sanitize_outgoing_content(&state, content);
             let placeholders = files
                 .iter()
                 .enumerate()
@@ -110,7 +111,7 @@ impl Backend {
                 reply,
                 placeholders,
             );
-            (state.channels.get(&channel_id).and_then(|c| c.guild_id), author_id)
+            (state.channels.get(&channel_id).and_then(|c| c.guild_id), author_id, content)
         };
         let request = SendMessageRequest {
             content: (!content.is_empty()).then_some(content),

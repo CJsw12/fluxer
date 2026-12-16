@@ -559,7 +559,7 @@ impl ClientView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        target.is_favorited = self.is_media_favorited(target.attachment_id.as_deref(), target.url.as_ref());
+        target.is_favorited = self.is_media_target_favorited(&target);
         self.dismissed_channel_popout = None;
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;

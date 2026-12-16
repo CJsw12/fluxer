@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::check_snowflake;
 use super::messages::message_path;
-use crate::rest::client::{Auth, RestClient};
+use crate::rest::client::{Auth, RequestOptions, RestClient};
 use crate::rest::error::RestError;
 
 /// Request body for `POST /channels/{channel_id}/messages/{message_id}/memes`.
@@ -22,6 +22,31 @@ pub struct SaveMessageMemeRequest {
     pub alt_text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
+}
+
+/// Request body for `POST /users/@me/memes` (`favoriteMemeFromUrlBody`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct CreateFavoriteMemeRequest {
+    pub url: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gif_slug: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gif_provider: Option<String>,
+}
+
+pub fn create_favorite_meme_body(req: &CreateFavoriteMemeRequest) -> Result<Value, RestError> {
+    if req.url.trim().is_empty() {
+        return Err(RestError::InvalidArgument("meme url must not be empty"));
+    }
+    if req.name.trim().is_empty() {
+        return Err(RestError::InvalidArgument("meme name must not be empty"));
+    }
+    serde_json::to_value(req).map_err(|e| RestError::Decode(e.to_string()))
 }
 
 pub fn save_message_meme_path(channel_id: &str, message_id: &str) -> Result<String, RestError> {
@@ -63,10 +88,65 @@ impl RestClient {
         self.request(Method::POST, &path, &[], Some(&body), Auth::Required).await
     }
 
+    /// `POST /users/@me/memes` -> saved meme JSON created from a GIF URL.
+    pub async fn create_favorite_meme_from_url(&self, req: &CreateFavoriteMemeRequest) -> Result<Value, RestError> {
+        let body = create_favorite_meme_body(req)?;
+        self.request(Method::POST, "/users/@me/memes", &[], Some(&body), Auth::Required).await
+    }
+
+    /// `POST /users/@me/memes` pinned to `expected_token_gen` so a queued request cannot run
+    /// under a different account's token.
+    pub async fn create_favorite_meme_from_url_for_generation(
+        &self,
+        req: &CreateFavoriteMemeRequest,
+        expected_token_gen: u64,
+    ) -> Result<Value, RestError> {
+        let body = create_favorite_meme_body(req)?;
+        let options = RequestOptions {
+            expected_token_generation: Some(expected_token_gen),
+            ..RequestOptions::default()
+        };
+        self.request_with(Method::POST, "/users/@me/memes", &[], Some(&body), Auth::Required, options)
+            .await
+    }
+
+    /// `POST /channels/{channel_id}/messages/{message_id}/memes` pinned to `expected_token_gen`.
+    pub async fn save_message_meme_for_generation(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+        req: &SaveMessageMemeRequest,
+        expected_token_gen: u64,
+    ) -> Result<Value, RestError> {
+        let path = save_message_meme_path(channel_id, message_id)?;
+        let body = save_message_meme_body(req)?;
+        let options = RequestOptions {
+            expected_token_generation: Some(expected_token_gen),
+            ..RequestOptions::default()
+        };
+        self.request_with(Method::POST, &path, &[], Some(&body), Auth::Required, options)
+            .await
+    }
+
     /// `DELETE /users/@me/memes/{meme_id}` (204).
     pub async fn delete_favorite_meme(&self, meme_id: &str) -> Result<(), RestError> {
         let path = delete_favorite_meme_path(meme_id)?;
         self.request(Method::DELETE, &path, &[], None, Auth::Required).await?;
+        Ok(())
+    }
+
+    /// `DELETE /users/@me/memes/{meme_id}` pinned to `expected_token_gen`.
+    pub async fn delete_favorite_meme_for_generation(
+        &self,
+        meme_id: &str,
+        expected_token_gen: u64,
+    ) -> Result<(), RestError> {
+        let path = delete_favorite_meme_path(meme_id)?;
+        let options = RequestOptions {
+            expected_token_generation: Some(expected_token_gen),
+            ..RequestOptions::default()
+        };
+        self.request_with(Method::DELETE, &path, &[], None, Auth::Required, options).await?;
         Ok(())
     }
 }

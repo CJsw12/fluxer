@@ -230,36 +230,31 @@ impl ClientView {
 
     /// Adds or removes `channel_id` in the synced favorites (`Remove from favorites` / header star).
     pub(crate) fn toggle_favorite_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
-        let patch = {
+        let guild = {
             let state = self.backend.state();
             let Some(channel) = state.channels.get(&channel_id) else { return };
             if state.current_user_id().is_none() {
                 return;
             }
-            let guild = channel.guild_id.map_or_else(|| "@me".to_owned(), |id| id.to_string());
-            fluxer_client_core::rest::UserSettingsPatch::toggle_channel_favorite(
-                &state.user_settings.raw,
-                &channel_id.to_string(),
-                &guild,
-            )
+            channel.guild_id.map_or_else(|| "@me".to_owned(), |id| id.to_string())
         };
-        if let Some(patch) = patch {
-            self.backend.update_user_settings(patch);
-            cx.notify();
-        }
+        let channel_key = channel_id.to_string();
+        self.backend.update_synced_preferences(move |raw| {
+            fluxer_client_core::rest::UserSettingsPatch::toggle_channel_favorite(raw, &channel_key, &guild)
+        });
+        cx.notify();
     }
 
     /// `Hide muted channels` of the favorites list (`FavoritesState.hide_muted_channels`).
     pub(crate) fn toggle_favorites_hide_muted(&mut self, cx: &mut Context<Self>) {
-        let patch = {
-            let state = self.backend.state();
-            let hide = fluxer_client_core::rest::UserSettingsPatch::favorites_list(&state.user_settings.raw).hide_muted_channels;
-            fluxer_client_core::rest::UserSettingsPatch::with_favorites_hide_muted(&state.user_settings.raw, !hide)
-        };
-        if let Some(patch) = patch {
-            self.backend.update_user_settings(patch);
-            cx.notify();
+        if self.backend.state().current_user_id().is_none() {
+            return;
         }
+        self.backend.update_synced_preferences(|raw| {
+            let hide = fluxer_client_core::rest::UserSettingsPatch::favorites_list(raw).hide_muted_channels;
+            fluxer_client_core::rest::UserSettingsPatch::with_favorites_hide_muted(raw, !hide)
+        });
+        cx.notify();
     }
 
     /// `Mark as read` of a favorite row.

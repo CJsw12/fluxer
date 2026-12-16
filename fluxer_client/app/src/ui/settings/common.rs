@@ -927,15 +927,9 @@ pub(super) fn patch_synced_flag(
     make: fn(&serde_json::Value, bool) -> Option<UserSettingsPatch>,
     cx: &mut Context<ClientView>,
 ) {
-    let patch = {
-        let state = view.backend.state();
-        if state.current_user_id().is_none() {
-            return;
-        }
-        make(&state.user_settings.raw, checked)
-    };
-    if let Some(patch) = patch {
-        view.backend.update_user_settings(patch);
-        cx.notify();
+    if view.backend.state().current_user_id().is_none() {
+        return;
     }
+    view.backend.update_synced_preferences(move |raw| make(raw, checked));
+    cx.notify();
 }

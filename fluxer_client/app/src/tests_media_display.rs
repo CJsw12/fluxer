@@ -393,3 +393,109 @@ fn display_settings_zoom_font_and_compact_density(cx: &mut TestAppContext) {
     assert!(item_2x.preview_url.contains("width=1600&height=1200"));
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn media_viewer_gif_favorite_honors_save_as_saved_media(cx: &mut TestAppContext) {
+    use crate::backend::lock_sent;
+    use crate::ui::media_context_menu::{MediaContextMenuTarget, MediaMenuKind};
+    use crate::ui::media_viewer::from_attachment;
+    use crate::ui::overlay::Overlay;
+    use fluxer_client_core::rest::UserSettingsPatch;
+
+    let (rt, backend, view, cx) = open_media_fixture(cx, Vec::new());
+    let item = from_attachment(
+        &crate::view_model::ImagePreview {
+            id: None,
+            url: "https://cdn.fluxer.app/cat.gif".into(),
+            proxy_url: Some("https://media.fluxer.app/cat.gif".into()),
+            animated: true,
+            width: 200.,
+            height: 120.,
+        },
+        1.0,
+    );
+    let target = MediaContextMenuTarget::new(MediaMenuKind::Gif, item.url.clone())
+        .with_proxy(Some(item.preview_url.clone()));
+    view.read_with(cx, |v, _| assert!(!v.is_media_item_favorited(&item)));
+
+    // Default `saveAsSavedMedia=false`: starring writes the URL-only favoriteGifs entry.
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    view.update_in(cx, |v, window, cx| v.toggle_media_favorite(&target, window, cx));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        if lock_sent(&backend.sent_settings).len() > sent_before {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for favorite GIF patch");
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+    }
+    let pending_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        if view.read_with(cx, |v, _| !v.gif_favorite_pending.contains_key(item.url.as_ref())) {
+            break;
+        }
+        assert!(std::time::Instant::now() < pending_deadline, "timed out waiting for favorite GIF completion");
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+    }
+    let snapshot = {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        let parsed = UserSettingsPatch::favorite_gifs(&serde_json::json!({ "synced_preferences": &encoded }));
+        assert!(!parsed.save_as_saved_media);
+        assert_eq!(parsed.entries.len(), 1);
+        assert_eq!(parsed.entries[0].url, item.url.as_ref());
+        assert_eq!(parsed.entries[0].proxy_url, item.preview_url.as_ref());
+        encoded
+    };
+    backend.state().apply(&fluxer_client_core::Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: serde_json::json!({ "synced_preferences": &snapshot }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    draw(cx);
+    view.read_with(cx, |v, _| assert!(v.is_media_item_favorited(&item)));
+
+    // Even with saved media enabled, an existing URL-only favorite toggles off first.
+    let enabled = UserSettingsPatch::with_favorite_gifs_save_as_saved_media(
+        &serde_json::json!({ "synced_preferences": &snapshot }),
+        true,
+    )
+    .unwrap()
+    .synced_preferences
+    .unwrap();
+    backend.state().apply(&fluxer_client_core::Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 3,
+        d: serde_json::json!({ "synced_preferences": &enabled }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    view.update_in(cx, |v, window, cx| v.toggle_media_favorite(&target, window, cx));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if lock_sent(&backend.sent_settings).len() > sent_before {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for favorite GIF removal patch");
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+        cx.run_until_parked();
+    }
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        let parsed = UserSettingsPatch::favorite_gifs(&serde_json::json!({ "synced_preferences": encoded }));
+        assert!(parsed.save_as_saved_media);
+        assert!(parsed.entries.is_empty());
+    }
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::None)));
+    drop(rt);
+}

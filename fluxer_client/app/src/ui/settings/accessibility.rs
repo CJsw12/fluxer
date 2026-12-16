@@ -113,19 +113,13 @@ fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>
     };
     let set_dm_preview_mode = |mode: fluxer_client_core::rest::DmMessagePreviewMode| {
         move |view: &mut ClientView, _: &gpui_kit::ClickEvent, _: &mut gpui_kit::Window, cx: &mut Context<ClientView>| {
-            let state = view.backend.state();
-            if state.current_user_id().is_none() {
+            if view.backend.state().current_user_id().is_none() {
                 return;
             }
-            let patch = fluxer_client_core::rest::UserSettingsPatch::with_dm_message_preview_mode(
-                &state.user_settings.raw,
-                mode,
-            );
-            drop(state);
-            if let Some(patch) = patch {
-                view.backend.update_user_settings(patch);
-                cx.notify();
-            }
+            view.backend.update_synced_preferences(move |raw| {
+                fluxer_client_core::rest::UserSettingsPatch::with_dm_message_preview_mode(raw, mode)
+            });
+            cx.notify();
         }
     };
     let slider_section = div()
@@ -212,19 +206,12 @@ fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>
             false,
             theme,
             |view, checked, _, cx| {
-                let state = view.backend.state();
-                if state.current_user_id().is_none() {
-                    return;
-                }
-                let patch = fluxer_client_core::rest::UserSettingsPatch::with_always_underline_links(
-                    &state.user_settings.raw,
+                patch_synced_flag(
+                    view,
                     *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_always_underline_links,
+                    cx,
                 );
-                drop(state);
-                if let Some(patch) = patch {
-                    view.backend.update_user_settings(patch);
-                    cx.notify();
-                }
             },
             cx,
         ))
@@ -236,19 +223,12 @@ fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>
             false,
             theme,
             |view, checked, _, cx| {
-                let state = view.backend.state();
-                if state.current_user_id().is_none() {
-                    return;
-                }
-                let patch = fluxer_client_core::rest::UserSettingsPatch::with_dim_strikethrough_text(
-                    &state.user_settings.raw,
+                patch_synced_flag(
+                    view,
                     *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_dim_strikethrough_text,
+                    cx,
                 );
-                drop(state);
-                if let Some(patch) = patch {
-                    view.backend.update_user_settings(patch);
-                    cx.notify();
-                }
             },
             cx,
         ))

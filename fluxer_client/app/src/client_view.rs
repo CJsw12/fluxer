@@ -188,6 +188,9 @@ pub struct ClientView {
     _toast_timer: Option<Task<()>>,
     /// Session-tracked favorite memes saved from media viewer / context menu (`POST .../memes`).
     pub(crate) favorite_memes: Vec<ui::media_viewer::SavedFavoriteMeme>,
+    /// GIF favorite URLs with an in-flight star/remove request mapped to the saved-meme id
+    /// when a saved-media delete is pending (prevents duplicate saves and cross-clearing).
+    pub(crate) gif_favorite_pending: BTreeMap<String, Option<String>>,
     /// Sound ids (`"message"`, `"mute"`, ...) that currently have a local custom audio file.
     pub(crate) custom_sounds: std::collections::HashSet<String>,
     /// Active desktop Voice Message composer modal (recording / review).
@@ -706,6 +709,7 @@ impl ClientView {
             _pending_codes_timer: None,
             _toast_timer: None,
             favorite_memes: Vec::new(),
+            gif_favorite_pending: BTreeMap::new(),
             custom_sounds: std::collections::HashSet::new(),
             voice_message_modal: None,
             _voice_record_timer: None,

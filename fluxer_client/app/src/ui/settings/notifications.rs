@@ -1050,14 +1050,7 @@ pub(super) fn render_notifications_tab(view: &ClientView, theme: &Theme, cx: &mu
                 false,
                 theme,
                 |this, checked, _, cx| {
-                    let patch = {
-                        let state = this.backend.state();
-                        UserSettingsPatch::with_enable_tts_command(&state.user_settings.raw, *checked)
-                    };
-                    if let Some(patch) = patch {
-                        this.backend.update_user_settings(patch);
-                        cx.notify();
-                    }
+                    patch_synced_flag(this, *checked, UserSettingsPatch::with_enable_tts_command, cx);
                 },
                 cx,
             )),

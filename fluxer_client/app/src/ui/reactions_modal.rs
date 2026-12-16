@@ -322,14 +322,14 @@ impl ClientView {
         let (channel_id, message_id) = (modal.channel_id, modal.message_id);
         match item {
             FilterMenuItem::ToggleFavorite(_) => {
-                let patch = {
+                let key = {
                     let state = self.backend.state();
-                    crate::ui::emoji_picker::sections::favorite_key_for_emoji(&state, &emoji).and_then(|key| {
-                        fluxer_client_core::rest::UserSettingsPatch::toggle_emoji_favorite(&state.user_settings.raw, &key)
-                    })
+                    crate::ui::emoji_picker::sections::favorite_key_for_emoji(&state, &emoji)
                 };
-                if let Some(patch) = patch {
-                    self.backend.update_user_settings(patch);
+                if let Some(key) = key {
+                    self.backend.update_synced_preferences(move |raw| {
+                        fluxer_client_core::rest::UserSettingsPatch::toggle_emoji_favorite(raw, &key)
+                    });
                 }
             }
             FilterMenuItem::CopyEmojiId => {

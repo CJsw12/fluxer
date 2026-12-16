@@ -241,6 +241,11 @@ pub enum UiEvent {
         meme_id: String,
         error: Option<String>,
     },
+    /// A URL-only `favoriteGifs` bundle edit finished (clears the star's pending state).
+    FavoriteGifsEdited {
+        url: Option<String>,
+        error: Option<String>,
+    },
     /// `DELETE /channels/{c}/messages/{m}/attachments/{a}` finished.
     AttachmentDeleted {
         channel_id: Snowflake,
@@ -442,6 +447,13 @@ pub use social::{
     cached_invite_embed, extract_invite_code, extract_invite_codes_from_message,
 };
 
+/// Applies the synced `sanitize_urls` preference to outgoing new-message content
+/// (`UrlSanitizationUtils.maybeSanitizeOutgoingMessage`).
+pub(super) fn sanitize_outgoing_content(state: &ClientState, content: String) -> String {
+    let enabled = fluxer_client_core::rest::UserSettingsPatch::sanitize_urls(&state.user_settings.raw);
+    fluxer_client_core::tracking_url::maybe_sanitize_outgoing_message(&content, enabled)
+}
+
 /// A logged-in session. Cloning shares the same connection and state.
 #[derive(Clone)]
 pub struct Backend {
@@ -475,6 +487,9 @@ pub struct Backend {
     settings_seq: Arc<AtomicU64>,
     trusted_domains_seq: Arc<AtomicU64>,
     trusted_domains_write_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes synced-preferences writes; favorite GIF bundle edits also build their
+    /// snapshot while holding this lock so sequential stars never race the CAS base hash.
+    pub(super) favorite_gifs_write_lock: Arc<tokio::sync::Mutex<()>>,
     default_hide_muted_seq: Arc<AtomicU64>,
     default_hide_muted_write_lock: Arc<tokio::sync::Mutex<()>>,
     closed: Arc<AtomicBool>,
@@ -672,6 +687,7 @@ impl Backend {
             settings_seq: Arc::new(AtomicU64::new(0)),
             trusted_domains_seq: Arc::new(AtomicU64::new(0)),
             trusted_domains_write_lock: Arc::new(tokio::sync::Mutex::new(())),
+            favorite_gifs_write_lock: Arc::new(tokio::sync::Mutex::new(())),
             default_hide_muted_seq: Arc::new(AtomicU64::new(0)),
             default_hide_muted_write_lock: Arc::new(tokio::sync::Mutex::new(())),
             closed: Arc::new(AtomicBool::new(false)),
@@ -1242,11 +1258,13 @@ impl Backend {
     /// Returns false if there is no current user yet (before READY).
     pub fn send_message(&self, channel_id: Snowflake, content: String) -> bool {
         let nonce = self.next_nonce();
-        {
+        let content = {
             let mut state = self.state();
             let Some(author) = state.current_user.clone() else { return false };
+            let content = sanitize_outgoing_content(&state, content);
             state.messages.insert_pending(channel_id, nonce, content.clone(), author);
-        }
+            content
+        };
         let request = SendMessageRequest { content: Some(content), nonce: nonce.to_string(), ..Default::default() };
         self.post_message(channel_id, nonce, request, |error| UiEvent::SendFailed { error });
         true

@@ -472,7 +472,9 @@
       "tier": "T2",
       "status": "done",
       "title": "Share expression picker bounds across click, keyboard, layout and drag paths",
-      "blueprints": ["fluxer_app/src/features/expressions/components/popouts/ExpressionPickerPopout.tsx"],
+      "blueprints": [
+        "fluxer_app/src/features/expressions/components/popouts/ExpressionPickerPopout.tsx"
+      ],
       "scope": [
         "fluxer_client/app/src/ui/composer.rs",
         "fluxer_client/app/src/ui/emoji_picker/",
@@ -525,7 +527,7 @@
     {
       "id": "chat-settings-strip-tracking",
       "tier": "T3",
-      "status": "pending",
+      "status": "done",
       "title": "Wire chat-settings-strip-tracking to synced sanitizeUrls and outgoing URL sanitization",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/tabs/chat_settings_tab/ChatSettingsTabLinksTab.tsx",
@@ -543,7 +545,7 @@
     {
       "id": "chat-settings-save-gif-favorites",
       "tier": "T3",
-      "status": "pending",
+      "status": "done",
       "title": "Wire chat-settings-save-gif-favorites to FavoriteGif saveAsSavedMedia synchronization",
       "blueprints": [
         "fluxer_app/src/features/user/components/modals/tabs/advanced_settings_tab/AdvancedChatControls.tsx",

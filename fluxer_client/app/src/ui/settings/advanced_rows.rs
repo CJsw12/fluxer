@@ -132,6 +132,9 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let scroll_on_send = fluxer_client_core::rest::UserSettingsPatch::scroll_on_send(&state.user_settings.raw);
     let auto_send_gifs = fluxer_client_core::rest::UserSettingsPatch::auto_send_klipy_gifs(&state.user_settings.raw);
     let show_favorites = fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw);
+    let sanitize_urls = fluxer_client_core::rest::UserSettingsPatch::sanitize_urls(&state.user_settings.raw);
+    let save_gif_favorites =
+        fluxer_client_core::rest::UserSettingsPatch::favorite_gifs_save_as_saved_media(&state.user_settings.raw);
     let developer_mode = state.user_settings.developer_mode();
     let default_hide_muted_channels = state.user_settings.default_hide_muted_channels();
     let hide_keyboard_hints = fluxer_client_core::rest::UserSettingsPatch::hide_keyboard_hints(&state.user_settings.raw);
@@ -188,13 +191,15 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         },
                     ]),
                 ),
-                // TODO(backlog): Persist `syncedPreferences.sanitizeUrls` (synced_preferences, F3-2).
+                // Persisted in `synced_preferences` (`SyncedPreferences.sanitize_urls`, default off).
                 AdvRow::switch(
                     "chat-settings-strip-tracking",
                     "Strip tracking parameters from URLs",
                     "Automatically remove tracking parameters from URLs in messages you send",
-                    false,
-                    |_, _, _, _| {},
+                    sanitize_urls,
+                    |view, checked, _, cx| {
+                        patch_synced_flag(view, checked, fluxer_client_core::rest::UserSettingsPatch::with_sanitize_urls, cx)
+                    },
                 ),
                 AdvRow::switch(
                     "chat-settings-trust-domains",
@@ -312,17 +317,15 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                             checked: voice_join_double_click,
                             disabled: false,
                             on_toggle: |view, checked, _, cx| {
-                                let patch = {
-                                    let state = view.backend.state();
-                                    fluxer_client_core::rest::UserSettingsPatch::with_voice_channel_join_requires_double_click(
-                                        &state.user_settings.raw,
-                                        checked,
-                                    )
-                                };
-                                if let Some(patch) = patch {
-                                    view.backend.update_user_settings(patch);
-                                    cx.notify();
+                                if view.backend.state().current_user_id().is_none() {
+                                    return;
                                 }
+                                view.backend.update_synced_preferences(move |raw| {
+                                    fluxer_client_core::rest::UserSettingsPatch::with_voice_channel_join_requires_double_click(
+                                        raw, checked,
+                                    )
+                                });
+                                cx.notify();
                             },
                         },
                         // Official: shown off and disabled while double-click is required.
@@ -334,17 +337,15 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                             checked: voice_join_confirm && !voice_join_double_click,
                             disabled: voice_join_double_click,
                             on_toggle: |view, checked, _, cx| {
-                                let patch = {
-                                    let state = view.backend.state();
-                                    fluxer_client_core::rest::UserSettingsPatch::with_confirm_before_joining_voice_channels(
-                                        &state.user_settings.raw,
-                                        checked,
-                                    )
-                                };
-                                if let Some(patch) = patch {
-                                    view.backend.update_user_settings(patch);
-                                    cx.notify();
+                                if view.backend.state().current_user_id().is_none() {
+                                    return;
                                 }
+                                view.backend.update_synced_preferences(move |raw| {
+                                    fluxer_client_core::rest::UserSettingsPatch::with_confirm_before_joining_voice_channels(
+                                        raw, checked,
+                                    )
+                                });
+                                cx.notify();
                             },
                         },
                     ]),
@@ -414,19 +415,12 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "Automatically send GIFs from the picker without confirmation",
                     auto_send_gifs,
                     |view, checked, _, cx| {
-                        let state = view.backend.state();
-                        if state.current_user_id().is_none() {
-                            return;
-                        }
-                        let patch = fluxer_client_core::rest::UserSettingsPatch::with_auto_send_klipy_gifs(
-                            &state.user_settings.raw,
+                        patch_synced_flag(
+                            view,
                             checked,
-                        );
-                        drop(state);
-                        if let Some(patch) = patch {
-                            view.backend.update_user_settings(patch);
-                            cx.notify();
-                        }
+                            fluxer_client_core::rest::UserSettingsPatch::with_auto_send_klipy_gifs,
+                            cx,
+                        )
                     },
                 ),
                 // Saved in `advanced_flags` (default off, `accessibility.messageDoubleClickActions`)
@@ -524,13 +518,16 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "user.advanced-settings-tab.reverse-image-search-control.configure-button",
                     AdvancedModalKind::ReverseSearch,
                 ),
-                // TODO(backlog): Persist `favoriteGifs.saveAsSavedMedia` (synced_preferences, F3-2).
+                // Persisted in `synced_preferences` (`FavoriteGifSettings.save_as_saved_media`, default off).
                 AdvRow::switch(
                     "chat-settings-save-gif-favorites",
                     "Save GIF favorites as saved media",
                     "Choose how starred GIF favorites are stored",
-                    false,
-                    |_, _, _, _| {},
+                    save_gif_favorites,
+                    |view, checked, _, cx| {
+                        view.backend.set_favorite_gifs_save_as_saved_media(checked);
+                        cx.notify();
+                    },
                 ),
                 AdvRow::switch(
                     "chat-settings-scroll-to-bottom-on-send",
@@ -538,16 +535,12 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "Choose how chat moves after you send a message",
                     scroll_on_send,
                     |view, checked, _, cx| {
-                        let state = view.backend.state();
-                        if state.current_user_id().is_none() {
-                            return;
-                        }
-                        let patch = fluxer_client_core::rest::UserSettingsPatch::with_scroll_on_send(&state.user_settings.raw, checked);
-                        drop(state);
-                        if let Some(patch) = patch {
-                            view.backend.update_user_settings(patch);
-                            cx.notify();
-                        }
+                        patch_synced_flag(
+                            view,
+                            checked,
+                            fluxer_client_core::rest::UserSettingsPatch::with_scroll_on_send,
+                            cx,
+                        )
                     },
                 ),
                 // TODO(backlog): The provider modal is display-only until `SearchEngine.engines` exists.

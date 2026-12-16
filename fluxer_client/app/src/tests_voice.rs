@@ -332,6 +332,32 @@ pub(crate) fn open_connected_voice_with_chat(
 }
 
 #[gpui_kit::test]
+fn screen_share_picker_keeps_the_selected_device_until_removed(cx: &mut TestAppContext) {
+    use crate::backend::voice::CameraDeviceInfo;
+    use crate::ui::{overlay::Overlay, screen_share_modal::ScreenShareTab};
+
+    let (_rt, _backend, view, vcx) = open_connected_voice_with_chat(cx);
+    view.update(vcx, |view, cx| {
+        let mut snapshot = view.voice.clone();
+        snapshot.camera_devices = vec![CameraDeviceInfo { id: "capture".into(), name: "Capture Card".into() }];
+        view.set_voice(snapshot.clone());
+        view.open_screen_share_picker(cx);
+        view.set_screen_share_picker_tab(ScreenShareTab::Devices, cx);
+        view.select_screen_share_device("capture".into(), cx);
+
+        view.set_screen_share_picker_tab(ScreenShareTab::Applications, cx);
+        view.set_screen_share_picker_tab(ScreenShareTab::Devices, cx);
+        assert!(matches!(&view.overlay, Overlay::ScreenSharePicker(modal)
+            if modal.selected_device_id.as_deref() == Some("capture")));
+
+        snapshot.camera_devices.clear();
+        view.set_voice(snapshot);
+        assert!(matches!(&view.overlay, Overlay::ScreenSharePicker(modal)
+            if modal.selected_device_id.is_none()));
+    });
+}
+
+#[gpui_kit::test]
 fn voice_screen_share_requires_stream_permission_in_ui(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);

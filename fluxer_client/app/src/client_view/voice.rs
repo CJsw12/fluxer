@@ -127,6 +127,13 @@ impl ClientView {
             // Left the channel (a reconnect keeps it): effects waiting for a chime are void.
             self.entrance_gate.clear();
         }
+        if let Overlay::ScreenSharePicker(modal) = &mut self.overlay
+            && modal.selected_device_id.as_ref().is_some_and(|id| {
+                !next.camera_devices.iter().any(|device| &device.id == id)
+            })
+        {
+            modal.selected_device_id = None;
+        }
         self.voice = next;
         let voice_connected = matches!(
             self.voice.state,
@@ -846,7 +853,6 @@ impl ClientView {
                 ui::screen_share_modal::ScreenShareTab::Devices => "device".to_owned(),
             };
             modal.selected_source_id = None;
-            modal.selected_device_id = None;
             modal.menu = None;
         } else {
             return;
@@ -870,6 +876,9 @@ impl ClientView {
     /// the camera path (`SetCamera`) instead of a screen capture.
     pub(crate) fn start_camera_from_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Overlay::ScreenSharePicker(modal) = &self.overlay else { return };
+        if modal.tab != ui::screen_share_modal::ScreenShareTab::Devices {
+            return;
+        }
         let Some(device_id) = modal.selected_device_id.clone() else { return };
         if !self.voice.camera_devices.iter().any(|d| d.id == device_id) {
             return;

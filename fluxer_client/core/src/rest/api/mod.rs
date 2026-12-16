@@ -65,7 +65,7 @@ pub use relationships::parse_user_tag;
 pub use sessions::{AuthSession, AuthSessionClientInfo, AuthSessionLocation};
 pub use settings::{
     ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, MAX_FAVORITE_EMOJI, MuteConfig,
-    FavoriteCategory, FavoriteChannel, FavoritesList, SpellcheckPrefs, UserSettingsPatch,
+    FavoriteCategory, FavoriteChannel, FavoritesList, SpellcheckPrefs, UserSettingsPatch, serialize_guild_settings_patch,
 };
 pub use memes::{
     SaveMessageMemeRequest, delete_favorite_meme_path, save_message_meme_body, save_message_meme_path,

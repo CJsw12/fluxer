@@ -2113,3 +2113,443 @@ fn advanced_trust_all_domains_switch_confirms_persists_handles_failure_and_gates
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_hide_muted_channels_switch_confirms_choices_and_surfaces_failure(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(!backend.state().user_settings.default_hide_muted_channels());
+
+    // 1. Open Settings > Advanced and click `chat-settings-hide-muted-channels`:
+    // opens confirm dialog with initial focus on Primary; Escape closes without mutating state.
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let sent_guild_before = lock_sent(&backend.sent_guild_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-hide-muted-channels");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(cx.debug_bounds("settings-hide-muted-new-only").is_some());
+    assert!(cx.debug_bounds("settings-hide-muted-apply-all").is_some());
+    assert_eq!(lock_sent(&backend.sent_settings).len(), sent_before);
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(lock_sent(&backend.sent_settings).len(), sent_before);
+    assert!(lock_sent(&backend.sent_default_hide_muted).is_empty());
+
+    // 2. Pressing Enter while Primary is focused dispatches `(true, true)` (`Apply to all communities`).
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-hide-muted-channels");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        lock_sent(&backend.sent_default_hide_muted).as_slice(),
+        &[(true, true)],
+        "Enter on initial primary focus must dispatch apply_to_existing = true"
+    );
+
+    // 3. Moving focus to Secondary (`New communities only`) via Shift+Tab and pressing Enter
+    // MUST dispatch `(true, false)` rather than apply-all!
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-hide-muted-channels");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    cx.simulate_keystrokes("shift-tab");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        lock_sent(&backend.sent_default_hide_muted).as_slice(),
+        &[(true, true), (true, false)],
+        "Enter while secondary button has focus must dispatch apply_to_existing = false"
+    );
+
+    // 4. Moving focus away from both buttons (e.g., to close X) and pressing Enter closes with ZERO dispatch.
+    let choices_before = lock_sent(&backend.sent_default_hide_muted).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-hide-muted-channels");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        lock_sent(&backend.sent_default_hide_muted).len(),
+        choices_before,
+        "Enter while close button or dialog shell is focused must not dispatch a mutation"
+    );
+
+    // 5. Clicking Secondary ("New communities only"): sends `default_hide_muted_channels: true`,
+    // closes dialog, surfaces error toast visibly over open Settings overlay.
+    let sent_before_click = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-hide-muted-channels");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    let new_only = cx
+        .debug_bounds("settings-hide-muted-new-only")
+        .expect("new communities only button drawn");
+    cx.simulate_click(new_only.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        assert_eq!(sent.len(), sent_before_click + 1);
+        assert_eq!(
+            sent.last(),
+            Some(&UserSettingsPatch {
+                default_hide_muted_channels: Some(true),
+                ..Default::default()
+            })
+        );
+    }
+    assert_eq!(lock_sent(&backend.sent_guild_settings).len(), sent_guild_before);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if view.read_with(cx, |v, _| {
+            v.error.as_deref().is_some_and(|e| e.contains("Could not save settings"))
+                && v.toast.as_deref().is_some_and(|t| t.contains("Could not save settings"))
+                && v.toast_error
+                && v.overlay.is_open()
+        }) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "expected visible error toast on offline failure");
+        rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await; });
+        cx.run_until_parked();
+    }
+    draw(cx);
+    assert!(cx.debug_bounds("toast").is_some(), "error toast must actually render over Settings overlay");
+    assert!(!backend.state().user_settings.default_hide_muted_channels());
+
+    // 6. Server confirms ON -> switch reflects checked -> click to turn OFF -> click "Show in all communities":
+    // sends `default_hide_muted_channels: false`, closes dialog, fails cleanly on offline REST without mutating guilds.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "default_hide_muted_channels": true }),
+    });
+    view.update(cx, |v, cx| {
+        v.error = None;
+        v.toast = None;
+        v.refresh(cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(backend.state().user_settings.default_hide_muted_channels());
+
+    let sent_before_off = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-hide-muted-channels");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    let apply_all = cx
+        .debug_bounds("settings-hide-muted-apply-all")
+        .expect("show in all communities button drawn");
+    cx.simulate_click(apply_all.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(lock_sent(&backend.sent_default_hide_muted).last(), Some(&(false, true)));
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        assert_eq!(sent.len(), sent_before_off + 1);
+        assert_eq!(
+            sent.last(),
+            Some(&UserSettingsPatch {
+                default_hide_muted_channels: Some(false),
+                ..Default::default()
+            })
+        );
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if view.read_with(cx, |v, _| {
+            v.toast.as_deref().is_some_and(|t| t.contains("Could not save settings")) && v.toast_error
+        }) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "expected visible error toast on OFF offline failure");
+        rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await; });
+        cx.run_until_parked();
+    }
+    assert!(backend.state().user_settings.default_hide_muted_channels());
+    assert_eq!(lock_sent(&backend.sent_guild_settings).len(), sent_guild_before);
+
+    // 6b. v38 P2 #2: queued SessionActionFailed from an older READY generation or after close() is ignored by UI.
+    let (user_id, old_ready_gen) = {
+        let st = backend.state();
+        (st.current_user_id(), st.ready_generation())
+    };
+    let user_id_str = user_id.expect("logged-in user in fixture").0.to_string();
+    view.update(cx, |v, _cx| {
+        v.error = None;
+        v.toast = None;
+    });
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 900,
+        d: json!({
+            "session_id": "sess-reconnected",
+            "user": { "id": user_id_str, "username": "me" },
+            "user_settings": { "default_hide_muted_channels": true },
+            "guilds": []
+        }),
+    });
+    let new_ready_gen = backend.state().ready_generation();
+    assert_eq!(new_ready_gen, old_ready_gen + 1);
+    view.update(cx, |v, cx| {
+        v.handle_events(
+            vec![crate::backend::UiEvent::SessionActionFailed {
+                user_id,
+                ready_gen: old_ready_gen,
+                guild_scopes: Vec::new(),
+                error: "stale ready error".to_owned(),
+            }],
+            cx,
+        );
+    });
+    assert!(view.read_with(cx, |v, _| v.error.is_none() && v.toast.is_none()));
+    view.update(cx, |v, cx| {
+        v.handle_events(
+            vec![crate::backend::UiEvent::SessionActionFailed {
+                user_id,
+                ready_gen: new_ready_gen,
+                guild_scopes: Vec::new(),
+                error: "current ready error".to_owned(),
+            }],
+            cx,
+        );
+    });
+    assert!(view.read_with(cx, |v, _| {
+        v.error.as_deref() == Some("current ready error") && v.toast.as_deref() == Some("current ready error")
+    }));
+    // v39 P1 & P2 #2: even with overlay closed on Friends view, SessionActionFailed shows a toast
+    // and an intervening READY clears that session's error/toast before render.
+    view.update(cx, |v, cx| {
+        v.overlay = Overlay::None;
+        v.error = None;
+        v.toast = None;
+        v.session_error_scope = None;
+        v.select_place(crate::view_model::Place::Home, cx);
+        v.selected_channel = None;
+        v.handle_events(
+            vec![crate::backend::UiEvent::SessionActionFailed {
+                user_id,
+                ready_gen: new_ready_gen,
+                guild_scopes: Vec::new(),
+                error: "Could not update hidden channels filter: boom".to_owned(),
+            }],
+            cx,
+        );
+    });
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| {
+        !v.overlay.is_open()
+            && v.toast.as_deref() == Some("Could not update hidden channels filter: boom")
+            && v.toast_error
+    }));
+    assert!(cx.debug_bounds("toast").is_some(), "error toast must render even with Settings closed on Friends view");
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 901,
+        d: json!({
+            "session_id": "sess-reconnected-2",
+            "user": { "id": user_id_str, "username": "me" },
+            "user_settings": { "default_hide_muted_channels": true },
+            "guilds": []
+        }),
+    });
+    let latest_ready_gen = backend.state().ready_generation();
+    assert_eq!(latest_ready_gen, new_ready_gen + 1);
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.error.is_none() && v.toast.is_none()));
+    assert!(cx.debug_bounds("toast").is_none(), "stale session error toast must clear on new READY");
+    // v40 P2 #2: non-session ActionFailed with identical 429 text detaches previous SessionActionFailed
+    // scope so an intervening READY does not wipe the newer error or toast.
+    view.update(cx, |v, cx| {
+        v.handle_events(
+            vec![
+                crate::backend::UiEvent::SessionActionFailed {
+                    user_id,
+                    ready_gen: latest_ready_gen,
+                    guild_scopes: Vec::new(),
+                    error: "429 too quickly".to_owned(),
+                },
+                crate::backend::UiEvent::ActionFailed {
+                    error: "429 too quickly".to_owned(),
+                },
+            ],
+            cx,
+        );
+    });
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 902,
+        d: json!({
+            "session_id": "sess-reconnected-3",
+            "user": { "id": user_id_str, "username": "me" },
+            "user_settings": { "default_hide_muted_channels": true },
+            "guilds": []
+        }),
+    });
+    let final_ready_gen = backend.state().ready_generation();
+    assert_eq!(final_ready_gen, latest_ready_gen + 1);
+    draw(cx);
+    assert!(
+        view.read_with(cx, |v, _| v.error.is_some() && v.toast.is_some()),
+        "newer same-text ActionFailed must not be cleared by prior SessionActionFailed scope on READY"
+    );
+    view.update(cx, |v, _cx| {
+        v.error = None;
+        v.toast = None;
+        v.session_error_scope = None;
+        v.session_toast_scope = None;
+    });
+    // v43 P2 #3: SessionActionFailed scoped to a left guild is dropped by UI even with same user_id & ready_gen.
+    backend.state().apply(&Dispatch {
+        t: "GUILD_CREATE".to_owned(),
+        s: 903,
+        d: json!({
+            "id": "77",
+            "name": "TempGuild"
+        }),
+    });
+    let g77_gen = backend
+        .state()
+        .guild_membership_gen
+        .get(&fluxer_client_core::state::Snowflake(77))
+        .copied()
+        .unwrap_or(0);
+    backend.state().apply(&Dispatch {
+        t: "GUILD_DELETE".to_owned(),
+        s: 904,
+        d: json!({ "id": "77" }),
+    });
+    view.update(cx, |v, cx| {
+        v.handle_events(
+            vec![crate::backend::UiEvent::SessionActionFailed {
+                user_id,
+                ready_gen: final_ready_gen,
+                guild_scopes: vec![(fluxer_client_core::state::Snowflake(77), g77_gen)],
+                error: "left guild error".to_owned(),
+            }],
+            cx,
+        );
+    });
+    assert!(view.read_with(cx, |v, _| v.error.is_none() && v.toast.is_none()));
+    // v45 (v44 P2 #2): multi-guild SessionActionFailed remains visible until all scoped guilds are left.
+    backend.state().apply(&Dispatch {
+        t: "GUILD_CREATE".to_owned(),
+        s: 905,
+        d: json!({
+            "id": "78",
+            "name": "TempGuild78"
+        }),
+    });
+    backend.state().apply(&Dispatch {
+        t: "GUILD_CREATE".to_owned(),
+        s: 906,
+        d: json!({
+            "id": "79",
+            "name": "TempGuild79"
+        }),
+    });
+    let g78_gen = backend
+        .state()
+        .guild_membership_gen
+        .get(&fluxer_client_core::state::Snowflake(78))
+        .copied()
+        .unwrap_or(0);
+    let g79_gen = backend
+        .state()
+        .guild_membership_gen
+        .get(&fluxer_client_core::state::Snowflake(79))
+        .copied()
+        .unwrap_or(0);
+    view.update(cx, |v, cx| {
+        v.handle_events(
+            vec![crate::backend::UiEvent::SessionActionFailed {
+                user_id,
+                ready_gen: final_ready_gen,
+                guild_scopes: vec![
+                    (fluxer_client_core::state::Snowflake(78), g78_gen),
+                    (fluxer_client_core::state::Snowflake(79), g79_gen),
+                ],
+                error: "bulk 2-guild error".to_owned(),
+            }],
+            cx,
+        );
+    });
+    assert!(view.read_with(cx, |v, _| {
+        v.error.as_deref() == Some("bulk 2-guild error") && v.toast.as_deref() == Some("bulk 2-guild error")
+    }));
+    backend.state().apply(&Dispatch {
+        t: "GUILD_DELETE".to_owned(),
+        s: 907,
+        d: json!({ "id": "78" }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    assert!(view.read_with(cx, |v, _| {
+        v.error.as_deref() == Some("bulk 2-guild error") && v.toast.as_deref() == Some("bulk 2-guild error")
+    }));
+    backend.state().apply(&Dispatch {
+        t: "GUILD_DELETE".to_owned(),
+        s: 908,
+        d: json!({ "id": "79" }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    assert!(view.read_with(cx, |v, _| v.error.is_none() && v.toast.is_none()));
+    backend.close();
+    view.update(cx, |v, cx| {
+        v.handle_events(
+            vec![crate::backend::UiEvent::SessionActionFailed {
+                user_id,
+                ready_gen: final_ready_gen,
+                guild_scopes: Vec::new(),
+                error: "closed error".to_owned(),
+            }],
+            cx,
+        );
+    });
+    assert!(view.read_with(cx, |v, _| v.error.is_none() && v.toast.is_none()));
+
+    // 7. Signed-out state must not open dialog or send patches.
+    let (backend_out, events_out) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    let (view_out, cx_out) = open_client(cx, backend_out.clone(), events_out);
+    view_out.update_in(cx_out, |v, window, cx| v.settings_confirm_hide_muted_channels(true, window, cx));
+    cx_out.run_until_parked();
+    assert!(!cx_out.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(lock_sent(&backend_out.sent_settings).is_empty());
+
+    drop(rt);
+}

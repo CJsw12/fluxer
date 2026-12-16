@@ -92,6 +92,9 @@ pub struct UserSettingsPatch {
     /// Whether newly joined communities restrict non-friend DMs by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_guilds_restricted: Option<bool>,
+    /// Whether newly joined communities hide muted channels by default (`UserSettings.default_hide_muted_channels`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_hide_muted_channels: Option<bool>,
     /// Whether newly joined communities restrict bot DMs by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bot_default_guilds_restricted: Option<bool>,
@@ -966,29 +969,153 @@ fn validate_user_settings_patch(patch: &UserSettingsPatch) -> Result<(), RestErr
 }
 
 impl RestClient {
+    /// `GET /users/@me/settings` guarded by `expected_token_gen` and `should_send`.
+    pub async fn get_user_settings_guarded(
+        &self,
+        expected_token_gen: u64,
+        should_send: Option<&(dyn Fn() -> bool + Send + Sync)>,
+    ) -> Result<Value, RestError> {
+        let options = RequestOptions {
+            expected_token_generation: Some(expected_token_gen),
+            should_send,
+            ..RequestOptions::default()
+        };
+        self.request_with(Method::GET, "/users/@me/settings", &[], None, Auth::Required, options)
+            .await
+    }
+
     /// `PATCH /users/@me/settings` → `UserSettingsResponse`.
     pub async fn update_user_settings(&self, patch: &UserSettingsPatch) -> Result<Value, RestError> {
+        self.patch_user_settings_with_options(patch, RequestOptions::default()).await
+    }
+
+    /// `PATCH /users/@me/settings` pinned to `expected_token_gen`.
+    pub async fn update_user_settings_for_generation(
+        &self,
+        patch: &UserSettingsPatch,
+        expected_token_gen: u64,
+    ) -> Result<Value, RestError> {
+        self.update_user_settings_guarded(patch, expected_token_gen, None).await
+    }
+
+    /// `PATCH /users/@me/settings` pinned to `expected_token_gen` and `should_send`.
+    pub async fn update_user_settings_guarded(
+        &self,
+        patch: &UserSettingsPatch,
+        expected_token_gen: u64,
+        should_send: Option<&(dyn Fn() -> bool + Send + Sync)>,
+    ) -> Result<Value, RestError> {
+        let options = RequestOptions {
+            expected_token_generation: Some(expected_token_gen),
+            should_send,
+            ..RequestOptions::default()
+        };
+        self.patch_user_settings_with_options(patch, options).await
+    }
+
+    async fn patch_user_settings_with_options(
+        &self,
+        patch: &UserSettingsPatch,
+        options: RequestOptions<'_>,
+    ) -> Result<Value, RestError> {
         validate_user_settings_patch(patch)?;
         let body = to_body(patch)?;
-        self.request(Method::PATCH, "/users/@me/settings", &[], Some(&body), Auth::Required).await
+        self.request_with(Method::PATCH, "/users/@me/settings", &[], Some(&body), Auth::Required, options)
+            .await
     }
 
     /// `PATCH /users/@me/guilds/{guild_id}/settings` → `UserGuildSettingsResponse`.
     pub async fn update_guild_settings(&self, guild_id: &str, patch: &GuildSettingsPatch) -> Result<Value, RestError> {
         check_snowflake(guild_id, "guild_id")?;
         let path = format!("/users/@me/guilds/{guild_id}/settings");
-        self.patch_guild_settings(&path, patch).await
+        self.patch_guild_settings(&path, patch, None, None).await
+    }
+
+    /// `PATCH /users/@me/guilds/{guild_id}/settings` pinned to `expected_token_gen`.
+    pub async fn update_guild_settings_for_generation(
+        &self,
+        guild_id: &str,
+        patch: &GuildSettingsPatch,
+        expected_token_gen: u64,
+    ) -> Result<Value, RestError> {
+        self.update_guild_settings_guarded(guild_id, patch, expected_token_gen, None).await
+    }
+
+    /// `PATCH /users/@me/guilds/{guild_id}/settings` pinned to `expected_token_gen` and `should_send`.
+    pub async fn update_guild_settings_guarded(
+        &self,
+        guild_id: &str,
+        patch: &GuildSettingsPatch,
+        expected_token_gen: u64,
+        should_send: Option<&(dyn Fn() -> bool + Send + Sync)>,
+    ) -> Result<Value, RestError> {
+        check_snowflake(guild_id, "guild_id")?;
+        let path = format!("/users/@me/guilds/{guild_id}/settings");
+        self.patch_guild_settings(&path, patch, Some(expected_token_gen), should_send).await
     }
 
     /// `PATCH /users/@me/guilds/@me/settings`: the same settings for DMs and group DMs.
     pub async fn update_dm_settings(&self, patch: &GuildSettingsPatch) -> Result<Value, RestError> {
-        self.patch_guild_settings("/users/@me/guilds/@me/settings", patch).await
+        self.patch_guild_settings("/users/@me/guilds/@me/settings", patch, None, None).await
+    }
+
+    /// `PATCH /users/@me/guilds/@me/settings` pinned to `expected_token_gen`.
+    pub async fn update_dm_settings_for_generation(
+        &self,
+        patch: &GuildSettingsPatch,
+        expected_token_gen: u64,
+    ) -> Result<Value, RestError> {
+        self.update_dm_settings_guarded(patch, expected_token_gen, None).await
+    }
+
+    /// `PATCH /users/@me/guilds/@me/settings` pinned to `expected_token_gen` and `should_send`.
+    pub async fn update_dm_settings_guarded(
+        &self,
+        patch: &GuildSettingsPatch,
+        expected_token_gen: u64,
+        should_send: Option<&(dyn Fn() -> bool + Send + Sync)>,
+    ) -> Result<Value, RestError> {
+        self.patch_guild_settings("/users/@me/guilds/@me/settings", patch, Some(expected_token_gen), should_send)
+            .await
+    }
+
+    /// `PATCH /users/@me/guilds/{guild_id}/settings` rebuilding the serialized body right before every attempt/retry.
+    pub async fn update_guild_settings_dynamic<'a>(
+        &self,
+        guild_id: &str,
+        expected_token_gen: u64,
+        omit_channel_threads: bool,
+        should_send: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
+        build_body: &'a (dyn Fn() -> Result<Vec<u8>, RestError> + Send + Sync),
+    ) -> Result<Value, RestError> {
+        check_snowflake(guild_id, "guild_id")?;
+        let path = format!("/users/@me/guilds/{guild_id}/settings");
+        self.patch_guild_settings_dynamic(&path, expected_token_gen, omit_channel_threads, should_send, build_body)
+            .await
+    }
+
+    /// `PATCH /users/@me/guilds/@me/settings` rebuilding the serialized body right before every attempt/retry.
+    pub async fn update_dm_settings_dynamic<'a>(
+        &self,
+        expected_token_gen: u64,
+        omit_channel_threads: bool,
+        should_send: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
+        build_body: &'a (dyn Fn() -> Result<Vec<u8>, RestError> + Send + Sync),
+    ) -> Result<Value, RestError> {
+        self.patch_guild_settings_dynamic(
+            "/users/@me/guilds/@me/settings",
+            expected_token_gen,
+            omit_channel_threads,
+            should_send,
+            build_body,
+        )
+        .await
     }
 
     /// `PATCH /users/@me/guilds/@favorites/settings` (official `FAVORITES_GUILD_ID`): the Favorites mute.
     /// Servers that only accept snowflake guild ids answer 400.
     pub async fn update_favorites_settings(&self, patch: &GuildSettingsPatch) -> Result<Value, RestError> {
-        self.patch_guild_settings("/users/@me/guilds/@favorites/settings", patch).await
+        self.patch_guild_settings("/users/@me/guilds/@favorites/settings", patch, None, None).await
     }
 
     /// Test probe: use the full channel_threads view for snapshots and restoration.
@@ -1012,20 +1139,58 @@ impl RestClient {
         self.request_with(Method::PATCH, &path, &[], Some(&body), Auth::Required, options).await
     }
 
-    async fn patch_guild_settings(&self, path: &str, patch: &GuildSettingsPatch) -> Result<Value, RestError> {
+    async fn patch_guild_settings<'a>(
+        &self,
+        path: &str,
+        patch: &GuildSettingsPatch,
+        expected_token_gen: Option<u64>,
+        should_send: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
+    ) -> Result<Value, RestError> {
         if let Some(Some(overrides)) = &patch.channel_overrides {
             for id in overrides.keys() {
                 check_snowflake(id, "channel_overrides key")?;
             }
         }
         let body = to_body(patch)?;
-        // The gateway omits hidden forum overrides. Let the server preserve them on replacement.
+        // The gateway omits hidden forum overrides (for guilds, not DMs). Match the gateway view
+        // on all guild settings PATCHes so HTTP responses never leak hidden forum overrides into
+        // local state or disagree with delayed same-version Gateway echoes.
         let options = RequestOptions {
-            omit_channel_threads: patch.channel_overrides.is_some(),
+            omit_channel_threads: patch.channel_overrides.is_some()
+                || (path != "/users/@me/guilds/@me/settings" && path != "/users/@me/guilds/@favorites/settings"),
+            expected_token_generation: expected_token_gen,
+            should_send,
             ..RequestOptions::default()
         };
         self.request_with(Method::PATCH, path, &[], Some(&body), Auth::Required, options).await
     }
+
+    async fn patch_guild_settings_dynamic<'a>(
+        &self,
+        path: &str,
+        expected_token_gen: u64,
+        omit_channel_threads: bool,
+        should_send: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
+        build_body: &'a (dyn Fn() -> Result<Vec<u8>, RestError> + Send + Sync),
+    ) -> Result<Value, RestError> {
+        let options = RequestOptions {
+            omit_channel_threads,
+            expected_token_generation: Some(expected_token_gen),
+            should_send,
+            ..RequestOptions::default()
+        };
+        self.request_dynamic_json(Method::PATCH, path, &[], build_body, Auth::Required, options).await
+    }
+}
+
+/// Validates and serializes a [`GuildSettingsPatch`] while still holding caller state locks.
+pub fn serialize_guild_settings_patch(patch: &GuildSettingsPatch) -> Result<Vec<u8>, RestError> {
+    if let Some(Some(overrides)) = &patch.channel_overrides {
+        for id in overrides.keys() {
+            check_snowflake(id, "channel_overrides key")?;
+        }
+    }
+    serde_json::to_vec(patch).map_err(|_| RestError::InvalidArgument("settings body"))
 }
 
 fn to_body(patch: &impl Serialize) -> Result<Value, RestError> {
@@ -1404,5 +1569,23 @@ mod tests {
             ..Default::default()
         };
         assert!(matches!(validate_user_settings_patch(&too_many), Err(RestError::InvalidArgument("trusted_domains"))));
+    }
+
+    #[test]
+    fn user_settings_patch_serializes_default_hide_muted_channels() {
+        let omitted = UserSettingsPatch::default();
+        assert_eq!(to_body(&omitted).unwrap(), serde_json::json!({}));
+
+        for value in [true, false] {
+            let patch = UserSettingsPatch {
+                default_hide_muted_channels: Some(value),
+                ..Default::default()
+            };
+            assert!(validate_user_settings_patch(&patch).is_ok());
+            assert_eq!(
+                to_body(&patch).unwrap(),
+                serde_json::json!({ "default_hide_muted_channels": value })
+            );
+        }
     }
 }

@@ -46,11 +46,20 @@ impl ClientState {
             self.messages.discard_remote_history();
         }
         let messages = std::mem::take(&mut self.messages);
+        let mut guild_membership_gen = if same_account {
+            std::mem::take(&mut self.guild_membership_gen)
+        } else {
+            Default::default()
+        };
+        for membership_gen in guild_membership_gen.values_mut() {
+            *membership_gen = membership_gen.wrapping_add(1);
+        }
         *self = Self {
             ready_generation: self.ready_generation.saturating_add(1),
             session_id,
             messages,
             unavailable_channels,
+            guild_membership_gen,
             ..Self::default()
         };
 

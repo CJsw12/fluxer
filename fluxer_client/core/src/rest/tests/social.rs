@@ -278,6 +278,19 @@ async fn override_patch_uses_the_visible_view_for_edits_and_full_view_for_snapsh
 }
 
 #[tokio::test]
+async fn guild_hide_muted_patch_omits_channel_threads_header() {
+    let fixture = Fixture::start(ok_fixture()).await;
+    let client = authed(&fixture).await;
+    let patch = GuildSettingsPatch { hide_muted_channels: Some(true), ..Default::default() };
+    client.update_guild_settings(GUILD, &patch).await.unwrap();
+
+    let requests = fixture.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].header("x-fluxer-features"), Some("view_channel_members_permission"));
+    assert_eq!(requests[0].json(), json!({ "hide_muted_channels": true }));
+}
+
+#[tokio::test]
 async fn leave_guild_route() {
     let fixture = Fixture::start(ok_fixture()).await;
     let client = authed(&fixture).await;

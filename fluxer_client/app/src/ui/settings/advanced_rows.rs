@@ -133,6 +133,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let auto_send_gifs = fluxer_client_core::rest::UserSettingsPatch::auto_send_klipy_gifs(&state.user_settings.raw);
     let show_favorites = fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw);
     let developer_mode = state.user_settings.developer_mode();
+    let default_hide_muted_channels = state.user_settings.default_hide_muted_channels();
     let hide_keyboard_hints = fluxer_client_core::rest::UserSettingsPatch::hide_keyboard_hints(&state.user_settings.raw);
     let enable_text_selection = fluxer_client_core::rest::UserSettingsPatch::enable_text_selection(&state.user_settings.raw);
     let stay_interactive_unfocused = fluxer_client_core::rest::UserSettingsPatch::stay_interactive_when_unfocused(&state.user_settings.raw);
@@ -472,13 +473,14 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     },
                 )
                 .experimental(),
-                // TODO(backlog): Write `default_hide_muted_channels` and bulk-update guild settings (F3-2, T3).
                 AdvRow::switch(
                     "chat-settings-hide-muted-channels",
                     "Hide muted channels by default",
                     "Hide channels you've muted from community sidebars",
-                    false,
-                    |_, _, _, _| {},
+                    default_hide_muted_channels,
+                    |view, checked, window, cx| {
+                        view.settings_confirm_hide_muted_channels(checked, window, cx);
+                    },
                 ),
                 AdvRow::switch(
                     "chat-settings-keep-attachments-on-empty-edit",

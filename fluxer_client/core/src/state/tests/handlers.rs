@@ -807,6 +807,14 @@ fn guild_features_privacy_settings_and_member_profile_parse() {
     ));
     assert!(state.guild_hides_muted_channels(sf(GUILD)));
 
+    assert!(!state.user_settings.default_hide_muted_channels());
+    state.apply(&dispatch("USER_SETTINGS_UPDATE", json!({ "default_hide_muted_channels": null })));
+    assert!(!state.user_settings.default_hide_muted_channels());
+    state.apply(&dispatch("USER_SETTINGS_UPDATE", json!({ "default_hide_muted_channels": true })));
+    assert!(state.user_settings.default_hide_muted_channels());
+    state.apply(&dispatch("USER_SETTINGS_UPDATE", json!({ "default_hide_muted_channels": false })));
+    assert!(!state.user_settings.default_hide_muted_channels());
+
     state.apply(&dispatch(
         "GUILD_MEMBER_UPDATE",
         json!({
@@ -860,4 +868,228 @@ fn guild_stickers_load_update_search_and_drop() {
 
     state.apply(&dispatch("GUILD_DELETE", json!({"id": GUILD.to_string()})));
     assert!(state.guild_stickers(sf(GUILD)).is_empty());
+}
+
+#[test]
+fn channel_overrides_204_reconciles_a_newer_snapshot_matching_an_intermediate_echo() {
+    for guild in [None, Some(sf(GUILD))] {
+        let mut state = ClientState::new();
+        state.apply(&dispatch("READY", ready_payload()));
+        let gateway = |version, overrides| {
+            dispatch("USER_GUILD_SETTINGS_UPDATE", json!({
+                "guild_id": guild.map(|id| id.to_string()),
+                "version": version,
+                "channel_overrides": overrides,
+            }))
+        };
+        let a = json!({"30": {"muted": true}});
+        let ab = json!({"30": {"muted": true}, "31": {"muted": true}});
+        let abc = json!({"30": {"muted": true}, "31": {"muted": true}, "32": {"muted": true}});
+        state.apply(&gateway(1, a));
+        for overrides in [&ab, &abc] {
+            state.confirm_channel_overrides(guild, overrides.clone(), None);
+            state.record_http_channel_overrides_echo(guild, None, Some(1));
+            state.apply_local_channel_overrides(guild, overrides.clone());
+        }
+
+        state.apply(&gateway(4, ab.clone()));
+        state.apply(&gateway(2, ab.clone()));
+        assert!(state.is_channel_muted(guild, sf(32), 0));
+        state.apply(&gateway(3, abc));
+
+        assert_eq!(state.confirmed_channel_overrides_raw(guild), ab);
+        assert!(!state.is_channel_muted(guild, sf(32), 0));
+        assert_eq!(state.channel_overrides_version.get(&guild), Some(&4));
+    }
+}
+
+#[test]
+fn channel_overrides_204_cannot_be_acknowledged_by_a_pre_write_snapshot() {
+    for guild in [None, Some(sf(GUILD))] {
+        let mut state = ClientState::new();
+        state.apply(&dispatch("READY", ready_payload()));
+        let gateway = |version, overrides| {
+            dispatch("USER_GUILD_SETTINGS_UPDATE", json!({
+                "guild_id": guild.map(|id| id.to_string()),
+                "version": version,
+                "channel_overrides": overrides,
+            }))
+        };
+        let a = json!({"30": {"muted": true}});
+        let ab = json!({"30": {"muted": true}, "31": {"muted": true}});
+        state.apply(&gateway(10, a.clone()));
+        state.confirm_channel_overrides(guild, ab.clone(), None);
+        state.record_http_channel_overrides_echo(guild, None, Some(10));
+        state.apply_local_channel_overrides(guild, ab.clone());
+
+        state.apply(&gateway(11, a));
+        for stale_version in [9, 10] {
+            state.apply(&gateway(stale_version, ab.clone()));
+            assert_eq!(state.confirmed_channel_overrides_raw(guild), ab);
+            assert!(state.is_channel_muted(guild, sf(31), 0));
+        }
+        state.apply(&gateway(12, ab.clone()));
+        assert_eq!(state.confirmed_channel_overrides_raw(guild), ab);
+        assert!(state.is_channel_muted(guild, sf(31), 0));
+    }
+}
+
+#[test]
+fn dm_http_observed_snapshots_pruned_across_version_advances() {
+    let mut state = ClientState::new();
+    state.apply(&dispatch("READY", ready_payload()));
+
+    let skip = std::collections::BTreeSet::new();
+    let in_flight = std::collections::BTreeSet::new();
+    for ver in 2..=13 {
+        let updated = json!({
+            "guild_id": null,
+            "version": ver,
+            "channel_overrides": {
+                "30": { "muted": ver % 2 == 0, "message_notifications": 0, "collapsed": false }
+            }
+        });
+        state.sync_sibling_guild_settings_from_http(
+            None,
+            &updated,
+            ver,
+            true,
+            true,
+            false,
+            false,
+            &skip,
+            &in_flight,
+            false,
+        );
+        // Simulate versionless Gateway updates that never set guild_settings_gateway_version.
+        state.apply(&dispatch(
+            "USER_GUILD_SETTINGS_UPDATE",
+            json!({
+                "guild_id": null,
+                "channel_overrides": {
+                    "30": { "muted": ver % 2 == 0, "message_notifications": 0, "collapsed": false }
+                }
+            }),
+        ));
+    }
+
+    let dm_snaps = &state.guild_http_observed_snapshots[&None];
+    assert_eq!(dm_snaps.len(), 1);
+    assert_eq!(dm_snaps[0].0, 13);
+
+    for i in 0..10 {
+        let updated = json!({
+            "guild_id": null,
+            "version": 13,
+            "channel_overrides": {
+                "30": { "muted": false, "message_notifications": i, "collapsed": false }
+            }
+        });
+        state.sync_sibling_guild_settings_from_http(
+            None,
+            &updated,
+            13,
+            true,
+            true,
+            false,
+            false,
+            &skip,
+            &in_flight,
+            false,
+        );
+    }
+    assert!(state.guild_http_observed_snapshots[&None].len() <= 8);
+
+    state.apply(&dispatch(
+        "USER_GUILD_SETTINGS_UPDATE",
+        json!({
+            "guild_id": null,
+            "version": 14,
+            "channel_overrides": {}
+        }),
+    ));
+    assert!(!state.guild_http_observed_snapshots.contains_key(&None));
+}
+
+#[test]
+fn guild_own_non_hide_versions_pruned_across_http_advances() {
+    let mut state = ClientState::new();
+    state.apply(&dispatch("READY", ready_payload()));
+
+    let skip = std::collections::BTreeSet::new();
+    let in_flight = std::collections::BTreeSet::new();
+    for ver in 2..=21 {
+        let updated = json!({
+            "guild_id": GUILD.to_string(),
+            "version": ver,
+            "message_notifications": ver % 3,
+            "hide_muted_channels": false
+        });
+        state.sync_sibling_guild_settings_from_http(
+            Some(sf(GUILD)),
+            &updated,
+            ver,
+            false,
+            false,
+            true,
+            true,
+            &skip,
+            &in_flight,
+            false,
+        );
+    }
+
+    assert_eq!(
+        state.guild_own_non_hide_versions[&sf(GUILD)],
+        std::collections::BTreeSet::from([(21, false)])
+    );
+
+    state.apply(&dispatch(
+        "USER_GUILD_SETTINGS_UPDATE",
+        json!({
+            "guild_id": GUILD.to_string(),
+            "version": 22,
+            "hide_muted_channels": false
+        }),
+    ));
+    assert!(!state.guild_own_non_hide_versions.contains_key(&sf(GUILD)));
+}
+
+#[test]
+fn bulk_hide_watch_retains_70_own_non_hide_versions_until_end() {
+    let mut state = ClientState::new();
+    state.apply(&dispatch("READY", ready_payload()));
+    state.begin_bulk_hide_watch();
+
+    let skip = std::collections::BTreeSet::new();
+    let in_flight = std::collections::BTreeSet::new();
+    for ver in 11..=80 {
+        let updated = json!({
+            "guild_id": GUILD.to_string(),
+            "version": ver,
+            "message_notifications": ver % 3,
+            "hide_muted_channels": false
+        });
+        state.sync_sibling_guild_settings_from_http(
+            Some(sf(GUILD)),
+            &updated,
+            ver,
+            false,
+            false,
+            true,
+            true,
+            &skip,
+            &in_flight,
+            false,
+        );
+    }
+
+    assert_eq!(state.guild_own_non_hide_versions[&sf(GUILD)].len(), 70);
+    assert!(state.guild_own_non_hide_versions[&sf(GUILD)].contains(&(11, false)));
+
+    state.end_bulk_hide_watch();
+    assert_eq!(
+        state.guild_own_non_hide_versions[&sf(GUILD)],
+        std::collections::BTreeSet::from([(80, false)])
+    );
 }

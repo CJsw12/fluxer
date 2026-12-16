@@ -5,7 +5,7 @@
 //! the snapshot reducer (mention counting on MESSAGE_CREATE), see
 //! `STATE_MODEL.md`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::Serialize;
 
@@ -16,7 +16,7 @@ use super::handlers::member_list::MemberLists;
 use super::handlers::presence::Presence;
 use super::handlers::relationships::Relationship;
 use super::handlers::typing::Typer;
-use super::handlers::user_settings::{UserGuildSettings, UserSettings};
+use super::handlers::user_settings::{ChannelOverridesEcho, UserGuildSettings, UserSettings};
 use super::ids::Snowflake;
 use super::messages::MessageStore;
 use super::model::{Channel, ChannelKind, Guild, Member, Message, ReadState, User, parse_timestamp_ms};
@@ -177,6 +177,85 @@ pub struct ClientState {
     /// optimistic write (e.g., Clear), so a matching Gateway confirmation still bumps
     /// `trusted_domains_rev` and prevents a failed local PATCH from rolling back over it.
     pub(super) trusted_domains_optimistic: bool,
+    /// Monotonic revision bumped whenever `user_settings.raw["default_hide_muted_channels"]` changes or is confirmed.
+    pub default_hide_muted_rev: u64,
+    /// Monotonic counter bumped only on non-stripped Authoritative `USER_SETTINGS_UPDATE` changes to `default_hide_muted_channels`.
+    pub default_hide_muted_gw_rev: u64,
+    pub(super) default_hide_muted_confirmed: bool,
+    pub(super) default_hide_muted_expected_echoes: VecDeque<bool>,
+    pub(super) default_hide_muted_prior_before_echo: Option<bool>,
+    pub(super) default_hide_muted_optimistic: bool,
+    pub(super) default_hide_muted_superseded: Vec<bool>,
+    /// Last Gateway/READY snapshot of `user_settings` (never modified by local optimistic or HTTP writes).
+    pub(super) user_settings_gateway_raw: serde_json::Map<String, serde_json::Value>,
+    /// Per-guild revision bumped whenever `hide_muted_channels` changes or is confirmed.
+    pub guild_hide_muted_rev: BTreeMap<Snowflake, u64>,
+    /// Per-guild counter bumped only on non-stripped Authoritative `USER_GUILD_SETTINGS_UPDATE` changes to `hide_muted_channels`.
+    pub guild_hide_muted_gw_rev: BTreeMap<Snowflake, u64>,
+    /// Per-guild Pareto frontier `(version -> gw_rev)` of Gateway `hide_muted_channels` bumps.
+    pub(super) guild_hide_muted_gw_rev_by_version: BTreeMap<Snowflake, BTreeMap<i64, u64>>,
+    /// Per-guild counter bumped when a versionless (`version == None`) Gateway update confirms or changes `hide_muted_channels`.
+    pub guild_hide_muted_versionless_gw_rev: BTreeMap<Snowflake, u64>,
+    pub(super) guild_hide_muted_confirmed: BTreeMap<Snowflake, bool>,
+    pub(super) guild_hide_muted_expected_echoes: BTreeMap<Snowflake, VecDeque<(bool, Option<i64>)>>,
+    pub(super) guild_hide_muted_prior_before_echo: BTreeMap<Snowflake, bool>,
+    pub(super) guild_hide_muted_optimistic: BTreeSet<Snowflake>,
+    pub(super) guild_hide_muted_superseded: BTreeMap<Snowflake, Vec<bool>>,
+    /// Unbounded-while-unread set of rejected `(version, hide_muted_channels)` HTTP 200 responses superseded by Gateway.
+    pub(super) guild_hide_muted_rejected_version: BTreeMap<Snowflake, BTreeSet<(i64, bool)>>,
+    /// Set of `(version, hide_muted_channels)` pairs returned by our own non-hide HTTP 200 guild writes.
+    pub(super) guild_own_non_hide_versions: BTreeMap<Snowflake, BTreeSet<(i64, bool)>>,
+    /// Number of in-flight non-hide guild settings/override HTTP writes per guild.
+    pub(super) guild_in_flight_non_hide_writes: BTreeMap<Snowflake, usize>,
+    /// Count of active bulk `default_hide_muted_channels` operations watching `guild_own_non_hide_versions`.
+    pub(super) active_bulk_hide_ops: usize,
+    /// Versioned same-hide Gateway payloads deferred while a non-hide guild HTTP write is in flight.
+    pub(super) guild_deferred_same_hide_gw_versions: BTreeMap<Snowflake, VecDeque<(i64, serde_json::Value)>>,
+    /// Bounded queue of `(version, snapshot)` HTTP 200 guild settings responses per scope.
+    pub(super) guild_http_observed_snapshots: BTreeMap<Option<Snowflake>, VecDeque<(i64, serde_json::Value)>>,
+    /// Last server-confirmed top-level non-hide guild/DM settings fields (from READY, Gateway, or HTTP 200).
+    pub(super) guild_settings_confirmed: BTreeMap<Option<Snowflake>, serde_json::Map<String, serde_json::Value>>,
+    /// Top-level non-hide guild setting keys with an unconfirmed optimistic local edit in flight.
+    pub(super) guild_settings_optimistic: BTreeSet<(Snowflake, String)>,
+    /// Superseded optimistic values for top-level non-hide guild settings awaiting delayed Gateway echoes.
+    pub(super) guild_settings_superseded: BTreeMap<(Snowflake, String), Vec<serde_json::Value>>,
+    /// Per-guild (`None` = DMs) last Gateway/READY settings snapshot (never modified by local optimistic or HTTP writes).
+    pub(super) guild_settings_gateway_raw: BTreeMap<Option<Snowflake>, serde_json::Value>,
+    /// Highest `UserGuildSettingsResponse.version` observed on the actual Gateway/`READY` stream (`None` = DMs).
+    pub(super) guild_settings_gateway_version: BTreeMap<Option<Snowflake>, i64>,
+    /// Per-(guild, field) counter bumped on Gateway `USER_GUILD_SETTINGS_UPDATE` changes (`None` = DMs).
+    pub guild_field_gw_rev: BTreeMap<(Option<Snowflake>, String), u64>,
+    /// Per-(guild, field) counter bumped when a versionless (`version == None`) Gateway update confirms or changes that field (`None` = DMs).
+    pub guild_field_versionless_gw_rev: BTreeMap<(Option<Snowflake>, String), u64>,
+    /// Last server-confirmed `channel_overrides` per guild (`None` = DMs) from READY, Gateway, or accepted HTTP 200.
+    pub channel_overrides_confirmed: BTreeMap<Option<Snowflake>, UserGuildSettings>,
+    /// Highest server-confirmed `UserGuildSettingsResponse.version` observed for `channel_overrides` per guild (`None` = DMs).
+    pub channel_overrides_version: BTreeMap<Option<Snowflake>, i64>,
+    /// Highest server-confirmed `UserGuildSettingsResponse.version` observed for the guild row (`None` = DMs).
+    pub guild_settings_version: BTreeMap<Option<Snowflake>, i64>,
+    /// Counter bumped on Gateway `USER_GUILD_SETTINGS_UPDATE` frames containing `channel_overrides`.
+    pub channel_overrides_gw_rev: BTreeMap<Option<Snowflake>, u64>,
+    /// Counter bumped when a versionless (`version == None`) Gateway update contains `channel_overrides`.
+    pub channel_overrides_versionless_gw_rev: BTreeMap<Option<Snowflake>, u64>,
+    /// Per-(guild, channel) counter bumped only when Gateway `USER_GUILD_SETTINGS_UPDATE` adds, changes, or removes that channel's override.
+    pub channel_override_gw_rev: BTreeMap<(Option<Snowflake>, Snowflake), u64>,
+    /// Per-(guild, channel, field) counter bumped only when Gateway `USER_GUILD_SETTINGS_UPDATE` changes that specific field.
+    pub channel_override_field_gw_rev: BTreeMap<(Option<Snowflake>, Snowflake, &'static str), u64>,
+    /// HTTP-confirmed snapshots awaiting their Gateway echoes, in write order.
+    pub(super) channel_overrides_pending_vless_echoes: BTreeMap<Option<Snowflake>, VecDeque<ChannelOverridesEcho>>,
+    /// Latest suppressed Gateway snapshot. An older echo for the final pending write
+    /// establishes that this snapshot is newer than that write.
+    pub(super) channel_overrides_deferred_suppressed_gw: BTreeMap<Option<Snowflake>, (i64, serde_json::Value)>,
+    /// Per-guild membership generation bumped on join (when absent) and removal, so leave+rejoin invalidates in-flight writes.
+    pub guild_membership_gen: BTreeMap<Snowflake, u64>,
+    /// Buffered `USER_GUILD_SETTINGS_UPDATE` payloads arriving before `GUILD_CREATE` on join/rejoin.
+    pub(super) pending_guild_settings: BTreeMap<Snowflake, serde_json::Value>,
+    /// Last observed `guild_settings_version` for permanently deleted guilds to reject stale post-delete echoes.
+    pub(super) deleted_guild_settings_version: BTreeMap<Snowflake, Option<i64>>,
+    /// Guilds whose current settings came solely from replaying a `version > 1` pending frame on rejoin.
+    pub(super) pending_rejoin_unverified_guilds: BTreeSet<Snowflake>,
+    /// Minimum pre-leave guild settings version to reject if delayed after rejoin.
+    pub(super) rejoin_pre_leave_floor: BTreeMap<Snowflake, i64>,
     /// guild id (`None` = DMs) -> the user's notification settings.
     pub guild_settings: BTreeMap<Option<Snowflake>, UserGuildSettings>,
     /// Settings of the `@favorites` pseudo guild (`USER_GUILD_SETTINGS_UPDATE` with `guild_id: "@favorites"`),

@@ -1525,6 +1525,90 @@ fn redact_json_scrubs_webauthn_payload_but_keeps_altcha_signature() {
     assert_eq!(redacted["webauthn_challenge"], "***");
 }
 
+#[tokio::test]
+async fn dynamic_json_builds_after_final_should_send_and_rebuilds_on_429_retry() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let req_idx = Arc::new(AtomicUsize::new(0));
+    let req_idx_srv = req_idx.clone();
+    let fixture = Fixture::start(move |_, _| {
+        let n = req_idx_srv.fetch_add(1, Ordering::SeqCst);
+        if n == 0 {
+            Resp::json(429, json!({ "code": "RATE_LIMITED", "message": "", "retry_after": 0.02 }))
+                .header("X-RateLimit-Reset-After", "0.02")
+        } else {
+            Resp::json(200, json!({ "guild_id": "1", "version": 1, "hide_muted_channels": true }))
+        }
+    })
+    .await;
+    let client = authed(&fixture).await;
+    let tok_gen = client.token_generation();
+
+    let events = Arc::new(std::sync::Mutex::new(Vec::<&'static str>::new()));
+    let abort_build_calls = Arc::new(AtomicUsize::new(0));
+    let aborted_should_send = {
+        let ev = events.clone();
+        move || {
+            ev.lock().unwrap().push("abort_should");
+            false
+        }
+    };
+    let aborted_build = {
+        let calls = abort_build_calls.clone();
+        move || -> Result<Vec<u8>, RestError> {
+            calls.fetch_add(1, Ordering::SeqCst);
+            crate::rest::serialize_guild_settings_patch(&crate::rest::GuildSettingsPatch::default())
+        }
+    };
+    let err = client
+        .update_guild_settings_dynamic("1", tok_gen, true, Some(&aborted_should_send), &aborted_build)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, RestError::NotAuthenticated), "{err:?}");
+    assert_eq!(abort_build_calls.load(Ordering::SeqCst), 0);
+    assert!(fixture.requests().is_empty());
+
+    let log = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let attempt = Arc::new(AtomicUsize::new(0));
+    let should_send = {
+        let log = log.clone();
+        let attempt = attempt.clone();
+        move || {
+            let n = attempt.load(Ordering::SeqCst);
+            log.lock().unwrap().push(format!("should:{n}"));
+            true
+        }
+    };
+    let build_patch = {
+        let log = log.clone();
+        let attempt = attempt.clone();
+        move || -> Result<Vec<u8>, RestError> {
+            let n = attempt.fetch_add(1, Ordering::SeqCst) + 1;
+            log.lock().unwrap().push(format!("build:{n}"));
+            crate::rest::serialize_guild_settings_patch(&crate::rest::GuildSettingsPatch {
+                hide_muted_channels: Some(n > 1),
+                ..Default::default()
+            })
+        }
+    };
+    client
+        .update_guild_settings_dynamic("1", tok_gen, true, Some(&should_send), &build_patch)
+        .await
+        .unwrap();
+
+    let mut deduped = log.lock().unwrap().clone();
+    deduped.dedup();
+    assert_eq!(
+        deduped,
+        vec!["should:0", "build:1", "should:1", "build:2"],
+        "should_send must run before build and never again after build on the same attempt"
+    );
+    let reqs = fixture.requests();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(serde_json::from_slice::<Value>(&reqs[0].body).unwrap()["hide_muted_channels"], json!(false));
+    assert_eq!(serde_json::from_slice::<Value>(&reqs[1].body).unwrap()["hide_muted_channels"], json!(true));
+}
+
 /// Message actions, reactions, typing, attachments, users/DMs/members.
 mod actions;
 mod social;

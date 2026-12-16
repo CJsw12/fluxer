@@ -5,7 +5,73 @@ use super::*;
 /// A viewport whose top item is within this many items of the list end counts as at the newest messages.
 const NEAR_END_ITEMS: usize = 8;
 
+fn guild_scopes_valid(
+    state: &fluxer_client_core::state::ClientState,
+    guild_scopes: &[(Snowflake, u64)],
+) -> bool {
+    guild_scopes.is_empty()
+        || guild_scopes.iter().any(|&(guild_id, expected_guild_gen)| {
+            (state.guilds.get(&guild_id).is_some_and(|g| !g.visiting)
+                || state.unavailable_guilds.contains(&guild_id))
+                && state.guild_membership_gen.get(&guild_id).copied().unwrap_or(0) == expected_guild_gen
+        })
+}
+
 impl ClientView {
+    fn handle_action_failed(&mut self, error: String, always_toast: bool, cx: &mut Context<Self>) -> SharedString {
+        self.session_error_scope = None;
+        let lower = error.to_lowercase();
+        if lower.contains("429") || lower.contains("too quickly") || lower.contains("rate limit") {
+            let msg: SharedString =
+                l10n::tr("You're doing that too quickly. Please wait a moment and try again.").into();
+            self.error = Some(msg.clone());
+            self.show_error_toast(msg.clone(), cx);
+            msg
+        } else {
+            let msg: SharedString = error.into();
+            self.error = Some(msg.clone());
+            if always_toast || self.overlay.is_open() {
+                self.show_error_toast(msg.clone(), cx);
+            }
+            msg
+        }
+    }
+
+    pub(crate) fn clear_stale_session_error(&mut self) {
+        if self.session_error_scope.is_none() && self.session_toast_scope.is_none() {
+            return;
+        }
+        let closed = self.backend.is_closed();
+        let st = (!closed).then(|| self.backend.state());
+        if let Some((user_id, ready_gen, ref guild_scopes, ref text)) = self.session_error_scope
+            && st.as_ref().is_none_or(|s| {
+                s.current_user_id() != user_id
+                    || s.ready_generation() != ready_gen
+                    || !guild_scopes_valid(s, guild_scopes)
+            })
+        {
+            let text = text.clone();
+            self.session_error_scope = None;
+            if self.error.as_ref() == Some(&text) {
+                self.error = None;
+            }
+        }
+        if let Some((user_id, ready_gen, ref guild_scopes, toast_epoch)) = self.session_toast_scope
+            && st.as_ref().is_none_or(|s| {
+                s.current_user_id() != user_id
+                    || s.ready_generation() != ready_gen
+                    || !guild_scopes_valid(s, guild_scopes)
+            })
+        {
+            self.session_toast_scope = None;
+            if self.toast_epoch == toast_epoch {
+                self.toast = None;
+                self.toast_error = false;
+                self._toast_timer = None;
+            }
+        }
+    }
+
     pub(crate) fn handle_events(&mut self, batch: Vec<UiEvent>, cx: &mut Context<Self>) {
         let mut connected = false;
         let mut guild_available = false;
@@ -44,6 +110,7 @@ impl ClientView {
                     // READY/RESUMED: subscriptions are sent again (with
                     // `sync`) by the refresh below.
                     if status == GatewayStatus::Ready {
+                        self.clear_stale_session_error();
                         self.gateway_ever_ready = true;
                         self.member_subscriptions.reset_session();
                         connected = true;
@@ -90,18 +157,21 @@ impl ClientView {
                 UiEvent::ErrorModal(kind) => self.open_error_modal(kind, cx),
                 UiEvent::GifsLoaded { seq, result } => self.gifs_loaded(seq, result, cx),
                 UiEvent::ActionFailed { error } => {
-                    let lower = error.to_lowercase();
-                    if lower.contains("429") || lower.contains("too quickly") || lower.contains("rate limit") {
-                        let msg: SharedString =
-                            l10n::tr("You're doing that too quickly. Please wait a moment and try again.").into();
-                        self.error = Some(msg.clone());
-                        self.show_error_toast(msg, cx);
-                    } else {
-                        let msg: SharedString = error.into();
-                        self.error = Some(msg.clone());
-                        if self.overlay.is_open() {
-                            self.show_error_toast(msg, cx);
+                    let _ = self.handle_action_failed(error, false, cx);
+                }
+                UiEvent::SessionActionFailed { user_id, ready_gen, guild_scopes, error } => {
+                    if !self.backend.is_closed() {
+                        let backend = self.backend.clone();
+                        let st = backend.state();
+                        if st.current_user_id() == user_id
+                            && st.ready_generation() == ready_gen
+                            && guild_scopes_valid(&st, &guild_scopes)
+                        {
+                            let msg = self.handle_action_failed(error, true, cx);
+                            self.session_error_scope = Some((user_id, ready_gen, guild_scopes.clone(), msg));
+                            self.session_toast_scope = Some((user_id, ready_gen, guild_scopes, self.toast_epoch));
                         }
+                        drop(st);
                     }
                 }
                 UiEvent::DmOpened { channel_id } => self.open_channel(None, channel_id, cx),
@@ -1061,6 +1131,7 @@ impl ClientView {
     /// Re-reads the state and updates every snapshot, the scroller rows and
     /// the composer.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.clear_stale_session_error();
         if self.reconcile_favorites_selection(cx) {
             return;
         }

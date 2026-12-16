@@ -80,7 +80,7 @@ impl ClientState {
         let keep: BTreeSet<Snowflake> = channels.iter().map(|c| c.id).collect();
         self.remove_guild_channels(id, &keep, true);
         self.members.remove(&id);
-        self.unavailable_guilds.remove(&id);
+        let was_unavailable = self.unavailable_guilds.remove(&id);
         self.forget_unavailable_channels(id, &keep);
         for mut c in channels {
             c.guild_id = Some(id);
@@ -91,6 +91,10 @@ impl ClientState {
         for m in parse_list::<Member>(g.get("members"), "guild.members") {
             self.users.entry(m.user.id).or_insert_with(|| m.user.clone());
             members.insert(m.user.id, m);
+        }
+        if !self.guilds.contains_key(&id) && !was_unavailable {
+            let membership_gen = self.guild_membership_gen.entry(id).or_insert(0);
+            *membership_gen = membership_gen.wrapping_add(1);
         }
         self.guilds.insert(id, guild);
         self.set_voice_e2ee_feature(id, voice_e2ee);
@@ -110,7 +114,8 @@ impl ClientState {
             self.channels.values().filter(|channel| channel.guild_id == Some(guild_id))
                 .map(|channel| (channel.id, guild_id)),
         );
-        self.remove_guild_data(guild_id);
+        self.guild_membership_gen.entry(guild_id).or_insert(1);
+        self.remove_guild_data(guild_id, false);
         self.unavailable_guilds.insert(guild_id);
     }
 
@@ -130,8 +135,47 @@ impl ClientState {
     /// Read states stay, like the snapshot `GUILD_DELETE` (they are keyed by
     /// channel and cheap; a guild coming back from an outage keeps its
     /// unread markers).
-    fn remove_guild_data(&mut self, guild_id: Snowflake) {
+    fn remove_guild_data(&mut self, guild_id: Snowflake, permanent: bool) {
         self.guilds.remove(&guild_id);
+        if permanent {
+            let last_ver = self.guild_settings_version.get(&Some(guild_id)).copied();
+            self.deleted_guild_settings_version.insert(guild_id, last_ver);
+            self.pending_guild_settings.remove(&guild_id);
+            let membership_gen = self.guild_membership_gen.entry(guild_id).or_insert(0);
+            *membership_gen = membership_gen.wrapping_add(1);
+            self.guild_hide_muted_confirmed.remove(&guild_id);
+            self.guild_hide_muted_expected_echoes.remove(&guild_id);
+            self.guild_hide_muted_prior_before_echo.remove(&guild_id);
+            self.guild_hide_muted_optimistic.remove(&guild_id);
+            self.guild_hide_muted_superseded.remove(&guild_id);
+            self.guild_hide_muted_gw_rev.remove(&guild_id);
+            self.guild_hide_muted_gw_rev_by_version.remove(&guild_id);
+            self.guild_hide_muted_versionless_gw_rev.remove(&guild_id);
+            self.guild_field_gw_rev.retain(|(g, _), _| *g != Some(guild_id));
+            self.guild_field_versionless_gw_rev.retain(|(g, _), _| *g != Some(guild_id));
+            self.guild_settings_confirmed.remove(&Some(guild_id));
+            self.guild_settings_gateway_raw.remove(&Some(guild_id));
+            self.guild_settings_gateway_version.remove(&Some(guild_id));
+            self.pending_rejoin_unverified_guilds.remove(&guild_id);
+            self.rejoin_pre_leave_floor.remove(&guild_id);
+            self.guild_hide_muted_rejected_version.remove(&guild_id);
+            self.guild_own_non_hide_versions.remove(&guild_id);
+            self.guild_in_flight_non_hide_writes.remove(&guild_id);
+            self.guild_deferred_same_hide_gw_versions.remove(&guild_id);
+            self.guild_http_observed_snapshots.remove(&Some(guild_id));
+            self.guild_settings_optimistic.retain(|(g, _)| *g != guild_id);
+            self.guild_settings_superseded.retain(|(g, _), _| *g != guild_id);
+            self.channel_overrides_confirmed.remove(&Some(guild_id));
+            self.channel_overrides_version.remove(&Some(guild_id));
+            self.channel_overrides_pending_vless_echoes.remove(&Some(guild_id));
+            self.channel_overrides_deferred_suppressed_gw.remove(&Some(guild_id));
+            self.guild_settings_version.remove(&Some(guild_id));
+            self.channel_overrides_gw_rev.remove(&Some(guild_id));
+            self.channel_overrides_versionless_gw_rev.remove(&Some(guild_id));
+            self.channel_override_gw_rev.retain(|(g, _), _| *g != Some(guild_id));
+            self.channel_override_field_gw_rev.retain(|(g, _, _), _| *g != Some(guild_id));
+            self.guild_settings.remove(&Some(guild_id));
+        }
         self.members.remove(&guild_id);
         self.emojis.remove(&guild_id);
         self.stickers.remove(&guild_id);
@@ -168,8 +212,58 @@ impl ClientState {
 
     pub(in crate::state) fn apply_guild_create(&mut self, d: &Value, out: &mut Vec<StateChange>) {
         match self.insert_guild_payload(d) {
-            Some((guild_id, true)) => out.push(StateChange::GuildUpserted { guild_id }),
-            Some((guild_id, false)) => out.push(StateChange::GuildRemoved { guild_id, unavailable: true }),
+            Some((guild_id, true)) => {
+                let deleted_entry = self.deleted_guild_settings_version.remove(&guild_id);
+                let was_deleted = deleted_entry.is_some();
+                let del_ver = deleted_entry.flatten();
+                out.push(StateChange::GuildUpserted { guild_id });
+                let pending_ver = if let Some(pending) = self.pending_guild_settings.remove(&guild_id) {
+                    let pv = pending.get("version").and_then(Value::as_i64);
+                    self.apply_user_guild_settings_update(&pending, out);
+                    pv
+                } else {
+                    None
+                };
+                if was_deleted && pending_ver != Some(1) {
+                    self.pending_rejoin_unverified_guilds.insert(guild_id);
+                }
+                if was_deleted
+                    && let Some(floor) = match (del_ver, pending_ver.filter(|&v| v > 1)) {
+                        (Some(a), Some(b)) => Some(a.min(b).max(2)),
+                        (Some(a), None) => Some(a.max(2)),
+                        (None, Some(b)) => Some(b),
+                        (None, None) => None,
+                    }
+                {
+                    self.rejoin_pre_leave_floor.insert(guild_id, floor);
+                }
+            }
+            Some((guild_id, false)) => {
+                let deleted_entry = self.deleted_guild_settings_version.remove(&guild_id);
+                let was_deleted = deleted_entry.is_some();
+                let del_ver = deleted_entry.flatten();
+                out.push(StateChange::GuildRemoved { guild_id, unavailable: true });
+                let pending_ver = if let Some(pending) = self.pending_guild_settings.remove(&guild_id) {
+                    let pv = pending.get("version").and_then(Value::as_i64);
+                    self.apply_user_guild_settings_update(&pending, out);
+                    pv
+                } else {
+                    None
+                };
+                if was_deleted && pending_ver != Some(1) {
+                    self.pending_rejoin_unverified_guilds.insert(guild_id);
+                }
+                if was_deleted
+                    && let Some(floor) = match (del_ver, pending_ver.filter(|&v| v > 1)) {
+                        (Some(a), Some(b)) => Some(a.min(b).max(2)),
+                        (Some(a), None) => Some(a.max(2)),
+                        (None, Some(b)) => Some(b),
+                        (None, None) => None,
+                    }
+                {
+                    self.rejoin_pre_leave_floor.insert(guild_id, floor);
+                }
+            }
             None => tracing::debug!("GUILD_CREATE without id"),
         }
     }
@@ -234,7 +328,7 @@ impl ClientState {
         if unavailable {
             self.set_guild_unavailable(id);
         } else {
-            self.remove_guild_data(id);
+            self.remove_guild_data(id, true);
             self.unavailable_guilds.remove(&id);
             self.forget_unavailable_channels(id, &BTreeSet::new());
         }

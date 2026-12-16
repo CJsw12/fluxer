@@ -40,7 +40,7 @@ pub use api::{
     GuildChannelPatch, GuildMemberPatch, GuildMemberSearchHit, GuildMemberSearchRequest,
     GuildMemberSearchResponse, GuildPatch, MAX_AFK_TIMEOUT_SECONDS, MAX_FAVORITE_EMOJI, FavoriteCategory, FavoriteChannel, FavoritesList, SpellcheckPrefs, MAX_GUILD_NAME_UTF16,
     MAX_MEMBER_SEARCH_LIMIT, MAX_MEMBER_SEARCH_ROLES, MIN_AFK_TIMEOUT_SECONDS, SUPPRESS_JOIN_NOTIFICATIONS_FLAG,
-    validate_create_guild_request, validate_guild_patch, validate_member_search_request, GuildSettingsPatch, MAX_AUDIT_LOG_REASON_UTF16,
+    validate_create_guild_request, validate_guild_patch, validate_member_search_request, GuildSettingsPatch, MAX_AUDIT_LOG_REASON_UTF16, serialize_guild_settings_patch,
     MAX_BAN_DELETE_MESSAGE_SECONDS, MAX_CHANNEL_NAME_UTF16, MAX_CHANNEL_RATE_LIMIT_PER_USER,
     MAX_CHANNEL_TOPIC_UTF16, MAX_GROUP_DM_OTHER_RECIPIENTS, MAX_MEMBER_BIO_UTF16,
     MAX_MEMBER_PRONOUNS_UTF16, MAX_NICKNAME_UTF16,

@@ -3,7 +3,7 @@
 //! UI only receives `UiEvent`s and reads the state under the mutex.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -152,6 +152,15 @@ pub enum UiEvent {
     /// A message action (reply, reaction, edit, delete) failed; `error`
     /// already names the action.
     ActionFailed { error: String },
+    /// Like `ActionFailed`, but scoped to the `(user_id, ready_gen)` session (and optional
+    /// `(guild_id, guild_membership_gen)` pairs) that initiated the request so stale errors queued before
+    /// a reconnect `READY`, guild leave, or `close_session()` are dropped when drained.
+    SessionActionFailed {
+        user_id: Option<Snowflake>,
+        ready_gen: u64,
+        guild_scopes: Vec<(Snowflake, u64)>,
+        error: String,
+    },
     /// A GIF picker request finished (`seq` identifies the request; stale ones are ignored).
     GifsLoaded { seq: u64, result: Result<Vec<fluxer_client_core::rest::Gif>, String> },
     /// A failure the official client shows as a small error modal
@@ -333,6 +342,16 @@ pub enum UiEvent {
     DiscoveryGuildJoined { seq: u64, guild_id: Snowflake, error: Option<String> },
 }
 
+#[cfg(test)]
+impl UiEvent {
+    pub(crate) fn action_failed_error(&self) -> Option<&str> {
+        match self {
+            Self::ActionFailed { error } | Self::SessionActionFailed { error, .. } => Some(error.as_str()),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum GatewayStatus {
     Connecting,
@@ -456,7 +475,13 @@ pub struct Backend {
     settings_seq: Arc<AtomicU64>,
     trusted_domains_seq: Arc<AtomicU64>,
     trusted_domains_write_lock: Arc<tokio::sync::Mutex<()>>,
-    guild_settings_seq: Arc<Mutex<BTreeMap<Option<Snowflake>, u64>>>,
+    default_hide_muted_seq: Arc<AtomicU64>,
+    default_hide_muted_write_lock: Arc<tokio::sync::Mutex<()>>,
+    closed: Arc<AtomicBool>,
+    guild_write_locks: Arc<Mutex<BTreeMap<Option<Snowflake>, Arc<tokio::sync::Mutex<()>>>>>,
+    guild_settings_seq: Arc<Mutex<BTreeMap<(Option<Snowflake>, String), u64>>>,
+    pub(super) guild_settings_in_flight: Arc<Mutex<BTreeMap<(Snowflake, String), usize>>>,
+    guild_hide_muted_seq: Arc<Mutex<BTreeMap<Snowflake, u64>>>,
     channel_override_writes: Arc<Mutex<BTreeMap<Option<Snowflake>, settings::ChannelOverrideWrites>>>,
     /// Per-channel monotonic counter so stale `load_page` replies never overwrite a newer jump/reload.
     history_seq: Arc<Mutex<BTreeMap<Snowflake, u64>>>,
@@ -486,6 +511,9 @@ pub struct Backend {
     /// Sent `PATCH /users/@me/settings` payloads (tests).
     #[cfg(test)]
     pub(crate) sent_settings: Arc<Mutex<Vec<UserSettingsPatch>>>,
+    /// `(hide, apply_to_existing)` arguments of every `set_default_hide_muted_channels` call (tests).
+    #[cfg(test)]
+    pub(crate) sent_default_hide_muted: Arc<Mutex<Vec<(bool, bool)>>>,
     #[cfg(test)]
     pub(crate) sent_gif_shares: Arc<Mutex<Vec<(String, String)>>>,
     /// Sent `PATCH /users/@me/guilds/{g|@me}/settings` payloads (tests).
@@ -644,7 +672,13 @@ impl Backend {
             settings_seq: Arc::new(AtomicU64::new(0)),
             trusted_domains_seq: Arc::new(AtomicU64::new(0)),
             trusted_domains_write_lock: Arc::new(tokio::sync::Mutex::new(())),
+            default_hide_muted_seq: Arc::new(AtomicU64::new(0)),
+            default_hide_muted_write_lock: Arc::new(tokio::sync::Mutex::new(())),
+            closed: Arc::new(AtomicBool::new(false)),
+            guild_write_locks: Arc::default(),
             guild_settings_seq: Arc::default(),
+            guild_settings_in_flight: Arc::default(),
+            guild_hide_muted_seq: Arc::default(),
             channel_override_writes: Arc::default(),
             history_seq: Arc::default(),
             rename_group_dm_seq: Arc::default(),
@@ -665,6 +699,8 @@ impl Backend {
             saved_notes: Arc::default(),
             #[cfg(test)]
             sent_settings: Arc::default(),
+            #[cfg(test)]
+            sent_default_hide_muted: Arc::default(),
             #[cfg(test)]
             sent_gif_shares: Arc::default(),
             #[cfg(test)]
@@ -1280,11 +1316,15 @@ impl Backend {
         }
     }
 
+    pub fn token_generation(&self) -> u64 {
+        self.rest.token_generation()
+    }
+
     /// Closes the gateway and sends `POST /auth/logout` in the background
     /// (core clears the client's token either way). A failed call is only
     /// logged: the caller forgets the session regardless.
     pub fn logout(&self) {
-        self.close();
+        self.close_session(true);
         let rest = self.rest.clone();
         self.runtime.spawn(async move {
             if let Err(err) = rest.logout().await {
@@ -1298,7 +1338,22 @@ impl Backend {
         self.gateway.as_ref().is_some_and(|gateway| gateway.force_reconnect_hold(hold).is_ok())
     }
 
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
     pub fn close(&self) {
+        self.close_session(true);
+    }
+
+    fn close_session(&self, close_rest: bool) {
+        let state_guard = lock(&self.state);
+        self.closed.store(true, Ordering::SeqCst);
+        self.default_hide_muted_seq.fetch_add(1, Ordering::SeqCst);
+        if close_rest {
+            self.rest.close();
+        }
+        drop(state_guard);
         self.shutdown_voice();
         if let Some(gateway) = &self.gateway {
             gateway.close();

@@ -1525,6 +1525,112 @@ impl ClientView {
         });
     }
 
+    /// Prompts whether to also update existing communities when toggling
+    /// `default_hide_muted_channels` (`AdvancedChatControls.tsx`).
+    pub(crate) fn settings_confirm_hide_muted_channels(
+        &mut self,
+        hide: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let expected_token_gen = self.backend.token_generation();
+        let (expected_user, expected_ready_gen) = {
+            let state = self.backend.state();
+            let Some(user) = state.current_user_id() else {
+                return;
+            };
+            (user, state.ready_generation())
+        };
+        use gpui_kit::component::WindowExt as _;
+        use gpui_kit::component::dialog::DialogFooter;
+        let view = cx.weak_entity();
+        let (title, description, primary_text) = if hide {
+            (
+                l10n::tr("Hide muted channels by default?"),
+                l10n::tr(
+                    "New communities you join will automatically have muted channels hidden. Would you also like to apply this setting to all your existing communities?",
+                ),
+                l10n::tr("Apply to all communities"),
+            )
+        } else {
+            (
+                l10n::tr("Stop hiding muted channels by default?"),
+                l10n::tr(
+                    "New communities you join will no longer have muted channels hidden automatically. Would you also like to show muted channels in all your existing communities?",
+                ),
+                l10n::tr("Show in all communities"),
+            )
+        };
+        let secondary_text = l10n::tr("New communities only");
+        let primary_focus = cx.focus_handle();
+        let secondary_focus = cx.focus_handle();
+        let initial_focus = std::cell::Cell::new(true);
+        let dispatched = std::rc::Rc::new(std::cell::Cell::new(false));
+        let dispatch_choice = std::rc::Rc::new(move |apply_to_existing: bool, cx: &mut gpui_kit::App| {
+            if !dispatched.replace(true) {
+                let _ = view.update(cx, |v, cx| {
+                    v.backend.set_default_hide_muted_channels_for_session(
+                        expected_user,
+                        expected_ready_gen,
+                        expected_token_gen,
+                        hide,
+                        apply_to_existing,
+                    );
+                    cx.notify();
+                });
+            }
+        });
+        window.open_alert_dialog(cx, move |alert, window, cx| {
+            if initial_focus.replace(false) {
+                primary_focus.focus(window, cx);
+            }
+            let primary_focus_ok = primary_focus.clone();
+            let secondary_focus_ok = secondary_focus.clone();
+            let dispatch_ok = dispatch_choice.clone();
+            let dispatch_secondary = dispatch_choice.clone();
+            let dispatch_primary = dispatch_choice.clone();
+            alert
+                .close_button(true)
+                .margin_top(crate::ui::alert_center::alert_margin_top(window, &description, 0.0))
+                .title(title.clone())
+                .description(description.clone())
+                .on_ok(move |_, window, cx| {
+                    if secondary_focus_ok.is_focused(window) {
+                        dispatch_ok(false, cx);
+                    } else if primary_focus_ok.is_focused(window) {
+                        dispatch_ok(true, cx);
+                    }
+                    true
+                })
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            div().debug_selector(|| "settings-hide-muted-new-only".to_owned()).child(
+                                Button::new("settings-hide-muted-new-only")
+                                    .track_focus(&secondary_focus)
+                                    .label(secondary_text.clone())
+                                    .on_click(move |_, window, cx| {
+                                        dispatch_secondary(false, cx);
+                                        window.close_dialog(cx);
+                                    }),
+                            ),
+                        )
+                        .child(
+                            div().debug_selector(|| "settings-hide-muted-apply-all".to_owned()).child(
+                                Button::new("settings-hide-muted-apply-all")
+                                    .track_focus(&primary_focus)
+                                    .primary()
+                                    .label(primary_text.clone())
+                                    .on_click(move |_, window, cx| {
+                                        dispatch_primary(true, cx);
+                                        window.close_dialog(cx);
+                                    }),
+                            ),
+                        ),
+                )
+        });
+    }
+
     pub(crate) fn settings_set_locale(&mut self, code: &str, cx: &mut Context<Self>) {
         let resolved = fluxer_client_i18n::resolve_locale(code);
         self.prefs.set_locale(resolved);

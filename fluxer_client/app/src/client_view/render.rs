@@ -42,6 +42,8 @@ impl ClientView {
         self.toast_error = error;
         self.toast_reveal = reveal;
         self.toast_codes = false;
+        self.toast_epoch = self.toast_epoch.wrapping_add(1);
+        self.session_toast_scope = None;
         self._toast_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(millis)).await;
             let _ = this.update(cx, |view, cx| {

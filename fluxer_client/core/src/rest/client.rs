@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use reqwest::header::{self, HeaderMap, HeaderValue};
@@ -169,12 +170,19 @@ pub(crate) struct RequestOptions<'a> {
     pub max_response_bytes: Option<usize>,
     /// Do not keep free-form diagnostic fields that could echo credentials.
     pub sensitive_response: bool,
+    /// Abort before sending or retrying if the stored token generation changed.
+    pub expected_token_generation: Option<u64>,
+    /// Allow this request after `RestClient::close()` (used by `POST /auth/logout`).
+    pub allow_when_closed: bool,
+    /// Optional caller predicate checked before every send and 429/transient retry.
+    pub should_send: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
 }
 
 /// The body of one request attempt.
 enum RequestBody<'a> {
     Empty,
     Json(Vec<u8>),
+    DynamicJson(&'a (dyn Fn() -> Result<Vec<u8>, RestError> + Send + Sync)),
     Multipart(&'a MultipartUpload),
 }
 
@@ -193,6 +201,8 @@ pub struct RestClient {
     installation_id: String,
     config: RestConfig,
     token: RwLock<TokenSlot>,
+    token_gen: AtomicU64,
+    closed: AtomicBool,
     rate: Mutex<RateState>,
     in_flight: Semaphore,
     /// At most one ALTCHA solve at a time.
@@ -259,6 +269,8 @@ impl RestClient {
             installation_id,
             config,
             token: RwLock::new(TokenSlot::default()),
+            token_gen: AtomicU64::new(0),
+            closed: AtomicBool::new(false),
             rate: Mutex::new(rate),
             in_flight: Semaphore::new(MAX_IN_FLIGHT_REQUESTS),
             solver: Arc::new(Semaphore::new(1)),
@@ -279,10 +291,22 @@ impl RestClient {
         let mut slot = self.token.write().await;
         slot.token = token;
         slot.generation = slot.generation.wrapping_add(1);
+        self.token_gen.store(slot.generation, Ordering::Release);
     }
 
     pub async fn has_token(&self) -> bool {
         self.token.read().await.token.is_some()
+    }
+
+    /// Monotonic generation of the stored auth token; changes on every `set_token`/clear or `close()`.
+    pub fn token_generation(&self) -> u64 {
+        self.token_gen.load(Ordering::Acquire)
+    }
+
+    /// Prevents further sends or retries on this client (e.g., on account switch/session shutdown).
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.token_gen.fetch_add(1, Ordering::SeqCst);
     }
 
     /// The stored token and its generation.
@@ -300,6 +324,7 @@ impl RestClient {
         }
         slot.token = None;
         slot.generation = slot.generation.wrapping_add(1);
+        self.token_gen.store(slot.generation, Ordering::Release);
         true
     }
 
@@ -310,6 +335,7 @@ impl RestClient {
             token: Some(token),
             timeout: Some(LOGOUT_TIMEOUT),
             rate_limit_retries: Some(0),
+            allow_when_closed: true,
             ..RequestOptions::default()
         }
     }
@@ -376,6 +402,22 @@ impl RestClient {
         decode_json_response(
             &self
                 .send_request(method, path, query, body, auth, options)
+                .await?,
+        )
+    }
+
+    pub(crate) async fn request_dynamic_json<'a>(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, String)],
+        build_body: &'a (dyn Fn() -> Result<Vec<u8>, RestError> + Send + Sync),
+        auth: Auth,
+        options: RequestOptions<'_>,
+    ) -> Result<Value, RestError> {
+        decode_json_response(
+            &self
+                .send_request(method, path, query, RequestBody::DynamicJson(build_body), auth, options)
                 .await?,
         )
     }
@@ -454,6 +496,13 @@ impl RestClient {
             None => None,
         };
         let url = self.build_url(path, query)?;
+        let caller_aborted = || {
+            (!options.allow_when_closed && self.closed.load(Ordering::Acquire))
+                || options.should_send.is_some_and(|check| !check())
+        };
+        if caller_aborted() {
+            return Err(RestError::NotAuthenticated);
+        }
         // Generation of the stored token the header was built from; checked
         // again before each retry so a cleared or replaced token is not reused.
         let mut stored_generation: Option<u64> = None;
@@ -461,6 +510,9 @@ impl RestClient {
             (Auth::Required, Some(token)) => Some(sensitive_header(token.expose(), "token")?),
             (Auth::Required, None) => {
                 let slot = self.token.read().await;
+                if options.expected_token_generation.is_some_and(|g| slot.generation != g) {
+                    return Err(RestError::NotAuthenticated);
+                }
                 let token = slot.token.as_ref().ok_or(RestError::NotAuthenticated)?;
                 stored_generation = Some(slot.generation);
                 Some(sensitive_header(token.expose(), "token")?)
@@ -473,9 +525,12 @@ impl RestClient {
         let mut transient_attempt = 0u32;
         let mut solves = 0u32;
         let can_retry_transient = is_idempotent_method(&method)
-            && matches!(body, RequestBody::Empty | RequestBody::Json(_))
+            && matches!(body, RequestBody::Empty | RequestBody::Json(_) | RequestBody::DynamicJson(_))
             && self.config.max_transient_retries > 0;
         loop {
+            if caller_aborted() {
+                return Err(RestError::NotAuthenticated);
+            }
             self.wait_for_bucket(&bucket).await?;
             // Held until the body is read: bounds how many requests a stalled
             // connection can release at once.
@@ -485,6 +540,9 @@ impl RestClient {
                 .await
                 .map_err(|_| RestError::InvalidArgument("request limiter closed"))?;
             self.pace().await;
+            if caller_aborted() {
+                return Err(RestError::NotAuthenticated);
+            }
             if let Some(generation) = stored_generation {
                 let slot = self.token.read().await;
                 if slot.token.is_none() || slot.generation != generation {
@@ -514,7 +572,32 @@ impl RestClient {
                         .header(header::CONTENT_TYPE, "application/json")
                         .body(bytes.clone());
                 }
-                RequestBody::Multipart(upload) => builder = builder.multipart(upload.build_form().await?),
+                RequestBody::DynamicJson(_) => {}
+                RequestBody::Multipart(upload) => {
+                    builder = builder.multipart(upload.build_form().await?);
+                    if let Some(generation) = stored_generation {
+                        let slot = self.token.read().await;
+                        if slot.token.is_none() || slot.generation != generation {
+                            return Err(RestError::NotAuthenticated);
+                        }
+                    }
+                }
+            }
+            if caller_aborted()
+                || stored_generation.is_some_and(|generation| self.token_generation() != generation)
+            {
+                return Err(RestError::NotAuthenticated);
+            }
+            if let RequestBody::DynamicJson(build) = &body {
+                let bytes = build()?;
+                builder = builder
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(bytes);
+            }
+            if (!options.allow_when_closed && self.closed.load(Ordering::Acquire))
+                || stored_generation.is_some_and(|generation| self.token_generation() != generation)
+            {
+                return Err(RestError::NotAuthenticated);
             }
             let response = match builder.send().await {
                 Ok(response) => response,

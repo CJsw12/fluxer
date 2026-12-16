@@ -175,6 +175,9 @@ pub struct ClientView {
     pub(crate) toast: Option<SharedString>,
     /// Failure toast (warning icon) and an optional "Show in folder" action for a saved download.
     pub(crate) toast_error: bool,
+    pub(crate) toast_epoch: u64,
+    pub(crate) session_error_scope: Option<(Option<Snowflake>, u64, Vec<(Snowflake, u64)>, SharedString)>,
+    pub(crate) session_toast_scope: Option<(Option<Snowflake>, u64, Vec<(Snowflake, u64)>, u64)>,
     pub(crate) toast_reveal: Option<std::path::PathBuf>,
     /// The toast offers "View backup codes" (`pending_backup_codes` was filled after Settings closed).
     pub(crate) toast_codes: bool,
@@ -694,6 +697,9 @@ impl ClientView {
             _entrance_tick: None,
             toast: None,
             toast_error: false,
+            toast_epoch: 0,
+            session_error_scope: None,
+            session_toast_scope: None,
             toast_reveal: None,
             toast_codes: false,
             pending_backup_codes: None,
@@ -1266,6 +1272,7 @@ impl EventEmitter<ClientEvent> for ClientView {}
 impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::parity_probe::count_render();
+        self.clear_stale_session_error();
         self.sync_watched_video_frame();
         self.sync_voice_focus_state(window, cx);
         self.arm_stream_ended_timer(cx);

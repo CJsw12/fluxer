@@ -5,8 +5,8 @@
   - agy (Gemini 4):      T1 (hydrogen-medium), T2 (neon-medium), T3/review (neon-high)
 
 Design principles:
-  - Fresh bounded CLI session per task -> zero context bloat, automatic session rotation.
-  - Automatic T0 pre-scout via claude (DeepSeek) shrinks expensive worker context.
+  - Fresh CLI session per task with a bounded task prompt.
+  - Read-only DeepSeek scouting for integration, high-risk, and unscoped tasks.
   - Quota-aware routing via `~/.agent-rules/usage.py` with automatic fallback across CLIs.
   - Deterministic preflight & post-task verification (`dev.py check`) outside the LLM.
   - Continuous self-improvement: logs 1-line retro per task (`Logs/auto/retro.jsonl`) and
@@ -58,7 +58,7 @@ TIER_MODELS: dict[str, dict[str, str | None]] = {
         "agy": "gemini-4-hydrogen-low",
     },
     "T1": {
-        "codex": None,  # default Terra/medium
+        "codex": None,  # Use the configured Codex model.
         "agy": "gemini-4-hydrogen-medium",
     },
     "T2": {
@@ -273,6 +273,11 @@ def pick_next_item(backlog: dict[str, Any], state: dict[str, Any], recent_retro:
     return None
 
 
+def needs_scout(item: dict[str, Any]) -> bool:
+    tier = item.get("tier", "T1")
+    return tier in {"T2", "META", "T3"} or (tier == "T1" and not item.get("scope"))
+
+
 def build_scout_prompt(item: dict[str, Any]) -> str:
     scope = ", ".join(item.get("scope", [])) or "fluxer_client/"
     return "\n".join([
@@ -280,10 +285,8 @@ def build_scout_prompt(item: dict[str, Any]) -> str:
         f"Task: {item['id']} — {item['title']}",
         f"Scope paths: {scope}",
         f"Acceptance: {item.get('acceptance', '')}",
-        "Return a compact Korean summary (max 15 lines) with:",
-        "- Exact target file paths + line numbers to edit",
-        "- Relevant generated functions in fluxer_client/theme/src/css_generated.rs",
-        "- Existing unit test names to run after editing",
+        "Return at most 5 Korean lines with file:line, existing tests, and any unresolved invariant.",
+        "Inspect generated styles only for UI work.",
     ])
 
 
@@ -315,16 +318,15 @@ def build_task_prompt(
     tier = item.get("tier", "T1")
     lines = [
         "Autonomous single-task session for E:\\orca\\projects\\fluxer (branch: desktop-rs).",
-        "1. First run `python -I tools/client/dev.py status` and read `AGENTS.md`.",
+        "1. Run `python -I tools/client/dev.py status`. Read `AGENTS.md` if your harness has not loaded it.",
         "2. Complete ONLY this single task cleanly, keeping changes minimal and source-driven:",
         f"   - ID: {item['id']} (Tier: {tier})",
         f"   - Title: {item['title']}",
         f"   - Scope: {scope}",
         f"   - Acceptance: {item.get('acceptance', 'dev.py check and relevant tests pass')}",
-        "3. Prefer `fluxer_client_theme::css_generated` apply_* functions and `ui::primitives` over raw px() literals.",
-        "   When TSX Blueprints are attached below, compare the official JSX layout tree against the Rust render tree and realign structural mismatches (sections, grids, tabs, header/footer, control types) while preserving existing Rust state/event handlers.",
-        "4. Run `python -I tools/client/dev.py check` and targeted `dev.py test` until all pass.",
-        "5. Update `PROGRESS.md` (strictly <= 45 lines) with the completed commit and current Next Steps.",
+        "3. Use any attached TSX blueprints to align layout while preserving Rust state and event handlers.",
+        "4. Run relevant tests. The runner runs `python -I tools/client/dev.py check` after your changes.",
+        "5. Update `PROGRESS.md` (at most 45 lines) with the changes and current Next Steps.",
         "6. Do NOT run `git commit` or `git push`, do NOT edit `Logs/auto/retro.jsonl`, and for T3 do NOT invoke external reviewers yourself (the runner handles verification, T3 cross-review, commit, and retro).",
         f"7. Write a small JSON report to `{RESULT_PATH.relative_to(REPO).as_posix()}` with keys:",
         '   {"ok": true/false, "summary": "<1-2 Korean sentences>", "friction": "<1 short friction or empty>", "improvement_idea": "<1 short idea or empty>"}',
@@ -360,6 +362,7 @@ def invoke_worker(
     model: str | None,
     prompt: str,
     *,
+    tier: str,
     read_only: bool = False,
     title: str = "task",
     timeout: int = DEFAULT_TASK_TIMEOUT_S,
@@ -384,6 +387,8 @@ def invoke_worker(
             "--model",
             mdl,
         ]
+        if read_only:
+            cmd += ["--tools", "Bash,Read,Glob,Grep", "--strict-mcp-config"]
         rc, stdout, stderr = run_cmd(cmd, timeout=timeout, stdin_text=prompt)
         combined = (stdout + "\n" + stderr).strip()
         out_file.write_text(combined, encoding="utf-8", newline="\n")
@@ -391,7 +396,11 @@ def invoke_worker(
 
     if provider == "codex":
         sandbox = "read-only" if read_only else "workspace-write"
-        cmd = [exe, "exec", "-C", str(REPO), "-s", sandbox, "-o", str(out_file)]
+        effort = {"T0": "low", "T3": "high", "T3_REVIEW": "high"}.get(tier, "medium")
+        cmd = [
+            exe, "exec", "-C", str(REPO), "-s", sandbox, "-o", str(out_file),
+            "-c", f"model_reasoning_effort={effort}",
+        ]
         if model:
             cmd += ["-m", model]
         cmd.append("-")
@@ -500,6 +509,10 @@ def run_selftest() -> int:
     # 4. Prompt builder + auth detection + backlog validity
     p_t3 = build_task_prompt({"id": "x", "title": "Auth", "tier": "T3", "scope": []})
     assert "Do NOT run `git commit`" in p_t3
+    assert not needs_scout({"tier": "T0"})
+    assert not needs_scout({"tier": "T1", "scope": ["fluxer_client/app/src/profile.rs"]})
+    assert needs_scout({"tier": "T1"})
+    assert all(needs_scout({"tier": tier}) for tier in ("T2", "META", "T3"))
     assert is_auth_or_quota_error("Failed to authenticate: OAuth session expired")
     real_bl = load_json(BACKLOG_PATH, {})
     assert isinstance(real_bl.get("items"), list) and len(real_bl["items"]) > 0
@@ -525,16 +538,18 @@ def main(argv: list[str] | None = None) -> int:
         return run_selftest()
 
     ok, msg = preflight_check()
-    backlog = load_json(BACKLOG_PATH, {"version": 1, "items": []})
-    state = load_json(STATE_PATH, {"total_completed": 0, "completed_since_meta": 0, "consecutive_failures": 0})
-    recent_retro = read_retro(10)
-    next_item = pick_next_item(backlog, state, recent_retro)
-    quotas = read_live_quotas()
-    scout_choice = choose_provider("T0", quotas=quotas)
-    tier = next_item.get("tier", "T1") if next_item else "T1"
-    worker_choice = choose_provider(tier, args.provider, quotas=quotas)
-
     if args.dry_run:
+        backlog = load_json(BACKLOG_PATH, {"version": 1, "items": []})
+        state = load_json(STATE_PATH, {"total_completed": 0, "completed_since_meta": 0, "consecutive_failures": 0})
+        next_item = pick_next_item(backlog, state, read_retro(10))
+        quotas = read_live_quotas()
+        tier = next_item.get("tier", "T1") if next_item else "T1"
+        worker_choice = choose_provider(tier, args.provider, quotas=quotas)
+        scout_choice = None
+        if next_item and not args.no_scout and needs_scout(next_item):
+            scout_choice = choose_provider("T0", quotas=quotas)
+            if scout_choice and scout_choice[0] != "claude":
+                scout_choice = None
         print(f"[dry-run] preflight: {'PASS' if ok else 'FAIL'} ({msg})")
         print(f"[dry-run] available CLIs: {detect_providers()} | quotas: {quotas}")
         print(f"[dry-run] T0 scout: {scout_choice} | {tier} worker: {worker_choice}")
@@ -580,16 +595,18 @@ def main(argv: list[str] | None = None) -> int:
 
             # Optional T0 pre-scout via claude (DeepSeek) to shrink expensive worker context.
             scout_notes: str | None = None
-            if not args.no_scout:
+            if not args.no_scout and needs_scout(item) and "claude" not in dead_providers:
                 sc = choose_provider("T0", quotas=quotas)
                 if sc and sc[0] == "claude":
                     print(f"=== T0 scout ({sc[0]}:{sc[1]}) for {item['id']} ===", flush=True)
                     try:
                         s_rc, s_out = invoke_worker(
                             sc[0], sc[1], build_scout_prompt(item),
-                            read_only=True, title=f"scout-{item['id']}", timeout=SCOUT_TIMEOUT_S,
+                            tier="T0", read_only=True, title=f"scout-{item['id']}", timeout=SCOUT_TIMEOUT_S,
                         )
-                        if s_rc == 0 and s_out.strip() and not is_auth_or_quota_error(s_out):
+                        if is_auth_or_quota_error(s_out):
+                            dead_providers.add("claude")
+                        elif s_rc == 0 and s_out.strip():
                             scout_notes = s_out.strip()
                             (AUTO_LOG_DIR / f"scout_{item['id']}.md").write_text(scout_notes, encoding="utf-8", newline="\n")
                     except Exception as exc:
@@ -614,7 +631,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"=== [{ran + 1}/{limit}] {item['id']} ({tier}) via {used_provider} (attempt {work_attempts + 1}) ===", flush=True)
                 rc, output = invoke_worker(
                     prov, mdl, build_task_prompt(item, scout_notes=scout_notes, blueprints=blueprints, retry_error=retry_err),
-                    title=item["id"], timeout=args.timeout,
+                    tier=tier, title=item["id"], timeout=args.timeout,
                 )
                 if rc != 0 and is_auth_or_quota_error(output):
                     print(f"WARN: {prov} auth/quota error; disabling for this run and falling back.", file=sys.stderr)
@@ -655,7 +672,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"=== T3 cross-review via {r_prov}:{r_mdl or 'default'} ===", flush=True)
                         r_rc, r_out = invoke_worker(
                             r_prov, r_mdl, build_review_prompt(item, diff_text),
-                            read_only=True, title=f"review-{item['id']}", timeout=600,
+                            tier="T3_REVIEW", read_only=True, title=f"review-{item['id']}", timeout=600,
                         )
                         if r_rc != 0 and is_auth_or_quota_error(r_out):
                             dead_providers.add(r_prov)

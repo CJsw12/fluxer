@@ -347,8 +347,20 @@ pub struct Theme {
     pub status_offline: Hsla,
     /// `VoiceControlBar.module.css` `.settingsButton` border (`rgba(255, 255, 255, 0.14)`).
     pub vc_settings_border: Hsla,
+    /// `VoiceControlBar.module.css` `.settingsButton` foreground (`rgba(255, 255, 255, 0.88)`).
+    pub vc_settings_fg: Hsla,
     /// `VoiceControlBar.module.css` `.buttonSeparator` fill (`rgba(255, 255, 255, 0.12)`).
     pub vc_separator_bg: Hsla,
+    /// `VoiceControlBar.module.css` `--vc-neutral-bg-hover` (`rgba(255, 255, 255, 0.12)`).
+    pub vc_neutral_bg_hover: Hsla,
+    /// `VoiceControlBar.module.css` `--vc-danger` (`#ff453a`).
+    pub vc_danger: Hsla,
+    /// `VoiceControlBar.module.css` `--vc-danger-bg-hover` (`rgba(255, 69, 58, 0.24)`).
+    pub vc_danger_bg_hover: Hsla,
+    /// `VoiceControlBar.module.css` `--vc-success` (`#30d158`).
+    pub vc_success: Hsla,
+    /// `VoiceControlBar.module.css` `--vc-success-bg-hover` (`rgba(48, 209, 88, 0.24)`).
+    pub vc_success_bg_hover: Hsla,
     /// Voice stage / compact call surface background (`#000`).
     pub vc_surface_bg: Hsla,
     /// Voice stage neutral control foreground (`rgba(255, 255, 255, 0.90)`).
@@ -810,7 +822,13 @@ impl Theme {
             status_dnd: p.dnd.color(),
             status_offline: p.offline.color(),
             vc_settings_border: hsla(0., 0., 1., 0.14),
+            vc_settings_fg: rgba_u32(0xFFFFFFE0),
             vc_separator_bg: hsla(0., 0., 1., 0.12),
+            vc_neutral_bg_hover: rgba_u32(0xFFFFFF1F),
+            vc_danger: rgba_u32(0xFF453AFF),
+            vc_danger_bg_hover: rgba_u32(0xFF453A3D),
+            vc_success: rgba_u32(0x30D158FF),
+            vc_success_bg_hover: rgba_u32(0x30D1583D),
             vc_surface_bg: rgb(0x000000).into(),
             vc_control_fg: hsla(0., 0., 1., 0.90),
             vc_corner_hover_border: hsla(0., 0., 1., 0.20),

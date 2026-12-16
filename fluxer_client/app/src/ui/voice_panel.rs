@@ -1089,10 +1089,7 @@ fn render_participant_context_menu(
                             if view.voice.watched_video_track.as_ref() == Some(&track) {
                                 view.toggle_watch_video_track(track, cx);
                             } else {
-                                view.backend.remove_watched_video_track(&track.track_sid);
-                                view.extra_video_frames.remove(&track.track_sid);
-                                view.set_voice(view.backend.voice_snapshot());
-                                cx.notify();
+                                view.remove_watched_video_track(&track, cx);
                             }
                         }
                     } else if let Some(ch_id) = member_channel_id {
@@ -1489,20 +1486,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
         .and_then(|id| view.voice_guild_name(view.voice.guild_id, id));
     let is_connected = view.voice.state == VoiceConnectionState::Connected;
     let is_failed = matches!(view.voice.state, VoiceConnectionState::Failed(_));
-    let camera_label = if !is_connected {
-        l10n::tr("Waiting for connection...")
-    } else if view.voice.self_video {
-        l10n::tr("Turn off camera")
-    } else {
-        l10n::tr("Turn on camera")
-    };
-    let share_label = if !is_connected {
-        l10n::tr("Waiting for connection...")
-    } else if view.voice.self_stream {
-        l10n::tr("Configure or end screen share")
-    } else {
-        l10n::tr("Share your screen")
-    };
+    // `LocalParticipantControls.tsx` / `LocalParticipantControlsStateMachine.ts`.
+    let local_media = crate::ui::voice_stage::voice_local_participant_control_state(view, is_connected);
+    let camera_control_disabled = local_media.camera_disabled;
+    let camera_label = local_media.camera_label.clone();
+    let screen_share_control_disabled = local_media.screen_share_disabled;
+    let share_label = local_media.screen_share_label.clone();
     let processing_label = l10n::tr(match (
         view.prefs.data.voice_processing_mode.as_str(),
         view.prefs.data.voice_noise_suppression_backend.as_str(),
@@ -1845,16 +1834,23 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                         .id("voice-camera-btn")
                                         .role(Role::Button)
                                         .aria_label(camera_label.clone())
+                                        .aria_toggled(if view.voice.self_video {
+                                            gpui_kit::Toggled::True
+                                        } else {
+                                            gpui_kit::Toggled::False
+                                        })
                                         .tooltip(move |window, cx| Tooltip::new(camera_label.clone()).build(window, cx))
                                         .debug_selector(|| "voice-camera-btn".to_owned())
                                         .when(view.voice.self_video, |b| {
                                             voice_css::apply_media_button_camera_active(b, theme)
                                         })
-                                        .when(!is_connected, |b| voice_css::apply_media_button_disabled(b, theme))
-                                        .when(is_connected, |b| {
+                                        .when(camera_control_disabled, |b| {
+                                            voice_css::apply_media_button_disabled(b, theme)
+                                        })
+                                        .when(!camera_control_disabled, |b| {
                                             b.hover(|s| {
                                                 if view.voice.self_video {
-                                                    s.bg(theme.status_online.opacity(0.15))
+                                                    s.bg(theme.status_online.opacity(0.20))
                                                 } else {
                                                     s.bg(theme.control_hover_bg)
                                                 }
@@ -1889,16 +1885,23 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                         .id("voice-share-btn")
                                         .role(Role::Button)
                                         .aria_label(share_label.clone())
+                                        .aria_toggled(if view.voice.self_stream {
+                                            gpui_kit::Toggled::True
+                                        } else {
+                                            gpui_kit::Toggled::False
+                                        })
                                         .tooltip(move |window, cx| Tooltip::new(share_label.clone()).build(window, cx))
                                         .debug_selector(|| "voice-share-btn".to_owned())
                                         .when(view.voice.self_stream, |b| {
                                             voice_css::apply_media_button_screen_share_active(b, theme)
                                         })
-                                        .when(!is_connected, |b| voice_css::apply_media_button_disabled(b, theme))
-                                        .when(is_connected, |b| {
+                                        .when(screen_share_control_disabled, |b| {
+                                            voice_css::apply_media_button_disabled(b, theme)
+                                        })
+                                        .when(!screen_share_control_disabled, |b| {
                                             b.hover(|s| {
                                                 if view.voice.self_stream {
-                                                    s.bg(theme.status_online.opacity(0.15))
+                                                    s.bg(theme.status_online.opacity(0.20))
                                                 } else {
                                                     s.bg(theme.control_hover_bg)
                                                 }
@@ -1914,7 +1917,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                                     this.open_screen_share_picker(cx);
                                                 }
                                             }))
-                                            .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ScreenShare, cx))
+                                            .when(view.voice.self_stream, |b| {
+                                                b.on_mouse_down(
+                                                    MouseButton::Right,
+                                                    open_context_menu(VoiceMenuKind::ScreenShare, cx),
+                                                )
+                                            })
                                         })
                                         .flx("voice.voice-connection-status.local-participant-controls.media-button.undefined")
                                         .flx("voice.voice-connection-status.local-participant-controls.tooltip--2")

@@ -405,18 +405,23 @@ impl ClientView {
         self.voice_focus_local_screen = false;
         self.voice_stream_grid = false;
         self.voice_stage_open = true;
-        match self.backend.watch_video_track(track.clone()) {
+        let watched = match self.backend.watch_video_track(track.clone()) {
             Ok(_) => {
                 self.voice_watch_error = None;
                 self.error = None;
+                true
             }
             Err(err) => {
                 let msg = l10n::tr(err);
                 self.voice_watch_error = Some((track.track_sid, msg.clone()));
                 self.error = Some(msg.into());
+                false
             }
-        }
+        };
         self.voice = self.backend.voice_snapshot();
+        if watched {
+            self.play_watch_sound(crate::notify::Sound::ViewerJoin);
+        }
         self.sync_watched_video_frame();
     }
 
@@ -1083,6 +1088,15 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Plays a stream-watch chime unless self-deafened
+    /// (`useStreamWatchState.ts`, `VoiceControlBar.tsx`, `Sound.ts` viewer sounds).
+    fn play_watch_sound(&mut self, sound: crate::notify::Sound) {
+        if self.voice.effective_deafened() {
+            return;
+        }
+        self.notifier.play_voice(sound, std::time::Instant::now());
+    }
+
     pub(crate) fn toggle_watch_video_track(
         &mut self,
         key: crate::backend::voice::TrackSubscriptionKey,
@@ -1093,6 +1107,7 @@ impl ClientView {
             self.watched_video_track_sid = None;
             self.voice_watch_error = None;
             self.error = None;
+            self.play_watch_sound(crate::notify::Sound::ViewerLeave);
         } else {
             self.voice_stream_grid = false;
             self.voice_focus_local_screen = false;
@@ -1101,6 +1116,7 @@ impl ClientView {
                 Ok(_) => {
                     self.voice_watch_error = None;
                     self.error = None;
+                    self.play_watch_sound(crate::notify::Sound::ViewerJoin);
                 }
                 Err(err) => {
                     let msg = l10n::tr(err);
@@ -1217,9 +1233,42 @@ impl ClientView {
             self.toggle_watch_video_track(key, cx);
             return;
         }
+        let was_watched = self
+            .voice
+            .watched_video_tracks
+            .iter()
+            .any(|t| t.track_sid == key.track_sid);
         match self.backend.add_watched_video_track(key) {
-            Ok(()) => self.error = None,
+            Ok(()) => {
+                self.error = None;
+                // The backend treats an already-watched track as a no-op.
+                if !was_watched {
+                    self.play_watch_sound(crate::notify::Sound::ViewerJoin);
+                }
+            }
             Err(err) => self.error = Some(l10n::tr(err).into()),
+        }
+        self.set_voice(self.backend.voice_snapshot());
+        self.sync_watched_video_frame();
+        cx.notify();
+    }
+
+    /// Removes one additional watched stream from the set
+    /// (`VoiceStreamWatchState.ts` `stopWatchingStreamKey`).
+    pub(crate) fn remove_watched_video_track(
+        &mut self,
+        track: &crate::backend::voice::TrackSubscriptionKey,
+        cx: &mut Context<Self>,
+    ) {
+        let was_watched = self
+            .voice
+            .watched_video_tracks
+            .iter()
+            .any(|t| t.track_sid == track.track_sid);
+        self.backend.remove_watched_video_track(&track.track_sid);
+        self.extra_video_frames.remove(&track.track_sid);
+        if was_watched {
+            self.play_watch_sound(crate::notify::Sound::ViewerLeave);
         }
         self.set_voice(self.backend.voice_snapshot());
         self.sync_watched_video_frame();

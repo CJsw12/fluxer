@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use fluxer_client_core::state::Snowflake;
+use fluxer_client_core::state::{Snowflake, bits};
 use fluxer_client_theme::css_generated::{
     channel_header, compact_voice_call_view, popped_out_overlay, voice_call_view, voice_control_bar,
     voice_participant_avatar_list, voice_participant_tile as tile_css,
@@ -22,7 +22,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, ClickEvent, Context, FontWeight, Hsla, ImageSource, KeyDownEvent, MouseButton, MouseDownEvent,
-    ObjectFit, RenderImage, Role, SharedString, StyledImage as _, deferred, div, img, prelude::*, px,
+    ObjectFit, RenderImage, Role, SharedString, StyledImage as _, Toggled, deferred, div, img, prelude::*, px,
 };
 
 use super::avatar::{AvatarSpec, render_avatar};
@@ -837,6 +837,164 @@ fn render_participant_tile(
     tile.into_any_element()
 }
 
+/// `VOICE_CHANNEL_CAMERA_USER_LIMIT` (`LimitConstants.ts`).
+pub(crate) const VOICE_CHANNEL_CAMERA_USER_LIMIT: usize = 25;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct VoiceMediaControlState {
+    pub camera_disabled: bool,
+    pub camera_label: String,
+    pub screen_share_disabled: bool,
+    pub screen_share_label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VoiceCameraCapacity {
+    pub can_stream: bool,
+    pub participant_limit_reached: bool,
+    pub user_cap_reached: bool,
+}
+
+/// Shared `canStream` / camera capacity signals for `VoiceControlBar.tsx` and
+/// `LocalParticipantControls.tsx` (`useCameraUserCapBlocked`, `LimitConstants.ts`).
+pub(crate) fn voice_camera_capacity(view: &ClientView) -> VoiceCameraCapacity {
+    let can_stream = match (view.voice.guild_id, view.voice.channel_id) {
+        (Some(guild_id), Some(channel_id)) => {
+            let state = view.backend.state();
+            let in_guild = state
+                .channels
+                .get(&channel_id)
+                .is_some_and(|channel| channel.guild_id == Some(guild_id));
+            !in_guild || (state.channel_permissions(channel_id) & bits::STREAM) != 0
+        }
+        _ => true,
+    };
+    let members = view
+        .voice
+        .channel_id
+        .map(|channel_id| view.voice.members_in_channel(channel_id))
+        .unwrap_or_default();
+    let participant_limit_reached =
+        !view.voice.self_video && members.len() > VOICE_CHANNEL_CAMERA_USER_LIMIT;
+    let me = view.user.as_ref().map(|user| user.id);
+    let own_state_shows_camera = me.is_some_and(|id| {
+        members.iter().any(|member| member.user_id == id && member.self_video)
+    });
+    let camera_users: std::collections::BTreeSet<Snowflake> = members
+        .iter()
+        .filter(|member| member.self_video && member.user_id.0 != 0)
+        .map(|member| member.user_id)
+        .collect();
+    let user_cap_reached = !view.voice.self_video
+        && !own_state_shows_camera
+        && camera_users.len() >= VOICE_CHANNEL_CAMERA_USER_LIMIT;
+    VoiceCameraCapacity {
+        can_stream,
+        participant_limit_reached,
+        user_cap_reached,
+    }
+}
+
+/// Official `LocalParticipantControls.tsx` / `LocalParticipantControlsStateMachine.ts`
+/// camera and screen share control state for the sidebar media buttons.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct VoiceLocalControlState {
+    pub camera_disabled: bool,
+    pub camera_label: String,
+    pub screen_share_disabled: bool,
+    pub screen_share_label: String,
+}
+
+pub(crate) fn voice_local_participant_control_state(
+    view: &ClientView,
+    is_connected: bool,
+) -> VoiceLocalControlState {
+    let capacity = voice_camera_capacity(view);
+    let camera_no_permission = !capacity.can_stream && !view.voice.self_video;
+    let camera_cap_reached = capacity.user_cap_reached && !view.voice.self_video;
+    let camera_disabled = !is_connected || camera_no_permission || camera_cap_reached;
+    let camera_label = if !is_connected {
+        l10n::tr("Waiting for connection...")
+    } else if camera_no_permission {
+        l10n::tr("You can't turn on your camera in this channel")
+    } else if camera_cap_reached {
+        let limit = VOICE_CHANNEL_CAMERA_USER_LIMIT.to_string();
+        l10n::tr_args(
+            "This channel is at its camera limit. Up to {voiceChannelCameraUserLimit} people can share video in it.",
+            &[("voiceChannelCameraUserLimit", &limit)],
+        )
+    } else if view.voice.self_video {
+        l10n::tr("Turn off camera")
+    } else {
+        l10n::tr("Turn on camera")
+    };
+    let screen_share_no_permission = !capacity.can_stream && !view.voice.self_stream;
+    let screen_share_disabled = !is_connected || screen_share_no_permission;
+    let screen_share_label = if !is_connected {
+        l10n::tr("Waiting for connection...")
+    } else if screen_share_no_permission {
+        l10n::tr("You can't share your screen in this channel")
+    } else if view.voice.self_stream {
+        l10n::tr("Configure or end screen share")
+    } else {
+        l10n::tr("Share your screen")
+    };
+    VoiceLocalControlState {
+        camera_disabled,
+        camera_label,
+        screen_share_disabled,
+        screen_share_label,
+    }
+}
+
+/// Official `VoiceControlBar.tsx` camera and screen share control state
+/// (`canStream`, `isCameraLimitReached`, `useCameraUserCapBlocked`, labels).
+pub(crate) fn voice_media_control_state(view: &ClientView, is_connected: bool) -> VoiceMediaControlState {
+    let VoiceCameraCapacity {
+        can_stream,
+        participant_limit_reached: camera_limit_reached,
+        user_cap_reached: camera_user_cap_reached,
+    } = voice_camera_capacity(view);
+    let limit = VOICE_CHANNEL_CAMERA_USER_LIMIT.to_string();
+    let camera_no_permission = !can_stream && !view.voice.self_video;
+    let camera_disabled = !is_connected
+        || camera_no_permission
+        || camera_limit_reached
+        || camera_user_cap_reached;
+    let camera_label = if camera_no_permission {
+        l10n::tr("You can't turn on your camera in this channel")
+    } else if camera_limit_reached {
+        l10n::tr_args(
+            "Cameras are off above {voiceChannelCameraUserLimit} participants",
+            &[("voiceChannelCameraUserLimit", &limit)],
+        )
+    } else if camera_user_cap_reached {
+        l10n::tr_args(
+            "This channel is at its camera limit. Up to {voiceChannelCameraUserLimit} people can share video in it.",
+            &[("voiceChannelCameraUserLimit", &limit)],
+        )
+    } else if view.voice.self_video {
+        l10n::tr("Turn off camera")
+    } else {
+        l10n::tr("Turn on camera")
+    };
+    let screen_share_no_permission = !can_stream && !view.voice.self_stream;
+    let screen_share_disabled = !is_connected || screen_share_no_permission;
+    let screen_share_label = if screen_share_no_permission {
+        l10n::tr("You can't share your screen in this channel")
+    } else if view.voice.self_stream {
+        l10n::tr("End screen share")
+    } else {
+        l10n::tr("Share Screen")
+    };
+    VoiceMediaControlState {
+        camera_disabled,
+        camera_label,
+        screen_share_disabled,
+        screen_share_label,
+    }
+}
+
 /// Official `VoiceControlBar.tsx` + `VoiceControlBar.module.css` button container:
 /// `44x44px` (`--vc-button-size: 2.75rem`) rounded square (`--vc-button-radius: 1rem` = 16px)
 /// with top-right floating `17x17px` (`rounded 7px`) `.settingsButton` (`CaretDown`) corner badge.
@@ -852,17 +1010,19 @@ fn split_control_group(
     caret_label: String,
     active_danger: bool,
     active_online: bool,
+    pressed: bool,
     disabled: bool,
+    caret_disabled: bool,
     right_click_when_disabled: bool,
     theme: &Theme,
     on_main_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     on_main_right_click: impl Fn(&MouseDownEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     on_caret_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
 ) -> AnyElement {
-    let icon_fg = if active_danger {
-        theme.danger
+    let icon_fg: Hsla = if active_danger {
+        theme.vc_danger
     } else if active_online {
-        theme.status_online
+        theme.vc_success
     } else {
         theme.vc_control_fg
     };
@@ -874,6 +1034,7 @@ fn split_control_group(
             .id(main_id)
             .role(Role::Button)
             .aria_label(main_label)
+            .aria_toggled(if pressed { Toggled::True } else { Toggled::False })
             .tooltip(move |window, cx| Tooltip::new(main_tip.clone()).build(window, cx))
             .debug_selector(move || main_id.to_owned()),
         theme,
@@ -886,7 +1047,14 @@ fn split_control_group(
     if disabled {
         main_btn = voice_control_bar::apply_button_disabled(main_btn, theme);
     } else {
-        main_btn = main_btn.hover(|s| s.opacity(0.88)).on_click(on_main_click);
+        let hover_bg = if active_danger {
+            theme.vc_danger_bg_hover
+        } else if active_online {
+            theme.vc_success_bg_hover
+        } else {
+            theme.vc_neutral_bg_hover
+        };
+        main_btn = main_btn.hover(move |s| s.bg(hover_bg)).on_click(on_main_click);
     }
     if !disabled || right_click_when_disabled {
         main_btn = main_btn.on_mouse_down(MouseButton::Right, on_main_right_click);
@@ -899,8 +1067,8 @@ fn split_control_group(
                 .flx(button_flx)
                 .child(Icon::new(icon).with_size(theme.scaled_px(voice_control_bar::ICON_WIDTH)).text_color(icon_fg)),
         )
-        .child(
-            voice_control_bar::apply_settings_button(
+        .child({
+            let mut caret_btn = voice_control_bar::apply_settings_button(
                 div()
                     .id(caret_id)
                     .role(Role::Button)
@@ -908,16 +1076,20 @@ fn split_control_group(
                     .tooltip(move |window, cx| Tooltip::new(caret_tip.clone()).build(window, cx))
                     .debug_selector(move || caret_id.to_owned()),
                 theme,
-            )
-            .hover(|s| s.border_color(theme.vc_corner_hover_border))
-            .on_click(on_caret_click)
-            .flx(caret_flx)
-            .child(
-                Icon::new(AppIcon::CaretDown)
-                    .with_size(theme.scaled_px(voice_control_bar::ICON_SMALL_WIDTH))
-                    .text_color(theme.vc_control_fg),
-            ),
-        )
+            );
+            if caret_disabled {
+                caret_btn = voice_control_bar::apply_settings_button_disabled(caret_btn, theme);
+            } else {
+                caret_btn = caret_btn.on_click(on_caret_click);
+            }
+            caret_btn
+                .flx(caret_flx)
+                .child(
+                    Icon::new(AppIcon::CaretDown)
+                        .with_size(theme.scaled_px(voice_control_bar::ICON_SMALL_WIDTH))
+                        .text_color(theme.vc_settings_fg),
+                )
+        })
         .into_any_element()
 }
 
@@ -953,7 +1125,10 @@ fn single_control_button(
     if disabled {
         btn = voice_control_bar::apply_button_disabled(btn, theme);
     } else {
-        btn = btn.hover(|s| s.opacity(0.88)).on_click(on_click);
+        // `.buttonDisconnect:hover` (`--vc-danger-solid-hover`) or `.buttonMoreOptions:hover`
+        // (`--vc-neutral-bg-hover`); `filter: brightness(1.04)` is unsupported.
+        let hover_bg = if active_danger { theme.vc_danger } else { theme.vc_neutral_bg_hover };
+        btn = btn.hover(move |s| s.bg(hover_bg)).on_click(on_click);
     }
     btn.flx(flx)
         .child(Icon::new(icon).with_size(theme.scaled_px(voice_control_bar::ICON_WIDTH)).text_color(icon_fg))
@@ -1734,11 +1909,7 @@ fn render_stage(
     let mute_locked = view.voice.mute_toggle_locked();
     let mute_label = if effective_muted { l10n::tr("Unmute") } else { l10n::tr("Mute") };
     let deaf_label = if effective_deafened { l10n::tr("Undeafen") } else { l10n::tr("Deafen") };
-    let share_label = if view.voice.self_stream {
-        l10n::tr("End screen share")
-    } else {
-        l10n::tr("Share Screen")
-    };
+    let media_controls = voice_media_control_state(view, is_connected);
 
     // Official `VoiceControlBar.tsx` + `VoiceControlBar.module.css`:
     // black floating capsule (`apply_container`: `border-radius: 1.5rem`, `padding: 0.375rem`, `gap: 0.25rem`).
@@ -1762,7 +1933,9 @@ fn render_stage(
             l10n::tr("Input settings"),
             effective_muted,
             false,
+            effective_muted,
             mute_locked,
+            false,
             true,
             theme,
             cx.listener(|this, _, _, cx| this.toggle_voice_mute(cx)),
@@ -1789,7 +1962,9 @@ fn render_stage(
             l10n::tr("Output settings"),
             effective_deafened,
             false,
+            effective_deafened,
             view.voice.server_deaf,
+            false,
             true,
             theme,
             cx.listener(|this, _, _, cx| this.toggle_voice_deaf(cx)),
@@ -1812,15 +1987,13 @@ fn render_stage(
             } else {
                 AppIcon::CameraSlash
             },
-            if view.voice.self_video {
-                l10n::tr("Turn off camera")
-            } else {
-                l10n::tr("Turn on camera")
-            },
+            media_controls.camera_label.clone(),
             l10n::tr("Camera settings"),
             false,
             view.voice.self_video,
-            !is_connected,
+            view.voice.self_video,
+            media_controls.camera_disabled,
+            false,
             false,
             theme,
             cx.listener(|this, _, window, cx| {
@@ -1845,11 +2018,13 @@ fn render_stage(
             "voice.voice-control-bar.voice-control-bar-inner.button.undefined--4",
             "voice.voice-control-bar.voice-control-bar-inner.settings-button.screen-share-settings-click",
             AppIcon::MonitorPlay,
-            share_label,
+            media_controls.screen_share_label.clone(),
             l10n::tr("Screen share settings"),
             false,
             view.voice.self_stream,
-            !is_connected,
+            view.voice.self_stream,
+            media_controls.screen_share_disabled,
+            media_controls.screen_share_disabled,
             false,
             theme,
             cx.listener(|this, _, _, cx| this.handle_screen_share_button(cx)),
@@ -1893,19 +2068,31 @@ fn render_stage(
             theme,
             cx.listener(|this, _, _, cx| this.leave_voice_channel(cx)),
         ))
-        .when_some(watched_track, |d, track| {
-            d.child(single_control_button(
-                "voice-stage-stop-watching-btn",
-                "voice.voice-control-bar.voice-control-bar-inner.stop-watching-button",
-                AppIcon::EyeSlash,
-                l10n::tr("Stop watching stream"),
-                false,
-                false,
-                theme,
-                cx.listener(move |this, _, _, cx| {
+        .when_some(main_track.filter(|track| track.source == VoiceTrackSource::ScreenShare), |d, track| {
+            let label = l10n::tr("Stop watching stream");
+            let tip = label.clone();
+            d.child(
+                voice_control_bar::apply_stop_watching_button(
+                    div()
+                        .id("voice-stage-stop-watching-btn")
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                        .debug_selector(|| "voice-stage-stop-watching-btn".to_owned()),
+                    theme,
+                )
+                // `VoiceControlBar.module.css` `.stopWatchingButton:hover` `--vc-danger-bg-hover`.
+                .hover(|s| s.bg(theme.vc_danger_bg_hover))
+                .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_watch_video_track(track.clone(), cx);
-                }),
-            ))
+                }))
+                .flx("voice.voice-control-bar.voice-control-bar-inner.stop-watching-button")
+                .child(
+                    Icon::new(AppIcon::EyeSlash)
+                        .with_size(theme.scaled_px(voice_control_bar::ICON_WIDTH))
+                        .text_color(theme.vc_danger),
+                ),
+            )
         });
 
     let control_popout = match view.voice_popout {

@@ -889,7 +889,10 @@ fn voice_stage_lifecycle_tiles_screen_share_controls_and_back_to_chat(cx: &mut T
 fn voice_control_bar_tooltips_and_right_click_context_menus(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
-    backend.state().apply(&voice_ready());
+    let mut ready = voice_ready();
+    ready.d["guilds"][0]["roles"][0]["permissions"] =
+        json!((bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK | bits::STREAM).to_string());
+    backend.state().apply(&ready);
     let (view, vcx) = open_client(cx, backend.clone(), rx);
     let _room = connect_voice_in_view(&rt, &backend, &view, vcx);
 
@@ -997,6 +1000,243 @@ fn voice_control_bar_tooltips_and_right_click_context_menus(cx: &mut TestAppCont
     vcx.run_until_parked();
     draw(vcx);
     assert!(vcx.debug_bounds("camera-preview-modal").is_none());
+}
+
+#[gpui_kit::test]
+fn voice_local_participant_controls_follow_permissions_and_camera_cap(cx: &mut TestAppContext) {
+    use crate::backend::voice::ChannelVoiceMember;
+
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let _room = connect_voice_in_view(&rt, &backend, &view, vcx);
+
+    // Without STREAM the sidebar media controls are disabled with permission labels and ignore clicks.
+    view.read_with(vcx, |v, _| {
+        let state = crate::ui::voice_stage::voice_local_participant_control_state(v, true);
+        assert!(state.camera_disabled);
+        assert_eq!(state.camera_label, "You can't turn on your camera in this channel");
+        assert!(state.screen_share_disabled);
+        assert_eq!(state.screen_share_label, "You can't share your screen in this channel");
+    });
+    let camera = vcx.debug_bounds("voice-camera-btn").unwrap().center();
+    vcx.simulate_click(camera, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("camera-preview-modal").is_none());
+    assert!(vcx.debug_bounds("voice-context-menu").is_none());
+    let share = vcx.debug_bounds("voice-share-btn").unwrap().center();
+    vcx.simulate_click(share, gpui_kit::Modifiers::default());
+    vcx.simulate_mouse_down(share, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("screen-share-picker-modal").is_none());
+    assert!(vcx.debug_bounds("voice-context-menu").is_none());
+
+    // Granting STREAM restores the controls.
+    let mut ready = voice_ready();
+    ready.d["guilds"][0]["roles"][0]["permissions"] =
+        json!((bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK | bits::STREAM).to_string());
+    backend.state().apply(&ready);
+    view.update(vcx, |v, cx| v.refresh(cx));
+    draw(vcx);
+    view.read_with(vcx, |v, _| {
+        let state = crate::ui::voice_stage::voice_local_participant_control_state(v, true);
+        assert!(!state.camera_disabled);
+        assert_eq!(state.camera_label, "Turn on camera");
+        assert!(!state.screen_share_disabled);
+        assert_eq!(state.screen_share_label, "Share your screen");
+    });
+
+    // Beyond 25 channel participants only the control bar camera is limited; the sidebar button
+    // follows `LocalParticipantControlsStateMachine` (permission + camera user cap).
+    let member = |user_id: Snowflake, self_video: bool, self_stream: bool| ChannelVoiceMember {
+        user_id,
+        guild_id: Some(GUILD),
+        channel_id: VOICE_OPEN,
+        session_id: format!("sess-{}", user_id.0),
+        connection_id: Some(format!("conn-{}", user_id.0)),
+        self_mute: false,
+        self_deaf: false,
+        self_video,
+        self_stream,
+        mute: false,
+        deaf: false,
+        suppress: false,
+    };
+    view.update(vcx, |v, _| {
+        for i in 0..26u64 {
+            let uid = Snowflake(3000 + i);
+            v.voice.channel_members.insert((Some(GUILD), uid), member(uid, false, false));
+        }
+    });
+    view.read_with(vcx, |v, _| {
+        let bar = crate::ui::voice_stage::voice_media_control_state(v, true);
+        assert!(bar.camera_disabled);
+        assert_eq!(bar.camera_label, "Cameras are off above 25 participants");
+        let local = crate::ui::voice_stage::voice_local_participant_control_state(v, true);
+        assert!(!local.camera_disabled);
+        assert_eq!(local.camera_label, "Turn on camera");
+    });
+
+    // 25 distinct camera users reach the camera user cap for both surfaces.
+    view.update(vcx, |v, _| {
+        v.voice.channel_members.clear();
+        for i in 0..25u64 {
+            let uid = Snowflake(4000 + i);
+            v.voice.channel_members.insert((Some(GUILD), uid), member(uid, true, false));
+        }
+    });
+    view.read_with(vcx, |v, _| {
+        let local = crate::ui::voice_stage::voice_local_participant_control_state(v, true);
+        assert!(local.camera_disabled);
+        assert_eq!(
+            local.camera_label,
+            "This channel is at its camera limit. Up to 25 people can share video in it."
+        );
+        assert!(!local.screen_share_disabled);
+        assert_eq!(local.screen_share_label, "Share your screen");
+    });
+
+    // Active local media stays controllable and reports command labels.
+    view.update(vcx, |v, _| {
+        v.voice.channel_members.clear();
+        v.voice.self_video = true;
+        v.voice.self_stream = true;
+    });
+    view.read_with(vcx, |v, _| {
+        let local = crate::ui::voice_stage::voice_local_participant_control_state(v, true);
+        assert!(!local.camera_disabled);
+        assert_eq!(local.camera_label, "Turn off camera");
+        assert!(!local.screen_share_disabled);
+        assert_eq!(local.screen_share_label, "Configure or end screen share");
+    });
+}
+
+#[gpui_kit::test]
+fn voice_control_bar_media_controls_follow_permissions_and_camera_limits(cx: &mut TestAppContext) {
+    use crate::backend::voice::ChannelVoiceMember;
+
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let _room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    draw(vcx);
+
+    // Without STREAM permission camera and screen share are disabled and explain why.
+    view.read_with(vcx, |v, _| {
+        let state = crate::ui::voice_stage::voice_media_control_state(v, true);
+        assert_eq!(state.camera_label, "You can't turn on your camera in this channel");
+        assert!(state.camera_disabled);
+        assert_eq!(state.screen_share_label, "You can't share your screen in this channel");
+        assert!(state.screen_share_disabled);
+    });
+
+    // Disabled main buttons and the screen share caret ignore clicks and pointer menus.
+    let share_pos = vcx.debug_bounds("voice-stage-share-btn").unwrap().center();
+    vcx.simulate_click(share_pos, gpui_kit::Modifiers::default());
+    vcx.simulate_mouse_down(share_pos, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("screen-share-picker-modal").is_none());
+    assert!(vcx.debug_bounds("voice-context-menu").is_none());
+    let share_caret = vcx.debug_bounds("voice-stage-share-settings-btn").unwrap().center();
+    vcx.simulate_click(share_caret, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("voice-context-menu").is_none());
+
+    let cam_pos = vcx.debug_bounds("voice-stage-camera-btn").unwrap().center();
+    vcx.simulate_click(cam_pos, gpui_kit::Modifiers::default());
+    vcx.simulate_mouse_down(cam_pos, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("camera-preview-modal").is_none());
+    assert!(vcx.debug_bounds("voice-context-menu").is_none());
+    // Camera settings stay available without the permission to enable the camera.
+    let cam_caret = vcx.debug_bounds("voice-stage-camera-settings-btn").unwrap().center();
+    vcx.simulate_click(cam_caret, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    view.read_with(vcx, |v, _| {
+        assert!(matches!(
+            v.voice_context_menu.as_ref().map(|m| m.kind),
+            Some(crate::ui::voice_panel::VoiceMenuKind::Camera)
+        ));
+    });
+    view.update(vcx, |v, cx| {
+        v.voice_context_menu = None;
+        cx.notify();
+    });
+
+    // Granting STREAM restores both controls.
+    let mut ready = voice_ready();
+    ready.d["guilds"][0]["roles"][0]["permissions"] =
+        json!((bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK | bits::STREAM).to_string());
+    backend.state().apply(&ready);
+    view.update(vcx, |v, cx| v.refresh(cx));
+    view.read_with(vcx, |v, _| {
+        let state = crate::ui::voice_stage::voice_media_control_state(v, true);
+        assert_eq!(state.camera_label, "Turn on camera");
+        assert!(!state.camera_disabled);
+        assert_eq!(state.screen_share_label, "Share Screen");
+        assert!(!state.screen_share_disabled);
+    });
+
+    // More than 25 participants in the channel disable cameras with the participant-limit label.
+    let member = |user_id: Snowflake, self_video: bool| ChannelVoiceMember {
+        user_id,
+        guild_id: Some(GUILD),
+        channel_id: VOICE_OPEN,
+        session_id: format!("sess-{}", user_id.0),
+        connection_id: Some(format!("conn-{}", user_id.0)),
+        self_mute: false,
+        self_deaf: false,
+        self_video,
+        self_stream: false,
+        mute: false,
+        deaf: false,
+        suppress: false,
+    };
+    view.update(vcx, |v, _| {
+        for i in 0..26u64 {
+            let uid = Snowflake(1000 + i);
+            v.voice.channel_members.insert((Some(GUILD), uid), member(uid, false));
+        }
+    });
+    view.read_with(vcx, |v, _| {
+        let state = crate::ui::voice_stage::voice_media_control_state(v, true);
+        assert_eq!(state.camera_label, "Cameras are off above 25 participants");
+        assert!(state.camera_disabled);
+        assert!(!state.screen_share_disabled);
+    });
+
+    // At 25 participants, 25 distinct camera users reach the camera cap.
+    view.update(vcx, |v, _| {
+        v.voice.channel_members.clear();
+        for i in 0..25u64 {
+            let uid = Snowflake(2000 + i);
+            v.voice.channel_members.insert((Some(GUILD), uid), member(uid, true));
+        }
+    });
+    view.read_with(vcx, |v, _| {
+        let state = crate::ui::voice_stage::voice_media_control_state(v, true);
+        assert_eq!(
+            state.camera_label,
+            "This channel is at its camera limit. Up to 25 people can share video in it."
+        );
+        assert!(state.camera_disabled);
+    });
+
+    // An active local camera can always be turned off.
+    view.update(vcx, |v, _| v.voice.self_video = true);
+    view.read_with(vcx, |v, _| {
+        let state = crate::ui::voice_stage::voice_media_control_state(v, true);
+        assert_eq!(state.camera_label, "Turn off camera");
+        assert!(!state.camera_disabled);
+    });
 }
 
 #[gpui_kit::test]
@@ -1357,7 +1597,10 @@ fn video_viewer_header_waiting_state_and_kind() {
 fn voice_stream_focus_cycles_between_focus_grid_and_local_screen(cx: &mut TestAppContext) {
     let rt = runtime();
     let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
-    backend.state().apply(&voice_ready());
+    let mut ready = voice_ready();
+    ready.d["guilds"][0]["roles"][0]["permissions"] =
+        json!((bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK | bits::STREAM).to_string());
+    backend.state().apply(&ready);
     let (view, vcx) = open_client(cx, backend.clone(), rx);
     let room = connect_voice_in_view(&rt, &backend, &view, vcx);
     let remote_screen = TrackSubscriptionKey {
@@ -1378,6 +1621,7 @@ fn voice_stream_focus_cycles_between_focus_grid_and_local_screen(cx: &mut TestAp
         assert!(!v.voice_stream_grid && !v.voice_focus_local_screen);
     });
     assert!(vcx.debug_bounds("video-viewer").is_some());
+    assert!(vcx.debug_bounds("voice-stage-stop-watching-btn").is_some());
 
     // Clicking the focused stream returns to the grid and keeps watching; another click refocuses.
     view.update(vcx, |v, cx| v.focus_stream_tile(remote_screen.clone(), cx));
@@ -1387,15 +1631,108 @@ fn voice_stream_focus_cycles_between_focus_grid_and_local_screen(cx: &mut TestAp
         assert!(v.voice_stream_grid);
     });
     assert!(vcx.debug_bounds("video-viewer").is_none());
+    assert!(vcx.debug_bounds("voice-stage-stop-watching-btn").is_none());
     view.update(vcx, |v, cx| v.focus_stream_tile(remote_screen.clone(), cx));
     draw(vcx);
     view.read_with(vcx, |v, _| assert!(!v.voice_stream_grid));
     assert!(vcx.debug_bounds("video-viewer").is_some());
 
-    // Own screen share focus without an active share is dropped on the next frame.
+    view.update(vcx, |v, cx| {
+        v.toggle_screen_share(false, cx);
+        v.toggle_local_screen_focus(cx);
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds("video-viewer-local-body").is_some());
+    assert!(vcx.debug_bounds("voice-stage-stop-watching-btn").is_none());
+    view.read_with(vcx, |v, _| assert_eq!(v.voice.watched_video_track, Some(remote_screen)));
+
     view.update(vcx, |v, cx| v.toggle_local_screen_focus(cx));
     draw(vcx);
-    view.read_with(vcx, |v, _| assert!(!v.voice_focus_local_screen && !v.voice.self_stream));
+    let stop = vcx.debug_bounds("voice-stage-stop-watching-btn").unwrap().center();
+    vcx.simulate_click(stop, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    view.read_with(vcx, |v, _| {
+        assert!(v.voice.watched_video_track.is_none());
+        assert!(v.voice.self_stream);
+    });
+    assert!(vcx.debug_bounds("voice-stage-stop-watching-btn").is_none());
+}
+
+#[gpui_kit::test]
+fn starting_to_watch_stream_plays_viewer_join_sound(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    let remote_screen = TrackSubscriptionKey {
+        participant_identity: "peer:conn-peer".into(),
+        participant_sid: "PA_peer".into(),
+        track_sid: "TR_screen_peer".into(),
+        source: VoiceTrackSource::ScreenShare,
+    };
+    room.subscribed_tracks.lock().unwrap().push(remote_screen.clone());
+    view.update(vcx, |v, cx| v.refresh(cx));
+    view.update(vcx, |v, _| {
+        v.notifier.last_sound = None;
+        v.notifier.sounds_requested = 0;
+    });
+
+    view.update(vcx, |v, cx| v.focus_stream_tile(remote_screen.clone(), cx));
+    draw(vcx);
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.voice.watched_video_track, Some(remote_screen));
+        assert_eq!(v.notifier.last_sound, Some(crate::notify::Sound::ViewerJoin));
+        assert_eq!(v.notifier.sounds_requested, 1);
+    });
+}
+
+#[gpui_kit::test]
+fn stopping_watch_plays_viewer_leave_sound_unless_self_deafened(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, rx) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&voice_ready());
+    let (view, vcx) = open_client(cx, backend.clone(), rx);
+    let room = connect_voice_in_view(&rt, &backend, &view, vcx);
+    let remote_screen = TrackSubscriptionKey {
+        participant_identity: "peer:conn-peer".into(),
+        participant_sid: "PA_peer".into(),
+        track_sid: "TR_screen_peer".into(),
+        source: VoiceTrackSource::ScreenShare,
+    };
+    room.subscribed_tracks.lock().unwrap().push(remote_screen.clone());
+    view.update(vcx, |v, cx| v.refresh(cx));
+
+    backend.watch_video_track(remote_screen.clone()).expect("watch track");
+    view.update(vcx, |v, _| v.set_voice(backend.voice_snapshot()));
+    view.update(vcx, |v, cx| v.toggle_voice_deaf(cx));
+    view.update(vcx, |v, _| {
+        v.notifier.last_sound = None;
+        v.notifier.sounds_requested = 0;
+    });
+
+    // Self-deafening suppresses viewer chimes (`Sound.ts`).
+    view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_screen.clone(), cx));
+    view.read_with(vcx, |v, _| {
+        assert!(v.voice.watched_video_track.is_none());
+        assert_eq!(v.notifier.sounds_requested, 0);
+        assert!(v.notifier.last_sound.is_none());
+    });
+
+    view.update(vcx, |v, cx| v.toggle_voice_deaf(cx));
+    view.update(vcx, |v, _| {
+        v.notifier.last_sound = None;
+        v.notifier.sounds_requested = 0;
+    });
+    backend.watch_video_track(remote_screen.clone()).expect("watch track");
+    view.update(vcx, |v, _| v.set_voice(backend.voice_snapshot()));
+    view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_screen.clone(), cx));
+    view.read_with(vcx, |v, _| {
+        assert!(v.voice.watched_video_track.is_none());
+        assert_eq!(v.notifier.last_sound, Some(crate::notify::Sound::ViewerLeave));
+        assert_eq!(v.notifier.sounds_requested, 1);
+    });
 }
 
 #[gpui_kit::test]
@@ -1452,6 +1789,9 @@ fn camera_pip_footer_disconnects_the_voice_call(cx: &mut TestAppContext) {
     room.subscribed_tracks.lock().unwrap().push(remote_camera.clone());
     view.update(vcx, |v, cx| v.refresh(cx));
     view.update(vcx, |v, cx| v.toggle_watch_video_track(remote_camera, cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("video-viewer").is_some());
+    assert!(vcx.debug_bounds("voice-stage-stop-watching-btn").is_none());
     view.update(vcx, |v, cx| v.close_voice_stage(cx));
     view.update(vcx, |v, _| v.pip.hovered = true);
     draw(vcx);

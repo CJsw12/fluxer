@@ -1222,8 +1222,8 @@ fn screen_share_picker_modal_sources_quality_active_speakers_and_stage_header(cx
         // Official "user_<uid>_<session>" identity resolves to display name and never exposes "user_".
         let name = participant_display_name(v, &peer_track);
         assert_eq!(name.as_ref(), "Peer User");
-        let header = format_stage_header(&peer_track, name.as_ref(), Some((1280, 720)), Some(30));
-        assert_eq!(header, "Peer User's screen · 720p 30 FPS");
+        let header = format_stage_header(&peer_track, name.as_ref());
+        assert_eq!(header, "Peer User's screen");
         assert!(!header.contains("user_"));
     });
 
@@ -1322,9 +1322,7 @@ fn video_viewer_header_waiting_state_and_kind() {
         track_sid: "TR".into(),
         source: VoiceTrackSource::ScreenShare,
     };
-    assert_eq!(format_stage_header(&track, "Al", Some((1920, 1080)), Some(60)), "Al's screen · 1080p 60 FPS");
-    assert_eq!(format_stage_header(&track, "Al", None, None), "Al's screen");
-    assert_eq!(format_stage_header(&track, "Al", None, Some(30)), "Al's screen · 30 FPS");
+    assert_eq!(format_stage_header(&track, "Al"), "Al's screen");
     assert!(viewer_is_waiting(None));
     assert!(!viewer_is_waiting(Some((1, 1))));
 }

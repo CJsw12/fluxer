@@ -18,7 +18,7 @@ use super::voice_panel::{VoiceMenuKind, open_context_menu};
 use super::l10n;
 use crate::backend::voice::VoiceTrackSource;
 use crate::client_view::{ActiveResize, ClientView};
-use crate::css_generated::{pip_overlay as pip_css, stream_info_pill as pill_css};
+use crate::css_generated::pip_overlay as pip_css;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::{CssStyleExt as _, Theme};
@@ -87,12 +87,6 @@ pub(crate) fn nearest_corner(pos: (f32, f32), viewport_w: f32, viewport_h: f32, 
         (true, false) => CORNER_BOTTOM_LEFT,
         (false, false) => CORNER_BOTTOM_RIGHT,
     }
-}
-
-/// `"720p 30 FPS"` quality pill (`StreamInfoPill.tsx`).
-pub(crate) fn quality_label(dims: Option<(u32, u32)>, fps: u32) -> Option<String> {
-    let (_, h) = dims?;
-    Some(if fps > 0 { format!("{h}p {fps} FPS") } else { format!("{h}p") })
 }
 
 impl ClientView {
@@ -277,8 +271,6 @@ impl ClientView {
                 crate::backend::voice::parse_participant_user_id(&track.participant_identity) == Some(u.id)
             });
         let frame = if pause_own_preview { None } else { self.watched_video_frame.clone() };
-        let dims = frame.as_ref().map(|(w, h, _)| (*w, *h));
-        let quality = quality_label(dims, self.watched_video_fps);
         let is_screen_share = track.source == VoiceTrackSource::ScreenShare;
         let menu = is_screen_share.then_some(VoiceMenuKind::DisableScreenSharePopouts);
         let stop_track = track.clone();
@@ -370,17 +362,6 @@ impl ClientView {
                         div()
                             .css(pip_css::apply_footer_right, theme)
                             .flx("voice.pi-p-overlay.pi-p-overlay-inner.footer-right")
-                            .children(quality.map(|text| {
-                                div()
-                                    .css(pill_css::apply_container_on_tile, theme)
-                                    .flx("voice.stream-info-pill.container")
-                                    .child(
-                                        div()
-                                            .css(pill_css::apply_pill_on_tile, theme)
-                                            .flx("voice.stream-info-pill.pill")
-                                            .child(text),
-                                    )
-                            }))
                             .children(viewer_badge(theme, viewers))
                             .when(!is_screen_share, |d| {
                                 d.child(
@@ -494,13 +475,6 @@ mod tests {
     fn drag_position_stays_inside_the_window() {
         assert_eq!(clamp_position((-50., -50.), 1280., 800., 320.), (20., 20.));
         assert_eq!(clamp_position((5000., 5000.), 1280., 800., 320.), (940., 600.));
-    }
-
-    #[test]
-    fn quality_pill_text() {
-        assert_eq!(quality_label(Some((1920, 1080)), 60).as_deref(), Some("1080p 60 FPS"));
-        assert_eq!(quality_label(Some((1280, 720)), 0).as_deref(), Some("720p"));
-        assert_eq!(quality_label(None, 30), None);
     }
 }
 

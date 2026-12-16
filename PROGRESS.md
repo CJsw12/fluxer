@@ -11,6 +11,7 @@
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교하고 전체 일치율과 별도로 추적한다.
 
 ## Done (최근 핵심)
+- 원본 해상도 구간(예: `4K`)으로 화면 공유 품질을 표시하고, 헤더에 중복된 품질 텍스트와 원본에 없는 PiP 품질 배지를 제거했다.
 - 화면 공유 실기 러너는 Rust에서 송출 종료 상태가 확인된 뒤 반대 방향 시험으로 넘어가며, 음성 구조 검사에서 실제 재생 확인 여부를 구분한다. 러너 테스트 6개와 헤드리스 레이아웃 계약 9개가 통과했다.
 - 음성 채널 UI를 원본 동작에 맞췄다: Audio processing 중앙 모달과 VoiceDetailsPopout, 헤더의 비공식 연결 상태·참가자 수·Show Text Chat 제거 및 좌하단 채팅 아이콘, 카메라 미리보기 모달과 입력·출력·카메라·화면공유·더보기 컨텍스트 메뉴, 화면공유 720p 프리뷰와 640px JPEG 프리뷰 인코딩, 코드젠의 리사이즈 커서·flex·기본값 처리 확장을 적용했다.
 - 화면 공유 실기 러너에 `--rust-window`를 추가해 Applications 탭에서 정확히 일치하는 창 하나를 고르게 했다. 선택 테스트 5개와 음성 워커 테스트 63개가 통과했다(하드웨어 테스트 1개 제외).
@@ -36,6 +37,6 @@
 - `t3-notify-overrides` 1건 보류(패치 `Logs/auto/parked_t3-notify-overrides.patch` 보존).
 
 ## Next Steps
-1. AGY 한도 회복 후 `chat-settings-hide-muted-channels` 최신 수정본을 교차 검토받아 커밋한다. 같은 유형의 P1이 다시 나오면 검토를 반복하기 전에 HTTP `204`·Gateway 버전 처리 규칙부터 재정리한다.
-2. 백로그에 등록한 `chat-settings-strip-tracking`, `chat-settings-save-gif-favorites`를 순서대로 구현하고 각각 다른 계열의 교차 검토를 통과한 뒤 커밋한다.
-3. 터널과 시험 클라이언트를 복구한 뒤 골든 4종 `parity layout` 실측과 2계정 미디어 검증을 수행한다. 화면 공유는 `--rust-window`와 `--source`로 시험 창을 지정한다.
+1. AGY 한도 회복 전에는 Codex·DeepSeek로 음성·화면 공유의 독립된 차이를 먼저 해결한다. 터널과 시험 클라이언트를 복구하면 `--rust-window`와 `--source`로 시험 창을 고정해 2계정 미디어 검증을 하고, 골든 4종 `parity layout`을 실측한다.
+2. AGY 한도 회복 후 `chat-settings-hide-muted-channels` 최신 수정본을 교차 검토받아 커밋한다. 같은 유형의 P1이 다시 나오면 검토를 반복하기 전에 HTTP `204`·Gateway 버전 처리 규칙부터 재정리한다.
+3. 겹치는 설정 변경이 정리되면 `chat-settings-strip-tracking`, `chat-settings-save-gif-favorites`를 순서대로 구현하고 각각 다른 계열의 교차 검토를 통과한 뒤 커밋한다.

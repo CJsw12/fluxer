@@ -315,13 +315,16 @@ impl Render for StreamPreviewCard {
 }
 
 /// Formats the quality pill label (`StreamInfoPill.tsx`), e.g. `"1080p 60 FPS"`.
-pub(crate) fn format_quality_pill(dims: Option<(u32, u32)>, fps: Option<u32>) -> Option<String> {
-    match (dims, fps.filter(|&f| f > 0)) {
-        (Some((_, h)), Some(f)) => Some(format!("{h}p {f} FPS")),
-        (Some((_, h)), None) => Some(format!("{h}p")),
-        (None, Some(f)) => Some(format!("{f} FPS")),
-        (None, None) => None,
-    }
+fn format_quality_pill(dims: Option<(u32, u32)>, fps: Option<u32>) -> Option<String> {
+    let (_, height) = dims?;
+    // Keep the upstream order for ties (e.g. 360p maps to 480p).
+    let (_, label) = [(480, "480p"), (240, "240p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "4K")]
+        .into_iter()
+        .min_by_key(|(candidate, _)| height.abs_diff(*candidate))?;
+    Some(match fps.filter(|&fps| fps > 0) {
+        Some(fps) => format!("{label} {fps} FPS"),
+        None => label.to_owned(),
+    })
 }
 
 /// Expanded video viewer embedded inside `ui::voice_stage`.
@@ -498,25 +501,14 @@ pub(crate) fn participant_display_name(view: &ClientView, track: &TrackSubscript
     track.participant_identity.clone().into()
 }
 
-/// Formats the official viewer header label, e.g. `"Alice's screen · 720p 30 FPS"`.
-pub(crate) fn format_stage_header(
-    track: &TrackSubscriptionKey,
-    participant_label: &str,
-    frame_dims: Option<(u32, u32)>,
-    fps: Option<u32>,
-) -> String {
-    let base = match track.source {
+/// StreamFocusHeaderInfo shows the participant label separately from the quality pill.
+pub(crate) fn format_stage_header(track: &TrackSubscriptionKey, participant_label: &str) -> String {
+    match track.source {
         VoiceTrackSource::ScreenShare => format!("{participant_label}'s screen"),
         VoiceTrackSource::Camera => format!("{participant_label} · {}", l10n::tr("Camera")),
         VoiceTrackSource::Microphone
         | VoiceTrackSource::ScreenShareAudio
         | VoiceTrackSource::Unknown => format!("{participant_label} · {}", l10n::tr("Video Stream")),
-    };
-    match (frame_dims, fps.filter(|&f| f > 0)) {
-        (Some((_, h)), Some(f)) => format!("{base} · {h}p {f} FPS"),
-        (Some((_, h)), None) => format!("{base} · {h}p"),
-        (None, Some(f)) => format!("{base} · {f} FPS"),
-        (None, None) => base,
     }
 }
 
@@ -550,7 +542,7 @@ fn render_inner(
     cx: &mut Context<ClientView>,
 ) -> impl IntoElement {
     let dims = frame_image.as_ref().map(|(w, h, _)| (*w, *h));
-    let header_text = format_stage_header(track, participant_label.as_ref(), dims, fps);
+    let header_text = format_stage_header(track, participant_label.as_ref());
     let quality_pill = format_quality_pill(dims, fps);
     let track_for_stop = track.clone();
 
@@ -737,6 +729,14 @@ fn render_inner(
 mod tests {
     use super::*;
     use fluxer_client_core::voice::VideoCodec;
+
+    #[test]
+    fn quality_pill_uses_the_original_resolution_labels_and_tie_order() {
+        assert_eq!(format_quality_pill(Some((3840, 2160)), Some(60)).as_deref(), Some("4K 60 FPS"));
+        assert_eq!(format_quality_pill(Some((2560, 1366)), None).as_deref(), Some("1440p"));
+        assert_eq!(format_quality_pill(Some((640, 360)), Some(0)).as_deref(), Some("480p"));
+        assert_eq!(format_quality_pill(None, Some(30)), None);
+    }
 
     #[test]
     fn own_stream_card_shows_a_disabled_youre_streaming_button() {

@@ -57,5 +57,22 @@ class RustSourceSelectionTests(unittest.TestCase):
             share.parse_args(["--guild", "1", "--channel", "2", "--out", "out", "--rust-window", " "])
 
 
+class RustShareStopTests(unittest.TestCase):
+    def test_click_acknowledgment_without_confirmed_stop_does_not_pass(self):
+        for state, expected in (
+            ({"ok": True, "voice": {"stream": {"self_stream": False}}}, True),
+            ({"ok": True, "voice": {"stream": {"self_stream": True}}}, False),
+            ({"ok": False}, False),
+            ({"ok": True}, False),
+        ):
+            with (
+                self.subTest(state=state),
+                patch.object(share, "click_share_button", return_value={"ok": True}),
+                patch.object(share.time, "sleep"),
+                patch.object(share.rp, "send", return_value=state),
+            ):
+                self.assertIs(share.stop_rust_share()["ok"], expected)
+
+
 if __name__ == "__main__":
     unittest.main()

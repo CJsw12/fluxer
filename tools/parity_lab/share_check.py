@@ -9,7 +9,8 @@ Steps: both join the voice channel with mics muted -> Rust opens screen-share pi
 selects source/quality and clicks Go Live -> official watches and must receive moving video ->
 Rust stops -> official shares the Rust client window -> Rust watches via .flx and must render
 moving video without colour cast and with "<name>'s screen" header (no raw "user_") ->
-voice audio/speaking structures are inspected on both sides -> finally cleans up both apps.
+voice participation and speaking structures are inspected on both sides -> finally cleans up both apps.
+The muted-microphone check does not verify audible playback.
 Verdicts land in DIR/share_check.json.
 """
 
@@ -136,6 +137,16 @@ def click_share_button() -> dict:
     return rp.send("probe_click", flx=FLX_PANEL_MEDIA_BTN, index=1)
 
 
+def stop_rust_share() -> dict:
+    click = click_share_button()
+    if not click.get("ok"):
+        return {"ok": False, "click": click}
+    time.sleep(2)
+    state = rp.send("probe_app", cmd="state", args={"last": 0})
+    self_stream = state.get("voice", {}).get("stream", {}).get("self_stream")
+    return {"ok": state.get("ok") is True and self_stream is False, "click": click, "self_stream": self_stream}
+
+
 def stage_crop_box() -> tuple[int, int, int, int]:
     """Resolves the watched video viewer box via .flx, falling back to STAGE."""
     matches = find_flx(inspect_elements(), FLX_VIEWER_STAGE)
@@ -242,8 +253,10 @@ def main(argv: list[str]) -> int:
                 and vids[0].get("frames_2s", 0) > 0
             ),
         }
-        report["rust_share_stop"] = click_share_button()
-        time.sleep(2)
+        report["rust_share_stop"] = stop_rust_share()
+        if not report["rust_share_stop"]["ok"]:
+            print("Rust did not confirm that sharing stopped. See share_check.json.", file=sys.stderr)
+            return 1
 
         # official -> Rust (shares the Rust client window, so nothing private leaves the machine)
         report["official_share"] = official(attach, "share", "--source", opts.source)
@@ -286,6 +299,7 @@ def main(argv: list[str]) -> int:
             "official": official_audio,
             "rust_speaking_state": rust_speaking_text,
             "rust_participants": participant_speaking,
+            "audible_playback_verified": False,
             "pass_criteria": "official.in_voice && numeric audio_elements && rust speaking_state & participant_speaking present",
             "pass": official_audio_ok and rust_audio_ok,
         }

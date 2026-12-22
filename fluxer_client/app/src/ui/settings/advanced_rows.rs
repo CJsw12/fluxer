@@ -713,13 +713,16 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         view.confirm_toggle_automatic_updates(checked, window, cx);
                     },
                 ),
-                // TODO(backlog): Persist `SourceMaps.enabled` (desktop local, F3-3).
+                // Saved in `advanced_flags` (default off). Native Rust builds do not fetch JS source maps.
                 AdvRow::switch(
                     "desktop-source-maps",
                     "Download source maps",
                     "Download source maps so stack traces and the developer tools point at real source",
-                    false,
-                    |_, _, _, _| {},
+                    view.prefs.advanced_flag("desktop-source-maps", false),
+                    |view, checked, _, cx| {
+                        view.prefs.set_advanced_flag("desktop-source-maps", checked, false);
+                        cx.notify();
+                    },
                 ),
                 // TODO(backlog): Desktop shell GPU acceleration toggle, confirmation modal and restart (F3-3);
                 // `prefs.video_hardware_acceleration` only covers video encoding.

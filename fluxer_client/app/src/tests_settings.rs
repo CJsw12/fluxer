@@ -3882,3 +3882,37 @@ fn advanced_media_buttons_flags_gate_attachment_overlays(cx: &mut TestAppContext
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_desktop_source_maps_switch_persists_locally(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, px, size};
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(!view.read_with(cx, |v, _| v.prefs.advanced_flag("desktop-source-maps", false)));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let bounds = scroll_advanced_row_into_view(&view, cx, "desktop-source-maps");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.prefs.advanced_flag("desktop-source-maps", false)));
+    assert_eq!(view.read_with(cx, |v, _| v.prefs.data.advanced_flags.get("desktop-source-maps").copied()), Some(true));
+
+    let bounds = scroll_advanced_row_into_view(&view, cx, "desktop-source-maps");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.prefs.advanced_flag("desktop-source-maps", false)));
+    assert_eq!(view.read_with(cx, |v, _| v.prefs.data.advanced_flags.get("desktop-source-maps").copied()), None);
+
+    drop(rt);
+}

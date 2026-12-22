@@ -269,6 +269,8 @@ pub struct Prefs {
     pub tray_icon_tone: crate::tray::TrayTone,
     /// Self-hosted update feed (`latest.json`); `None` keeps the default GitHub releases feed.
     pub update_feed_url: Option<String>,
+    /// Skip background automatic update checks (`DesktopTroubleshootingSettings.disableModuleUpdates`).
+    pub disable_automatic_updates: bool,
     pub font_size: u8,
     pub ui_zoom: u16,
     pub compact: bool,
@@ -385,6 +387,7 @@ impl Default for Prefs {
             show_voice_connection_id: true,
             tray_icon_tone: crate::tray::TrayTone::Auto,
             update_feed_url: None,
+            disable_automatic_updates: false,
             font_size: DEFAULT_FONT_SIZE,
             ui_zoom: DEFAULT_UI_ZOOM,
             compact: false,
@@ -634,6 +637,10 @@ impl Prefs {
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
                 .map(str::to_owned),
+            disable_automatic_updates: value
+                .get("disable_automatic_updates")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.disable_automatic_updates),
             font_size: value
                 .get("font_size")
                 .and_then(Value::as_u64)
@@ -1000,6 +1007,7 @@ impl Prefs {
         if let Some(url) = &self.update_feed_url {
             map.insert("update_feed_url".into(), json!(url));
         }
+        map.insert("disable_automatic_updates".into(), json!(self.disable_automatic_updates));
         map.insert("font_size".into(), json!(self.font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)));
         map.insert("ui_zoom".into(), json!(self.ui_zoom.clamp(MIN_UI_ZOOM, MAX_UI_ZOOM)));
         map.insert("compact".into(), json!(self.compact));
@@ -1334,6 +1342,11 @@ impl PrefsStore {
 
     pub fn set_show_voice_connection_id(&mut self, show: bool) {
         self.data.show_voice_connection_id = show;
+        self.persist();
+    }
+
+    pub fn set_disable_automatic_updates(&mut self, disabled: bool) {
+        self.data.disable_automatic_updates = disabled;
         self.persist();
     }
 
@@ -1945,6 +1958,7 @@ mod tests {
                     _ => crate::tray::TrayTone::Auto,
                 },
                 update_feed_url: None,
+            disable_automatic_updates: false,
                 font_size: if theme == ThemeKind::Light { 16 } else { 14 },
                 ui_zoom: if theme == ThemeKind::Black { 120 } else { 100 },
                 compact: theme == ThemeKind::Darker,
@@ -2343,6 +2357,7 @@ mod tests {
             "entrance_sound_scope",
             "show_voice_connection_id",
             "tray_icon_tone",
+            "disable_automatic_updates",
         ];
         assert_eq!(keys.len(), expected_keys.len());
         for key in expected_keys {
@@ -2603,6 +2618,25 @@ mod tests {
         assert!(after_reset.data.custom_keybinds.is_empty());
         assert!(!after_reset.data.disable_builtin_keybinds);
         assert!(after_reset.data.disabled_builtin_actions.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disable_automatic_updates_defaults_false_and_round_trips() {
+        let dir = temp_dir("disable-auto-updates");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join(FILE_NAME);
+        std::fs::write(&path, br#"{"theme":"dark"}"#).expect("write");
+        let mut store = PrefsStore::open(path.clone());
+        assert!(!store.data.disable_automatic_updates);
+
+        store.set_disable_automatic_updates(true);
+        let reloaded = PrefsStore::open(path.clone());
+        assert!(reloaded.data.disable_automatic_updates);
+
+        store.set_disable_automatic_updates(false);
+        let reloaded = PrefsStore::open(path);
+        assert!(!reloaded.data.disable_automatic_updates);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -211,7 +211,7 @@ impl ClientView {
         // Isolated runs (`--no-os-integration`) stay offline unless a feed is set explicitly.
         let isolated =
             !crate::platform::os_integration_enabled() && std::env::var_os("FLUXER_UPDATE_FEED_URL").is_none();
-        if self._auto_update_task.is_some() || isolated {
+        if self._auto_update_task.is_some() || isolated || self.prefs.data.disable_automatic_updates {
             return;
         }
         let bg = cx.background_executor().clone();
@@ -240,6 +240,54 @@ impl ClientView {
                 }
             }
         }));
+    }
+
+    /// Persists `disable_automatic_updates`, stopping or restarting the background check loop.
+    pub(crate) fn set_disable_automatic_updates(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        self.prefs.set_disable_automatic_updates(disabled);
+        if disabled {
+            self._auto_update_task = None;
+        } else {
+            self.start_auto_update_checks(cx);
+        }
+        cx.notify();
+    }
+
+    /// Official `AutomaticUpdatesControl`: confirms before disabling or re-enabling automatic update checks.
+    pub(crate) fn confirm_toggle_automatic_updates(
+        &mut self,
+        disable: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::component::{WindowExt as _, button::ButtonVariant};
+        let handle = cx.weak_entity();
+        let (title, desc) = if disable {
+            (
+                l10n::tr("Disable automatic updates?"),
+                l10n::tr("Fluxer will stop checking for updates automatically. You can still check for updates manually."),
+            )
+        } else {
+            (
+                l10n::tr("Enable automatic updates?"),
+                l10n::tr("Fluxer will check for updates automatically in the background again."),
+            )
+        };
+        window.open_alert_dialog(cx, move |alert, window, _| {
+            let handle = handle.clone();
+            alert
+                .confirm()
+                .margin_top(crate::ui::alert_center::alert_margin_top(window, &desc, 0.0))
+                .title(title.clone())
+                .description(desc.clone())
+                .ok_text(l10n::tr("Confirm"))
+                .cancel_text(l10n::tr("Cancel"))
+                .ok_variant(ButtonVariant::Primary)
+                .on_ok(move |_, _, cx| {
+                    let _ = handle.update(cx, |view, cx| view.set_disable_automatic_updates(disable, cx));
+                    true
+                })
+        });
     }
 
     pub(crate) fn download_available_update(&mut self, cx: &mut Context<Self>) {

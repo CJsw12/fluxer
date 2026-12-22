@@ -3370,3 +3370,53 @@ fn accessibility_confirm_calls_and_animate_gif_picker_sync_and_isolate(cx: &mut 
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_disable_automatic_updates_confirms_persists_and_keeps_manual_check(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, px, size};
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(!view.read_with(cx, |v, _| v.prefs.data.disable_automatic_updates));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    // Clicking the switch opens the confirm dialog without changing the pref yet.
+    let bounds = scroll_advanced_row_into_view(&view, cx, "advanced-automatic-updates");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!view.read_with(cx, |v, _| v.prefs.data.disable_automatic_updates));
+
+    // Dismissing (Cancel / Escape) leaves the preference unchanged.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!view.read_with(cx, |v, _| v.prefs.data.disable_automatic_updates));
+
+    // Applying disable persists, clears any background auto-update task, and leaves manual check working.
+    view.update(cx, |v, cx| {
+        v._auto_update_task = Some(cx.background_executor().spawn(async {}));
+        v.set_disable_automatic_updates(true, cx);
+    });
+    assert!(view.read_with(cx, |v, _| v.prefs.data.disable_automatic_updates));
+    assert!(view.read_with(cx, |v, _| v._auto_update_task.is_none()));
+
+    view.update(cx, |v, cx| v.check_for_updates(cx));
+    assert!(view.read_with(cx, |v, _| matches!(v.update_status, crate::updater::UpdateStatus::Checking)));
+
+    // Re-enabling persists back to false.
+    view.update(cx, |v, cx| v.set_disable_automatic_updates(false, cx));
+    assert!(!view.read_with(cx, |v, _| v.prefs.data.disable_automatic_updates));
+
+    drop(rt);
+}

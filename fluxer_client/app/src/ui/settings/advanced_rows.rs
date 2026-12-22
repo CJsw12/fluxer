@@ -695,13 +695,14 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-desktop",
             title: "Desktop",
             rows: vec![
-                // TODO(backlog): Desktop shell module-update policy and confirmation modal (F3-3).
                 AdvRow::switch(
                     "advanced-automatic-updates",
                     "Disable automatic updates",
                     "Fluxer won't update while starting. When an update is available, you can install it from the app whenever you like. Takes effect the next time Fluxer starts.",
-                    false,
-                    |_, _, _, _| {},
+                    view.prefs.data.disable_automatic_updates,
+                    |view, checked, window, cx| {
+                        view.confirm_toggle_automatic_updates(checked, window, cx);
+                    },
                 ),
                 // TODO(backlog): Persist `SourceMaps.enabled` (desktop local, F3-3).
                 AdvRow::switch(

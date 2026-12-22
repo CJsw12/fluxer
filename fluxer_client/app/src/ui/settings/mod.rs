@@ -31,7 +31,7 @@ use crate::ui::overlay::Overlay;
 use crate::ui::{l10n, overlay};
 use crate::updater::{CURRENT_VERSION, UpdateStatus};
 
-mod accessibility;
+pub(crate) mod accessibility;
 mod account;
 mod advanced;
 mod advanced_modals;

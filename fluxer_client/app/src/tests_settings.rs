@@ -3420,3 +3420,59 @@ fn advanced_disable_automatic_updates_confirms_persists_and_keeps_manual_check(c
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn accessibility_tts_rate_persists_synced_preference_and_maps_nearest(cx: &mut TestAppContext) {
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    assert_eq!(crate::ui::settings::accessibility::nearest_tts_rate_index(0.05), 0);
+    assert_eq!(crate::ui::settings::accessibility::nearest_tts_rate_index(0.45), 1);
+    assert_eq!(crate::ui::settings::accessibility::nearest_tts_rate_index(1.0), 2);
+    assert_eq!(crate::ui::settings::accessibility::nearest_tts_rate_index(1.6), 3);
+    assert_eq!(crate::ui::settings::accessibility::nearest_tts_rate_index(2.5), 4);
+    assert_eq!(crate::ui::settings::accessibility::nearest_tts_rate_index(f64::NAN), 2);
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!((UserSettingsPatch::tts_rate(&backend.state().user_settings.raw) - 1.0).abs() < f64::EPSILON);
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Accessibility, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let trigger = scroll_advanced_row_into_view(&view, cx, "settings-accessibility-tts-rate");
+    cx.simulate_click(trigger.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+
+    let option = scroll_advanced_row_into_view(&view, cx, "settings-accessibility-tts-rate-4");
+    cx.simulate_click(option.center(), Modifiers::default());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        if lock_sent(&backend.sent_settings).len() >= sent_before + 1 {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for tts_rate patch");
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+    }
+
+    let sent = lock_sent(&backend.sent_settings);
+    let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+    assert!((UserSettingsPatch::tts_rate(&json!({ "synced_preferences": &encoded })) - 2.0).abs() < f64::EPSILON);
+    assert!(UserSettingsPatch::auto_send_klipy_gifs(&json!({ "synced_preferences": &encoded })));
+
+    drop(rt);
+}

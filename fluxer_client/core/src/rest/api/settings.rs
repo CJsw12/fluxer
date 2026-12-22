@@ -235,6 +235,7 @@ const AUTO_SEND_KLIPY_GIFS: u64 = 20;
 const VOICE_CHANNEL_JOIN_REQUIRES_DOUBLE_CLICK: u64 = 44;
 const SHOW_FAVORITES: u64 = 46;
 const ENABLE_TTS_COMMAND: u64 = 49;
+const TTS_RATE: u64 = 50;
 const CHANNEL_TYPING_INDICATOR_MODE: u64 = 32;
 const DM_MESSAGE_PREVIEW_MODE: u64 = 48;
 const SHOW_FADED_UNREAD_ON_MUTED_CHANNELS: u64 = 51;
@@ -386,6 +387,42 @@ fn clear_varint_pref(raw: &Value, group_id: u64, field_number: u64) -> Option<Us
             bytes.extend_from_slice(field.bytes);
         }
     }
+    preference_patch(&snapshot, group_id, &bytes)
+}
+
+fn read_double_pref(raw: &Value, group_id: u64, field_number: u64) -> Option<f64> {
+    let snapshot = preference_snapshot(raw)?;
+    let group = nested_preference(&snapshot, group_id)?;
+    let mut found = None;
+    for field in preference_fields(&group)? {
+        if field.number == field_number && field.wire == 1 {
+            let bytes: [u8; 8] = field.value.try_into().ok()?;
+            found = Some(f64::from_le_bytes(bytes));
+        }
+    }
+    found.filter(|value| value.is_finite())
+}
+
+fn write_double_pref(raw: &Value, group_id: u64, field_number: u64, value: f64) -> Option<UserSettingsPatch> {
+    if !value.is_finite() {
+        return None;
+    }
+    let snapshot = preference_snapshot(raw)?;
+    let had_group = has_preference_group(&snapshot, group_id)?;
+    let group = nested_preference(&snapshot, group_id)?;
+    let mut bytes = Vec::new();
+    for field in preference_fields(&group)? {
+        if field.number != field_number || field.wire != 1 {
+            bytes.extend_from_slice(field.bytes);
+        }
+    }
+    // Same guard as `write_varint_pref`: preserve `auto_send_klipy_gifs = true` when creating `accessibility`.
+    if group_id == ACCESSIBILITY && !had_group {
+        push_varint(&mut bytes, AUTO_SEND_KLIPY_GIFS << 3);
+        push_varint(&mut bytes, 1);
+    }
+    push_varint(&mut bytes, (field_number << 3) | 1);
+    bytes.extend_from_slice(&value.to_le_bytes());
     preference_patch(&snapshot, group_id, &bytes)
 }
 
@@ -563,6 +600,21 @@ impl UserSettingsPatch {
 
     pub fn with_enable_tts_command(raw: &Value, enabled: bool) -> Option<Self> {
         write_varint_pref(raw, ACCESSIBILITY, ENABLE_TTS_COMMAND, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.tts_rate` (`accessibility.proto` field 50, optional double, default `1.0`, clamped `[0.1, 2.0]`).
+    pub fn tts_rate(raw: &Value) -> f64 {
+        read_double_pref(raw, ACCESSIBILITY, TTS_RATE)
+            .unwrap_or(1.0)
+            .clamp(0.1, 2.0)
+    }
+
+    /// Updates `AccessibilitySettings.tts_rate`; rejects non-finite values and clamps finite values to `[0.1, 2.0]`.
+    pub fn with_tts_rate(raw: &Value, rate: f64) -> Option<Self> {
+        if !rate.is_finite() {
+            return None;
+        }
+        write_double_pref(raw, ACCESSIBILITY, TTS_RATE, rate.clamp(0.1, 2.0))
     }
 
     /// `AccessibilitySettings.voice_channel_join_requires_double_click` (default off).
@@ -1561,6 +1613,51 @@ mod tests {
         let removed = UserSettingsPatch::toggle_channel_favorite(&favorite_raw, "42", "@me").unwrap();
         assert!(!UserSettingsPatch::is_channel_favorite(&raw(removed.synced_preferences.unwrap()), "42"));
         assert!(UserSettingsPatch::with_scroll_on_send(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), false).is_none());
+    }
+
+    #[test]
+    fn tts_rate_round_trips_clamps_rejects_non_finite_and_preserves_defaults() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded: String| serde_json::json!({ "synced_preferences": encoded });
+
+        assert!((UserSettingsPatch::tts_rate(&serde_json::json!({})) - 1.0).abs() < f64::EPSILON);
+        assert!(UserSettingsPatch::with_tts_rate(&serde_json::json!({}), f64::NAN).is_none());
+        assert!(UserSettingsPatch::with_tts_rate(&serde_json::json!({}), f64::INFINITY).is_none());
+        assert!(UserSettingsPatch::with_tts_rate(&serde_json::json!({}), f64::NEG_INFINITY).is_none());
+
+        // Creating the accessibility submessage preserves `auto_send_klipy_gifs = true` and unknown fields.
+        let mut base = Vec::new();
+        push_varint(&mut base, 3 << 3);
+        push_varint(&mut base, 7);
+        let base_raw = raw(STANDARD.encode(base));
+        let first = UserSettingsPatch::with_tts_rate(&base_raw, 1.5).unwrap();
+        let first_raw = raw(first.synced_preferences.unwrap());
+        assert!((UserSettingsPatch::tts_rate(&first_raw) - 1.5).abs() < f64::EPSILON);
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&first_raw));
+        let first_bytes = preference_snapshot(&first_raw).unwrap();
+        assert!(first_bytes.starts_with(&[0x18, 0x07]));
+
+        for rate in [0.1_f64, 0.5, 1.0, 1.5, 2.0] {
+            let patch = UserSettingsPatch::with_tts_rate(&first_raw, rate).unwrap();
+            let updated = raw(patch.synced_preferences.unwrap());
+            assert!((UserSettingsPatch::tts_rate(&updated) - rate).abs() < f64::EPSILON);
+        }
+
+        let low = raw(UserSettingsPatch::with_tts_rate(&first_raw, -3.0).unwrap().synced_preferences.unwrap());
+        assert!((UserSettingsPatch::tts_rate(&low) - 0.1).abs() < f64::EPSILON);
+        let high = raw(UserSettingsPatch::with_tts_rate(&first_raw, 9.0).unwrap().synced_preferences.unwrap());
+        assert!((UserSettingsPatch::tts_rate(&high) - 2.0).abs() < f64::EPSILON);
+
+        // Last-occurrence-wins: a trailing NaN overrides an earlier finite value and falls back to 1.0.
+        let mut group = Vec::new();
+        push_varint(&mut group, (TTS_RATE << 3) | 1);
+        group.extend_from_slice(&1.5_f64.to_le_bytes());
+        push_varint(&mut group, (TTS_RATE << 3) | 1);
+        group.extend_from_slice(&f64::NAN.to_le_bytes());
+        let mut outer = Vec::new();
+        push_message(&mut outer, ACCESSIBILITY, &group);
+        let trailing_nan = raw(STANDARD.encode(outer));
+        assert!((UserSettingsPatch::tts_rate(&trailing_nan) - 1.0).abs() < f64::EPSILON);
     }
 
     fn favorite_entry(channel: &str, guild: &str, parent: Option<&str>, position: u64, nickname: Option<&str>, unknown: bool) -> Vec<u8> {

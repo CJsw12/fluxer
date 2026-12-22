@@ -24,8 +24,25 @@ use crate::css_generated::{accessibility_tab as accessibility_css, form_combobox
 
 const TTS_RATE_ID: &str = "settings-accessibility-tts-rate";
 const TTS_RATE_LABELS: [&str; 5] = ["x0.1", "x0.5", "x1.0", "x1.5", "x2.0"];
+const TTS_RATE_VALUES: [f64; 5] = [0.1, 0.5, 1.0, 1.5, 2.0];
 /// Official default `ttsRate` (`x1.0`).
 const TTS_RATE_DEFAULT_INDEX: usize = 2;
+
+pub(crate) fn nearest_tts_rate_index(rate: f64) -> usize {
+    if !rate.is_finite() {
+        return TTS_RATE_DEFAULT_INDEX;
+    }
+    let mut best_ix = TTS_RATE_DEFAULT_INDEX;
+    let mut best_dist = f64::INFINITY;
+    for (ix, candidate) in TTS_RATE_VALUES.iter().enumerate() {
+        let dist = (candidate - rate).abs();
+        if dist < best_dist {
+            best_dist = dist;
+            best_ix = ix;
+        }
+    }
+    best_ix
+}
 
 pub(super) fn render_accessibility_tab(
     view: &ClientView,
@@ -34,6 +51,9 @@ pub(super) fn render_accessibility_tab(
 ) -> AnyElement {
     let pref = view.prefs.data.reduced_motion;
     let tts_rate_open = matches!(&view.overlay, Overlay::Settings(modal) if modal.open_select == Some(TTS_RATE_ID));
+    let tts_rate_ix = nearest_tts_rate_index(
+        fluxer_client_core::rest::UserSettingsPatch::tts_rate(&view.backend.state().user_settings.raw),
+    );
     div()
         .flex()
         .flex_col()
@@ -59,7 +79,7 @@ pub(super) fn render_accessibility_tab(
                 .child(settings_section(
                     l10n::tr("Text-to-speech"),
                     false,
-                    tts_content(tts_rate_open, theme, cx),
+                    tts_content(tts_rate_open, tts_rate_ix, theme, cx),
                     theme,
                 ))
                 .child(settings_section(
@@ -264,11 +284,11 @@ fn screen_reader_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElem
 }
 
 /// Official `AccessibilityTtsTabContent`: speech speed combobox row plus the sample playback row.
-fn tts_content(rate_open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn tts_content(rate_open: bool, selected_ix: usize, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     accessibility_css::apply_tts_section(div(), theme)
         .w_full()
         .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-section")
-        .child(tts_rate_row(rate_open, theme, cx))
+        .child(tts_rate_row(rate_open, selected_ix, theme, cx))
         .child(
             accessibility_css::apply_tts_preview_row(div(), theme)
                 .w_full()
@@ -306,7 +326,7 @@ fn tts_content(rate_open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> 
 
 /// Official `CompactComboboxRow` for the speech playback speed: label and description on the left, a
 /// 128px compact combobox on the right.
-fn tts_rate_row(open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn tts_rate_row(open: bool, selected_ix: usize, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let flx_base = row_flx!("user.accessibility-tab.accessibility-tts-tab-content.select.tts-rate");
     let hover_bg = theme.hover_bg;
     let trigger = div()
@@ -345,7 +365,7 @@ fn tts_rate_row(open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyE
                             .line_height(px(form_combobox_css::INPUT_COMPACT_LINE_HEIGHT))
                             .text_color(theme.foreground)
                             .flx("ui.form.combobox.input")
-                            .child(TTS_RATE_LABELS[TTS_RATE_DEFAULT_INDEX]),
+                            .child(TTS_RATE_LABELS[selected_ix]),
                     )
                     .child(
                         div()
@@ -392,8 +412,10 @@ fn tts_rate_row(open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyE
             .flex_col()
             .gap(px(2.))
             .children(TTS_RATE_LABELS.iter().enumerate().map(|(ix, label)| {
+                let rate = TTS_RATE_VALUES[ix];
                 div()
                     .id((TTS_RATE_ID, ix))
+                    .debug_selector(move || format!("{TTS_RATE_ID}-{ix}"))
                     .px_3()
                     .py(px(6.))
                     .rounded(px(6.))
@@ -401,10 +423,12 @@ fn tts_rate_row(open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyE
                     .text_size(px(13.))
                     .line_height(px(18.))
                     .text_color(theme.foreground)
-                    .when(ix == TTS_RATE_DEFAULT_INDEX, |d| d.bg(theme.accent))
+                    .when(ix == selected_ix, |d| d.bg(theme.accent))
                     .hover(move |s| s.bg(hover_bg))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        // TODO(backlog): persist `ttsRate` and speak the sample at the chosen rate
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.backend.update_synced_preferences(move |raw| {
+                            fluxer_client_core::rest::UserSettingsPatch::with_tts_rate(raw, rate)
+                        });
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.open_select = None;
                         }

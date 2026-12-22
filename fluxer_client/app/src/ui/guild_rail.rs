@@ -416,7 +416,8 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 MouseButton::Right,
                 cx.listener(|this, _ev: &gpui_kit::MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    // TODO(backlog): open DiscoveryGuildContextMenu
+                    // Upstream attaches `DiscoveryGuildContextMenu` to discovery guild cards (`ui/explore.rs`),
+                    // not the guild-rail Discover button.
                     this.close_overlay(window, cx);
                 }),
             )

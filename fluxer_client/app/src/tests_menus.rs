@@ -125,3 +125,102 @@ fn add_guild_menu_opens_existing_join_dialog(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(view.read_with(cx, |view, _| matches!(view.overlay, crate::ui::overlay::Overlay::JoinGuild(_))));
 }
+
+#[gpui_kit::test]
+fn discovery_guild_context_menu_respects_ownership_and_copies_id(cx: &mut TestAppContext) {
+    use fluxer_client_core::rest::DiscoveryGuild;
+
+    let rt = runtime();
+    let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&ready());
+    let (view, cx) = open_client(cx, backend, events);
+
+    let other_gid = Snowflake(999);
+    let owned_gid = Snowflake(1);
+    view.update(cx, |v, cx| {
+        v.explore.guilds = vec![
+            DiscoveryGuild {
+                id: other_gid.to_string(),
+                name: "Other Guild".to_owned(),
+                description: None,
+                icon: None,
+                banner: None,
+                category_type: 0,
+                primary_language: None,
+                custom_tags: Vec::new(),
+                member_count: 10,
+                online_count: 2,
+                features: Vec::new(),
+                badge_ids: Vec::new(),
+                verification_level: 0,
+            },
+            DiscoveryGuild {
+                id: owned_gid.to_string(),
+                name: "Community".to_owned(),
+                description: None,
+                icon: None,
+                banner: None,
+                category_type: 0,
+                primary_language: None,
+                custom_tags: Vec::new(),
+                member_count: 5,
+                online_count: 1,
+                features: Vec::new(),
+                badge_ids: Vec::new(),
+                verification_level: 0,
+            },
+        ];
+        v.sidebar_context_menu = Some(SidebarContextMenu {
+            kind: SidebarMenuKind::DiscoveryGuild(other_gid),
+            anchor: point(px(100.), px(100.)),
+            category_id: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    // Non-owned guild shows both Report community and Copy community ID.
+    let copy_bounds = cx.debug_bounds("discovery-menu-copy-id").expect("copy id item");
+    assert!(cx.debug_bounds("discovery-menu-report").is_some(), "report item should show for non-owned guild");
+    cx.simulate_click(copy_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.sidebar_context_menu.is_none()));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()),
+        Some(other_gid.to_string())
+    );
+
+    // Clicking Report community opens the report guild modal.
+    view.update(cx, |v, cx| {
+        v.sidebar_context_menu = Some(SidebarContextMenu {
+            kind: SidebarMenuKind::DiscoveryGuild(other_gid),
+            anchor: point(px(100.), px(100.)),
+            category_id: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let report_bounds = cx.debug_bounds("discovery-menu-report").expect("report item");
+    cx.simulate_click(report_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| {
+        matches!(&v.overlay, crate::ui::overlay::Overlay::ReportMessage(m) if m.guild.as_ref().map(|(id, _)| *id) == Some(other_gid))
+    }));
+
+    // Owned guild hides Report community while keeping Copy community ID.
+    view.update_in(cx, |v, window, cx| {
+        v.close_overlay(window, cx);
+        v.sidebar_context_menu = Some(SidebarContextMenu {
+            kind: SidebarMenuKind::DiscoveryGuild(owned_gid),
+            anchor: point(px(100.), px(100.)),
+            category_id: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("discovery-menu-report").is_none(), "report item should be hidden for owned guild");
+    assert!(cx.debug_bounds("discovery-menu-copy-id").is_some(), "copy id item should remain visible for owned guild");
+}

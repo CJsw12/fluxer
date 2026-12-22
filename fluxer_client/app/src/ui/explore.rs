@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputState};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, Context, Entity, FontWeight, Hsla, ObjectFit, Role, SharedString, div, img,
+    AnyElement, Context, Entity, FontWeight, Hsla, MouseButton, ObjectFit, Role, SharedString, div, img,
     prelude::*, px, rgb, rgba,
 };
 
@@ -798,6 +798,7 @@ fn render_guild_card(
         format!("{} {}", guild.member_count, l10n::tr("members"))
     };
 
+    let gid_menu = guild.id.parse::<u64>().ok().map(Snowflake);
     div()
         .id(("explore-guild-card", idx))
         .debug_selector(move || format!("explore-card-{gid_dbg}"))
@@ -816,6 +817,20 @@ fn render_guild_card(
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_discovery_preview(guild_for_click.clone(), window, cx);
         }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev, _, cx| {
+                if let Some(guild_id) = gid_menu {
+                    cx.stop_propagation();
+                    crate::ui::sidebar_menus::open_context_menu(
+                        crate::ui::sidebar_menus::SidebarMenuKind::DiscoveryGuild(guild_id),
+                        this,
+                        ev,
+                        cx,
+                    );
+                }
+            }),
+        )
         .flx("discovery.discovery.discovery-guild-card.card-button.activate")
         .child(banner)
         .child(

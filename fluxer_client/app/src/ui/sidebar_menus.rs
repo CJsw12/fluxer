@@ -33,6 +33,8 @@ pub(crate) enum SidebarMenuKind {
     FavoriteChannelMoveTo(Snowflake),
     /// Right-click menu of a guild icon in the server rail (`GuildContextMenu.tsx`).
     Guild(Snowflake),
+    /// Right-click menu of a discovery community card (`DiscoveryGuildContextMenu.tsx`).
+    DiscoveryGuild(Snowflake),
     /// Mute-duration list of the guild menu (replaces it at the same anchor, like `CategoryMute`).
     GuildMute(Snowflake),
     /// `Community settings` submenu of the guild menu: the settings tabs the user may reach.
@@ -824,6 +826,66 @@ pub(crate) fn render_context_menu(
                             }))
                     })),
             }
+        }
+        SidebarMenuKind::DiscoveryGuild(guild_id) => {
+            let guild_name = view
+                .explore
+                .guilds
+                .iter()
+                .find(|g| g.id.parse::<u64>().ok().map(Snowflake) == Some(guild_id))
+                .map(|g| g.name.clone())
+                .or_else(|| view.backend.state().guilds.get(&guild_id).map(|g| g.name.clone()));
+            let me = view.backend.state().current_user_id();
+            let is_owner = me.is_some()
+                && view
+                    .backend
+                    .state()
+                    .guilds
+                    .get(&guild_id)
+                    .is_some_and(|g| g.owner_id == me);
+            let can_report = !is_owner && guild_name.is_some();
+            let sep = || div().mx_1().my_1().h(px(1.)).bg(theme.border);
+            content
+                .when(can_report, |content| {
+                    let report_name = guild_name.clone().unwrap_or_default();
+                    content
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flx("ui.action-menu.discovery-guild-context-menu.menu-group.report")
+                                .child(
+                                    row(
+                                        "discovery-menu-report",
+                                        "ui.action-menu.discovery-guild-context-menu.menu-item.report",
+                                        l10n::tr("Report community"),
+                                    )
+                                    .text_color(theme.danger)
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        close_context_menu(view, cx);
+                                        view.open_report_guild_modal(guild_id, report_name.clone(), window, cx);
+                                    })),
+                                ),
+                        )
+                        .child(sep())
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flx("ui.action-menu.discovery-guild-context-menu.menu-group")
+                        .child(
+                            row(
+                                "discovery-menu-copy-id",
+                                "ui.action-menu.discovery-guild-context-menu.menu-item.copy-id",
+                                l10n::tr("Copy community ID"),
+                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(guild_id.to_string()));
+                                close_context_menu(view, cx);
+                            })),
+                        ),
+                )
         }
         SidebarMenuKind::Guild(guild_id) => {
             let info = guild_menu_info(view, guild_id)?;

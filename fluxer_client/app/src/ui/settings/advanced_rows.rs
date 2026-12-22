@@ -451,7 +451,8 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     },
                 )
                 .experimental(),
-                // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
+                // Persisted in `advanced_flags`. All 4 switches (default emojis, custom emojis, stickers,
+                // saved media) gate `:` expression autocomplete in `ui/autocomplete.rs`.
                 AdvRow::configure(
                     "chat-settings-expression-autocomplete",
                     "Expression autocomplete",

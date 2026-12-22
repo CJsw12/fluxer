@@ -577,9 +577,9 @@ pub(super) fn render(
 }
 
 /// `SwitchGroup` of switches stored in `Prefs::advanced_flags` (official defaults while unset).
-/// Most flags are read by `message_row.rs`/`hover_toolbar.rs` (media buttons), `message_list.rs`
-/// (action bar), and `client_view/keyboard.rs` (expression autocomplete); remaining unbuilt controls
-/// are inline `suppress_embeds`, Shift-to-expand, and sticker/saved-media autocomplete.
+/// All switches are wired: `ui/autocomplete.rs` (expression autocomplete), `ui/message_row.rs` /
+/// `ui/attachments/hover_toolbar.rs` / `ui/embed.rs` (media buttons), and `ui/message_list.rs` /
+/// `ui/message_actions.rs` (message action bar).
 fn switch_rows(
     prefs: &crate::prefs::PrefsStore,
     rows: &[(&'static str, &'static str, bool)],

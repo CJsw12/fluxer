@@ -612,6 +612,8 @@ impl ClientView {
         let sources = autocomplete::EmojiSources {
             default_emojis: self.prefs.advanced_flag("advanced-modal-expression-default-emojis", true),
             custom_emojis: self.prefs.advanced_flag("advanced-modal-expression-custom-emojis", true),
+            stickers: self.prefs.advanced_flag("advanced-modal-expression-stickers", true),
+            saved_media: self.prefs.advanced_flag("advanced-modal-expression-saved-media", true),
         };
         let next = self.selected_channel.and_then(|channel_id| {
             let text = composer_text::text_before_cursor(self.composer.read(cx));
@@ -655,6 +657,21 @@ impl ClientView {
             ac.range.end == input.cursor() && input.value().get(ac.range.clone()).is_some()
         };
         if !still_valid {
+            cx.notify();
+            return;
+        }
+        if let Some(sticker) = item.sticker.clone() {
+            composer_text::replace_range(
+                &self.composer,
+                ac.range.clone(),
+                &composer_text::Insert::Text(String::new()),
+                window,
+                cx,
+            );
+            if let Some(channel_id) = self.selected_channel {
+                self.backend.send_sticker(channel_id, sticker);
+            }
+            self.focus_composer(window, cx);
             cx.notify();
             return;
         }

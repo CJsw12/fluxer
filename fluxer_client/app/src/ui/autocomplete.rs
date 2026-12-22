@@ -71,11 +71,13 @@ pub enum SuggestionKind {
     Special,
     Channel,
     Emoji,
+    Sticker,
+    SavedMedia,
     Command,
 }
 
 /// One row of the popup.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Suggestion {
     pub kind: SuggestionKind,
     pub label: String,
@@ -86,6 +88,8 @@ pub struct Suggestion {
     pub insert: Insert,
     /// [`EmojiHit::frecency_key`] of an emoji pick.
     pub emoji_key: Option<String>,
+    /// Sticker payload when picking a sticker suggestion sends it directly.
+    pub sticker: Option<fluxer_client_core::state::Sticker>,
 }
 
 /// The open popup.
@@ -110,18 +114,18 @@ impl Autocomplete {
     }
 }
 
-/// Which `:` sources the Advanced > Expression autocomplete switches leave on
-/// (`showDefaultEmojisInExpressionAutocomplete` / `showCustomEmojisInExpressionAutocomplete`).
-/// The sticker and saved-media sources do not exist in this popup yet.
+/// Which `:` sources the Advanced > Expression autocomplete switches leave on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EmojiSources {
     pub default_emojis: bool,
     pub custom_emojis: bool,
+    pub stickers: bool,
+    pub saved_media: bool,
 }
 
 impl Default for EmojiSources {
     fn default() -> Self {
-        Self { default_emojis: true, custom_emojis: true }
+        Self { default_emojis: true, custom_emojis: true, stickers: true, saved_media: true }
     }
 }
 
@@ -221,6 +225,7 @@ impl Person<'_> {
             icon: None,
             insert: Insert::Token { display: format!("@{tag}"), wire: format!("<@{}>", self.user.id) },
             emoji_key: None,
+            sticker: None,
         }
     }
 }
@@ -241,6 +246,7 @@ fn special(kind: &str) -> Suggestion {
         icon: None,
         insert: Insert::Text(kind.to_owned()),
         emoji_key: None,
+        sticker: None,
     }
 }
 
@@ -293,6 +299,7 @@ pub fn mention_suggestions(state: &ClientState, channel_id: Snowflake, query: &s
             icon: None,
             insert: Insert::Token { display: format!("@{}", r.name), wire: format!("<@&{}>", r.id) },
             emoji_key: None,
+            sticker: None,
         }));
     }
     out
@@ -352,6 +359,7 @@ pub fn channel_suggestions(state: &ClientState, channel_id: Snowflake, query: &s
                 icon: None,
                 insert: Insert::Token { display: format!("#{name}"), wire: format!("<#{}>", c.id) },
                 emoji_key: None,
+                sticker: None,
             }
         })
         .collect()
@@ -367,7 +375,7 @@ pub fn emoji_suggestions(
     now_ms: u64,
     sources: EmojiSources,
 ) -> Vec<Suggestion> {
-    search_emojis(state, Some(channel_id), query, AUTOCOMPLETE_LIMIT, frecency, now_ms)
+    let mut items: Vec<Suggestion> = search_emojis(state, Some(channel_id), query, AUTOCOMPLETE_LIMIT, frecency, now_ms)
         .into_iter()
         .filter(|hit| match hit {
             EmojiHit::Unicode(_) => sources.default_emojis,
@@ -388,9 +396,54 @@ pub fn emoji_suggestions(
                 icon: Some(icon),
                 insert,
                 emoji_key: Some(hit.frecency_key()),
+                sticker: None,
             }
         })
-        .collect()
+        .collect();
+    if sources.stickers && !query.is_empty() {
+        let guild_id = state.channels.get(&channel_id).and_then(|c| c.guild_id);
+        items.extend(
+            state
+                .search_stickers(query, guild_id)
+                .into_iter()
+                .take(5)
+                .map(|(_, s)| Suggestion {
+                    kind: SuggestionKind::Sticker,
+                    label: format!(":{}:", s.name),
+                    detail: Some(l10n::tr("Sticker")),
+                    icon: Some("🏷".to_owned()),
+                    insert: Insert::Text(String::new()),
+                    emoji_key: None,
+                    sticker: Some(fluxer_client_core::state::Sticker {
+                        id: s.id,
+                        name: s.name.clone(),
+                        animated: s.animated,
+                    }),
+                }),
+        );
+    }
+    if sources.saved_media && !query.is_empty() {
+        items.extend(
+            state
+                .favorite_memes
+                .iter()
+                .filter(|m| {
+                    !m.url.is_empty()
+                        && (fuzzy_matches(&m.name, query) || m.tags.iter().any(|t| fuzzy_matches(t, query)))
+                })
+                .take(5)
+                .map(|m| Suggestion {
+                    kind: SuggestionKind::SavedMedia,
+                    label: m.name.clone(),
+                    detail: Some(l10n::tr("Saved Media")),
+                    icon: Some("🖼".to_owned()),
+                    insert: Insert::Text(m.url.clone()),
+                    emoji_key: None,
+                    sticker: None,
+                }),
+        );
+    }
+    items
 }
 
 // ---- popup ----------------------------------------------------------------
@@ -497,5 +550,43 @@ mod tests {
         assert_eq!(ac.selected, 2);
         ac.move_selection(1);
         assert_eq!(ac.selected, 0);
+    }
+
+    #[test]
+    fn sticker_and_saved_media_sources_follow_flags() {
+        use fluxer_client_core::Dispatch;
+        use serde_json::json;
+
+        let mut state = ClientState::new();
+        state.apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "ac",
+                "user": { "id": "10", "username": "me" },
+                "guilds": [{
+                    "id": "1",
+                    "properties": { "name": "G" },
+                    "channels": [{ "id": "11", "type": 0, "name": "general" }],
+                    "stickers": [{ "id": "801", "name": "PartyCat", "animated": true, "tags": ["party"] }]
+                }]
+            }),
+        });
+        state.favorite_memes.push(fluxer_client_core::state::FavoriteMeme {
+            id: "m1".to_owned(),
+            name: "PartyDance".to_owned(),
+            tags: vec!["celebrate".to_owned()],
+            url: "https://cdn.example.test/party.gif".to_owned(),
+            ..Default::default()
+        });
+        let frecency = EmojiFrecency::default();
+        let all_on = EmojiSources { default_emojis: false, custom_emojis: false, stickers: true, saved_media: true };
+        let items = emoji_suggestions(&state, Snowflake(11), "party", &frecency, 0, all_on);
+        assert!(items.iter().any(|s| s.kind == SuggestionKind::Sticker && s.sticker.as_ref().is_some_and(|st| st.id == Snowflake(801))));
+        assert!(items.iter().any(|s| s.kind == SuggestionKind::SavedMedia && s.label == "PartyDance"));
+
+        let all_off = EmojiSources { default_emojis: false, custom_emojis: false, stickers: false, saved_media: false };
+        let empty = emoji_suggestions(&state, Snowflake(11), "party", &frecency, 0, all_off);
+        assert!(empty.is_empty());
     }
 }

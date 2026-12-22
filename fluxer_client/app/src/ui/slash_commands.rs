@@ -77,6 +77,7 @@ pub fn command_suggestions(query: &str) -> Vec<Suggestion> {
             icon: Some("/".to_owned()),
             insert: Insert::Text(format!("/{}", cmd.name)),
             emoji_key: None,
+            sticker: None,
         };
         if name_lower.starts_with(&q) {
             prefix.push(item);

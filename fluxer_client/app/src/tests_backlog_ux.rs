@@ -380,6 +380,9 @@ fn personal_notes_context_menu_and_purge_modal_work(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn dm_voice_and_video_call_buttons_ring_recipients(cx: &mut TestAppContext) {
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::component::WindowExt as _;
+
     let rt = runtime();
     let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
     assert!(!backend.state().apply(&ready_with_social()).is_empty());
@@ -388,6 +391,27 @@ fn dm_voice_and_video_call_buttons_ring_recipients(cx: &mut TestAppContext) {
     cx.run_until_parked();
     draw(cx);
 
+    // Default `confirm_before_starting_calls = true`: header clicks open confirm dialog without ringing.
+    click_selector(cx, "header-voice-call-btn");
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(lock_sent(&backend.sent_call_rings).is_empty());
+    cx.update(|window, cx| window.close_all_dialogs(cx));
+
+    click_selector(cx, "header-video-call-btn");
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(lock_sent(&backend.sent_call_rings).is_empty());
+    cx.update(|window, cx| window.close_all_dialogs(cx));
+
+    // With confirmation disabled, header voice/video buttons ring recipients immediately.
+    let off = UserSettingsPatch::with_confirm_before_starting_calls(&json!({}), false)
+        .unwrap()
+        .synced_preferences
+        .unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 99,
+        d: json!({ "synced_preferences": &off }),
+    });
     click_selector(cx, "header-voice-call-btn");
     assert_eq!(*lock_sent(&backend.sent_call_rings), vec![(DM_ONE, Some(vec![PEER_A]))]);
 

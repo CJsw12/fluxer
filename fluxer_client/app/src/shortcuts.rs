@@ -747,9 +747,9 @@ pub fn on_actions(root: Div, cx: &mut Context<ClientView>) -> Div {
                 v.toggle_soundboard(cx);
             }
         }))
-        .on_action(cx.listener(|v, _: &VoiceStartDmCall, _, cx| {
+        .on_action(cx.listener(|v, _: &VoiceStartDmCall, window, cx| {
             if v.should_run_builtin_shortcut("voice_start_dm_call") {
-                v.start_dm_voice_call(cx);
+                v.request_start_dm_voice_call(false, window, cx);
             }
         }))
         .on_action(cx.listener(|v, _: &VoiceAnswerCall, _, cx| {

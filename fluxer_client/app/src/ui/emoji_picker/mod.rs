@@ -66,6 +66,8 @@ pub struct EmojiPicker {
     pub stickers: Vec<expressions::StickerEntry>,
     pub sticker_searching: bool,
     pub hovered_sticker: Option<String>,
+    /// URL of the GIF tile currently hovered in the picker (plays even when `animateGifPicker` is off).
+    pub hovered_gif_url: Option<String>,
     pub gifs: expressions::GifPanel,
     pub memes: Box<expressions::MemePanel>,
     pub provider_name: String,
@@ -248,6 +250,7 @@ impl ClientView {
             stickers: Vec::new(),
             sticker_searching: false,
             hovered_sticker: None,
+            hovered_gif_url: None,
             gifs: expressions::GifPanel::default(),
             memes: Box::new(expressions::MemePanel::default()),
             provider_name,
@@ -282,6 +285,7 @@ impl ClientView {
                 picker.tone_menu_open = false;
                 picker.hovered = None;
                 picker.hovered_sticker = None;
+                picker.hovered_gif_url = None;
             }
             picker.sync_placeholder(window, cx);
             picker.input.read(cx).focus_handle(cx)

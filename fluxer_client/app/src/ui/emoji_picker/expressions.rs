@@ -257,6 +257,7 @@ impl ClientView {
             let query = picker.input.read(cx).value().trim().to_owned();
             picker.gifs.query = query.clone();
             picker.gifs.load = GifLoad::Loading;
+            picker.hovered_gif_url = None;
             query
         };
         self.backend.load_gifs(seq, (!query.is_empty()).then_some(query));
@@ -657,6 +658,27 @@ impl ClientView {
         }
     }
 
+    pub(crate) fn emoji_picker_gif_hover(&mut self, url: String, hovered: bool, cx: &mut Context<Self>) {
+        if let Overlay::EmojiPicker(picker) = &mut self.overlay {
+            let changed = if hovered {
+                if picker.hovered_gif_url.as_deref() != Some(url.as_str()) {
+                    picker.hovered_gif_url = Some(url);
+                    true
+                } else {
+                    false
+                }
+            } else if picker.hovered_gif_url.as_deref() == Some(url.as_str()) {
+                picker.hovered_gif_url = None;
+                true
+            } else {
+                false
+            };
+            if changed {
+                cx.notify();
+            }
+        }
+    }
+
     /// Populates the saved media tab from `ClientState.favorite_memes` (loaded from READY),
     /// falling back to `GET /users/@me/memes` once if READY had no entries.
     pub(crate) fn begin_memes_load(&mut self, cx: &mut Context<Self>) {
@@ -911,6 +933,29 @@ pub fn render_stickers(
         .into_any_element()
 }
 
+/// `buildStaticGifPreviewURL` from `MediaProxyUtils.ts`: returns a static WebP preview URL
+/// for a proxied GIF so unhovered picker tiles stay still when `animateGifPicker` is off.
+pub(crate) fn static_gif_preview_url(proxy_url: &str) -> String {
+    let Ok(mut parsed) = url::Url::parse(proxy_url) else {
+        return proxy_url.to_owned();
+    };
+    let kept: Vec<(String, String)> = parsed
+        .query_pairs()
+        .filter(|(k, _)| k != "format" && k != "animated")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    {
+        let mut pairs = parsed.query_pairs_mut();
+        pairs.clear();
+        for (k, v) in kept {
+            pairs.append_pair(&k, &v);
+        }
+        pairs.append_pair("format", "webp");
+        pairs.append_pair("animated", "false");
+    }
+    parsed.into()
+}
+
 /// GIF tab body: header, favorites preview, then the masonry grid or loading / error / empty states.
 pub fn render_gifs(
     view: &ClientView,
@@ -930,15 +975,17 @@ pub fn render_gifs(
         .text_color(theme.foreground)
         .child(heading);
     let provider_name = view.backend.gif_provider_name().to_owned();
-    let (save_as_saved_media, favorite_gif_settings, favorite_memes) = {
+    let (save_as_saved_media, animate_gif_picker, favorite_gif_settings, favorite_memes) = {
         let state = view.backend.state();
         let raw = &state.user_settings.raw;
         (
             UserSettingsPatch::favorite_gifs_save_as_saved_media(raw),
+            UserSettingsPatch::animate_gif_picker(raw),
             UserSettingsPatch::favorite_gifs(raw),
             state.favorite_memes.clone(),
         )
     };
+    let hovered_gif_url = picker.hovered_gif_url.as_deref();
     let favorite_urls: BTreeSet<String> = favorite_gif_settings
         .entries
         .iter()
@@ -950,7 +997,13 @@ pub fn render_gifs(
             let entries = favorite_gif_settings.entries.clone();
             let provider = provider_name.clone();
             let tiles = entries.into_iter().enumerate().map(|(ix, entry)| {
-                let url = favorite_gif_preview_url(&entry);
+                let raw_url = favorite_gif_preview_url(&entry);
+                let hover_key = format!("fav:{ix}");
+                let url = if !animate_gif_picker && hovered_gif_url != Some(hover_key.as_str()) {
+                    static_gif_preview_url(&raw_url)
+                } else {
+                    raw_url
+                };
                 let gif = favorite_gif_entry_to_gif(&entry, &provider);
                 let (pick, view) = (gif, weak.clone());
                 div()
@@ -963,13 +1016,16 @@ pub fn render_gifs(
                     .overflow_hidden()
                     .bg(theme.background_secondary)
                     .cursor_pointer()
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        this.emoji_picker_gif_hover(hover_key.clone(), *hovered, cx);
+                    }))
                     .on_click(move |ev, window, cx| {
                         let keep_open = ev.modifiers().shift;
                         let _ = view.update(cx, |v, cx| {
                             v.emoji_picker_pick_gif(pick.clone(), keep_open, window, cx)
                         });
                     })
-                    .child(img(url).size_full().object_fit(ObjectFit::Cover))
+                    .child(img(url).id(("gif-favorite-img", ix)).size_full().object_fit(ObjectFit::Cover))
             });
             Some(
                 div()
@@ -1000,7 +1056,13 @@ pub fn render_gifs(
                 None
             } else {
                 let tiles = gif_memes.into_iter().enumerate().map(|(ix, meme)| {
-                    let url = meme.url.clone();
+                    let raw_url = meme.url.clone();
+                    let hover_key = format!("meme:{ix}");
+                    let url = if !animate_gif_picker && hovered_gif_url != Some(hover_key.as_str()) {
+                        static_gif_preview_url(&raw_url)
+                    } else {
+                        raw_url
+                    };
                     let (pick, view) = (meme.clone(), weak.clone());
                     div()
                         .id(("gif-favorite-preview", ix))
@@ -1012,13 +1074,16 @@ pub fn render_gifs(
                         .overflow_hidden()
                         .bg(theme.background_secondary)
                         .cursor_pointer()
+                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                            this.emoji_picker_gif_hover(hover_key.clone(), *hovered, cx);
+                        }))
                         .on_click(move |ev, window, cx| {
                             let keep_open = ev.modifiers().shift;
                             let _ = view.update(cx, |v, cx| {
                                 v.emoji_picker_pick_meme(pick.clone(), keep_open, window, cx)
                             });
                         })
-                        .child(img(url).size_full().object_fit(ObjectFit::Cover))
+                        .child(img(url).id(("gif-meme-img", ix)).size_full().object_fit(ObjectFit::Cover))
                 });
                 Some(
                     div()
@@ -1086,7 +1151,18 @@ pub fn render_gifs(
                     } else {
                         (tile_w * gif.height as f32 / gif.width as f32).floor()
                     };
-                    let url = if gif.proxy_src.is_empty() { gif.src.clone() } else { gif.proxy_src.clone() };
+                    let raw_url = if gif.proxy_src.is_empty() { gif.src.clone() } else { gif.proxy_src.clone() };
+                    let hover_key = format!("grid:{ix}");
+                    let should_animate = animate_gif_picker || hovered_gif_url == Some(hover_key.as_str());
+                    let tile_img = if should_animate {
+                        img(raw_url).id(("gif-img", ix)).size_full().object_fit(ObjectFit::Cover).into_any_element()
+                    } else if !gif.proxy_src.is_empty() {
+                        img(static_gif_preview_url(&gif.proxy_src)).size_full().object_fit(ObjectFit::Cover).into_any_element()
+                    } else {
+                        // Direct provider URLs may ignore media-proxy query params; omitting `.id`
+                        // keeps GPUI pinned at frame 0.
+                        img(raw_url).size_full().object_fit(ObjectFit::Cover).into_any_element()
+                    };
                     let (pick, view) = (gif.clone(), weak.clone());
                     let provider = if gif.provider.trim().is_empty() {
                         provider_name.clone()
@@ -1109,11 +1185,14 @@ pub fn render_gifs(
                         .overflow_hidden()
                         .bg(theme.background_secondary)
                         .cursor_pointer()
+                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                            this.emoji_picker_gif_hover(hover_key.clone(), *hovered, cx);
+                        }))
                         .on_click(move |ev, window, cx| {
                             let keep_open = ev.modifiers().shift;
                             let _ = view.update(cx, |v, cx| v.emoji_picker_pick_gif(pick.clone(), keep_open, window, cx));
                         })
-                        .child(img(url).id(("gif-img", ix)).size_full().object_fit(ObjectFit::Cover))
+                        .child(tile_img)
                         .child(
                             div()
                                 .id(("gif-favorite", ix))

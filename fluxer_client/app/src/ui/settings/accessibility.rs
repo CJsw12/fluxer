@@ -478,7 +478,7 @@ fn tts_rate_row(open: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyE
 
 /// Keyboard controls, including the synced voice-channel join preference.
 fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let (focus_ring, escape_exits, context_shortcuts, voice_join_double_click) = {
+    let (focus_ring, escape_exits, context_shortcuts, voice_join_double_click, confirm_before_calls) = {
         let state = view.backend.state();
         let raw = &state.user_settings.raw;
         (
@@ -486,6 +486,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             fluxer_client_core::rest::UserSettingsPatch::escape_exits_keyboard_mode(raw),
             fluxer_client_core::rest::UserSettingsPatch::show_context_menu_shortcuts(raw),
             fluxer_client_core::rest::UserSettingsPatch::voice_channel_join_requires_double_click(raw),
+            fluxer_client_core::rest::UserSettingsPatch::confirm_before_starting_calls(raw),
         )
     };
     content_column()
@@ -549,11 +550,16 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             "settings-a11y-confirm-before-calls",
             l10n::tr("Confirm before starting calls"),
             None,
-            true,
+            confirm_before_calls,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `confirmBeforeStartingCalls` and gate call starts on it
+            |view, checked, _, cx| {
+                patch_synced_flag(
+                    view,
+                    *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_confirm_before_starting_calls,
+                    cx,
+                );
             },
             cx,
         ))
@@ -575,11 +581,15 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
 /// Official `AnimationTabContent`: reduced-motion note, three switches and the sticker radio group.
 fn animation_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let reduced = crate::platform::resolve_reduced_motion(view.prefs.data.reduced_motion);
-    let (emoji, gif, sticker_selected) = {
+    let (emoji, gif, animate_gif_picker, sticker_selected) = {
         let state = view.backend.state();
         let settings = &state.user_settings;
-        (settings.animate_emoji().unwrap_or(!reduced), settings.gif_auto_play().unwrap_or(!reduced),
-            settings.animate_stickers().unwrap_or(u8::from(reduced)))
+        (
+            settings.animate_emoji().unwrap_or(!reduced),
+            settings.gif_auto_play().unwrap_or(!reduced),
+            fluxer_client_core::rest::UserSettingsPatch::animate_gif_picker(&settings.raw),
+            settings.animate_stickers().unwrap_or(u8::from(reduced)),
+        )
     };
     let emoji_description = (reduced && !emoji)
         .then(|| l10n::tr("Paused by reduced motion. Turn on to keep animated emojis playing."));
@@ -712,11 +722,16 @@ fn animation_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVi
             Some(l10n::tr(
                 "When off, GIFs in the picker show a still frame until you hover over them.",
             )),
-            true,
+            animate_gif_picker,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `animateGifPicker`
+            |view, checked, _, cx| {
+                patch_synced_flag(
+                    view,
+                    *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_animate_gif_picker,
+                    cx,
+                );
             },
             cx,
         ))

@@ -239,6 +239,8 @@ const CHANNEL_TYPING_INDICATOR_MODE: u64 = 32;
 const DM_MESSAGE_PREVIEW_MODE: u64 = 48;
 const SHOW_FADED_UNREAD_ON_MUTED_CHANNELS: u64 = 51;
 const CONFIRM_BEFORE_JOINING_VOICE_CHANNELS: u64 = 57;
+const CONFIRM_BEFORE_STARTING_CALLS: u64 = 53;
+const ANIMATE_GIF_PICKER: u64 = 68;
 const ENABLE_TEXT_SELECTION: u64 = 3;
 const SHOW_TEXTAREA_FOCUS_RING: u64 = 5;
 const HIDE_KEYBOARD_HINTS: u64 = 6;
@@ -579,6 +581,24 @@ impl UserSettingsPatch {
 
     pub fn with_confirm_before_joining_voice_channels(raw: &Value, enabled: bool) -> Option<Self> {
         write_varint_pref(raw, ACCESSIBILITY, CONFIRM_BEFORE_JOINING_VOICE_CHANNELS, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.confirm_before_starting_calls` (`accessibility.proto` field 53, optional bool, default on).
+    pub fn confirm_before_starting_calls(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, CONFIRM_BEFORE_STARTING_CALLS).map_or(true, |v| v != 0)
+    }
+
+    pub fn with_confirm_before_starting_calls(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, CONFIRM_BEFORE_STARTING_CALLS, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.animate_gif_picker` (`accessibility.proto` field 68, optional bool, default on).
+    pub fn animate_gif_picker(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, ANIMATE_GIF_PICKER).map_or(true, |v| v != 0)
+    }
+
+    pub fn with_animate_gif_picker(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, ANIMATE_GIF_PICKER, u64::from(enabled))
     }
 
     pub fn show_favorites(raw: &Value) -> bool {
@@ -2033,5 +2053,49 @@ mod tests {
 
         // Malformed snapshot is rejected.
         assert!(UserSettingsPatch::with_convert_emoticons(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), true).is_none());
+    }
+
+    #[test]
+    fn confirm_before_starting_calls_and_animate_gif_picker_roundtrip() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded| serde_json::json!({ "synced_preferences": encoded });
+
+        assert!(UserSettingsPatch::confirm_before_starting_calls(&serde_json::json!({})));
+        assert!(UserSettingsPatch::animate_gif_picker(&serde_json::json!({})));
+
+        let off_calls = raw(UserSettingsPatch::with_confirm_before_starting_calls(&serde_json::json!({}), false)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!(!UserSettingsPatch::confirm_before_starting_calls(&off_calls));
+        assert!(UserSettingsPatch::animate_gif_picker(&off_calls));
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&off_calls));
+
+        let off_both = raw(UserSettingsPatch::with_animate_gif_picker(&off_calls, false)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!(!UserSettingsPatch::confirm_before_starting_calls(&off_both));
+        assert!(!UserSettingsPatch::animate_gif_picker(&off_both));
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&off_both));
+
+        let on_both = raw(UserSettingsPatch::with_confirm_before_starting_calls(&off_both, true)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        let on_both = raw(UserSettingsPatch::with_animate_gif_picker(&on_both, true)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!(UserSettingsPatch::confirm_before_starting_calls(&on_both));
+        assert!(UserSettingsPatch::animate_gif_picker(&on_both));
+
+        assert!(
+            UserSettingsPatch::with_confirm_before_starting_calls(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), false)
+                .is_none()
+        );
+        assert!(
+            UserSettingsPatch::with_animate_gif_picker(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), false).is_none()
+        );
     }
 }

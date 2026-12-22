@@ -1,6 +1,7 @@
 //! Voice popouts, voice/DM calls, screen share picker and voice name lookups.
 
 use super::*;
+use gpui_kit::component::WindowExt as _;
 
 impl ClientView {
     pub(crate) fn toggle_user_area_popout(&mut self, cx: &mut Context<Self>) {
@@ -573,7 +574,7 @@ impl ClientView {
         true
     }
 
-    fn start_dm_call(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {
+    fn start_dm_call(&mut self, channel_id: Snowflake, allow_ring: bool, cx: &mut Context<Self>) {
         let was_active = self.voice.channel_id == Some(channel_id)
             && matches!(
                 self.voice.state,
@@ -581,7 +582,7 @@ impl ClientView {
                     | crate::backend::voice::VoiceConnectionState::Connecting
                     | crate::backend::voice::VoiceConnectionState::Reconnecting
             );
-        let ring_info = {
+        let (can_ring, targets, call_exists) = {
             let state = self.backend.state();
             let me = state.current_user_id();
             let Some(ch) = state.channels.get(&channel_id) else { return };
@@ -595,14 +596,14 @@ impl ClientView {
                 .map(|u| u.id)
                 .filter(|id| Some(*id) != me)
                 .collect();
-            (can_ring, (!recipients.is_empty()).then_some(recipients))
+            (can_ring, (!recipients.is_empty()).then_some(recipients), state.calls.contains_key(&channel_id))
         };
         self.join_voice_channel(channel_id, cx);
-        if !was_active && ring_info.0 && self.voice.channel_id == Some(channel_id) {
-            if let Some(targets) = ring_info.1.clone() {
+        if allow_ring && !was_active && !call_exists && can_ring && self.voice.channel_id == Some(channel_id) {
+            if let Some(targets) = targets.clone() {
                 self.outgoing_ring_targets.insert(channel_id, targets);
             }
-            self.backend.ring_dm_call(channel_id, ring_info.1);
+            self.backend.ring_dm_call(channel_id, targets);
         }
     }
 
@@ -626,20 +627,131 @@ impl ClientView {
         cx.notify();
     }
 
-    /// DM header voice-call button (`CallButtons.tsx` `VoiceCallButton`): joins and rings the DM call.
-    pub(crate) fn start_dm_voice_call(&mut self, cx: &mut Context<Self>) {
-        if let Some(channel_id) = self.selected_channel {
-            self.start_dm_call(channel_id, cx);
+    fn is_dm_call_channel(&self, channel_id: Snowflake) -> bool {
+        self.backend.state().channels.get(&channel_id).is_some_and(|ch| {
+            matches!(
+                ch.kind,
+                fluxer_client_core::state::ChannelKind::Dm | fluxer_client_core::state::ChannelKind::GroupDm
+            )
+        })
+    }
+
+    /// Returns `(needs_confirm, allow_ring)` for initiating or joining a DM call.
+    /// Existing active calls skip confirmation with `allow_ring = false`, preventing a
+    /// `CALL_DELETE` race between the check and `start_dm_call` from ringing unconfirmed.
+    fn dm_call_confirm_plan(&self, channel_id: Snowflake, bypass_confirm: bool) -> (bool, bool) {
+        if bypass_confirm {
+            return (false, true);
+        }
+        let already_in_call = self.voice.channel_id == Some(channel_id)
+            && matches!(
+                self.voice.state,
+                crate::backend::voice::VoiceConnectionState::Connected
+                    | crate::backend::voice::VoiceConnectionState::Connecting
+                    | crate::backend::voice::VoiceConnectionState::Reconnecting
+            );
+        if already_in_call {
+            return (false, false);
+        }
+        let state = self.backend.state();
+        if state.calls.contains_key(&channel_id) {
+            return (false, false);
+        }
+        let confirm =
+            fluxer_client_core::rest::UserSettingsPatch::confirm_before_starting_calls(&state.user_settings.raw);
+        (confirm, true)
+    }
+
+    fn open_start_dm_call_confirm(
+        &mut self,
+        channel_id: Snowflake,
+        video: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let view = cx.weak_entity();
+        let (title, description) = if video {
+            (l10n::tr("Start video call"), l10n::tr("Start a video call?"))
+        } else {
+            (l10n::tr("Start voice call"), l10n::tr("Start a voice call?"))
+        };
+        window.open_alert_dialog(cx, move |alert, window, _| {
+            let view = view.clone();
+            alert
+                .confirm()
+                .margin_top(crate::ui::alert_center::alert_margin_top(window, &description, 0.0))
+                .title(title.clone())
+                .description(description.clone())
+                .ok_text(title.clone())
+                .on_ok(move |_, _, cx| {
+                    let _ = view.update(cx, |v, cx| {
+                        if video {
+                            v.start_dm_video_call_in(channel_id, true, cx);
+                        } else {
+                            v.start_dm_voice_call_in(channel_id, true, cx);
+                        }
+                    });
+                    true
+                })
+        });
+    }
+
+    /// Official `CallUtils.requestStartCall` (voice): confirms before starting a new call when enabled.
+    pub(crate) fn request_start_dm_voice_call(
+        &mut self,
+        bypass_confirm: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(channel_id) = self.selected_channel else { return };
+        self.request_start_dm_voice_call_in(channel_id, bypass_confirm, window, cx);
+    }
+
+    pub(crate) fn request_start_dm_voice_call_in(
+        &mut self,
+        channel_id: Snowflake,
+        bypass_confirm: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_dm_call_channel(channel_id) {
+            return;
+        }
+        let (needs_confirm, allow_ring) = self.dm_call_confirm_plan(channel_id, bypass_confirm);
+        if needs_confirm {
+            self.open_start_dm_call_confirm(channel_id, false, window, cx);
+        } else {
+            self.start_dm_voice_call_in(channel_id, allow_ring, cx);
         }
     }
 
-    /// DM header video-call button (`CallButtons.tsx` `VideoCallButton`): joins and rings the DM call,
-    /// then turns the local camera on once the session is connected (`start_pending_dm_video`).
-    pub(crate) fn start_dm_video_call(&mut self, cx: &mut Context<Self>) {
+    /// Official `CallUtils.requestStartCall` (video): confirms before starting a new call when enabled.
+    pub(crate) fn request_start_dm_video_call(
+        &mut self,
+        bypass_confirm: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(channel_id) = self.selected_channel else { return };
+        if !self.is_dm_call_channel(channel_id) {
+            return;
+        }
+        let (needs_confirm, allow_ring) = self.dm_call_confirm_plan(channel_id, bypass_confirm);
+        if needs_confirm {
+            self.open_start_dm_call_confirm(channel_id, true, window, cx);
+        } else {
+            self.start_dm_video_call_in(channel_id, allow_ring, cx);
+        }
+    }
+
+    pub(crate) fn start_dm_voice_call_in(&mut self, channel_id: Snowflake, allow_ring: bool, cx: &mut Context<Self>) {
+        self.start_dm_call(channel_id, allow_ring, cx);
+    }
+
+    pub(crate) fn start_dm_video_call_in(&mut self, channel_id: Snowflake, allow_ring: bool, cx: &mut Context<Self>) {
         // Warm the device list so the connected-state check below knows whether a camera exists.
         self.backend.request_camera_devices();
-        self.start_dm_call(channel_id, cx);
+        self.start_dm_call(channel_id, allow_ring, cx);
         if self.voice.channel_id == Some(channel_id) {
             self.pending_dm_video_call = Some(channel_id);
             self.start_pending_dm_video();

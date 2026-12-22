@@ -3272,3 +3272,101 @@ fn accessibility_stay_interactive_unfocused_syncs_preference(cx: &mut TestAppCon
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn accessibility_confirm_calls_and_animate_gif_picker_sync_and_isolate(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(UserSettingsPatch::confirm_before_starting_calls(&backend.state().user_settings.raw));
+    assert!(UserSettingsPatch::animate_gif_picker(&backend.state().user_settings.raw));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Accessibility, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let wait_sent = |cx: &mut gpui_kit::VisualTestContext, target: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if lock_sent(&backend.sent_settings).len() >= target {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for synced preference patch");
+            rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            });
+        }
+    };
+
+    // Toggle confirm-before-starting-calls OFF.
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let bounds = scroll_advanced_row_into_view(&view, cx, "settings-a11y-confirm-before-calls");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    wait_sent(cx, sent_before + 1);
+    let calls_off = {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        assert!(!UserSettingsPatch::confirm_before_starting_calls(&json!({ "synced_preferences": &encoded })));
+        encoded
+    };
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "synced_preferences": &calls_off }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    draw(cx);
+
+    // Toggle animate-gif-picker OFF.
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let bounds = scroll_advanced_row_into_view(&view, cx, "settings-a11y-play-gifs-in-picker");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    wait_sent(cx, sent_before + 1);
+    let both_off = {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        assert!(!UserSettingsPatch::animate_gif_picker(&json!({ "synced_preferences": &encoded })));
+        assert!(!UserSettingsPatch::confirm_before_starting_calls(&json!({ "synced_preferences": &encoded })));
+        encoded
+    };
+
+    // Fresh READY restores both OFF; a different account READY resets both to default ON.
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-restore",
+            "user": { "id": "100", "username": "me" },
+            "user_settings": { "synced_preferences": &both_off },
+            "guilds": []
+        }),
+    });
+    assert!(!UserSettingsPatch::confirm_before_starting_calls(&backend.state().user_settings.raw));
+    assert!(!UserSettingsPatch::animate_gif_picker(&backend.state().user_settings.raw));
+
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 2,
+        d: json!({
+            "session_id": "sess-other",
+            "user": { "id": "300", "username": "other" },
+            "guilds": []
+        }),
+    });
+    assert!(UserSettingsPatch::confirm_before_starting_calls(&backend.state().user_settings.raw));
+    assert!(UserSettingsPatch::animate_gif_picker(&backend.state().user_settings.raw));
+
+    drop(rt);
+}

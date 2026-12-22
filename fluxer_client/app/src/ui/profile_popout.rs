@@ -396,24 +396,27 @@ impl ClientView {
         let existing = find_1on1_dm(&self.backend.state(), user_id);
         let prepare = self.backend.prepare_dm_call(user_id, existing);
         self.close_overlay(window, cx);
-        cx.spawn(async move |this, cx| {
+        let weak = cx.weak_entity();
+        window.spawn(cx, async move |cx| {
             let result = prepare.await.unwrap_or_else(|err| Err(err.to_string()));
-            let _ = this.update(cx, |view, cx| {
-                if !view.profile_call_available(user_id) {
-                    return;
-                }
-                match result {
-                    Ok(channel_id) => {
-                        view.open_channel(None, channel_id, cx);
-                        if view.selected_channel == Some(channel_id) {
-                            view.start_dm_voice_call(cx);
+            let _ = cx.update(|window, cx| {
+                let _ = weak.update(cx, |view, cx| {
+                    if !view.profile_call_available(user_id) {
+                        return;
+                    }
+                    match result {
+                        Ok(channel_id) => {
+                            view.open_channel(None, channel_id, cx);
+                            if view.selected_channel == Some(channel_id) {
+                                view.request_start_dm_voice_call_in(channel_id, false, window, cx);
+                            }
+                        }
+                        Err(error) => {
+                            view.error = Some(error.into());
+                            cx.notify();
                         }
                     }
-                    Err(error) => {
-                        view.error = Some(error.into());
-                        cx.notify();
-                    }
-                }
+                });
             });
         }).detach();
     }

@@ -829,3 +829,55 @@ fn gif_favorites_honor_save_as_saved_media_for_starring_and_preview(cx: &mut Tes
 
     drop(rt);
 }
+
+#[test]
+fn static_gif_preview_url_forces_still_webp_and_preserves_other_params() {
+    use crate::ui::emoji_picker::expressions::static_gif_preview_url;
+
+    assert_eq!(
+        static_gif_preview_url("https://media.example.test/cat.gif?width=320&height=240&animated=true&format=gif"),
+        "https://media.example.test/cat.gif?width=320&height=240&format=webp&animated=false"
+    );
+    assert_eq!(
+        static_gif_preview_url("https://media.example.test/cat.gif"),
+        "https://media.example.test/cat.gif?format=webp&animated=false"
+    );
+    assert_eq!(static_gif_preview_url("not-a-valid-url"), "not-a-valid-url");
+}
+
+#[gpui_kit::test]
+fn emoji_picker_gif_hover_updates_and_resets_cleanly(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = crate::tests::backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+    view.update_in(cx, |v, window, cx| {
+        v.open_expression_picker(
+            crate::ui::emoji_picker::sections::PickerTarget::Composer,
+            crate::ui::emoji_picker::ExpressionTab::Gifs,
+            gpui_kit::point(gpui_kit::px(100.), gpui_kit::px(100.)),
+            window,
+            cx,
+        );
+    });
+    draw(cx);
+
+    let url = "https://media.example.test/hover.gif".to_owned();
+    view.update(cx, |v, cx| v.emoji_picker_gif_hover(url.clone(), true, cx));
+    assert_eq!(
+        view.read_with(cx, |v, _| match &v.overlay {
+            Overlay::EmojiPicker(p) => p.hovered_gif_url.clone(),
+            _ => None,
+        }),
+        Some(url.clone())
+    );
+    view.update(cx, |v, cx| v.emoji_picker_gif_hover(url, false, cx));
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EmojiPicker(p) if p.hovered_gif_url.is_none())));
+
+    view.update(cx, |v, cx| v.emoji_picker_gif_hover("https://media.example.test/a.gif".to_owned(), true, cx));
+    view.update_in(cx, |v, window, cx| {
+        v.expression_picker_select_tab(crate::ui::emoji_picker::ExpressionTab::Emojis, window, cx);
+    });
+    assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::EmojiPicker(p) if p.hovered_gif_url.is_none())));
+
+    drop(rt);
+}

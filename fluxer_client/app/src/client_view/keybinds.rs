@@ -80,7 +80,7 @@ impl ClientView {
             "voice_toggle_mute" => self.toggle_voice_mute(cx),
             "voice_toggle_deafen" => self.toggle_voice_deaf(cx),
             "voice_toggle_soundboard" => self.toggle_soundboard(cx),
-            "voice_start_dm_call" => self.start_dm_voice_call(cx),
+            "voice_start_dm_call" => self.request_start_dm_voice_call(false, window, cx),
             "voice_answer_call" => self.answer_incoming_call(cx),
             "voice_decline_call" => self.decline_incoming_call(cx),
             "voice_toggle_compact_call_view" => self.toggle_compact_call_view(cx),

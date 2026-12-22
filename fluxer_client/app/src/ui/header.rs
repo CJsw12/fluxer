@@ -371,7 +371,9 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         cx.listener(|this, hovered: &bool, _, cx| {
                             this.set_header_hover(HeaderHoverTarget::VoiceCall, *hovered, cx);
                         }),
-                        cx.listener(|this, _, _, cx| this.start_dm_voice_call(cx)),
+                        cx.listener(|this, ev: &gpui_kit::ClickEvent, window, cx| {
+                            this.request_start_dm_voice_call(ev.modifiers().shift, window, cx);
+                        }),
                         None,
                     ))
                     .child(render_header_icon_button(
@@ -388,7 +390,9 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         cx.listener(|this, hovered: &bool, _, cx| {
                             this.set_header_hover(HeaderHoverTarget::VideoCall, *hovered, cx);
                         }),
-                        cx.listener(|this, _, _, cx| this.start_dm_video_call(cx)),
+                        cx.listener(|this, ev: &gpui_kit::ClickEvent, window, cx| {
+                            this.request_start_dm_video_call(ev.modifiers().shift, window, cx);
+                        }),
                         None,
                     ))
                 })

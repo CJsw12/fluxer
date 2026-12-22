@@ -2102,3 +2102,74 @@ fn voice_focus_self_screen_share_uses_compact_tile_without_duplicate_toggles(cx:
         "members toggle centered above the control bar"
     );
 }
+
+#[gpui_kit::test]
+fn request_start_dm_call_confirms_by_default_and_respects_bypass_and_setting(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::component::WindowExt as _;
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = crate::tests::backend_with_fixture(&rt);
+    let dm = Snowflake(9001);
+    backend.state().apply(&Dispatch {
+        t: "CHANNEL_CREATE".to_owned(),
+        s: 10,
+        d: json!({
+            "id": dm.to_string(),
+            "type": 1,
+            "recipients": [{ "id": "200", "username": "alice" }]
+        }),
+    });
+    let (view, vcx) = open_client(cx, backend.clone(), events);
+    view.update(vcx, |v, cx| v.open_channel(None, dm, cx));
+    draw(vcx);
+
+    // 1. Default setting is ON -> opens confirm alert dialog instead of starting call immediately.
+    view.update_in(vcx, |v, window, cx| v.request_start_dm_voice_call(false, window, cx));
+    vcx.run_until_parked();
+    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(view.read_with(vcx, |v, _| v.voice.channel_id), None);
+
+    // Close dialog, test Shift bypass skips confirmation.
+    vcx.update(|window, cx| window.close_all_dialogs(cx));
+    view.update_in(vcx, |v, window, cx| v.request_start_dm_voice_call(true, window, cx));
+    vcx.run_until_parked();
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+
+    // 2. Existing active call skips confirmation dialog.
+    view.update(vcx, |v, _| {
+        v.voice.channel_id = None;
+        v.voice.state = crate::backend::voice::VoiceConnectionState::Disconnected;
+    });
+    backend.state().apply(&Dispatch {
+        t: "CALL_CREATE".to_owned(),
+        s: 11,
+        d: json!({ "channel_id": dm.to_string(), "message_id": "1", "ringing": ["1"] }),
+    });
+    view.update_in(vcx, |v, window, cx| v.request_start_dm_video_call(false, window, cx));
+    vcx.run_until_parked();
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+
+    // 3. Setting OFF skips confirmation dialog even with no active call.
+    backend.state().apply(&Dispatch {
+        t: "CALL_DELETE".to_owned(),
+        s: 12,
+        d: json!({ "channel_id": dm.to_string() }),
+    });
+    let off = UserSettingsPatch::with_confirm_before_starting_calls(&json!({}), false)
+        .unwrap()
+        .synced_preferences
+        .unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 13,
+        d: json!({ "synced_preferences": &off }),
+    });
+    view.update_in(vcx, |v, window, cx| v.request_start_dm_video_call(false, window, cx));
+    vcx.run_until_parked();
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+
+    drop(rt);
+}

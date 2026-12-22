@@ -81,6 +81,18 @@ impl ClientView {
                     if matches!(self.overlay, Overlay::EmojiPicker(_)) {
                         self.refresh_picker_memes(cx);
                     }
+                    if let Overlay::ReactionsModal(modal) = &self.overlay {
+                        let (channel_id, message_id) = (modal.channel_id, modal.message_id);
+                        let gone_or_empty = self
+                            .backend
+                            .state()
+                            .messages
+                            .message(channel_id, message_id)
+                            .is_none_or(|m| m.reactions.is_empty());
+                        if gone_or_empty {
+                            self.overlay = Overlay::None;
+                        }
+                    }
                 }
                 UiEvent::VoiceChanged => {
                     let next = self.backend.voice_snapshot();

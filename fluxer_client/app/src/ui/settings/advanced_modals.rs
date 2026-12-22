@@ -921,6 +921,7 @@ fn provider_content(
         .into_any_element()
 }
 
+#[allow(dead_code)]
 fn provider_switch_row(name: &'static str, enabled: bool, last: bool, theme: &Theme) -> AnyElement {
     // Same 68px bordered row as `SwitchGroupItem`, drawn without an interactive switch: the control would
     // need the (missing) provider store to do anything.
@@ -962,6 +963,7 @@ fn provider_switch_row(name: &'static str, enabled: bool, last: bool, theme: &Th
 }
 
 /// Non-interactive twin of `official_switch` (same 44×24 track and 20×20 thumb).
+#[allow(dead_code)]
 fn official_switch_static(checked: bool, theme: &Theme) -> AnyElement {
     let track = if checked { theme.brand } else { theme.switch_off };
     let icon_color = track;

@@ -9,8 +9,7 @@
 //! `CLONE_EMOJI_ENABLED`, targets with Manage Expressions), Copy emoji URL and Open emoji in browser. A unicode
 //! emoji without Manage Messages still gets Favorite.
 //!
-//! TODO(backlog): the clone metadata lookup for emoji of guilds the user is not in, URLs of unicode emoji,
-//! and closing the modal when the message or its last reaction disappears.
+//! TODO(backlog): the clone metadata lookup for emoji of guilds the user is not in, and URLs of unicode emoji.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -76,6 +75,7 @@ pub enum FilterMenuItem {
     CloneEmoji,
     CopyEmojiUrl,
     OpenEmojiInBrowser,
+    ReverseImageSearch,
     RemoveReaction,
 }
 
@@ -85,7 +85,7 @@ impl FilterMenuItem {
         match self {
             Self::ToggleFavorite(_) | Self::CopyEmojiId => 0,
             Self::CloneEmoji => 1,
-            Self::CopyEmojiUrl | Self::OpenEmojiInBrowser => 2,
+            Self::CopyEmojiUrl | Self::OpenEmojiInBrowser | Self::ReverseImageSearch => 2,
             Self::RemoveReaction => 3,
         }
     }
@@ -113,6 +113,7 @@ pub fn filter_menu_items(emoji: &PartialEmoji, ctx: FilterMenuContext) -> Vec<Fi
         }
         items.push(FilterMenuItem::CopyEmojiUrl);
         items.push(FilterMenuItem::OpenEmojiInBrowser);
+        items.push(FilterMenuItem::ReverseImageSearch);
     }
     if ctx.can_manage {
         items.push(FilterMenuItem::RemoveReaction);
@@ -309,7 +310,7 @@ impl ClientView {
     }
 
     #[inline(never)]
-    fn run_filter_menu_item(&mut self, item: FilterMenuItem, cx: &mut Context<Self>) {
+    fn run_filter_menu_item(&mut self, item: FilterMenuItem, window: &mut Window, cx: &mut Context<Self>) {
         let Overlay::ReactionsModal(modal) = &mut self.overlay else { return };
         if item == FilterMenuItem::CloneEmoji {
             modal.clone_menu = true;
@@ -345,6 +346,14 @@ impl ClientView {
             FilterMenuItem::OpenEmojiInBrowser => {
                 if let Some(url) = self.backend.media().and_then(|media| emoji_full_url(media, &emoji)) {
                     cx.open_url(&url);
+                }
+            }
+            FilterMenuItem::ReverseImageSearch => {
+                if let Some(image_url) = self.backend.media().and_then(|media| emoji_full_url(media, &emoji)) {
+                    let provider = crate::ui::settings::advanced_modals::active_reverse_image_provider_id(&self.prefs);
+                    if let Some(url) = crate::ui::message_actions::build_reverse_image_search_url(provider, &image_url) {
+                        self.open_external_url(&url, window, cx);
+                    }
                 }
             }
             FilterMenuItem::CloneEmoji => {}
@@ -457,13 +466,21 @@ fn render_filter_menu(
                 FilterMenuItem::CopyEmojiId => (l10n::tr("Copy Emoji ID"), AppIcon::Copy, false),
                 FilterMenuItem::CloneEmoji => (l10n::tr("Clone emoji to..."), AppIcon::Copy, false),
                 FilterMenuItem::CopyEmojiUrl => (l10n::tr("Copy emoji URL"), AppIcon::Copy, false),
-                FilterMenuItem::OpenEmojiInBrowser => (l10n::tr("Open emoji in browser"), AppIcon::ArrowSquareOut, false),
+                FilterMenuItem::OpenEmojiInBrowser | FilterMenuItem::ReverseImageSearch => (
+                    l10n::tr(if item == FilterMenuItem::ReverseImageSearch {
+                        "Reverse image search"
+                    } else {
+                        "Open emoji in browser"
+                    }),
+                    AppIcon::ArrowSquareOut,
+                    false,
+                ),
                 FilterMenuItem::RemoveReaction => (l10n::tr("Remove reaction"), AppIcon::Trash, true),
             };
             let color = if danger { theme.danger } else { theme.foreground };
             col = col.child(
                 row(format!("reactions-menu-{item:?}"), label, None, Some(icon), color, false)
-                    .on_click(cx.listener(move |this, _, _, cx| this.run_filter_menu_item(item, cx))),
+                    .on_click(cx.listener(move |this, _, window, cx| this.run_filter_menu_item(item, window, cx))),
             );
         }
     }
@@ -780,13 +797,19 @@ mod tests {
                 FilterMenuItem::CloneEmoji,
                 FilterMenuItem::CopyEmojiUrl,
                 FilterMenuItem::OpenEmojiInBrowser,
+                FilterMenuItem::ReverseImageSearch,
                 FilterMenuItem::RemoveReaction,
             ]
         );
         let no_guild = FilterMenuContext { can_manage: false, favorite: None, clone: false };
         assert_eq!(
             filter_menu_items(&custom(), no_guild),
-            [FilterMenuItem::CopyEmojiId, FilterMenuItem::CopyEmojiUrl, FilterMenuItem::OpenEmojiInBrowser]
+            [
+                FilterMenuItem::CopyEmojiId,
+                FilterMenuItem::CopyEmojiUrl,
+                FilterMenuItem::OpenEmojiInBrowser,
+                FilterMenuItem::ReverseImageSearch,
+            ]
         );
     }
 

@@ -50,7 +50,16 @@ fn menu_groups_keep_official_layout_for_every_kind() {
             kind != MediaMenuKind::File,
             "{kind:?}"
         );
-        assert_eq!(*groups[1].last().expect("open link"), MediaMenuAction::OpenLink);
+        let expects_reverse = matches!(kind, MediaMenuKind::Image | MediaMenuKind::Gif | MediaMenuKind::Gifv);
+        assert_eq!(
+            groups[1].contains(&MediaMenuAction::ReverseImageSearch),
+            expects_reverse,
+            "{kind:?}"
+        );
+        assert_eq!(
+            *groups[1].last().expect("last item"),
+            if expects_reverse { MediaMenuAction::ReverseImageSearch } else { MediaMenuAction::OpenLink }
+        );
     }
 }
 

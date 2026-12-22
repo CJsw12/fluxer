@@ -9,9 +9,8 @@
 //! `CLONE_EMOJI_ENABLED`, targets with Manage Expressions), Copy emoji URL and Open emoji in browser. A unicode
 //! emoji without Manage Messages still gets Favorite.
 //!
-//! TODO(backlog): the filter `:name:` tooltip, the Reverse image search items (no search engine list here), the
-//! clone metadata lookup for emoji of guilds the user is not in, URLs of unicode emoji, and closing the modal when
-//! the message or its last reaction disappears.
+//! TODO(backlog): the clone metadata lookup for emoji of guilds the user is not in, URLs of unicode emoji,
+//! and closing the modal when the message or its last reaction disappears.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -518,6 +517,11 @@ fn filter_button(
             .child(emoji.name.clone())
             .into_any_element(),
     };
+    let tip_label = if emoji.id.is_some() {
+        format!(":{}:", emoji.name)
+    } else {
+        emoji.name.clone()
+    };
     let (hover_bg, brand) = (theme.hover_bg, theme.brand);
     div()
         .id(SharedString::from(format!("reactions-filter-{key}")))
@@ -525,6 +529,7 @@ fn filter_button(
             let key = key.clone();
             move || format!("reactions-filter-{key}")
         })
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip_label.clone()).build(window, cx))
         .w_full()
         .flex()
         .flex_col()

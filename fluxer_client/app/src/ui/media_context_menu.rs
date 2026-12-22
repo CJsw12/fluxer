@@ -130,6 +130,7 @@ pub enum MediaMenuAction {
     DownloadMedia,
     CopyLink,
     OpenLink,
+    ReverseImageSearch,
     DeleteAttachment,
 }
 
@@ -140,6 +141,9 @@ pub fn menu_groups(kind: MediaMenuKind) -> Vec<Vec<MediaMenuAction>> {
         media_group.push(MediaMenuAction::CopyLink);
     }
     media_group.push(MediaMenuAction::OpenLink);
+    if matches!(kind, MediaMenuKind::Image | MediaMenuKind::Gif | MediaMenuKind::Gifv) {
+        media_group.push(MediaMenuAction::ReverseImageSearch);
+    }
     vec![vec![MediaMenuAction::AddToFavorites], media_group]
 }
 
@@ -184,6 +188,7 @@ pub fn action_label(action: MediaMenuAction, kind: MediaMenuKind) -> String {
             MediaMenuKind::Audio => l10n::tr("Open audio link"),
             MediaMenuKind::File => l10n::tr("Open file link"),
         },
+        MediaMenuAction::ReverseImageSearch => l10n::tr("Reverse image search"),
         MediaMenuAction::DeleteAttachment => l10n::tr("Delete attachment"),
     }
 }
@@ -202,7 +207,7 @@ pub fn action_icon(action: MediaMenuAction) -> AppIcon {
         MediaMenuAction::CopyMedia => AppIcon::Copy,
         MediaMenuAction::DownloadMedia => AppIcon::Image,
         MediaMenuAction::CopyLink => AppIcon::LinkSimple,
-        MediaMenuAction::OpenLink => AppIcon::ArrowSquareOut,
+        MediaMenuAction::OpenLink | MediaMenuAction::ReverseImageSearch => AppIcon::ArrowSquareOut,
         MediaMenuAction::DeleteAttachment => AppIcon::Trash,
     }
 }
@@ -221,6 +226,7 @@ pub fn action_flx(action: MediaMenuAction) -> &'static str {
         MediaMenuAction::DownloadMedia => "ui.action-menu.items.media-menu-data.groups.download-media-icon",
         MediaMenuAction::CopyLink => "ui.action-menu.items.media-menu-data.groups.copy-link-icon",
         MediaMenuAction::OpenLink => "ui.action-menu.items.media-menu-data.groups.open-media-link-icon",
+        MediaMenuAction::ReverseImageSearch => "ui.action-menu.items.media-menu-data.groups.reverse-image-search-icon",
         MediaMenuAction::DeleteAttachment => "ui.action-menu.items.media-menu-data.groups.delete-attachment-icon",
     }
 }
@@ -251,7 +257,20 @@ pub fn execute_action(
         MediaMenuAction::DownloadMedia => handle_download_media(view, target, window, cx),
         MediaMenuAction::CopyLink => handle_copy_link(target, cx),
         MediaMenuAction::OpenLink => handle_open_link(view, target, window, cx),
+        MediaMenuAction::ReverseImageSearch => handle_reverse_image_search(view, target, window, cx),
         MediaMenuAction::DeleteAttachment => handle_delete_attachment(view, target, window, cx),
+    }
+}
+
+fn handle_reverse_image_search(
+    view: &mut ClientView,
+    target: &MediaContextMenuTarget,
+    window: &mut Window,
+    cx: &mut gpui_kit::Context<ClientView>,
+) {
+    let provider = crate::ui::settings::advanced_modals::active_reverse_image_provider_id(&view.prefs);
+    if let Some(url) = crate::ui::message_actions::build_reverse_image_search_url(provider, target.download_url()) {
+        view.open_external_url(&url, window, cx);
     }
 }
 
@@ -637,6 +656,7 @@ mod tests {
                 MediaMenuAction::DownloadMedia,
                 MediaMenuAction::CopyLink,
                 MediaMenuAction::OpenLink,
+                MediaMenuAction::ReverseImageSearch,
             ]
         );
 

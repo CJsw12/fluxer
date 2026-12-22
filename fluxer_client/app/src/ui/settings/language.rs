@@ -247,10 +247,10 @@ pub(super) fn render_language_tab(
                         .text_color(theme.text_link)
                         .underline()
                         .flx("user.language-tab.link")
-                        .on_click(cx.listener(|_, _, _, _| {
-                            // TODO(backlog): open https://translate.fluxer.app in external browser
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.open_url("https://weblate.fluxer.tools");
                         }))
-                        .child("translate.fluxer.app"),
+                        .child("weblate.fluxer.tools"),
                 )
                 .child("."),
         );

@@ -77,7 +77,14 @@ pub(super) fn render_accessibility_tab(
                 .child(settings_section(
                     l10n::tr("Motion"),
                     false,
-                    motion_content(pref, theme, cx),
+                    motion_content(
+                        pref,
+                        fluxer_client_core::rest::UserSettingsPatch::stay_interactive_when_unfocused(
+                            &view.backend.state().user_settings.raw,
+                        ),
+                        theme,
+                        cx,
+                    ),
                     theme,
                 )),
         )
@@ -721,7 +728,12 @@ fn animation_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVi
 /// preference and the Reduce motion switch is its `On`/`Off` override; `reduced-motion-system`,
 /// `reduced-motion-on` and `reduced-motion-off` tag the sync switch, the Reduce motion switch and its
 /// row, so every stored choice stays reachable under its test selector.
-fn motion_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn motion_content(
+    pref: ReducedMotionPref,
+    stay_interactive_unfocused: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     let sync_with_system = pref == ReducedMotionPref::System;
     let reduced = crate::platform::resolve_reduced_motion(pref);
     let base_description = if sync_with_system {
@@ -779,11 +791,16 @@ fn motion_content(pref: ReducedMotionPref, theme: &Theme, cx: &mut Context<Clien
             Some(l10n::tr(
                 "Keep animations, GIF playback, hover effects, and tooltips running while the window is unfocused.",
             )),
-            false,
+            stay_interactive_unfocused,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `stayInteractiveWhenUnfocused` and keep animations running unfocused
+            |this, checked: &bool, _, cx| {
+                super::common::patch_synced_flag(
+                    this,
+                    *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_stay_interactive_when_unfocused,
+                    cx,
+                );
             },
             cx,
         ))

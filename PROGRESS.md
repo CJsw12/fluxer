@@ -3,32 +3,32 @@
 > 새 세션 시작 명령: `python -I tools/client/dev.py status` (상세 로드맵: `docs/UI_PARITY_ROADMAP.md`, 비공개 운영: `Logs/handoff/OPERATIONS.md`)  
 > 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
-## Baseline (2026-12-17)
+## Baseline (2026-12-22)
 - `desktop-rs` · 릴리스 `v0.1.6` · 순수 Rust GPUI + gpui-kit을 유지한다.
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
-- 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다. 원본 CSS·토큰·TSX와 기존 검증을 재사용한다.
+- 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다.
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
 
 ## Done (최근 핵심)
-- `chat-settings-strip-tracking`을 `syncedPreferences.sanitizeUrls`와 연결하고, TrackingUrlSanitizer 규칙·AMP·리디렉트·디코드 핸들러를 Rust로 이식해 발신 메시지 URL에서 추적 파라미터를 제거한다(고정 입력 패리티 테스트 포함). synced preferences 쓰기는 공유 잠금 아래 최신 스냅샷으로 패치를 생성한다((커밋됨)).
-- `chat-settings-save-gif-favorites`를 `favoriteGifs.saveAsSavedMedia` 번들에 연결하고, 직렬화된 RMW로 번들 쓰기를 처리한다. GIF 픽커·미디어 뷰어의 별표가 설정에 따라 URL 전용 항목 또는 저장 미디어를 사용하고, 로컬 항목을 우선 미리보기한다((커밋됨)).
-- 통화 제어 막대 버튼의 상태별 호버 배경·`aria-toggled`와 로컬 참가자 제어 권한/카메라 제한을 원본과 맞췄다(`f2d6ef5d8`).
-- `chat-settings-hide-muted-channels` 기본값·길드 일괄 적용과 HTTP `204` 뒤 역순 Gateway 동기화를 수정하고 커밋했다(`f13695142`). AGY 한도 초과로 DeepSeek 계열 교차 검토로 대체했다. 코어 377개·앱 795개 테스트, `dev.py check`, `parity actions` `empty=13` 통과.
-- `chat-settings-strip-tracking`·`chat-settings-save-gif-favorites` Codex 교차 검토 2라운드 지적(정규식 lookahead 패닉, 직렬화 stale CAS, 계정 전환 요청, pending 범위, 한글 인접 URL)을 모두 수정했다. 최종 재검토는 Codex 사용 한도(01:39 해제 예정)·AGY 한도(약 94시간)로 대기 중이다.
-- 화면 공유 선택창 장치 유지, 의존성 보안 갱신, 음성 UI·레이아웃 계약 정리는 Git 이력 참조.
+- `t3-notify-overrides` 완료(`317103a6a`): 스레드 부모·카테고리 음소거 패리티 및 커스텀 알림음 2단계 백업-복원 교체(오류 시 복원 실패까지 보고) 반영, `backlog.json` 완료 처리.
+- 화면 공유 `h265` 코덱 복원(`94d6c0039`): `ScreenSharePickerModal`·`Prefs`에서 `h265` 복원 및 테스트 통과.
+- `chat-settings-convert-emoticons` 동기화(`b3699ecc2`): `synced_preferences` `ChatInputSettings`(필드 `112`)로 계정별 격리 저장하고 `emoticons.rs`를 발신·편집 경로에 연결.
+- `17bb8b6cf` Codex T3 검토 후속 수정(`919040748`): `synced_preferences` `409 Conflict` refetch/재시도 루프(`synced_preferences_gw_rev` 경합 가드 포함), `superseded` 다중 에코 카운팅, `tracking_url.rs` `form_decode`·후행 CJK 문장부호 정리, `MediaView::save_url` MP4 GIFv URL 보존 및 저장 미디어 ID 중복 검사, `RESUMED` 시 pending 유지.
+- Phase B 1차(`weblate.fluxer.tools` 외부 링크 연결, `stayInteractiveWhenUnfocused` 설정 및 미디어 뷰어 연동) 완료 및 테스트 통과.
+- 검증: `dev.py check` PASS, 코어 386건·`tests_settings` 28건·`tests_media_display` 5건·`embed::tests` 16건·`custom_sounds` 5건·`screen_share` 24건·`prefs::tests` 22건 통과, `parity actions` `empty=13`.
 
 ## Decisions
-- `parity actions`/`layout`은 `python -I tools/client/dev.py`로 실행하며 `--json`을 지원한다(종료값 1=차이, 2=입력/도구 오류).
-- T3 교차 검토는 구현 계열과 다른 계열만 사용한다. 모델 라우팅 T0는 DeepSeek, T1/T2는 codex/agy, T3 검토는 codex/agy를 기본으로 한다.
-- 발신 URL 정규화은 원본 `TrackingUrlSanitizer.ts`/`UrlSanitizationUtils.ts`의 정규식 경계(ASCII `\b`), 코드 스팬 제외, 끝 문장부호 보존을 따른다.
-- GIF 즐겨찾기는 `saveAsSavedMedia`가 꺼져 있으면 로컬 `favoriteGifs.entries`를 쓰고, 켜져 있으면 저장 미디어(`/users/@me/memes`)를 쓰며 기존 URL 전용 항목은 먼저 제거한다.
+- `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).
+- 발신 URL 정규화는 원본 `UrlSanitizationUtils.ts` URL 경계를 유지하며 후행 ASCII·CJK 문장부호만 제거한다.
+- MP4 GIFv 임베드는 인라인 포스터 렌더를 위해 `source: None`을 유지하되, 저장/즐겨찾기용으로 `MediaView::save_url`을 별도 전달한다.
+- `parity actions`/`layout`은 `python -I tools/client/dev.py`로 실행하며 `--json`을 지원한다.
 
 ## Blockers / WIP
-- `chat-settings-strip-tracking`·`save-gif-favorites`의 최종 Codex 재검토가 사용 한도 초과로 실행되지 않았다(reset 01:39). 로컬 검증과 수정은 완료되어 커밋했으며, 한도 회복 후 재검토 결과를 확인해야 한다.
-- 골든 4종(프로필·표현 선택기·설정 등) 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)이 아직 미실행이다.
-- 실서버 2계정 음성·화면 공유 검증은 시험 터널이 내려가 있어 대기 중이다. `t3-notify-overrides` 1건 보류(패치 `Logs/auto/parked_t3-notify-overrides.patch` 보존).
+- 서버 측 Cassandra CAS 원자성(`fluxer_api`)은 클라이언트 범위 밖이다.
+- 재시작 후 `FavoriteMeme` API 응답에 원본 페이지 URL이 없어 서버 복사본 CDN URL과 원본 임베드 URL 매칭은 상위 API 제약이다.
+- 골든 4종 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)과 실서버 2계정 음성·화면 공유 검증은 시험 터널 복구 대기 중이다.
 
 ## Next Steps
-1. Codex 한도 회복 후 두 T3 설정 변경의 최종 교차 검토를 재실행하고, 지적이 있으면 수정한다.
-2. 시험 터널 복구 후 `--rust-window`와 `--source`로 2계정 미디어 검증과 골든 `parity layout`을 실측한다.
-3. `t3-notify-overrides` 보류 패치를 검토해 재적용할지 결정한다.
+1. Phase B 2차: `animateGifPicker`(정적 WebP 프리뷰/호버 재생) 및 `confirmBeforeStartingCalls` 설정·확인 모달 구현.
+2. Phase B 3차: Favorites 사이드바 컨텍스트 메뉴(`Change nickname`, `Move to`, `Add channel`, `Create category`) 보강.
+3. 시험 터널 복구 후 2계정 미디어 실기 검증과 골든 `parity layout` 실측 수행.

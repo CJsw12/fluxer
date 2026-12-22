@@ -3215,3 +3215,60 @@ fn synced_preferences_409_conflict_refetches_and_retries() {
         crate::backend::UiEvent::SessionActionFailed { error, .. } if error.contains("Could not save settings")
     )));
 }
+
+#[gpui_kit::test]
+fn accessibility_stay_interactive_unfocused_syncs_preference(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(!UserSettingsPatch::stay_interactive_when_unfocused(&backend.state().user_settings.raw));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Accessibility, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let bounds = scroll_advanced_row_into_view(&view, cx, "settings-a11y-stay-interactive-unfocused");
+    cx.simulate_click(
+        gpui_kit::point(bounds.right() - px(22.0), bounds.center().y),
+        Modifiers::default(),
+    );
+    cx.run_until_parked();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        if lock_sent(&backend.sent_settings).len() > sent_before {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for synced preference patch");
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+    }
+    let enabled_snapshot = {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        assert!(UserSettingsPatch::stay_interactive_when_unfocused(&json!({ "synced_preferences": &encoded })));
+        encoded
+    };
+
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "synced_preferences": &enabled_snapshot }),
+    });
+    assert!(UserSettingsPatch::stay_interactive_when_unfocused(&backend.state().user_settings.raw));
+
+    drop(rt);
+}

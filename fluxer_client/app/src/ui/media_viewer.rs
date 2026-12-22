@@ -1263,7 +1263,10 @@ pub fn render(
     let paint_image_el = |image: Arc<RenderImage>| -> AnyElement {
         let frame = if image.frame_count() > 1 {
             let mut playback = modal.playback.get();
-            let active = window.is_window_active();
+            let active = window.is_window_active()
+                || fluxer_client_core::rest::UserSettingsPatch::stay_interactive_when_unfocused(
+                    &client.backend.state().user_settings.raw,
+                );
             let f = playback.tick(Instant::now(), image.frame_count(), active, |frame| image.delay(frame).into());
             modal.playback.set(playback);
             if active {

@@ -612,7 +612,6 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             false,
             theme,
             |view, checked, _, cx| {
-                // TODO(backlog): context menus do not draw keybinds yet; the value is only stored.
                 patch_synced_flag(view, *checked, fluxer_client_core::rest::UserSettingsPatch::with_show_context_menu_shortcuts, cx);
             },
             cx,

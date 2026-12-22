@@ -244,7 +244,8 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     false,
                     |_, _, _, _| {},
                 ),
-                // Persisted (inverted `accessibility.hideKeyboardHints`); tooltip key caps follow it (`rail_tooltip::set_hide_keyboard_hints`). TODO(backlog): context menus draw no keybinds yet.
+                // Persisted (inverted `accessibility.hideKeyboardHints`); tooltip key caps and message
+                // context menu keybind badges follow it (`rail_tooltip::set_hide_keyboard_hints`, `channel_popouts.rs`).
                 AdvRow::switch(
                     "appearance-hide-keyboard-hints",
                     "Keyboard hints",

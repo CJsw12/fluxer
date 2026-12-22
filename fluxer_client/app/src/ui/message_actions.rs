@@ -539,6 +539,19 @@ pub fn action_bar(
         .into_any_element()
 }
 
+/// Keyboard shortcut hint shown in message context menus when `show_context_menu_shortcuts` is enabled.
+pub fn shortcut_hint(action: MessageAction) -> Option<&'static str> {
+    match action {
+        MessageAction::Edit => Some("E"),
+        MessageAction::Reply => Some("R"),
+        MessageAction::Pin => Some("P"),
+        MessageAction::Delete => Some("Del"),
+        MessageAction::CopyText => Some("C"),
+        MessageAction::React => Some("+"),
+        _ => None,
+    }
+}
+
 /// Tooltip / accessible label of an action.
 pub fn tooltip(action: MessageAction, target: &ActionTarget) -> String {
     match action {
@@ -1130,5 +1143,16 @@ mod tests {
             expanded_bar_actions(&other),
             vec![CopyId, CopyLink, MarkUnread, React, Reply, Forward, CreateThread, More]
         );
+    }
+
+    #[test]
+    fn shortcut_hint_matches_extended_message_keys() {
+        assert_eq!(shortcut_hint(MessageAction::Edit), Some("E"));
+        assert_eq!(shortcut_hint(MessageAction::Reply), Some("R"));
+        assert_eq!(shortcut_hint(MessageAction::Pin), Some("P"));
+        assert_eq!(shortcut_hint(MessageAction::Delete), Some("Del"));
+        assert_eq!(shortcut_hint(MessageAction::CopyText), Some("C"));
+        assert_eq!(shortcut_hint(MessageAction::React), Some("+"));
+        assert_eq!(shortcut_hint(MessageAction::Forward), None);
     }
 }

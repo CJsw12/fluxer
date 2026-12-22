@@ -4015,3 +4015,70 @@ fn advanced_media_suppress_embeds_button_follows_flag(cx: &mut TestAppContext) {
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn message_context_menu_shortcut_badges_follow_synced_preference(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use fluxer_client_core::state::Snowflake;
+    use gpui_kit::{point, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    backend.state().apply(&Dispatch {
+        t: "MESSAGE_CREATE".to_owned(),
+        s: 2,
+        d: json!({
+            "id": "5301",
+            "channel_id": "11",
+            "author": { "id": "100", "username": "me" },
+            "content": "shortcuts",
+            "timestamp": "2026-01-01T00:00:00.000Z"
+        }),
+    });
+    let target = {
+        let st = backend.state();
+        let msg = st.messages.message(Snowflake(11), Snowflake(5301)).unwrap();
+        crate::ui::message_actions::ActionTarget::of(&st, msg)
+    };
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update_in(cx, |v, window, cx| {
+        v.select_channel(Snowflake(11), cx);
+        v.open_message_menu_at(target.clone(), point(px(300.), px(200.)), window, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    // Default is false (hidden).
+    assert!(cx.debug_bounds("msg-menu-shortcut-Edit").is_none(), "Edit shortcut badge hidden by default");
+    assert!(cx.debug_bounds("msg-menu-shortcut-Reply").is_none(), "Reply shortcut badge hidden by default");
+
+    // Enabling shows shortcut badges.
+    let on_patch = UserSettingsPatch::with_show_context_menu_shortcuts(&json!({}), true).unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 3,
+        d: json!({ "synced_preferences": on_patch.synced_preferences.unwrap() }),
+    });
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("msg-menu-shortcut-Edit").is_some(), "Edit shortcut badge visible when enabled");
+    assert!(cx.debug_bounds("msg-menu-shortcut-Reply").is_some(), "Reply shortcut badge visible when enabled");
+
+    // Disabling hides them again.
+    let off_patch = UserSettingsPatch::with_show_context_menu_shortcuts(&json!({}), false).unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 4,
+        d: json!({ "synced_preferences": off_patch.synced_preferences.unwrap() }),
+    });
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("msg-menu-shortcut-Edit").is_none(), "Edit shortcut badge hidden when disabled");
+    assert!(cx.debug_bounds("msg-menu-shortcut-Reply").is_none(), "Reply shortcut badge hidden when disabled");
+
+    drop(rt);
+}

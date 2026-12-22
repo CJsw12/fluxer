@@ -713,7 +713,13 @@ fn wide_asset_field(f: WideAssetField, saving: bool, theme: &Theme, cx: &mut Con
         )
 }
 
-pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+pub fn render(
+    view: &ClientView,
+    modal: &GuildOverviewModal,
+    theme: &Theme,
+    viewport_width: gpui_kit::Pixels,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     let state = view.backend.state();
     let guild_id = modal.guild_id;
     let Some(guild) = state.guilds.get(&guild_id).cloned() else {
@@ -1637,6 +1643,7 @@ pub fn render(view: &ClientView, modal: &GuildOverviewModal, theme: &Theme, cx: 
             modal.splash_preview.clone(),
             preview_splash_url,
             modal.splash_card_alignment,
+            viewport_width,
             theme,
             cx,
         )
@@ -1671,12 +1678,23 @@ fn invite_preview_login_link(theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
+pub(crate) const ALIGNMENT_MIN_WIDTH: f32 = 1600.;
+
+pub(crate) fn alignment_controls_enabled(viewport_width: gpui_kit::Pixels) -> bool {
+    viewport_width >= px(ALIGNMENT_MIN_WIDTH)
+}
+
 /// Official `CardAlignmentControls` at `bottom: 1.5rem; left: 50%` of the page preview (Left / Center / Right).
 /// Shares `splash_card_alignment` with the settings field, so both update together.
-/// TODO(backlog): official disables these below 1600px window width (`ALIGNMENT_MIN_WIDTH`); the width is not
-/// available in `guild_overview_tab::render`, so they stay enabled.
+/// Disabled below `ALIGNMENT_MIN_WIDTH` (1600px window width).
 #[inline(never)]
-fn invite_preview_alignment_controls(current: u8, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn invite_preview_alignment_controls(
+    current: u8,
+    viewport_width: gpui_kit::Pixels,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let enabled = alignment_controls_enabled(viewport_width);
     let options: [(&'static str, &'static str, u8); 3] = [
         ("invite-preview-card-alignment-left", "Left", 1),
         ("invite-preview-card-alignment-center", "Center", 0),
@@ -1700,6 +1718,7 @@ fn invite_preview_alignment_controls(current: u8, theme: &Theme, cx: &mut Contex
                     .ghost()
                     .small()
                     .selected(current == value)
+                    .disabled(!enabled)
                     .label(l10n::tr(label))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Overlay::GuildOverview(m) = &mut this.overlay {
@@ -1726,6 +1745,7 @@ fn render_invite_preview_overlay(
     splash_preview: Option<Arc<Image>>,
     splash_url: Option<String>,
     card_alignment: u8,
+    viewport_width: gpui_kit::Pixels,
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
@@ -1898,7 +1918,7 @@ fn render_invite_preview_overlay(
                         ),
                 )
                 .child(body_row.relative().child(card))
-                .child(invite_preview_alignment_controls(card_alignment, theme, cx))
+                .child(invite_preview_alignment_controls(card_alignment, viewport_width, theme, cx))
                 .into_any_element()
         }
         InvitePreviewKind::Modal => div()
@@ -1996,5 +2016,17 @@ fn render_invite_preview_overlay(
                     ),
             )
             .into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alignment_controls_respect_min_width() {
+        assert!(!alignment_controls_enabled(px(1599.)));
+        assert!(alignment_controls_enabled(px(1600.)));
+        assert!(alignment_controls_enabled(px(1920.)));
     }
 }

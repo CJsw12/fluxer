@@ -1207,6 +1207,9 @@ fn render_message_menu(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     let speaking = view.tts.is_speaking();
+    let show_shortcuts = fluxer_client_core::rest::UserSettingsPatch::show_context_menu_shortcuts(
+        &view.backend.state().user_settings.raw,
+    );
     let danger: gpui_kit::Hsla = rgb(0xe8605f).into();
     let separator = || {
         div().mx(px(2.)).my(px(4.)).h(px(1.)).w(px(190.)).flex_none().bg(gpui_kit::Hsla::from(rgba(0xc9c5d326))).flx("ui.action-menu.context-menu.separator")
@@ -1297,6 +1300,21 @@ fn render_message_menu(
                             this.close_overlay(window, cx);
                             this.message_action(dispatched, &t, window, cx);
                         }));
+                    let shortcut_badge = show_shortcuts
+                        .then(|| message_actions::shortcut_hint(action))
+                        .flatten()
+                        .map(|key_hint| {
+                            div()
+                                .debug_selector(move || format!("msg-menu-shortcut-{action:?}"))
+                                .flex_none()
+                                .mr(px(4.))
+                                .px_1()
+                                .rounded(px(3.))
+                                .bg(theme.background_tertiary)
+                                .text_xs()
+                                .text_color(theme.text_tertiary)
+                                .child(key_hint)
+                        });
                     if action == MessageAction::React {
                         // A submenu trigger (emoji picker) in the official app.
                         row.flx_text("ui.action-menu.context-menu.sub-menu.trigger", label.clone())
@@ -1309,6 +1327,7 @@ fn render_message_menu(
                                     .flx("ui.action-menu.context-menu.sub-menu.item-label-text")
                                     .child(label),
                             )
+                            .children(shortcut_badge)
                             .child(
                                 div()
                                     .size(px(14.))
@@ -1327,6 +1346,7 @@ fn render_message_menu(
                                     .flx("ui.action-menu.context-menu.menu-item.item-label")
                                     .child(label),
                             )
+                            .children(shortcut_badge)
                             .child(
                                 div()
                                     .size(px(18.))

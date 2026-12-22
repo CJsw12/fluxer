@@ -24,6 +24,7 @@
 - Wave 8 완료(`6c156bca6`, `6ccb8fc81`, `6e0075d14`, `792fdd6b2`): `accessibility-smooth-scrolling` → `smooth_wheel` 4곳 연동, `DebugMessageModal` `"Message AST"` 탭(파싱 시간 포함), 검색·번역·이미지 역검색 프로바이더 설정 대화형 전환 및 번역 서브메뉴 필터링, `MediaContextMenu` 이미지 역검색 항목 추가, `ReactionsModal` `:name:` 툴팁.
 - Wave 9 완료(`536f7b6c2`, `0d5e49678`, `5545ec0fb`): `ReactionsModal` 이미지 역검색 및 반응 0건/삭제 시 자동 닫기, 입력창 선택 텍스트 웹 검색·번역 컨텍스트 메뉴 액션, `GuildExpressionsModal` List/Grid 레이아웃 전환 토글.
 - 검증: `dev.py check` PASS, `reactions_modal` 3건·`message_actions`·`tests_menus` 6건·`guild_emoji` 3건 통과, `parity actions` `empty=9`.
+- Wave 10B 완료(`70ed5eb1a`): `Ctrl+Shift+G`로 GIF 검색 활성 여부와 관계없이 저장 미디어 탭을 열고 닫는다. `dev.py check` 및 `tests_emoji_picker` 14건 통과.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).
@@ -33,10 +34,11 @@
 - 캐시(`state.channels`) 누락만으로 즐겨찾기를 일괄 삭제하는 기능은 게이트웨이가 보관 스레드를 캐시에서 제외해 오삭제 위험이 있으므로 보류한다(개별 `Remove from favorites` 유지).
 
 ## Blockers / WIP
+- Wave 10A(T3, 미커밋): AGY의 탈퇴 모달·sudo·REST 변경을 보존했다. 앱·코어 `leave_guild` 각 1건은 통과했지만, 서버의 `GuildBaseController`가 메시지를 먼저 삭제하고 `GuildMemberOperationsService::leaveGuild`에서 소유자를 거절할 수 있어 독립 검토에서 커밋을 보류했다.
 - 서버 측 Cassandra CAS 원자성(`fluxer_api`)은 클라이언트 범위 밖이다.
 - 재시작 후 `FavoriteMeme` API 응답에 원본 페이지 URL이 없어 서버 복사본 CDN URL과 원본 임베드 URL 매칭은 상위 API 제약이다.
 - 골든 4종 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)과 실서버 2계정 음성·화면 공유 검증은 시험 터널 복구 대기 중이다.
 
 ## Next Steps
-1. Wave 10A/10B: `LeaveGuildModal` `Delete my messages` 스위치 및 sudo 비밀번호(T3), `Ctrl+Shift+G` 저장 미디어 탭 직행.
+1. Wave 10A는 서버의 삭제 순서·부분 실패를 해결하고, UI가 지연된 `GuildLeft` 이벤트의 멤버십 세대를 확인하도록 수정한다. MFA 계정에는 웹에서 탈퇴를 완료하도록 안내한 뒤 T3 독립 검토를 다시 받는다.
 2. 시험 터널 복구 후 2계정 미디어 실기 검증과 골든 `parity layout` 실측 수행.

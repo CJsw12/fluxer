@@ -133,6 +133,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
     let auto_send_gifs = fluxer_client_core::rest::UserSettingsPatch::auto_send_klipy_gifs(&state.user_settings.raw);
     let show_favorites = fluxer_client_core::rest::UserSettingsPatch::show_favorites(&state.user_settings.raw);
     let sanitize_urls = fluxer_client_core::rest::UserSettingsPatch::sanitize_urls(&state.user_settings.raw);
+    let convert_emoticons = fluxer_client_core::rest::UserSettingsPatch::convert_emoticons(&state.user_settings.raw);
     let save_gif_favorites =
         fluxer_client_core::rest::UserSettingsPatch::favorite_gifs_save_as_saved_media(&state.user_settings.raw);
     let developer_mode = state.user_settings.developer_mode();
@@ -579,6 +580,20 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "Configure translator providers used from selected text",
                     "user.advanced-settings-tab.translators-control.configure-button",
                     AdvancedModalKind::Translators,
+                ),
+                AdvRow::switch(
+                    "chat-settings-convert-emoticons",
+                    "Turn text smileys into emoji",
+                    "Swap common text faces such as :) and <3 for emoji when sending messages",
+                    convert_emoticons,
+                    |view, checked, _, cx| {
+                        patch_synced_flag(
+                            view,
+                            checked,
+                            fluxer_client_core::rest::UserSettingsPatch::with_convert_emoticons,
+                            cx,
+                        )
+                    },
                 ),
             ],
         },

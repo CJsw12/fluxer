@@ -454,6 +454,22 @@ pub(super) fn sanitize_outgoing_content(state: &ClientState, content: String) ->
     fluxer_client_core::tracking_url::maybe_sanitize_outgoing_message(&content, enabled)
 }
 
+/// `applyOutgoingEmoticonConversion` from `MessageRequestUtils.ts` (reads synced `ChatInputSettings.convertEmoticons`).
+pub(super) fn apply_emoticon_conversion(state: &ClientState, content: String) -> String {
+    let enabled = fluxer_client_core::rest::UserSettingsPatch::convert_emoticons(&state.user_settings.raw);
+    if enabled {
+        fluxer_client_core::emoticons::convert_emoticons_to_emoji(&content)
+    } else {
+        content
+    }
+}
+
+/// `normalizeMessageContent` order: emoticon conversion, then URL tracking sanitization.
+pub(super) fn normalize_outgoing_content(state: &ClientState, content: String) -> String {
+    let content = apply_emoticon_conversion(state, content);
+    sanitize_outgoing_content(state, content)
+}
+
 /// A logged-in session. Cloning shares the same connection and state.
 #[derive(Clone)]
 pub struct Backend {
@@ -1261,7 +1277,7 @@ impl Backend {
         let content = {
             let mut state = self.state();
             let Some(author) = state.current_user.clone() else { return false };
-            let content = sanitize_outgoing_content(&state, content);
+            let content = normalize_outgoing_content(&state, content);
             state.messages.insert_pending(channel_id, nonce, content.clone(), author);
             content
         };

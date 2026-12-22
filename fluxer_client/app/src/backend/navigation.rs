@@ -92,7 +92,7 @@ impl Backend {
     ) -> tokio::task::JoinHandle<Result<(), String>> {
         let url = {
             let state = self.state();
-            super::sanitize_outgoing_content(&state, url)
+            super::normalize_outgoing_content(&state, url)
         };
         let request = super::SendMessageRequest {
             content: Some(url), nonce: self.next_nonce().to_string(), ..Default::default()

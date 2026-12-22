@@ -80,7 +80,7 @@ impl Backend {
             }
             let author = state.current_user.clone()?;
             let author_id = author.id;
-            let content = super::sanitize_outgoing_content(&state, content);
+            let content = super::normalize_outgoing_content(&state, content);
             let placeholders = files
                 .iter()
                 .enumerate()

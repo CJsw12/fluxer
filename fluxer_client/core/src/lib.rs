@@ -1,6 +1,7 @@
 //! Fluxer client core: gateway connection, REST/auth, and client state.
 //! UI-free; the GPUI app and tests drive it.
 
+pub mod emoticons;
 pub mod gateway;
 pub mod rest;
 pub mod search;

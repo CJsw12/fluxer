@@ -864,6 +864,55 @@ fn action_target(view: &Entity<ClientView>, row: usize, cx: &mut VisualTestConte
     view.read_with(cx, |v, _| v.rows.borrow()[row].actions.clone())
 }
 
+#[test]
+fn outgoing_messages_convert_emoticons_only_when_enabled() {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+
+    let rt = runtime();
+    let (backend, _events) = backend_with_fixture(&rt);
+    assert!(backend.send_message(GENERAL, "hi :)".to_owned()));
+    assert_eq!(lock_sent(&backend.sent).last().unwrap().1.content.as_deref(), Some("hi :)"));
+
+    let enabled = UserSettingsPatch::with_convert_emoticons(&json!({}), true)
+        .unwrap()
+        .synced_preferences
+        .unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "synced_preferences": &enabled }),
+    });
+    assert!(backend.send_message(GENERAL, "hi :)".to_owned()));
+    assert_eq!(
+        lock_sent(&backend.sent).last().unwrap().1.content.as_deref(),
+        Some("hi \u{1F642}"),
+        "enabled conversion matches EmoticonConversionUtils"
+    );
+
+    // Edits convert emoticons without sanitizing URLs (`normalizeMessageEditContent`).
+    backend.state().apply(&Dispatch {
+        t: "MESSAGE_CREATE".to_owned(),
+        s: 3,
+        d: json!({
+            "id": "5555",
+            "channel_id": GENERAL.to_string(),
+            "author": { "id": "1", "username": "me" },
+            "content": "before",
+            "timestamp": "2026-01-01T00:00:00+00:00"
+        }),
+    });
+    assert!(backend.edit_message(GENERAL, Snowflake(5555), "edit :) https://example.com/?utm_source=keep".to_owned()));
+    let edited = backend
+        .state()
+        .messages
+        .message(GENERAL, Snowflake(5555))
+        .expect("edited message")
+        .content
+        .clone();
+    assert_eq!(edited, "edit \u{1F642} https://example.com/?utm_source=keep");
+}
+
 #[gpui_kit::test]
 fn composer_keeps_draft_until_gateway_is_ready_again(cx: &mut TestAppContext) {
     let rt = runtime();

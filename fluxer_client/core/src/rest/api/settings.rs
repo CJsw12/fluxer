@@ -252,6 +252,8 @@ const FAVORITE_CHANNEL: u64 = 1;
 const SIDEBAR: u64 = 42;
 const INLINE_DMS_COLLAPSED: u64 = 1;
 const SANITIZE_URLS: u64 = 82;
+const CHAT_INPUT: u64 = 112;
+const CONVERT_EMOTICONS: u64 = 1;
 
 /// `AccessibilitySettings.channel_typing_indicator_mode` (`accessibility.proto`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -393,6 +395,19 @@ impl UserSettingsPatch {
 
     pub fn with_sanitize_urls(raw: &Value, enabled: bool) -> Option<Self> {
         write_top_level_varint_pref(raw, SANITIZE_URLS, enabled.then_some(1))
+    }
+
+    /// `ChatInputSettings.convert_emoticons` (`preferences.proto` field 112 -> field 1, optional bool, default off).
+    pub fn convert_emoticons(raw: &Value) -> bool {
+        read_varint_pref(raw, CHAT_INPUT, CONVERT_EMOTICONS).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_convert_emoticons(raw: &Value, enabled: bool) -> Option<Self> {
+        if enabled {
+            write_varint_pref(raw, CHAT_INPUT, CONVERT_EMOTICONS, 1)
+        } else {
+            clear_varint_pref(raw, CHAT_INPUT, CONVERT_EMOTICONS)
+        }
     }
 
     pub fn scroll_on_send(raw: &Value) -> bool {
@@ -1983,5 +1998,40 @@ mod tests {
                 serde_json::json!({ "default_hide_muted_channels": value })
             );
         }
+    }
+
+    #[test]
+    fn convert_emoticons_roundtrips_and_preserves_unknown_fields() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded| serde_json::json!({ "synced_preferences": encoded });
+
+        assert!(!UserSettingsPatch::convert_emoticons(&serde_json::json!({})));
+
+        let mut initial = vec![0x18, 0x07]; // unrelated top-level varint field 3 = 7
+        let mut chat_input = Vec::new();
+        push_varint(&mut chat_input, 9 << 3); // unknown field inside ChatInputSettings
+        push_varint(&mut chat_input, 42);
+        push_message(&mut initial, CHAT_INPUT, &chat_input);
+        let before = raw(STANDARD.encode(&initial));
+        assert!(!UserSettingsPatch::convert_emoticons(&before));
+
+        let enabled = UserSettingsPatch::with_convert_emoticons(&before, true).unwrap();
+        let after_on = raw(enabled.synced_preferences.unwrap());
+        assert!(UserSettingsPatch::convert_emoticons(&after_on));
+        let bytes_on = preference_snapshot(&after_on).unwrap();
+        assert!(bytes_on.starts_with(&[0x18, 0x07]));
+        let chat_on = nested_preference(&bytes_on, CHAT_INPUT).unwrap();
+        assert!(preference_fields(&chat_on).unwrap().iter().any(|f| f.number == 9 && f.wire == 0));
+
+        let disabled = UserSettingsPatch::with_convert_emoticons(&after_on, false).unwrap();
+        let after_off = raw(disabled.synced_preferences.unwrap());
+        assert!(!UserSettingsPatch::convert_emoticons(&after_off));
+        let bytes_off = preference_snapshot(&after_off).unwrap();
+        assert!(bytes_off.starts_with(&[0x18, 0x07]));
+        let chat_off = nested_preference(&bytes_off, CHAT_INPUT).unwrap();
+        assert!(preference_fields(&chat_off).unwrap().iter().any(|f| f.number == 9 && f.wire == 0));
+
+        // Malformed snapshot is rejected.
+        assert!(UserSettingsPatch::with_convert_emoticons(&raw(STANDARD.encode([0x0a, 0x04, 0x01])), true).is_none());
     }
 }

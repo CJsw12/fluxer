@@ -1234,8 +1234,12 @@ impl ClientView {
                 cx.notify();
             }
             SettingsEffect::ConvertEmoticonsChanged(enabled) => {
-                self.prefs.set_convert_emoticons(enabled);
-                cx.notify();
+                common::patch_synced_flag(
+                    self,
+                    enabled,
+                    fluxer_client_core::rest::UserSettingsPatch::with_convert_emoticons,
+                    cx,
+                );
             }
             SettingsEffect::UnreadBadgeEnabledChanged(enabled) => {
                 self.prefs.set_unread_badge_enabled(enabled);

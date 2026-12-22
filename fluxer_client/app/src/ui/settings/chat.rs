@@ -66,10 +66,13 @@ pub(super) fn render_messages_media_tab(
         prefs.render_reactions,
         SettingsEffect::RenderReactionsChanged,
     );
+    let convert_emoticons = fluxer_client_core::rest::UserSettingsPatch::convert_emoticons(
+        &view.backend.state().user_settings.raw,
+    );
     let emoticons = toggle(
         "settings-convert-emoticons",
-        "Convert emoticons & autocomplete suggestions",
-        prefs.convert_emoticons,
+        "Turn text smileys into emoji",
+        convert_emoticons,
         SettingsEffect::ConvertEmoticonsChanged,
     );
     let spoiler_options = [

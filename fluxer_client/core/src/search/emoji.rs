@@ -165,6 +165,16 @@ pub fn emoticon_name(emoticon: &str) -> Option<&'static str> {
     data().shortcuts.get(emoticon).map(String::as_str)
 }
 
+/// Longest emoticon shortcut at the start of `input` and its emoji surrogate
+/// (`EmoticonConversionUtils.ts` `shortcutToEmoji` + `EMOTICON_PREFIX_RE`).
+pub fn emoticon_prefix(input: &str) -> Option<(&'static str, &'static str)> {
+    let data = data();
+    let shortcut = data.shortcuts.keys().filter(|key| input.starts_with(key.as_str())).max_by_key(|key| key.len())?;
+    let name = data.shortcuts.get(shortcut)?;
+    let emoji = data.emojis.iter().find(|e| e.names.iter().any(|n| n == name))?;
+    Some((shortcut.as_str(), emoji.surrogates.as_str()))
+}
+
 /// Unicode emoji by any shortcode (exact, case-insensitive).
 pub fn unicode_by_name(name: &str) -> Option<&'static UnicodeEmoji> {
     let lower = name.to_ascii_lowercase();
@@ -911,6 +921,26 @@ mod tests {
         let only_own = custom_choices_by_guild(&denied, Some(sf(GENERAL)));
         assert_eq!(only_own.iter().map(|g| g.0).collect::<Vec<_>>(), vec![sf(GUILD)]);
         assert!(only_own.iter().all(|g| g.2.iter().all(|c| c.guild_id == Some(sf(GUILD)))));
+    }
+
+    #[test]
+    fn emoticon_prefix_lookup_and_no_key_prefix_conflicts() {
+        let data = data();
+        let keys: Vec<&str> = data.shortcuts.keys().map(String::as_str).collect();
+        for (i, a) in keys.iter().enumerate() {
+            for b in &keys[i + 1..] {
+                assert!(!b.starts_with(a) && !a.starts_with(b), "prefix conflict: {a:?} / {b:?}");
+            }
+        }
+        let (shortcut, heart) = emoticon_prefix("<3 and more").expect("heart shortcut");
+        assert_eq!(shortcut, "<3");
+        assert_eq!(heart, unicode_by_name("heart").unwrap().surrogates);
+        let (shortcut, _) = emoticon_prefix(":-)").expect("smile shortcut");
+        assert_eq!(shortcut, ":-)");
+        assert!(emoticon_prefix("not an emoticon").is_none());
+        for shortcut in data.shortcuts.keys() {
+            assert!(emoticon_prefix(shortcut).is_some(), "shortcut {shortcut:?} has no emoji surrogate");
+        }
     }
 
     #[test]

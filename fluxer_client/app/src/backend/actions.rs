@@ -177,7 +177,7 @@ impl Backend {
         let (guild_id, content) = {
             let mut state = self.state();
             let Some(author) = state.current_user.clone() else { return false };
-            let content = super::sanitize_outgoing_content(&state, content);
+            let content = super::normalize_outgoing_content(&state, content);
             state.messages.insert_pending_with_reply(
                 channel_id,
                 nonce,
@@ -304,8 +304,10 @@ impl Backend {
     /// the old content. Returns false when the message is not loaded or the
     /// content is unchanged (nothing sent).
     pub fn edit_message(&self, channel_id: Snowflake, message_id: Snowflake, content: String) -> bool {
-        let (previous, attachments) = {
+        let (content, previous, attachments) = {
             let mut state = self.state();
+            // `normalizeMessageEditContent`: outgoing emoticon conversion only (no URL sanitization on edits).
+            let content = super::apply_emoticon_conversion(&state, content);
             let Some(message) = state.messages.message(channel_id, message_id) else { return false };
             if message.content == content || message.state != MessageState::Sent {
                 return false;
@@ -320,7 +322,7 @@ impl Backend {
             };
             let previous = message.content.clone();
             state.apply(&content_patch(channel_id, message_id, &content));
-            (previous, attachments)
+            (content, previous, attachments)
         };
         let _ = self.events.send(UiEvent::StateChanged);
         let rest = self.rest.clone();
@@ -1040,7 +1042,7 @@ impl Backend {
             .filter(|s| !s.is_empty())
             .map(|text| {
                 let state = self.state();
-                super::sanitize_outgoing_content(&state, text)
+                super::normalize_outgoing_content(&state, text)
             });
         let mut jobs: Vec<(Snowflake, SendMessageRequest, Option<SendMessageRequest>)> =
             Vec::with_capacity(target_channels.len());

@@ -330,8 +330,6 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                             },
                         },
                         // Official: shown off and disabled while double-click is required.
-                        // TODO(backlog): gate single-click joins on `confirmBeforeJoiningVoiceChannels` (no confirm
-                        // dialog exists yet); the value is only persisted.
                         GroupItem {
                             id: "advanced-voice-join-confirm",
                             label: "Confirm before joining voice channels",
@@ -661,13 +659,18 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         cx.notify();
                     },
                 ),
-                // TODO(backlog): Persist `NewDeviceMonitoring.suppressAlerts` (inverted) and the new-device prompt.
                 AdvRow::switch(
                     "voice-video-new-device-alerts",
                     "Show new device alerts",
                     "Prompt for new audio devices",
-                    true,
-                    |_, _, _, _| {},
+                    view.prefs.data.show_new_device_alerts,
+                    |view, checked, _, cx| {
+                        view.prefs.set_show_new_device_alerts(checked);
+                        if !checked {
+                            view.audio_devices.suggestions.clear();
+                        }
+                        cx.notify();
+                    },
                 ),
             ],
         },

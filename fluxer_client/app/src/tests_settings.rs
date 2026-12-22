@@ -3476,3 +3476,43 @@ fn accessibility_tts_rate_persists_synced_preference_and_maps_nearest(cx: &mut T
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_show_new_device_alerts_persists_clears_suggestions_and_hides_notice(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, px, size};
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(view.read_with(cx, |v, _| v.prefs.data.show_new_device_alerts));
+    view.update(cx, |v, cx| {
+        v.audio_devices.suggestions.push(crate::audio_devices::DeviceSuggestion {
+            name: "USB Headset".to_owned(),
+            input: true,
+        });
+        cx.notify();
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("audio-device-notice").is_some());
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let bounds = scroll_advanced_row_into_view(&view, cx, "voice-video-new-device-alerts");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+
+    assert!(!view.read_with(cx, |v, _| v.prefs.data.show_new_device_alerts));
+    assert!(view.read_with(cx, |v, _| v.audio_devices.suggestions.is_empty()));
+    assert!(cx.debug_bounds("audio-device-notice").is_none());
+
+    drop(rt);
+}

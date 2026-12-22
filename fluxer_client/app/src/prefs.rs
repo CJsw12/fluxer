@@ -263,6 +263,8 @@ pub struct Prefs {
     pub screen_share_hevc_opt_in: bool,
     /// Per-device participant volume sliders in voice menus (`VoiceSettings.showConnectionVolumeControls`).
     pub show_connection_volume_controls: bool,
+    /// Show prompts when new audio input/output devices are detected (inverted `NewDeviceMonitoring.suppressAlerts`).
+    pub show_new_device_alerts: bool,
     /// Where the entrance sound plays: `off`, `all`, `servers` or `channels`.
     pub entrance_sound_scope: String,
     pub show_voice_connection_id: bool,
@@ -383,6 +385,7 @@ impl Default for Prefs {
             screen_share_av1_opt_in: false,
             screen_share_hevc_opt_in: false,
             show_connection_volume_controls: false,
+            show_new_device_alerts: true,
             entrance_sound_scope: "all".to_owned(),
             show_voice_connection_id: true,
             tray_icon_tone: crate::tray::TrayTone::Auto,
@@ -619,6 +622,10 @@ impl Prefs {
                 .get("show_connection_volume_controls")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.show_connection_volume_controls),
+            show_new_device_alerts: value
+                .get("show_new_device_alerts")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.show_new_device_alerts),
             entrance_sound_scope: value
                 .get("entrance_sound_scope")
                 .and_then(Value::as_str)
@@ -1001,6 +1008,7 @@ impl Prefs {
         map.insert("screen_share_av1_opt_in".into(), json!(self.screen_share_av1_opt_in));
         map.insert("screen_share_hevc_opt_in".into(), json!(self.screen_share_hevc_opt_in));
         map.insert("show_connection_volume_controls".into(), json!(self.show_connection_volume_controls));
+        map.insert("show_new_device_alerts".into(), json!(self.show_new_device_alerts));
         map.insert("entrance_sound_scope".into(), json!(self.entrance_sound_scope));
         map.insert("show_voice_connection_id".into(), json!(self.show_voice_connection_id));
         map.insert("tray_icon_tone".into(), json!(self.tray_icon_tone));
@@ -1337,6 +1345,11 @@ impl PrefsStore {
 
     pub fn set_show_connection_volume_controls(&mut self, value: bool) {
         self.data.show_connection_volume_controls = value;
+        self.persist();
+    }
+
+    pub fn set_show_new_device_alerts(&mut self, value: bool) {
+        self.data.show_new_device_alerts = value;
         self.persist();
     }
 
@@ -1950,6 +1963,7 @@ mod tests {
                 screen_share_av1_opt_in: theme == ThemeKind::Light,
                 screen_share_hevc_opt_in: theme == ThemeKind::Darker,
                 show_connection_volume_controls: theme == ThemeKind::Light,
+                show_new_device_alerts: true,
                 entrance_sound_scope: if theme == ThemeKind::Darker { "off" } else { "servers" }.to_owned(),
                 show_voice_connection_id: theme == ThemeKind::Light,
                 tray_icon_tone: match theme {
@@ -2358,6 +2372,7 @@ mod tests {
             "show_voice_connection_id",
             "tray_icon_tone",
             "disable_automatic_updates",
+            "show_new_device_alerts",
         ];
         assert_eq!(keys.len(), expected_keys.len());
         for key in expected_keys {
@@ -2637,6 +2652,25 @@ mod tests {
         store.set_disable_automatic_updates(false);
         let reloaded = PrefsStore::open(path);
         assert!(!reloaded.data.disable_automatic_updates);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn show_new_device_alerts_defaults_true_and_round_trips() {
+        let dir = temp_dir("show-new-device-alerts");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join(FILE_NAME);
+        std::fs::write(&path, br#"{"theme":"dark"}"#).expect("write");
+        let mut store = PrefsStore::open(path.clone());
+        assert!(store.data.show_new_device_alerts);
+
+        store.set_show_new_device_alerts(false);
+        let reloaded = PrefsStore::open(path.clone());
+        assert!(!reloaded.data.show_new_device_alerts);
+
+        store.set_show_new_device_alerts(true);
+        let reloaded = PrefsStore::open(path);
+        assert!(reloaded.data.show_new_device_alerts);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

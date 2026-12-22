@@ -25,8 +25,8 @@ pub(crate) struct AudioDeviceLists {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeviceSuggestion {
-    input: bool,
-    name: String,
+    pub(crate) input: bool,
+    pub(crate) name: String,
 }
 
 /// Trims, drops empty names, deduplicates, and sorts device names lexicographically.
@@ -146,6 +146,9 @@ impl ClientView {
             || self.audio_devices.default_output != devices.default_output
         {
             self.audio_devices.replace_snapshot(devices);
+            if !self.prefs.data.show_new_device_alerts {
+                self.audio_devices.suggestions.clear();
+            }
             cx.notify();
         }
         if missing_input {
@@ -160,6 +163,9 @@ impl ClientView {
     }
 
     pub(crate) fn render_audio_device_notice(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.prefs.data.show_new_device_alerts {
+            return None;
+        }
         let device = self.audio_devices.suggestions.first()?.clone();
         let title = l10n::tr(if device.input { "New input device detected" } else { "New output device detected" });
         let keep_device = device.clone();

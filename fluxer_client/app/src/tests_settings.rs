@@ -4082,3 +4082,40 @@ fn message_context_menu_shortcut_badges_follow_synced_preference(cx: &mut TestAp
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_smooth_scrolling_toggle_updates_flag_and_redraws_cleanly(cx: &mut TestAppContext) {
+    use fluxer_client_core::state::Snowflake;
+    use gpui_kit::{Modifiers, px, size};
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(cx, |v, cx| v.select_channel(Snowflake(11), cx));
+    cx.run_until_parked();
+    draw(cx);
+
+    assert!(view.read_with(cx, |v, _| v.prefs.advanced_flag("accessibility-smooth-scrolling", true)));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let bounds = scroll_advanced_row_into_view(&view, cx, "accessibility-smooth-scrolling");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!view.read_with(cx, |v, _| v.prefs.advanced_flag("accessibility-smooth-scrolling", true)));
+
+    let bounds = scroll_advanced_row_into_view(&view, cx, "accessibility-smooth-scrolling");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.prefs.advanced_flag("accessibility-smooth-scrolling", true)));
+
+    drop(rt);
+}

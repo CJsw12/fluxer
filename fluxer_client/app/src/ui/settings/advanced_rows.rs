@@ -376,8 +376,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         cx.notify();
                     },
                 ),
-                // Saved in `advanced_flags` (default on). TODO(backlog): GPUI list wheel handling does not
-                // read it yet and there is no restart prompt (F3-3).
+                // Saved in `advanced_flags` (default on); gates `smooth_wheel` in scrolling lists live.
                 AdvRow::switch(
                     "accessibility-smooth-scrolling",
                     "Smooth scrolling",

@@ -599,7 +599,9 @@ pub(super) fn render_sidebar(
                         .flex()
                         .flex_col()
                         .flx("app.settings-modal-layout.settings-modal-sidebar-nav.sidebar-nav")
-                        .child(crate::ui::message_list::smooth_wheel("settings-sidebar-wheel", false))
+                        .when(view.prefs.advanced_flag("accessibility-smooth-scrolling", true), |d| {
+                            d.child(crate::ui::message_list::smooth_wheel("settings-sidebar-wheel", false))
+                        })
                         .child(
                             div()
                                 .id("settings-sidebar-scroll")

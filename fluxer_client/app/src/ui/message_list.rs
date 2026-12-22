@@ -209,6 +209,7 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
     // every row; rows carry their own spacing.
     .with_row_style(StyleRefinement::default().pb(px(0.)).px(px(0.)));
     // Rows set the hovered message on mouse moves; leaving the list clears it.
+    let smooth_scrolling = view.prefs.advanced_flag("accessibility-smooth-scrolling", true);
     let (wheel, drag) = (leave.clone(), leave.clone());
     div()
         .id("message-pane")
@@ -219,10 +220,12 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
         .flx("channel.messages.messages-wrapper")
         .flx("channel.messages.scroller-container")
         .flx("channel.messages.scroller")
-        .child(smooth_wheel(
-            ("message-wheel", view.selected_channel.map_or(0, |id| id.0)),
-            true,
-        ))
+        .when(smooth_scrolling, |d| {
+            d.child(smooth_wheel(
+                ("message-wheel", view.selected_channel.map_or(0, |id| id.0)),
+                true,
+            ))
+        })
         .on_hover(move |hovered, _, cx| {
             if !*hovered {
                 let _ = leave.update(cx, |v, cx| v.hover_message(None, cx));

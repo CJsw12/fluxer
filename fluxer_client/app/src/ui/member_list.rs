@@ -291,7 +291,9 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                 .flex_col()
                 .py(px(0.))
                 .pl(px(7.))
-                .child(super::message_list::smooth_wheel("member-list-wheel", false))
+                .when(view.prefs.advanced_flag("accessibility-smooth-scrolling", true), |d| {
+                    d.child(super::message_list::smooth_wheel("member-list-wheel", false))
+                })
                 .child(list),
         )
         .into_any_element()

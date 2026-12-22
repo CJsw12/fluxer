@@ -1121,7 +1121,9 @@ pub fn render(view: &ClientView, theme: &Theme, window: &mut gpui_kit::Window, c
         .child(
             div().relative().flex_1().min_h_0().flex().flex_col()
                 .children(crate::parity_probe::scroll_viewport("app.channel-list-content.channel-list-scroller"))
-                .child(super::message_list::smooth_wheel("channel-list-wheel", false))
+                .when(view.prefs.advanced_flag("accessibility-smooth-scrolling", true), |d| {
+                    d.child(super::message_list::smooth_wheel("channel-list-wheel", false))
+                })
                 .child(scroller.child(list))
                 .children(floating_overlay),
         )

@@ -1045,7 +1045,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         )
                         .child(body),
                 )
-                .child(render_active_now_sidebar(theme)),
+                .when(
+                    fluxer_client_core::rest::UserSettingsPatch::show_active_now(
+                        &view.backend.state().user_settings.raw,
+                    ),
+                    |d| d.child(render_active_now_sidebar(theme)),
+                ),
         )
 }
 

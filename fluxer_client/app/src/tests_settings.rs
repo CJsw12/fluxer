@@ -3628,3 +3628,60 @@ fn appearance_hdr_display_mode_persists_and_isolates_accounts(cx: &mut TestAppCo
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn appearance_show_active_now_persists_and_isolates_accounts(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(UserSettingsPatch::show_active_now(&backend.state().user_settings.raw));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Appearance, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let bounds = scroll_advanced_row_into_view(&view, cx, "appearance-active-now");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        if lock_sent(&backend.sent_settings).len() >= sent_before + 1 {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for show_active_now patch");
+        rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await });
+    }
+    let encoded = lock_sent(&backend.sent_settings)
+        .last()
+        .unwrap()
+        .synced_preferences
+        .clone()
+        .expect("synced_preferences payload");
+    assert!(!UserSettingsPatch::show_active_now(&json!({ "synced_preferences": &encoded })));
+
+    // Different account READY resets to default true.
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 2,
+        d: json!({
+            "session_id": "sess-other",
+            "user": { "id": "300", "username": "other" },
+            "guilds": []
+        }),
+    });
+    assert!(UserSettingsPatch::show_active_now(&backend.state().user_settings.raw));
+
+    drop(rt);
+}

@@ -806,6 +806,9 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
         ))
         .into_any_element();
 
+    let show_active_now = fluxer_client_core::rest::UserSettingsPatch::show_active_now(
+        &view.backend.state().user_settings.raw,
+    );
     let active_now_content = div()
         .w_full()
         .flex()
@@ -815,10 +818,15 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-active-now",
             "Show active now on the home screen",
             Some("Show active now on the home screen to surface friends active in voice."),
-            true,
+            show_active_now,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist active now home visibility
+            |view, checked, _, cx| {
+                patch_synced_flag(
+                    view,
+                    *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_show_active_now,
+                    cx,
+                );
             },
             cx,
         ))

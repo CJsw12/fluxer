@@ -255,6 +255,8 @@ const FAVORITES: u64 = 40;
 const FAVORITE_CHANNEL: u64 = 1;
 const SIDEBAR: u64 = 42;
 const INLINE_DMS_COLLAPSED: u64 = 1;
+const PRIVACY: u64 = 80;
+const SHOW_ACTIVE_NOW: u64 = 2;
 const SANITIZE_URLS: u64 = 82;
 const CHAT_INPUT: u64 = 112;
 const CONVERT_EMOTICONS: u64 = 1;
@@ -538,6 +540,15 @@ impl UserSettingsPatch {
 
     pub fn with_inline_dms_collapsed(raw: &Value, collapsed: bool) -> Option<Self> {
         write_varint_pref(raw, SIDEBAR, INLINE_DMS_COLLAPSED, u64::from(collapsed))
+    }
+
+    /// `PrivacyPreferences.show_active_now` (`preferences.proto` group 80, field 2, default on).
+    pub fn show_active_now(raw: &Value) -> bool {
+        read_varint_pref(raw, PRIVACY, SHOW_ACTIVE_NOW).map_or(true, |v| v != 0)
+    }
+
+    pub fn with_show_active_now(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, PRIVACY, SHOW_ACTIVE_NOW, u64::from(enabled))
     }
 
     pub fn dm_message_preview_mode(raw: &Value) -> DmMessagePreviewMode {
@@ -2085,6 +2096,37 @@ mod tests {
             .unwrap());
         assert_eq!(UserSettingsPatch::hdr_display_mode(&full_raw), HdrDisplayMode::Full);
         assert!(UserSettingsPatch::auto_send_klipy_gifs(&full_raw));
+    }
+
+    #[test]
+    fn show_active_now_round_trips_and_preserves_privacy_fields() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded: String| serde_json::json!({ "synced_preferences": encoded });
+
+        assert!(UserSettingsPatch::show_active_now(&serde_json::json!({})));
+
+        let mut privacy = Vec::new();
+        push_varint(&mut privacy, 1 << 3);
+        push_varint(&mut privacy, 1); // disable_stream_previews = true
+        push_message(&mut privacy, 9, b"unknown");
+        let mut outer = Vec::new();
+        push_message(&mut outer, PRIVACY, &privacy);
+        let base_raw = raw(STANDARD.encode(outer));
+
+        let off_raw = raw(UserSettingsPatch::with_show_active_now(&base_raw, false)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!(!UserSettingsPatch::show_active_now(&off_raw));
+        let group = nested_preference(&preference_snapshot(&off_raw).unwrap(), PRIVACY).unwrap();
+        assert!(group.starts_with(&[0x08, 0x01]));
+        assert!(group.windows(7).any(|w| w == b"unknown"));
+
+        let on_raw = raw(UserSettingsPatch::with_show_active_now(&off_raw, true)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!(UserSettingsPatch::show_active_now(&on_raw));
     }
 
     fn favorite_entry(channel: &str, guild: &str, parent: Option<&str>, position: u64, nickname: Option<&str>, unknown: bool) -> Vec<u8> {

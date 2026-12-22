@@ -16,8 +16,9 @@
 - `17bb8b6cf` Codex T3 검토 후속 수정(`919040748`): `synced_preferences` `409 Conflict` refetch/재시도 루프(`synced_preferences_gw_rev` 경합 가드 포함), `superseded` 다중 에코 카운팅, `tracking_url.rs` `form_decode`·후행 CJK 문장부호 정리, `MediaView::save_url` MP4 GIFv URL 보존 및 저장 미디어 ID 중복 검사, `RESUMED` 시 pending 유지.
 - Phase B 1차(`b1f834e72`): `weblate.fluxer.tools` 외부 링크 연결, `stayInteractiveWhenUnfocused` 설정 및 미디어 뷰어 연동 완료.
 - Phase B 2차(`1340f1bcc`): `confirm_before_starting_calls`(필드 `53`, `allow_ring = false` 경합 가드)·`animate_gif_picker`(필드 `68`, 정적 WebP 프리뷰/타일별 호버 ID 및 직접 URL `.id` 생략) 구현 및 Codex T3 검토 통과.
-- Phase B 3차(`9b3ad3daa`, `dec63c2bd`, 이번 커밋): `advanced-automatic-updates` 확인 모달 및 설정 저장(`parity actions` `empty=12`), `tts_rate`(필드 `50`, `f64` 유한성/후행값/클램핑), Favorites 카테고리 생성·이름변경·삭제·접기 동기화·채널 닉네임·이동·`remove_channel_favorite`·컨텍스트 메뉴 구현 및 Codex T3 검토 통과.
-- 검증: `dev.py check` PASS, 코어 389건·`tests_settings` 31건·`tests_voice` 32건·`tests_emoji_picker` 13건·`tests_backlog_ux` 7건·`tests_favorites` 6건·`tests_menus` 4건·`tests_core29` 7건 통과, `parity actions` `empty=12`.
+- Phase B 3차(`9b3ad3daa`, `dec63c2bd`, `7543f3400`): `advanced-automatic-updates` 확인 모달 및 저장, `tts_rate`(필드 `50`), Favorites 카테고리 생성·이름변경·삭제·접기 동기화·채널 닉네임·이동·`remove_channel_favorite`·컨텍스트 메뉴 구현 및 Codex T3 검토 통과.
+- Phase B 4차(`ad7da18bc`, `af05e9aeb`, `6f775b4d8`, `e12ee874d`, 이번 커밋): `voice-video-new-device-alerts`(`parity actions` `empty=11`), `tts_rate` 재생 속도 및 `Play sample`/`Silence sample`, `hdr_display_mode`(필드 `54`), `AddFavoriteChannelModal`(멱등 추가·추이적 정렬·키보드 `Button`), `show_active_now`(`PrivacyPreferences` 그룹 `80` 필드 `2`, 홈 Active Now 사이드바 제어) 구현.
+- 검증: `dev.py check` PASS, 코어 391건·`tests_settings` 35건·`tests_favorites` 7건·`friends` 8건·`tests_menus` 4건 통과, `parity actions` `empty=11`.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).
@@ -31,5 +32,5 @@
 - 골든 4종 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)과 실서버 2계정 음성·화면 공유 검증은 시험 터널 복구 대기 중이다.
 
 ## Next Steps
-1. Favorites `Add channel` 채널 선택 모달 및 삭제된 즐겨찾기 정리 진입점, `tts` 샘플 재생 연동 검토.
+1. `preference_fields`의 proto2 그룹(wire type 3/4) 스킵 지원 및 삭제된 즐겨찾기 정리 진입점, `saturationFactor` 슬라이더 연동 검토.
 2. 시험 터널 복구 후 2계정 미디어 실기 검증과 골든 `parity layout` 실측 수행.

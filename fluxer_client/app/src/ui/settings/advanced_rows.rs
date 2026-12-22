@@ -489,8 +489,8 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         cx.notify();
                     },
                 ),
-                // Persisted in `advanced_flags`. `gif_indicator`, `attachment_expiry`, `delete`, `download`,
-                // and `favorite` gate attachment overlays; TODO(backlog): inline `suppress_embeds` button.
+                // Persisted in `advanced_flags`. All 6 switches (`gif_indicator`, `attachment_expiry`,
+                // `delete`, `download`, `favorite`, `suppress_embeds`) gate attachment/embed overlays.
                 AdvRow::configure(
                     "chat-settings-media-buttons",
                     "Media buttons",

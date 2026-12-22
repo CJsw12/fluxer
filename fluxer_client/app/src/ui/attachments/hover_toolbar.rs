@@ -35,11 +35,19 @@ pub(crate) struct MediaButtonsPrefs {
     pub delete: bool,
     pub download: bool,
     pub favorite: bool,
+    pub suppress_embeds: bool,
 }
 
 impl Default for MediaButtonsPrefs {
     fn default() -> Self {
-        Self { gif_indicator: true, attachment_expiry: true, delete: true, download: true, favorite: true }
+        Self {
+            gif_indicator: true,
+            attachment_expiry: true,
+            delete: true,
+            download: true,
+            favorite: true,
+            suppress_embeds: true,
+        }
     }
 }
 
@@ -51,6 +59,7 @@ impl MediaButtonsPrefs {
             delete: prefs.advanced_flag("advanced-modal-media-delete", true),
             download: prefs.advanced_flag("advanced-modal-media-download", true),
             favorite: prefs.advanced_flag("advanced-modal-media-favorite", true),
+            suppress_embeds: prefs.advanced_flag("advanced-modal-media-suppress-embeds", true),
         }
     }
 }

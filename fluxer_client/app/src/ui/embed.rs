@@ -520,11 +520,13 @@ fn open_url(url: &str, view: &WeakEntity<ClientView>, window: &mut gpui_kit::Win
 }
 
 /// The embeds under a message body. `scale` is the window's scale factor.
+/// When `suppress_channel` is `Some(channel_id)`, renders an inline suppress-embeds button beside each embed.
 pub fn render(
     message_id: Snowflake,
     embeds: &[EmbedView],
     theme: &Theme,
     scale: f32,
+    suppress_channel: Option<Snowflake>,
     view: &WeakEntity<ClientView>,
     cx: &mut App,
 ) -> AnyElement {
@@ -537,8 +539,42 @@ pub fn render(
             EmbedBody::Media(media) => media::render(media, &ecx.id("media"), &ecx, cx),
             EmbedBody::Card(card) => card::render(card, hidden, &ecx, cx),
         };
+        let suppress_btn = suppress_channel.map(|channel_id| {
+            use crate::parity_probe::FlxExt as _;
+            let embed_index = embed.index;
+            let view_btn = view.clone();
+            div()
+                .id(ecx.id("suppress"))
+                .debug_selector(move || format!("embed-suppress-{}-{embed_index}", message_id.0))
+                .role(gpui_kit::Role::Button)
+                .aria_label(crate::ui::l10n::tr("Suppress embeds"))
+                .flex_none()
+                .size(gpui_kit::px(20.))
+                .rounded(gpui_kit::px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.hover_bg).text_color(theme.foreground))
+                .flx("channel.embeds.embed.render-suppress-button.suppress-button.suppress-embeds")
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    let _ = view_btn.update(cx, |v, _| v.backend.toggle_suppress_embeds(channel_id, message_id));
+                })
+                .child("×")
+        });
         // A row keeps media-only embeds and cards at their own width.
-        column = column.child(div().flex().flex_row().child(element));
+        column = column.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap_1()
+                .child(element)
+                .children(suppress_btn),
+        );
     }
     column.into_any_element()
 }

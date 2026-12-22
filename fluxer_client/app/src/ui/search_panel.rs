@@ -1125,7 +1125,7 @@ pub fn render(view: &ClientView, theme: &Theme, window: &Window, cx: &mut Contex
                         .debug_selector(|| "search-hit-embeds".to_owned())
                         .min_w_0()
                         .overflow_hidden()
-                        .child(embed::render(message_id, &hit.embeds, theme, scale, &weak_view, cx)),
+                        .child(embed::render(message_id, &hit.embeds, theme, scale, None, &weak_view, cx)),
                 );
             }
 

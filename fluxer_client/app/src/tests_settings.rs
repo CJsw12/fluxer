@@ -3970,3 +3970,48 @@ fn advanced_action_bar_shift_expand_gates_expanded_buttons(cx: &mut TestAppConte
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_media_suppress_embeds_button_follows_flag(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::state::Snowflake;
+    use gpui_kit::{px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    backend.state().apply(&Dispatch {
+        t: "MESSAGE_CREATE".to_owned(),
+        s: 2,
+        d: json!({
+            "id": "5201",
+            "channel_id": "11",
+            "author": { "id": "100", "username": "me" },
+            "content": "https://example.test",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "embeds": [{
+                "type": "link",
+                "title": "Example Site",
+                "url": "https://example.test",
+                "description": "hello"
+            }]
+        }),
+    });
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(cx, |v, cx| v.select_channel(Snowflake(11), cx));
+    cx.run_until_parked();
+    draw(cx);
+
+    assert!(cx.debug_bounds("embed-suppress-5201-0").is_some(), "suppress button visible by default");
+
+    view.update(cx, |v, cx| {
+        v.prefs.set_advanced_flag("advanced-modal-media-suppress-embeds", false, true);
+        v.redraw_messages(cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("embed-suppress-5201-0").is_none(), "suppress button hidden when flag disabled");
+
+    drop(rt);
+}

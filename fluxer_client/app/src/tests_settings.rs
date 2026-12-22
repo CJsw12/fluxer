@@ -3570,3 +3570,61 @@ fn accessibility_tts_sample_plays_at_rate_toggles_and_stops_on_rate_change(cx: &
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn appearance_hdr_display_mode_persists_and_isolates_accounts(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::{HdrDisplayMode, UserSettingsPatch};
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert_eq!(UserSettingsPatch::hdr_display_mode(&backend.state().user_settings.raw), HdrDisplayMode::Full);
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Appearance, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let std_btn = scroll_advanced_row_into_view(&view, cx, "appearance-hdr-standard");
+    cx.simulate_click(std_btn.center(), Modifiers::default());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        if lock_sent(&backend.sent_settings).len() >= sent_before + 1 {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for hdr_display_mode patch");
+        rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await });
+    }
+    let encoded = lock_sent(&backend.sent_settings)
+        .last()
+        .unwrap()
+        .synced_preferences
+        .clone()
+        .expect("synced_preferences payload");
+    assert_eq!(UserSettingsPatch::hdr_display_mode(&json!({ "synced_preferences": &encoded })), HdrDisplayMode::Standard);
+    assert!(UserSettingsPatch::auto_send_klipy_gifs(&json!({ "synced_preferences": &encoded })));
+
+    // Different account READY resets to default Full.
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 2,
+        d: json!({
+            "session_id": "sess-other",
+            "user": { "id": "300", "username": "other" },
+            "guilds": []
+        }),
+    });
+    assert_eq!(UserSettingsPatch::hdr_display_mode(&backend.state().user_settings.raw), HdrDisplayMode::Full);
+
+    drop(rt);
+}

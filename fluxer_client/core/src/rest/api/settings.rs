@@ -241,6 +241,7 @@ const DM_MESSAGE_PREVIEW_MODE: u64 = 48;
 const SHOW_FADED_UNREAD_ON_MUTED_CHANNELS: u64 = 51;
 const CONFIRM_BEFORE_JOINING_VOICE_CHANNELS: u64 = 57;
 const CONFIRM_BEFORE_STARTING_CALLS: u64 = 53;
+const HDR_DISPLAY_MODE: u64 = 54;
 const ANIMATE_GIF_PICKER: u64 = 68;
 const ENABLE_TEXT_SELECTION: u64 = 3;
 const SHOW_TEXTAREA_FOCUS_RING: u64 = 5;
@@ -308,6 +309,23 @@ impl DmMessagePreviewMode {
             Self::All => "all",
             Self::UnreadOnly => "unread_only",
             Self::None => "none",
+        }
+    }
+}
+
+/// `AccessibilitySettings.hdr_display_mode` (`accessibility.proto` field 54).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HdrDisplayMode {
+    #[default]
+    Full = 1,
+    Standard = 2,
+}
+
+impl HdrDisplayMode {
+    pub fn from_proto(value: u64) -> Self {
+        match value {
+            2 => Self::Standard,
+            _ => Self::Full,
         }
     }
 }
@@ -530,6 +548,16 @@ impl UserSettingsPatch {
 
     pub fn with_dm_message_preview_mode(raw: &Value, mode: DmMessagePreviewMode) -> Option<Self> {
         write_varint_pref(raw, ACCESSIBILITY, DM_MESSAGE_PREVIEW_MODE, mode as u64)
+    }
+
+    pub fn hdr_display_mode(raw: &Value) -> HdrDisplayMode {
+        read_varint_pref(raw, ACCESSIBILITY, HDR_DISPLAY_MODE)
+            .map(HdrDisplayMode::from_proto)
+            .unwrap_or_default()
+    }
+
+    pub fn with_hdr_display_mode(raw: &Value, mode: HdrDisplayMode) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, HDR_DISPLAY_MODE, mode as u64)
     }
 
     pub fn always_underline_links(raw: &Value) -> bool {
@@ -1958,6 +1986,35 @@ mod tests {
         push_message(&mut outer, ACCESSIBILITY, &group);
         let trailing_nan = raw(STANDARD.encode(outer));
         assert!((UserSettingsPatch::tts_rate(&trailing_nan) - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn hdr_display_mode_round_trips_defaults_full_and_preserves_unknown_fields() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded: String| serde_json::json!({ "synced_preferences": encoded });
+
+        assert_eq!(UserSettingsPatch::hdr_display_mode(&serde_json::json!({})), HdrDisplayMode::Full);
+        assert_eq!(HdrDisplayMode::from_proto(99), HdrDisplayMode::Full);
+
+        let mut base = Vec::new();
+        push_varint(&mut base, 3 << 3);
+        push_varint(&mut base, 7);
+        let base_raw = raw(STANDARD.encode(base));
+
+        let std_raw = raw(UserSettingsPatch::with_hdr_display_mode(&base_raw, HdrDisplayMode::Standard)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert_eq!(UserSettingsPatch::hdr_display_mode(&std_raw), HdrDisplayMode::Standard);
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&std_raw));
+        assert!(preference_snapshot(&std_raw).unwrap().starts_with(&[0x18, 0x07]));
+
+        let full_raw = raw(UserSettingsPatch::with_hdr_display_mode(&std_raw, HdrDisplayMode::Full)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert_eq!(UserSettingsPatch::hdr_display_mode(&full_raw), HdrDisplayMode::Full);
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&full_raw));
     }
 
     fn favorite_entry(channel: &str, guild: &str, parent: Option<&str>, position: u64, nickname: Option<&str>, unknown: bool) -> Vec<u8> {

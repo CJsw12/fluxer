@@ -367,6 +367,7 @@ pub(super) fn appearance_radio_option(
     let hover_bg = theme.hover_bg;
     div()
         .id(id)
+        .debug_selector(move || id.to_owned())
         .role(gpui_kit::Role::Button)
         .aria_label(l10n::tr(title))
         .aria_selected(selected)
@@ -465,6 +466,9 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
         .child(".")
         .into_any_element();
 
+    let hdr_mode = fluxer_client_core::rest::UserSettingsPatch::hdr_display_mode(
+        &view.backend.state().user_settings.raw,
+    );
     let hdr_content = div()
         .w_full()
         .h(px(111.19))
@@ -475,10 +479,19 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-hdr-full",
             "Full dynamic range",
             "Display HDR images at full brightness and color range.",
-            true,
+            hdr_mode == fluxer_client_core::rest::HdrDisplayMode::Full,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist HDR display mode (full)
+            |view, _, _, cx| {
+                if view.backend.state().current_user_id().is_none() {
+                    return;
+                }
+                view.backend.update_synced_preferences(|raw| {
+                    fluxer_client_core::rest::UserSettingsPatch::with_hdr_display_mode(
+                        raw,
+                        fluxer_client_core::rest::HdrDisplayMode::Full,
+                    )
+                });
+                cx.notify();
             },
             cx,
         ))
@@ -486,10 +499,19 @@ pub(super) fn render_appearance_tab(view: &ClientView, theme: &Theme, cx: &mut C
             "appearance-hdr-standard",
             "Standard range",
             "Tone-map HDR images to standard range, reducing peak brightness.",
-            false,
+            hdr_mode == fluxer_client_core::rest::HdrDisplayMode::Standard,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist HDR display mode (standard)
+            |view, _, _, cx| {
+                if view.backend.state().current_user_id().is_none() {
+                    return;
+                }
+                view.backend.update_synced_preferences(|raw| {
+                    fluxer_client_core::rest::UserSettingsPatch::with_hdr_display_mode(
+                        raw,
+                        fluxer_client_core::rest::HdrDisplayMode::Standard,
+                    )
+                });
+                cx.notify();
             },
             cx,
         ))

@@ -327,6 +327,34 @@ impl ClientView {
         cx.notify();
     }
 
+    /// Idempotently adds `channel_id` to synced favorites (safe across 409 conflict retries).
+    pub(crate) fn add_favorite_channel(
+        &mut self,
+        channel_id: Snowflake,
+        parent_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let channel_key = channel_id.to_string();
+        let guild = {
+            let state = self.backend.state();
+            if state.current_user_id().is_none() {
+                return;
+            }
+            let Some(channel) = state.channels.get(&channel_id) else { return };
+            channel.guild_id.map_or_else(|| "@me".to_owned(), |id| id.to_string())
+        };
+        let parent = parent_id.map(str::to_owned);
+        self.backend.update_synced_preferences(move |raw| {
+            fluxer_client_core::rest::UserSettingsPatch::with_channel_added_to_favorites(
+                raw,
+                &channel_key,
+                &guild,
+                parent.as_deref(),
+            )
+        });
+        cx.notify();
+    }
+
     /// Removes `channel_id` from synced favorites without ever re-adding it (safe across 409 retries
     /// and deleted/unavailable channels).
     pub(crate) fn remove_favorite_channel(&mut self, channel_id: Snowflake, cx: &mut Context<Self>) {

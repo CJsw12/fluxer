@@ -582,6 +582,13 @@ pub(crate) fn render_context_menu(
                         })),
                 )
                 .child(
+                    row("favorites-list-menu-add-channel", "ui.action-menu.favorites-channel-list-context-menu.menu-item.add-channel", l10n::tr("Add channel"))
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_add_favorite_channel_modal(None, window, cx);
+                        })),
+                )
+                .child(
                     row("favorites-list-menu-create-category", "ui.action-menu.favorites-channel-list-context-menu.menu-item.create-category", l10n::tr("Create category"))
                         .on_click(cx.listener(|view, _, window, cx| {
                             close_context_menu(view, cx);
@@ -606,12 +613,20 @@ pub(crate) fn render_context_menu(
                 };
                 (cat.name.clone(), collapsed)
             };
+            let add_id = category_id.clone();
             let rename_id = category_id.clone();
             let toggle_id = category_id.clone();
             let remove_id = category_id;
             let rename_initial = name;
             content
                 .flx("ui.action-menu.favorites-category-context-menu.menu-group")
+                .child(
+                    row("favorite-category-menu-add-channel", "ui.action-menu.favorites-category-context-menu.menu-item.add-channel-click", l10n::tr("Add channel"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_add_favorite_channel_modal(Some(add_id.clone()), window, cx);
+                        })),
+                )
                 .child(
                     row("favorite-category-menu-rename", "ui.action-menu.favorites-category-context-menu.menu-item.rename", l10n::tr("Rename category"))
                         .on_click(cx.listener(move |view, _, window, cx| {

@@ -95,6 +95,7 @@ pub enum Overlay {
     ReactionsModal(crate::ui::reactions_modal::ReactionsModal),
     ReportMessage(crate::ui::report_modal::ReportMessageModal),
     FavoriteName(crate::ui::favorites_list::FavoriteNameModal),
+    AddFavoriteChannel(crate::ui::favorites_list::AddFavoriteChannelModal),
 }
 
 impl Overlay {

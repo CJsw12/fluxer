@@ -267,3 +267,76 @@ fn removing_deleted_favorite_channel_works_without_channel_cache(cx: &mut TestAp
     assert!(!UserSettingsPatch::is_channel_favorite(&raw, "999"));
     assert!(UserSettingsPatch::is_channel_favorite(&raw, "12"));
 }
+
+#[gpui_kit::test]
+fn add_favorite_channel_modal_adds_into_category_and_removes(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    assert!(!backend.state().apply(&ready(&[(GENERAL, "1")])).is_empty());
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    view.update(cx, |v, cx| v.select_favorites(cx));
+    cx.run_until_parked();
+
+    let wait_patches = |cx: &mut gpui_kit::VisualTestContext, target: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if backend.sent_settings.lock().unwrap().len() >= target {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for add/remove favorite patch");
+            rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await });
+        }
+    };
+    let apply_last = |view: &gpui_kit::Entity<crate::client_view::ClientView>, cx: &mut gpui_kit::VisualTestContext| {
+        let encoded = backend
+            .sent_settings
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .synced_preferences
+            .clone()
+            .expect("synced_preferences payload");
+        backend.state().apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "synced_preferences": encoded }),
+        });
+        view.update(cx, |v, cx| v.refresh(cx));
+        draw(cx);
+    };
+
+    // Create a category and open the Add channel modal targeting it.
+    let before = backend.sent_settings.lock().unwrap().len();
+    view.update(cx, |v, cx| v.create_favorite_category("Pins", cx));
+    wait_patches(cx, before + 1);
+    apply_last(&view, cx);
+    let cat_id = UserSettingsPatch::favorites_list(&backend.state().user_settings.raw)
+        .categories[0]
+        .id
+        .clone();
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_add_favorite_channel_modal(Some(cat_id.clone()), window, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("add-favorite-channel-modal").is_some());
+
+    // Click Add on OTHER (id 13).
+    let before = backend.sent_settings.lock().unwrap().len();
+    click_selector(cx, "add-favorite-channel-btn-13");
+    wait_patches(cx, before + 1);
+    apply_last(&view, cx);
+    let list = UserSettingsPatch::favorites_list(&backend.state().user_settings.raw);
+    let added = list.channels.iter().find(|c| c.channel_id == "13").expect("channel 13 added");
+    assert_eq!(added.parent_id.as_deref(), Some(cat_id.as_str()));
+
+    // Click Remove on OTHER (id 13).
+    let before = backend.sent_settings.lock().unwrap().len();
+    click_selector(cx, "add-favorite-channel-btn-13");
+    wait_patches(cx, before + 1);
+    apply_last(&view, cx);
+    assert!(!UserSettingsPatch::is_channel_favorite(&backend.state().user_settings.raw, "13"));
+}

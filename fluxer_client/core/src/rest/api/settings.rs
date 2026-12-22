@@ -795,6 +795,67 @@ impl UserSettingsPatch {
         preference_patch(&snapshot, FAVORITES, &bytes)
     }
 
+    /// Idempotent add-only helper for `AddFavoriteChannelModal`.
+    /// Returns `None` if `channel`/`guild` is empty, `channel` is already present, or `parent_id` does not exist.
+    pub fn with_channel_added_to_favorites(
+        raw: &Value,
+        channel: &str,
+        guild: &str,
+        parent_id: Option<&str>,
+    ) -> Option<Self> {
+        let channel = channel.trim();
+        let guild = guild.trim();
+        if channel.is_empty() || guild.is_empty() {
+            return None;
+        }
+        let target_parent = match parent_id {
+            None => None,
+            Some(p) => {
+                let trimmed = p.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                Some(trimmed)
+            }
+        };
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let fields = preference_fields(&group)?;
+        if let Some(cat_id) = target_parent {
+            let cat_exists = fields.iter().any(|field| {
+                field.number == FAVORITE_CATEGORY
+                    && field.wire == 2
+                    && read_favorite_category(field.value).is_some_and(|c| c.id == cat_id)
+            });
+            if !cat_exists {
+                return None;
+            }
+        }
+        let mut next_pos: i64 = 0;
+        let mut bytes = Vec::with_capacity(group.len() + channel.len() + guild.len() + 16);
+        for field in &fields {
+            if field.number == FAVORITE_CHANNEL && field.wire == 2 {
+                if favorite_id(field.value).is_some_and(|id| id == channel.as_bytes()) {
+                    return None;
+                }
+                if let Some(parsed) = read_favorite_channel(field.value) {
+                    next_pos = next_pos.max(i64::from(parsed.position).saturating_add(1).min(i64::from(i32::MAX)));
+                }
+            }
+            bytes.extend_from_slice(field.bytes);
+        }
+        let mut entry = Vec::new();
+        push_message(&mut entry, 1, channel.as_bytes());
+        push_message(&mut entry, 2, guild.as_bytes());
+        if let Some(parent) = target_parent {
+            push_message(&mut entry, 3, parent.as_bytes());
+        }
+        push_varint(&mut entry, 4 << 3);
+        push_varint(&mut entry, next_pos.max(0) as u64);
+        push_message(&mut bytes, FAVORITE_CHANNEL, &entry);
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+
     /// Sets or clears `FavoriteChannel.nickname` (field 5) for `channel`, preserving all other fields.
     pub fn with_favorite_channel_nickname(raw: &Value, channel: &str, nickname: Option<&str>) -> Option<Self> {
         let snapshot = preference_snapshot(raw)?;
@@ -828,7 +889,16 @@ impl UserSettingsPatch {
         let snapshot = preference_snapshot(raw)?;
         let group = nested_preference(&snapshot, FAVORITES)?;
         let fields = preference_fields(&group)?;
-        let target_parent = parent_id.map(str::trim).filter(|s| !s.is_empty());
+        let target_parent = match parent_id {
+            None => None,
+            Some(p) => {
+                let trimmed = p.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                Some(trimmed)
+            }
+        };
         if let Some(cat_id) = target_parent {
             let cat_exists = fields.iter().any(|field| {
                 field.number == FAVORITE_CATEGORY
@@ -2197,6 +2267,35 @@ mod tests {
             .map(|c| (c.id, c.position))
             .collect();
         assert_eq!(order, [("b".to_owned(), 0), ("a".to_owned(), 1), ("d".to_owned(), 2)]);
+
+        // Idempotent add-only helper: adds uncategorized or in category, rejects duplicates and missing categories.
+        assert!(UserSettingsPatch::with_channel_added_to_favorites(&deleted_mid, "", "1", None).is_none());
+        assert!(UserSettingsPatch::with_channel_added_to_favorites(&deleted_mid, "50", "", None).is_none());
+        assert!(UserSettingsPatch::with_channel_added_to_favorites(&deleted_mid, "50", "1", Some("missing")).is_none());
+        let added_cat = raw(UserSettingsPatch::with_channel_added_to_favorites(&deleted_mid, "50", "1", Some("b")).unwrap());
+        let ch50 = UserSettingsPatch::favorites_list(&added_cat).channels.into_iter().find(|c| c.channel_id == "50").unwrap();
+        assert_eq!(ch50.parent_id.as_deref(), Some("b"));
+        assert_eq!(ch50.position, 0);
+        assert!(UserSettingsPatch::with_channel_added_to_favorites(&added_cat, "50", "1", None).is_none());
+        let added_root = raw(UserSettingsPatch::with_channel_added_to_favorites(&added_cat, "60", "2", None).unwrap());
+        let ch60 = UserSettingsPatch::favorites_list(&added_root).channels.into_iter().find(|c| c.channel_id == "60").unwrap();
+        assert_eq!(ch60.parent_id, None);
+        assert_eq!(ch60.position, 1);
+
+        // Sparse channel positions (`4`) -> next is `5`, and `i32::MAX` clamps safely.
+        let mut max_entry = Vec::new();
+        push_message(&mut max_entry, 1, b"70");
+        push_message(&mut max_entry, 2, b"1");
+        push_varint(&mut max_entry, 4 << 3);
+        push_varint(&mut max_entry, i32::MAX as u64);
+        let mut max_group = Vec::new();
+        push_message(&mut max_group, FAVORITE_CHANNEL, &max_entry);
+        let mut max_outer = Vec::new();
+        push_message(&mut max_outer, FAVORITES, &max_group);
+        let max_raw = serde_json::json!({"synced_preferences": STANDARD.encode(&max_outer)});
+        let after_max = raw(UserSettingsPatch::with_channel_added_to_favorites(&max_raw, "71", "1", None).unwrap());
+        let ch71 = UserSettingsPatch::favorites_list(&after_max).channels.into_iter().find(|c| c.channel_id == "71").unwrap();
+        assert_eq!(ch71.position, i32::MAX);
     }
 
     #[test]

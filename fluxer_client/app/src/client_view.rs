@@ -1112,6 +1112,7 @@ impl ClientView {
                 | Overlay::ReactionsModal(_)
                 | Overlay::ReportMessage(_)
                 | Overlay::FavoriteName(_)
+                | Overlay::AddFavoriteChannel(_)
         );
         if matches!(self.overlay, Overlay::MediaViewer(_)) {
             self.stop_video_playback(cx);

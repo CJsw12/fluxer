@@ -4119,3 +4119,48 @@ fn advanced_smooth_scrolling_toggle_updates_flag_and_redraws_cleanly(cx: &mut Te
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn debug_message_modal_switches_between_json_and_ast_tabs(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::state::Snowflake;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    backend.state().apply(&Dispatch {
+        t: "MESSAGE_CREATE".to_owned(),
+        s: 2,
+        d: json!({
+            "id": "5401",
+            "channel_id": "11",
+            "author": { "id": "100", "username": "me" },
+            "content": "**hello** world",
+            "timestamp": "2026-01-01T00:00:00.000Z"
+        }),
+    });
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(cx, |v, cx| {
+        v.select_channel(Snowflake(11), cx);
+        v.open_message_debug_modal(Snowflake(11), Snowflake(5401), cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    assert!(cx.debug_bounds("debug-modal-tab-json").is_some(), "JSON tab visible");
+    let ast_tab = cx.debug_bounds("debug-modal-tab-ast").expect("AST tab visible");
+    cx.simulate_click(ast_tab.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+
+    let (show_ast, ast_body) = view.read_with(cx, |v, _| match &v.overlay {
+        crate::ui::overlay::Overlay::ErrorModal(m) => (m.show_ast, m.ast_body.clone()),
+        _ => (false, None),
+    });
+    assert!(show_ast, "clicking AST tab should select AST view");
+    assert!(ast_body.is_some_and(|s| s.starts_with("Parse time:") && s.contains("hello")));
+
+    drop(rt);
+}

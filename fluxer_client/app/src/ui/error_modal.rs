@@ -2,7 +2,7 @@
 //! (`GenericErrorModal` → `ConfirmModal size='small'`, no footer buttons on desktop; the header X
 //! closes it): `MessageSendFailedModal`, `MessageEditTooQuickModal`, `PinFailedModal`.
 
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{Selectable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Escape;
 use gpui_kit::{AnyElement, Context, FocusHandle, FontWeight, div, prelude::*, px};
@@ -23,6 +23,10 @@ pub struct ErrorModal {
     pub focus: FocusHandle,
     /// `MessageDebugModal`: `body` is pretty JSON shown in a large, scrollable monospace block.
     pub debug: bool,
+    /// Optional lowered markdown AST dump with parse timing for `MessageDebugModal`'s "Message AST" tab.
+    pub ast_body: Option<String>,
+    /// True when `MessageDebugModal` is showing the "Message AST" tab.
+    pub show_ast: bool,
 }
 
 /// Official `formatRateLimitDuration`: whole seconds below a minute, else minutes (and seconds).
@@ -137,7 +141,14 @@ impl ClientView {
                     }
                     let (title, body) = texts(&kind);
                     let focus = cx.focus_handle();
-                    let modal = Overlay::ErrorModal(ErrorModal { title, body, focus: focus.clone(), debug: false });
+                    let modal = Overlay::ErrorModal(ErrorModal {
+                        title,
+                        body,
+                        focus: focus.clone(),
+                        debug: false,
+                        ast_body: None,
+                        show_ast: false,
+                    });
                     let prev = std::mem::replace(&mut this.overlay, modal);
                     if over_settings {
                         this.overlay_parent = Some(prev);
@@ -151,8 +162,7 @@ impl ClientView {
 }
 
 impl ClientView {
-    /// Developer mode "Debug message" (`MessageDebugModal.tsx`): the message record as JSON.
-    /// TODO(backlog): the official modal also has a "Message AST" tab with parse timings.
+    /// Developer mode "Debug message" (`MessageDebugModal.tsx`): message record JSON and lowered markdown AST with parse timing.
     #[inline(never)]
     pub(crate) fn open_message_debug_modal(
         &mut self,
@@ -160,12 +170,29 @@ impl ClientView {
         message_id: fluxer_client_core::state::Snowflake,
         cx: &mut Context<Self>,
     ) {
-        let body = {
+        let (body, ast_body) = {
             let state = self.backend.state();
             match state.messages.message(channel_id, message_id) {
-                Some(message) => serde_json::to_string_pretty(message)
-                    .unwrap_or_else(|_| l10n::tr("Unable to serialize data")),
-                None => l10n::tr("No data available"),
+                Some(message) => {
+                    let json_body = serde_json::to_string_pretty(message)
+                        .unwrap_or_else(|_| l10n::tr("Unable to serialize data"));
+                    let time_fmt = fluxer_client_markdown::TimeFormat::local(crate::format::resolve_hour12());
+                    let started = std::time::Instant::now();
+                    let doc = fluxer_client_markdown::parse(
+                        &message.content,
+                        &fluxer_client_markdown::LowerOptions {
+                            context: fluxer_client_markdown::MarkdownContext::StandardWithJumbo,
+                            resolver: &fluxer_client_markdown::NoMentions,
+                            media_endpoint: None,
+                            time: &time_fmt,
+                            disable_animated_emoji: false,
+                        },
+                    );
+                    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+                    let ast = format!("Parse time: {elapsed_ms:.3} ms\n\n{doc:#?}");
+                    (json_body, Some(ast))
+                }
+                None => (l10n::tr("No data available"), None),
             }
         };
         let (view, handle) = (cx.weak_entity(), self.window_handle);
@@ -178,6 +205,8 @@ impl ClientView {
                         body,
                         focus: focus.clone(),
                         debug: true,
+                        ast_body,
+                        show_ast: false,
                     });
                     window.focus(&focus, cx);
                     cx.notify();
@@ -223,20 +252,68 @@ pub fn render(modal: &ErrorModal, theme: &Theme, cx: &mut Context<ClientView>) -
                 ),
         )
         .child(if modal.debug {
+            let displayed = if modal.show_ast {
+                modal.ast_body.as_deref().unwrap_or(&modal.body).to_owned()
+            } else {
+                modal.body.clone()
+            };
+            let tabs = modal.ast_body.is_some().then(|| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .child(
+                        div().debug_selector(|| "debug-modal-tab-json".to_owned()).child(
+                            Button::new("debug-modal-tab-json")
+                                .ghost()
+                                .small()
+                                .selected(!modal.show_ast)
+                                .label(l10n::tr("Message JSON"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Overlay::ErrorModal(m) = &mut this.overlay {
+                                        m.show_ast = false;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                    )
+                    .child(
+                        div().debug_selector(|| "debug-modal-tab-ast".to_owned()).child(
+                            Button::new("debug-modal-tab-ast")
+                                .ghost()
+                                .small()
+                                .selected(modal.show_ast)
+                                .label(l10n::tr("Message AST"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Overlay::ErrorModal(m) = &mut this.overlay {
+                                        m.show_ast = true;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                    )
+            });
             div()
-                .id("error-modal-debug-body")
-                .debug_selector(|| "error-modal-debug-body".to_owned())
-                .max_h(px(480.))
-                .overflow_y_scroll()
-                .p_3()
-                .rounded(px(8.))
-                .bg(theme.background)
-                .border_1()
-                .border_color(theme.border)
-                .font_family("Consolas")
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(modal.body.clone())
+                .flex()
+                .flex_col()
+                .gap_2()
+                .children(tabs)
+                .child(
+                    div()
+                        .id("error-modal-debug-body")
+                        .debug_selector(|| "error-modal-debug-body".to_owned())
+                        .max_h(px(480.))
+                        .overflow_y_scroll()
+                        .p_3()
+                        .rounded(px(8.))
+                        .bg(theme.background)
+                        .border_1()
+                        .border_color(theme.border)
+                        .font_family("Consolas")
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(displayed),
+                )
                 .into_any_element()
         } else {
             div()

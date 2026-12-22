@@ -96,7 +96,7 @@ impl ScreenSharePickerModal {
             _ => 30,
         };
         let norm_codec = match codec.to_ascii_lowercase().as_str() {
-            "h264" | "vp8" | "vp9" | "av1" => codec.to_ascii_lowercase(),
+            "h265" | "h264" | "vp8" | "vp9" | "av1" => codec.to_ascii_lowercase(),
             _ => "auto".to_owned(),
         };
         let mut modal = Self {
@@ -1053,6 +1053,17 @@ pub fn render(
 #[cfg(test)]
 mod device_tab_tests {
     use super::*;
+
+    #[test]
+    fn restored_quality_reaches_screen_share_options() {
+        let modal = ScreenSharePickerModal::from_prefs_mode("custom", "1440p", 120, "h265");
+        let options = modal.to_options(4000);
+        assert_eq!((options.width, options.height, options.fps), (Some(2560), Some(1440), Some(120)));
+        assert_eq!(options.codec.as_deref(), Some("h265"));
+        assert!(options.with_audio);
+        assert_eq!(ScreenSharePickerModal::from_prefs_mode("custom", "1440p", 120, "H265").codec, "h265");
+        assert_eq!(ScreenSharePickerModal::from_prefs_mode("custom", "1440p", 120, "bogus").codec, "auto");
+    }
 
     #[test]
     fn device_sources_index_cameras_in_list_order() {

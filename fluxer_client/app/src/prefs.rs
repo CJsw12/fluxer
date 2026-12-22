@@ -427,7 +427,7 @@ impl Default for Prefs {
             inline_media_previews: true,
             render_embeds: true,
             render_reactions: true,
-            convert_emoticons: true,
+            convert_emoticons: false,
             unread_badge_enabled: true,
             unread_badge_customization_accounts: BTreeSet::new(),
             category_collapse: BTreeMap::new(),
@@ -1844,17 +1844,30 @@ mod tests {
     fn screen_share_audio_and_quality_prefs_survive_reload_and_bad_values() {
         let dir = temp_dir("screen-share-prefs");
         let path = dir.join(FILE_NAME);
-        let legacy = Prefs::from_value(&json!({"share_app_audio": "false", "video_fps": 999}));
+        let legacy = Prefs::from_value(&json!({
+            "share_app_audio": "false", "video_fps": 999, "video_resolution": [], "streaming_mode": false
+        }));
         assert!(legacy.share_app_audio && legacy.share_desktop_audio && legacy.share_device_audio);
         assert_eq!(legacy.video_fps, Prefs::default().video_fps);
+        assert_eq!(legacy.video_resolution, Prefs::default().video_resolution);
+        assert_eq!(legacy.streaming_mode, Prefs::default().streaming_mode);
         let mut store = PrefsStore::open(path.clone());
         store.data.share_app_audio = false;
         store.data.share_device_audio = false;
-        store.set_video_resolution("720p");
+        store.set_video_resolution("1440p");
         store.set_video_fps(120);
+        store.set_video_codec("h265");
         let loaded = PrefsStore::open(path);
         assert!(!loaded.data.share_app_audio && loaded.data.share_desktop_audio && !loaded.data.share_device_audio);
-        assert_eq!((loaded.data.streaming_mode.as_str(), loaded.data.video_resolution.as_str(), loaded.data.video_fps), ("custom", "720p", 120));
+        assert_eq!(
+            (
+                loaded.data.streaming_mode.as_str(),
+                loaded.data.video_resolution.as_str(),
+                loaded.data.video_fps,
+                loaded.data.video_codec.as_str(),
+            ),
+            ("custom", "1440p", 120, "h265")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

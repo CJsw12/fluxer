@@ -3685,3 +3685,96 @@ fn appearance_show_active_now_persists_and_isolates_accounts(cx: &mut TestAppCon
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn accessibility_announce_p2p_and_saturation_reset_persist_and_isolate_accounts(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let sat_patch = UserSettingsPatch::with_saturation_factor(&json!({}), 0.5).unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "synced_preferences": sat_patch.synced_preferences.unwrap() }),
+    });
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Accessibility, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let wait_sent = |cx: &mut gpui_kit::VisualTestContext, target: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if lock_sent(&backend.sent_settings).len() >= target {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for synced preference patch");
+            rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await });
+        }
+    };
+    let wait_idle = |cx: &mut gpui_kit::VisualTestContext| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if !backend.synced_preferences_in_flight() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for synced_preferences_in_flight to clear");
+            rt.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(10)).await });
+        }
+    };
+
+    // Reset saturation from 50% back to 100%.
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let reset_bounds = scroll_advanced_row_into_view(&view, cx, "settings-accessibility-saturation-reset");
+    cx.simulate_click(reset_bounds.center(), Modifiers::default());
+    wait_sent(cx, sent_before + 1);
+    let encoded = lock_sent(&backend.sent_settings).last().unwrap().synced_preferences.clone().unwrap();
+    assert!((UserSettingsPatch::saturation_factor(&json!({ "synced_preferences": &encoded })) - 1.0).abs() < f64::EPSILON);
+    // Offline REST fails; the RAII guard must clear `synced_preferences_in_flight` so UI sync resumes.
+    wait_idle(cx);
+    assert!((UserSettingsPatch::saturation_factor(&backend.state().user_settings.raw) - 0.5).abs() < f64::EPSILON);
+
+    // Toggle announce new messages ON.
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let ann_bounds = scroll_advanced_row_into_view(&view, cx, "settings-a11y-announce-new-messages");
+    cx.simulate_click(gpui_kit::point(ann_bounds.right() - px(22.0), ann_bounds.center().y), Modifiers::default());
+    wait_sent(cx, sent_before + 1);
+    let encoded = lock_sent(&backend.sent_settings).last().unwrap().synced_preferences.clone().unwrap();
+    assert!(UserSettingsPatch::screen_reader_announce_new_messages(&json!({ "synced_preferences": &encoded })));
+
+    // Toggle skip P2P join confirm ON.
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let p2p_bounds = scroll_advanced_row_into_view(&view, cx, "settings-a11y-p2p-join-without-asking");
+    cx.simulate_click(gpui_kit::point(p2p_bounds.right() - px(22.0), p2p_bounds.center().y), Modifiers::default());
+    wait_sent(cx, sent_before + 1);
+    let encoded = lock_sent(&backend.sent_settings).last().unwrap().synced_preferences.clone().unwrap();
+    assert!(UserSettingsPatch::skip_p2p_join_confirm(&json!({ "synced_preferences": &encoded })));
+
+    // Different account READY resets all three to defaults.
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 2,
+        d: json!({
+            "session_id": "sess-other",
+            "user": { "id": "300", "username": "other" },
+            "guilds": []
+        }),
+    });
+    assert!((UserSettingsPatch::saturation_factor(&backend.state().user_settings.raw) - 1.0).abs() < f64::EPSILON);
+    assert!(!UserSettingsPatch::screen_reader_announce_new_messages(&backend.state().user_settings.raw));
+    assert!(!UserSettingsPatch::skip_p2p_join_confirm(&backend.state().user_settings.raw));
+
+    drop(rt);
+}

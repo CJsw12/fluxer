@@ -276,6 +276,7 @@ fn preference_patch(snapshot: &[u8], group: u64, message: &[u8]) -> Option<UserS
 }
 
 const ACCESSIBILITY: u64 = 1;
+const SATURATION_FACTOR: u64 = 1;
 const ALWAYS_UNDERLINE_LINKS: u64 = 2;
 const AUTO_SEND_KLIPY_GIFS: u64 = 20;
 const VOICE_CHANNEL_JOIN_REQUIRES_DOUBLE_CLICK: u64 = 44;
@@ -286,9 +287,12 @@ const CHANNEL_TYPING_INDICATOR_MODE: u64 = 32;
 const DM_MESSAGE_PREVIEW_MODE: u64 = 48;
 const SHOW_FADED_UNREAD_ON_MUTED_CHANNELS: u64 = 51;
 const CONFIRM_BEFORE_JOINING_VOICE_CHANNELS: u64 = 57;
+const SCREEN_READER_ANNOUNCE_NEW_MESSAGES: u64 = 58;
 const CONFIRM_BEFORE_STARTING_CALLS: u64 = 53;
 const HDR_DISPLAY_MODE: u64 = 54;
 const ANIMATE_GIF_PICKER: u64 = 68;
+const VOICE_PROMPTS: u64 = 109;
+const SKIP_P2P_JOIN_CONFIRM: u64 = 3;
 const ENABLE_TEXT_SELECTION: u64 = 3;
 const SHOW_TEXTAREA_FOCUS_RING: u64 = 5;
 const HIDE_KEYBOARD_HINTS: u64 = 6;
@@ -709,6 +713,38 @@ impl UserSettingsPatch {
 
     pub fn with_voice_channel_join_requires_double_click(raw: &Value, enabled: bool) -> Option<Self> {
         write_varint_pref(raw, ACCESSIBILITY, VOICE_CHANNEL_JOIN_REQUIRES_DOUBLE_CLICK, u64::from(enabled))
+    }
+
+    /// `AccessibilitySettings.saturation_factor` (`accessibility.proto` field 1, optional double, default `1.0`, clamped `[0.0, 1.0]`).
+    pub fn saturation_factor(raw: &Value) -> f64 {
+        read_double_pref(raw, ACCESSIBILITY, SATURATION_FACTOR)
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0)
+    }
+
+    pub fn with_saturation_factor(raw: &Value, factor: f64) -> Option<Self> {
+        if !factor.is_finite() {
+            return None;
+        }
+        write_double_pref(raw, ACCESSIBILITY, SATURATION_FACTOR, factor.clamp(0.0, 1.0))
+    }
+
+    /// `AccessibilitySettings.screen_reader_announce_new_messages` (field 58, optional bool, default off).
+    pub fn screen_reader_announce_new_messages(raw: &Value) -> bool {
+        read_varint_pref(raw, ACCESSIBILITY, SCREEN_READER_ANNOUNCE_NEW_MESSAGES).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_screen_reader_announce_new_messages(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, ACCESSIBILITY, SCREEN_READER_ANNOUNCE_NEW_MESSAGES, u64::from(enabled))
+    }
+
+    /// `VoicePromptsState.skip_p2p_join_confirm` (`preferences.proto` group 109, field 3, default off).
+    pub fn skip_p2p_join_confirm(raw: &Value) -> bool {
+        read_varint_pref(raw, VOICE_PROMPTS, SKIP_P2P_JOIN_CONFIRM).is_some_and(|v| v != 0)
+    }
+
+    pub fn with_skip_p2p_join_confirm(raw: &Value, enabled: bool) -> Option<Self> {
+        write_varint_pref(raw, VOICE_PROMPTS, SKIP_P2P_JOIN_CONFIRM, u64::from(enabled))
     }
 
     /// `AccessibilitySettings.confirm_before_joining_voice_channels` (default off).
@@ -2258,6 +2294,53 @@ mod tests {
             .unwrap());
         let spell_after = nested_preference(&preference_snapshot(&spell_updated).unwrap(), SPELLCHECK).unwrap();
         assert!(spell_after.starts_with(&spell_unknown));
+    }
+
+    #[test]
+    fn saturation_announce_and_skip_p2p_round_trip_and_preserve_siblings() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded: String| serde_json::json!({ "synced_preferences": encoded });
+
+        assert!((UserSettingsPatch::saturation_factor(&serde_json::json!({})) - 1.0).abs() < f64::EPSILON);
+        assert!(UserSettingsPatch::with_saturation_factor(&serde_json::json!({}), f64::NAN).is_none());
+        assert!(UserSettingsPatch::with_saturation_factor(&serde_json::json!({}), f64::INFINITY).is_none());
+        assert!(!UserSettingsPatch::screen_reader_announce_new_messages(&serde_json::json!({})));
+        assert!(!UserSettingsPatch::skip_p2p_join_confirm(&serde_json::json!({})));
+
+        let sat = raw(UserSettingsPatch::with_saturation_factor(&serde_json::json!({}), 0.42)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!((UserSettingsPatch::saturation_factor(&sat) - 0.42).abs() < f64::EPSILON);
+        assert!(UserSettingsPatch::auto_send_klipy_gifs(&sat));
+        let clamped_low = raw(UserSettingsPatch::with_saturation_factor(&sat, -1.0).unwrap().synced_preferences.unwrap());
+        assert!((UserSettingsPatch::saturation_factor(&clamped_low) - 0.0).abs() < f64::EPSILON);
+        let clamped_hi = raw(UserSettingsPatch::with_saturation_factor(&sat, 2.5).unwrap().synced_preferences.unwrap());
+        assert!((UserSettingsPatch::saturation_factor(&clamped_hi) - 1.0).abs() < f64::EPSILON);
+
+        let ann = raw(UserSettingsPatch::with_screen_reader_announce_new_messages(&sat, true)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!(UserSettingsPatch::screen_reader_announce_new_messages(&ann));
+        assert!((UserSettingsPatch::saturation_factor(&ann) - 0.42).abs() < f64::EPSILON);
+
+        // Preserve sibling fields (1 & 2) inside `VoicePromptsState` (group 109).
+        let mut vp = Vec::new();
+        push_varint(&mut vp, 1 << 3);
+        push_varint(&mut vp, 1);
+        push_varint(&mut vp, 2 << 3);
+        push_varint(&mut vp, 1);
+        let mut outer = Vec::new();
+        push_message(&mut outer, VOICE_PROMPTS, &vp);
+        let vp_base = raw(STANDARD.encode(&outer));
+        let vp_next = raw(UserSettingsPatch::with_skip_p2p_join_confirm(&vp_base, true)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!(UserSettingsPatch::skip_p2p_join_confirm(&vp_next));
+        let vp_after = nested_preference(&preference_snapshot(&vp_next).unwrap(), VOICE_PROMPTS).unwrap();
+        assert!(vp_after.starts_with(&[0x08, 0x01, 0x10, 0x01]));
     }
 
     fn favorite_entry(channel: &str, guild: &str, parent: Option<&str>, position: u64, nickname: Option<&str>, unknown: bool) -> Vec<u8> {

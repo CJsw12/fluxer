@@ -73,7 +73,7 @@ pub(super) fn render_accessibility_tab(
                 .child(settings_section(
                     l10n::tr("Screen reader"),
                     false,
-                    screen_reader_content(theme, cx),
+                    screen_reader_content(view, theme, cx),
                     theme,
                 ))
                 .child(settings_section(
@@ -130,12 +130,19 @@ fn radio_group_column(options: [AnyElement; 3]) -> AnyElement {
 
 /// Official `VisualTab`: saturation slider, two switches and the DM message preview radio group.
 fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let (dm_preview_mode, always_underline_links, dim_strikethrough_text) = {
+    // Read `in_flight` (Acquire) BEFORE locking `state` so observing `false` happens-after
+    // the backend's state commit and `fetch_sub(1, AcqRel)` in `SyncedPrefsInFlightGuard::drop`.
+    let in_flight = view.backend.synced_preferences_in_flight();
+    let (dm_preview_mode, always_underline_links, dim_strikethrough_text, saturation_factor, saturation_percent) = {
         let state = view.backend.state();
+        let factor = fluxer_client_core::rest::UserSettingsPatch::saturation_factor(&state.user_settings.raw);
+        let sat = (factor * 100.0).round().clamp(0.0, 100.0) as u16;
         (
             fluxer_client_core::rest::UserSettingsPatch::dm_message_preview_mode(&state.user_settings.raw),
             fluxer_client_core::rest::UserSettingsPatch::always_underline_links(&state.user_settings.raw),
             fluxer_client_core::rest::UserSettingsPatch::dim_strikethrough_text(&state.user_settings.raw),
+            factor,
+            sat,
         )
     };
     let set_dm_preview_mode = |mode: fluxer_client_core::rest::DmMessagePreviewMode| {
@@ -179,12 +186,38 @@ fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>
                                 .text_color(theme.foreground)
                                 .flx("user.accessibility-tab.visual-tab.visual-tab-content.slider-label")
                                 .child(l10n::tr("Saturation")),
-                        ),
+                        )
+                        .when((saturation_factor - 1.0).abs() > f64::EPSILON, |d| {
+                            d.child(
+                                div()
+                                    .debug_selector(|| "settings-accessibility-saturation-reset".to_owned())
+                                    .child(
+                                        Button::new("settings-accessibility-saturation-reset")
+                                            .ghost()
+                                            .xsmall()
+                                            .label(l10n::tr("Reset"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if this.backend.state().current_user_id().is_none() {
+                                                    return;
+                                                }
+                                                this.backend.update_synced_preferences(|raw| {
+                                                    fluxer_client_core::rest::UserSettingsPatch::with_saturation_factor(
+                                                        raw, 1.0,
+                                                    )
+                                                });
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                        }),
                 ),
         )
-        // TODO(backlog): persist Saturation (`saturationFactor`) and apply it to the app colors; the
-        // slider only moves locally for now and the reset button is not drawn at the default value.
-        .child(SaturationSlider { theme: theme.clone() });
+        .child(SaturationSlider {
+            theme: theme.clone(),
+            value_percent: saturation_percent,
+            in_flight,
+            view: cx.entity().downgrade(),
+        });
 
     let dm_previews = settings_subsection(
         l10n::tr("DM message previews"),
@@ -264,7 +297,10 @@ fn visual_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>
 }
 
 /// Official `AccessibilityScreenReaderTabContent`: one switch with a two-line description.
-fn screen_reader_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn screen_reader_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let announce_new_messages = fluxer_client_core::rest::UserSettingsPatch::screen_reader_announce_new_messages(
+        &view.backend.state().user_settings.raw,
+    );
     content_column()
         .child(accessibility_switch_row(
             "settings-a11y-announce-new-messages",
@@ -272,11 +308,16 @@ fn screen_reader_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElem
             Some(l10n::tr(
                 "Let screen readers announce new messages as they arrive in the open channel. Notification sounds are unaffected.",
             )),
-            false,
+            announce_new_messages,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `screenReaderAnnounceNewMessages` and announce new messages through AccessKit
+            |view, checked, _, cx| {
+                patch_synced_flag(
+                    view,
+                    *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_screen_reader_announce_new_messages,
+                    cx,
+                );
             },
             cx,
         ))
@@ -524,7 +565,7 @@ fn tts_rate_row(open: bool, selected_ix: usize, theme: &Theme, cx: &mut Context<
 
 /// Keyboard controls, including the synced voice-channel join preference.
 fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    let (focus_ring, escape_exits, context_shortcuts, voice_join_double_click, confirm_before_calls) = {
+    let (focus_ring, escape_exits, context_shortcuts, voice_join_double_click, confirm_before_calls, skip_p2p_join) = {
         let state = view.backend.state();
         let raw = &state.user_settings.raw;
         (
@@ -533,6 +574,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             fluxer_client_core::rest::UserSettingsPatch::show_context_menu_shortcuts(raw),
             fluxer_client_core::rest::UserSettingsPatch::voice_channel_join_requires_double_click(raw),
             fluxer_client_core::rest::UserSettingsPatch::confirm_before_starting_calls(raw),
+            fluxer_client_core::rest::UserSettingsPatch::skip_p2p_join_confirm(raw),
         )
     };
     content_column()
@@ -613,11 +655,16 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             "settings-a11y-p2p-join-without-asking",
             l10n::tr("Join P2P calls without asking"),
             Some(l10n::tr("Other participants in a P2P call can see your IP address.")),
-            false,
+            skip_p2p_join,
             false,
             theme,
-            |_, _, _, _| {
-                // TODO(backlog): persist `skipP2pJoinConfirm` (VoicePrompts)
+            |view, checked, _, cx| {
+                patch_synced_flag(
+                    view,
+                    *checked,
+                    fluxer_client_core::rest::UserSettingsPatch::with_skip_p2p_join_confirm,
+                    cx,
+                );
             },
             cx,
         ))
@@ -869,22 +916,59 @@ fn motion_content(
 }
 
 /// Official `Slider` for the Saturation setting (`ui.slider.*`): 0-100% marks above a 6px track with a
-/// 16px thumb. The value only lives in the slider state until a saturation setting exists.
+/// 16px thumb. Persists `AccessibilitySettings.saturation_factor` on release.
 #[derive(IntoElement)]
 struct SaturationSlider {
     theme: Theme,
+    value_percent: u16,
+    in_flight: bool,
+    view: gpui_kit::WeakEntity<ClientView>,
 }
 
 impl RenderOnce for SaturationSlider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui_kit::base::slider::SliderEvent;
         const ID: &str = "settings-accessibility-saturation-slider";
         const MARKS: [u16; 11] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
         let theme = self.theme;
+        let value_percent = self.value_percent.min(100);
+        let view = self.view;
         let fraction = |percent: f32| gpui_kit::relative(percent / 100.);
-        let state = window.use_keyed_state((ID, 0u32), cx, |_, _| {
-            // TODO(backlog): emit the released value to persist `saturationFactor`
-            SliderState::new().min(0.).max(100.).step(1.).default_value(100.0_f32)
+        let dragging = window.use_keyed_state((ID, 3u32), cx, |_, _| std::cell::Cell::new(false));
+        let dragging_sub = dragging.clone();
+        let state = window.use_keyed_state((ID, 0u32), cx, |window, cx| {
+            cx.subscribe_in(&cx.entity(), window, move |_, _, event: &SliderEvent, _, cx| {
+                let value = match event {
+                    SliderEvent::Change(_) => {
+                        dragging_sub.update(cx, |d, _| d.set(true));
+                        return;
+                    }
+                    SliderEvent::Release(value) => {
+                        dragging_sub.update(cx, |d, _| d.set(false));
+                        value
+                    }
+                };
+                let pct = value.end().round().clamp(0.0, 100.0);
+                let factor = f64::from(pct) / 100.0;
+                let _ = view.update(cx, |view, cx| {
+                    if view.backend.state().current_user_id().is_none() {
+                        return;
+                    }
+                    view.backend.update_synced_preferences(move |raw| {
+                        fluxer_client_core::rest::UserSettingsPatch::with_saturation_factor(raw, factor)
+                    });
+                    cx.notify();
+                });
+            })
+            .detach();
+            SliderState::new().min(0.).max(100.).step(1.).default_value(f32::from(value_percent))
         });
+        if !dragging.read(cx).get()
+            && !self.in_flight
+            && (state.read(cx).value().end() - f32::from(value_percent)).abs() > f32::EPSILON
+        {
+            state.update(cx, |s, cx| s.set_value(f32::from(value_percent), window, cx));
+        }
         let focus = window.use_keyed_state((ID, 2u32), cx, |_, cx| cx.focus_handle().tab_stop(true));
         let focus: FocusHandle = focus.read(cx).clone();
         let percent = state.read(cx).percentage().end * 100.;

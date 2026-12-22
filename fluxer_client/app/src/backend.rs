@@ -3,7 +3,7 @@
 //! UI only receives `UiEvent`s and reads the state under the mutex.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -503,9 +503,10 @@ pub struct Backend {
     settings_seq: Arc<AtomicU64>,
     trusted_domains_seq: Arc<AtomicU64>,
     trusted_domains_write_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Serializes synced-preferences writes; favorite GIF bundle edits also build their
-    /// snapshot while holding this lock so sequential stars never race the CAS base hash.
-    pub(super) favorite_gifs_write_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Strict FIFO queue tail for synced-preferences writes so rapid calls execute in
+    /// submission order regardless of Tokio task wake ordering.
+    pub(super) synced_preferences_queue_tail: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
+    pub(super) synced_preferences_in_flight: Arc<AtomicUsize>,
     default_hide_muted_seq: Arc<AtomicU64>,
     default_hide_muted_write_lock: Arc<tokio::sync::Mutex<()>>,
     closed: Arc<AtomicBool>,
@@ -703,7 +704,8 @@ impl Backend {
             settings_seq: Arc::new(AtomicU64::new(0)),
             trusted_domains_seq: Arc::new(AtomicU64::new(0)),
             trusted_domains_write_lock: Arc::new(tokio::sync::Mutex::new(())),
-            favorite_gifs_write_lock: Arc::new(tokio::sync::Mutex::new(())),
+            synced_preferences_queue_tail: Arc::new(Mutex::new(None)),
+            synced_preferences_in_flight: Arc::new(AtomicUsize::new(0)),
             default_hide_muted_seq: Arc::new(AtomicU64::new(0)),
             default_hide_muted_write_lock: Arc::new(tokio::sync::Mutex::new(())),
             closed: Arc::new(AtomicBool::new(false)),

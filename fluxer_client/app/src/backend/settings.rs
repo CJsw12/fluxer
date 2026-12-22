@@ -1581,6 +1581,11 @@ impl Backend {
         self.queue_favorite_gifs_edit(FavoriteGifEdit::Remove(url));
     }
 
+    /// Returns true while any serialized synced-preferences update is queued or in flight.
+    pub fn synced_preferences_in_flight(&self) -> bool {
+        self.synced_preferences_in_flight.load(Ordering::Acquire) > 0
+    }
+
     /// Builds and sends a synced-preferences patch while holding the shared write lock, so the
     /// payload always derives from the latest server-confirmed snapshot (no stale CAS base hash).
     /// On HTTP `409 Conflict`, refetches `/users/@me/settings`, updates the local snapshot, and
@@ -1618,21 +1623,50 @@ impl Backend {
         F: Fn(&Value) -> Option<UserSettingsPatch> + Send + 'static,
     {
         const MAX_SYNCED_PREFERENCES_CONFLICT_RETRIES: usize = 3;
+        struct SyncedPrefsInFlightGuard {
+            counter: Arc<std::sync::atomic::AtomicUsize>,
+            closed: Arc<AtomicBool>,
+            events: tokio::sync::mpsc::UnboundedSender<UiEvent>,
+        }
+        impl Drop for SyncedPrefsInFlightGuard {
+            fn drop(&mut self) {
+                if self.counter.fetch_sub(1, Ordering::AcqRel) == 1 && !self.closed.load(Ordering::Acquire) {
+                    let _ = self.events.send(UiEvent::StateChanged);
+                }
+            }
+        }
         let expected_token_gen = self.rest.token_generation();
         let (expected_user, expected_ready_gen) = {
             let state = self.state();
             (state.current_user_id(), state.ready_generation())
         };
         let Some(expected_user) = expected_user else { return };
+        if self.closed.load(Ordering::Acquire) {
+            return;
+        }
         let rest = self.rest.clone();
         let state = self.state.clone();
         let events = self.events.clone();
         let closed = self.closed.clone();
-        let write_lock = self.favorite_gifs_write_lock.clone();
+        let write_queue_tail = self.synced_preferences_queue_tail.clone();
+        self.synced_preferences_in_flight.fetch_add(1, Ordering::AcqRel);
+        let _in_flight = SyncedPrefsInFlightGuard {
+            counter: self.synced_preferences_in_flight.clone(),
+            closed: closed.clone(),
+            events: events.clone(),
+        };
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+        let prev_done = lock(&write_queue_tail).replace(done_rx);
         #[cfg(test)]
         let sent_settings = self.sent_settings.clone();
         self.runtime.spawn(async move {
-            let _guard = write_lock.lock().await;
+            // Drop order: `_in_flight` drops first (after `state` is unlocked), then `_done_tx`
+            // wakes the next queued task so submission order is preserved strictly FIFO.
+            let _done_tx = done_tx;
+            let _in_flight = _in_flight;
+            if let Some(prev) = prev_done {
+                let _ = prev.await;
+            }
             for attempt in 0..=MAX_SYNCED_PREFERENCES_CONFLICT_RETRIES {
                 if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
                     return;
@@ -14422,6 +14456,141 @@ mod tests {
         assert!(fluxer_client_core::rest::UserSettingsPatch::favorite_gifs_save_as_saved_media(
             &backend.state().user_settings.raw
         ));
+        accept_loop.abort();
+    }
+
+    #[tokio::test]
+    async fn synced_preferences_fifo_order_and_in_flight_counter() {
+        use fluxer_client_core::rest::{
+            ClientIdentity, Endpoints, RestClient, RestConfig, SecretToken, TransportPolicy,
+        };
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+        use tokio::sync::{mpsc, oneshot};
+        use tokio::time::timeout;
+
+        struct MockReq {
+            method: String,
+            path: String,
+            body: Value,
+            reply: oneshot::Sender<(u16, String)>,
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (req_tx, mut req_rx) = mpsc::unbounded_channel::<MockReq>();
+        let accept_loop = tokio::spawn(async move {
+            loop {
+                let Ok((socket, _)) = listener.accept().await else { break };
+                let req_tx = req_tx.clone();
+                tokio::spawn(async move {
+                    let mut stream = BufReader::new(socket);
+                    let mut headers = String::new();
+                    loop {
+                        let mut line = String::new();
+                        if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
+                            return;
+                        }
+                        if line == "\r\n" || line == "\n" {
+                            break;
+                        }
+                        headers.push_str(&line);
+                    }
+                    let first = headers.lines().next().unwrap_or_default();
+                    let mut parts = first.split_whitespace();
+                    let method = parts.next().unwrap_or_default().to_owned();
+                    let path = parts.next().unwrap_or_default().to_owned();
+                    let len: usize = headers
+                        .lines()
+                        .find_map(|l| {
+                            l.split_once(':')
+                                .filter(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                                .and_then(|(_, v)| v.trim().parse().ok())
+                        })
+                        .unwrap_or(0);
+                    let mut raw_body = vec![0u8; len];
+                    if len > 0 {
+                        stream.read_exact(&mut raw_body).await.unwrap();
+                    }
+                    let body: Value = serde_json::from_slice(&raw_body).unwrap_or(Value::Null);
+                    let (reply_tx, reply_rx) = oneshot::channel();
+                    if req_tx.send(MockReq { method, path, body, reply: reply_tx }).is_ok()
+                        && let Ok((status, body)) = reply_rx.await
+                    {
+                        let res = format!(
+                            "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.get_mut().write_all(res.as_bytes()).await;
+                        let _ = stream.get_mut().flush().await;
+                    }
+                });
+            }
+        });
+        let endpoints = Endpoints {
+            api_code_version: 1,
+            api: format!("http://{addr}/api"),
+            gateway: format!("ws://{addr}/gateway"),
+            media: None,
+            static_cdn: None,
+            upload_relay: None,
+            invite: None,
+            webapp: None,
+            discovery_url: format!("http://{addr}/.well-known/fluxer"),
+            document: json!({}),
+        };
+        let mut config = RestConfig::new(&endpoints, ClientIdentity::default());
+        config.policy = TransportPolicy { allow_insecure_loopback: true };
+        let rest = Arc::new(RestClient::new(config).unwrap());
+        rest.set_token(Some(SecretToken::new("tok-fifo"))).await;
+        let (backend, _events) = Backend::new(tokio::runtime::Handle::current(), rest.clone(), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-fifo",
+                "user": { "id": "100", "username": "me" },
+                "guilds": []
+            }),
+        });
+        let recv_req = async |rx: &mut mpsc::UnboundedReceiver<MockReq>| -> MockReq {
+            timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap()
+        };
+
+        assert!(!backend.synced_preferences_in_flight());
+        backend.update_synced_preferences(|raw| UserSettingsPatch::with_saturation_factor(raw, 0.99));
+        backend.update_synced_preferences(|raw| UserSettingsPatch::with_saturation_factor(raw, 0.98));
+
+        let req1 = recv_req(&mut req_rx).await;
+        assert_eq!((req1.method.as_str(), req1.path.as_str()), ("PATCH", "/api/v1/users/@me/settings"));
+        assert!(backend.synced_preferences_in_flight());
+        let snap1 = req1.body["synced_preferences"].as_str().expect("snapshot 1").to_owned();
+        let f1 = UserSettingsPatch::saturation_factor(&json!({ "synced_preferences": &snap1 }));
+        assert!((f1 - 0.99).abs() < 1e-6, "expected first queued write to be 0.99, got {f1}");
+        assert!(
+            timeout(Duration::from_millis(150), req_rx.recv()).await.is_err(),
+            "second write must wait for first response"
+        );
+        req1.reply.send((200, json!({ "synced_preferences": &snap1 }).to_string())).unwrap();
+
+        let req2 = recv_req(&mut req_rx).await;
+        assert!(backend.synced_preferences_in_flight(), "in_flight must stay true while second write is pending");
+        let snap2 = req2.body["synced_preferences"].as_str().expect("snapshot 2").to_owned();
+        let f2 = UserSettingsPatch::saturation_factor(&json!({ "synced_preferences": &snap2 }));
+        assert!((f2 - 0.98).abs() < 1e-6, "expected second queued write to be 0.98, got {f2}");
+        req2.reply.send((200, json!({ "synced_preferences": &snap2 }).to_string())).unwrap();
+
+        for _ in 0..100 {
+            if !backend.synced_preferences_in_flight() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(!backend.synced_preferences_in_flight());
+        let confirmed = UserSettingsPatch::saturation_factor(&backend.state().user_settings.raw);
+        assert!((confirmed - 0.98).abs() < 1e-6, "expected confirmed saturation 0.98, got {confirmed}");
         accept_loop.abort();
     }
 }

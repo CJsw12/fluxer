@@ -5,7 +5,7 @@
 //! rejected up front with a user-visible error toast.
 
 use std::collections::HashSet;
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -107,9 +107,42 @@ pub fn save_custom_sound(base: &Path, sound_id: &str, source_path: &Path) -> Res
 
     let dir = sounds_dir(base);
     std::fs::create_dir_all(&dir).map_err(|e| CustomSoundError::Io(e.to_string()))?;
-    let _ = remove_custom_sound(base, sound_id);
     let dest = dir.join(format!("{sound_id}.{ext}"));
-    std::fs::write(&dest, &bytes).map_err(|e| CustomSoundError::Io(e.to_string()))?;
+    // Two-phase replacement: stage the temp file and rename all existing old-extension files
+    // to sibling backups first, so a failure on any old file restores every previous sound cleanly.
+    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| CustomSoundError::Io(e.to_string()))?;
+    temp.write_all(&bytes).map_err(|e| CustomSoundError::Io(e.to_string()))?;
+    let mut backups: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let pid = std::process::id();
+    for old_ext in SUPPORTED_AUDIO_EXTENSIONS.iter().filter(|old_ext| **old_ext != ext) {
+        let old = dir.join(format!("{sound_id}.{old_ext}"));
+        if std::fs::symlink_metadata(&old).is_err() {
+            continue;
+        }
+        let backup = dir.join(format!(".{sound_id}.{old_ext}.bak.{pid}"));
+        if let Err(e) = std::fs::rename(&old, &backup) {
+            let mut msg = e.to_string();
+            for (orig, bak) in backups.into_iter().rev() {
+                if let Err(re) = std::fs::rename(&bak, &orig) {
+                    msg.push_str(&format!("; restore {} failed: {re}", orig.display()));
+                }
+            }
+            return Err(CustomSoundError::Io(msg));
+        }
+        backups.push((old, backup));
+    }
+    if let Err(e) = temp.persist(&dest) {
+        let mut msg = e.to_string();
+        for (orig, bak) in backups.into_iter().rev() {
+            if let Err(re) = std::fs::rename(&bak, &orig) {
+                msg.push_str(&format!("; restore {} failed: {re}", orig.display()));
+            }
+        }
+        return Err(CustomSoundError::Io(msg));
+    }
+    for (_, bak) in backups {
+        let _ = std::fs::remove_file(bak);
+    }
     Ok(dest)
 }
 
@@ -201,6 +234,64 @@ mod tests {
         assert!(removed);
         assert!(find_custom_sound(tmp.path(), "message").is_none());
         assert!(list_custom_sounds(tmp.path()).is_empty());
+    }
+
+    #[test]
+    fn failed_replacement_preserves_previous_sound() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let source = tmp.path().join("ding.wav");
+        std::fs::write(&source, minimal_wav_bytes()).expect("write wav");
+        let dir = sounds_dir(tmp.path());
+        std::fs::create_dir_all(dir.join("message.wav")).expect("block destination");
+        let previous = dir.join("message.mp3");
+        std::fs::write(&previous, b"previous").expect("write previous");
+        assert!(save_custom_sound(tmp.path(), "message", &source).is_err());
+        assert_eq!(std::fs::read(previous).expect("previous remains"), b"previous");
+    }
+
+    #[test]
+    fn failed_old_extension_backup_restores_all_previous_sounds() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let source = tmp.path().join("ding.wav");
+        std::fs::write(&source, minimal_wav_bytes()).expect("write wav");
+        let dir = sounds_dir(tmp.path());
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let mp3 = dir.join("message.mp3");
+        std::fs::write(&mp3, b"previous-mp3").expect("write mp3");
+        let ogg = dir.join("message.ogg");
+        std::fs::write(&ogg, b"previous-ogg").expect("write ogg");
+        // Block the backup path for `message.ogg` so moving it fails during phase 1.
+        let pid = std::process::id();
+        std::fs::create_dir_all(dir.join(format!(".message.ogg.bak.{pid}"))).expect("block backup");
+        assert!(save_custom_sound(tmp.path(), "message", &source).is_err());
+        assert_eq!(std::fs::read(&mp3).expect("mp3 restored"), b"previous-mp3");
+        assert_eq!(std::fs::read(&ogg).expect("ogg untouched"), b"previous-ogg");
+        assert!(!dir.join("message.wav").exists(), "new wav must not be installed on failure");
+    }
+
+    #[test]
+    fn replacement_overwrites_same_extension_and_drops_old_extension() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let wav = tmp.path().join("ding.wav");
+        std::fs::write(&wav, minimal_wav_bytes()).expect("write wav");
+        let first = save_custom_sound(tmp.path(), "message", &wav).expect("first save");
+        assert!(first.is_file());
+        let updated = save_custom_sound(tmp.path(), "message", &wav).expect("replace same extension");
+        assert_eq!(updated, first);
+        assert!(updated.is_file());
+
+        let dir = sounds_dir(tmp.path());
+        let stale = dir.join("message.mp3");
+        std::fs::write(&stale, b"old").expect("write stale extension");
+        let saved = save_custom_sound(tmp.path(), "message", &wav).expect("replace and drop old extension");
+        assert!(saved.is_file());
+        assert!(!stale.exists(), "old extension file is removed after the new one is persisted");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("sounds dir")
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        assert_eq!(leftovers, vec![std::ffi::OsString::from("message.wav")]);
     }
 
     #[test]

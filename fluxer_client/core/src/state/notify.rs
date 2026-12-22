@@ -134,10 +134,18 @@ pub fn should_notify_with_modal(
         return None;
     }
     // `resolvesToNoMessages`: guild or channel muted, or level NO_MESSAGES.
-    // A thread is also muted through its parent (`isThreadParentMuted`;
-    // thread memberships are not ported).
+    // Threads also check `isThreadParentMuted` -> `isMutedAtAnyLevel(thread.parentId)`: the parent
+    // channel or the parent channel's category (guild mute is checked above; thread memberships are
+    // not ported). Non-thread children ignore a merely muted category, matching upstream.
     let parent_muted = channel.kind.is_thread()
-        && channel.parent_id.is_some_and(|parent| state.is_channel_muted(guild_id, parent, now_ms));
+        && channel.parent_id.is_some_and(|parent| {
+            state.is_channel_muted(guild_id, parent, now_ms)
+                || state
+                    .channels
+                    .get(&parent)
+                    .and_then(|p| p.parent_id)
+                    .is_some_and(|category| state.is_channel_muted(guild_id, category, now_ms))
+        });
     let muted = state.is_guild_muted(guild_id, now_ms)
         || state.is_channel_muted(guild_id, channel.id, now_ms)
         || parent_muted;
@@ -250,6 +258,26 @@ mod tests {
         assert_eq!(effective_notification_level(&s, g, sf(GENERAL)), level::ALL_MESSAGES);
     }
 
+    /// `resolvesToNoMessages` checks guild/channel mutes only; a muted parent category does not suppress
+    /// notifications for its child channels (only its `message_notifications` level is inherited).
+    #[test]
+    fn category_mute_does_not_suppress_child_notifications() {
+        let mut s = fixture_state();
+        let m = msg_from(OTHER, GENERAL, json!({}));
+        update_settings(
+            &mut s,
+            Some(GUILD),
+            json!({"channel_overrides": [{"channel_id": CATEGORY.to_string(), "muted": true, "mute_config": {"end_time": "2030-01-01T00:00:00+00:00"}}]}),
+        );
+        assert_eq!(should_notify(&s, &m, NOW, false, None), Some(NotificationKind::Message));
+        update_settings(
+            &mut s,
+            Some(GUILD),
+            json!({"channel_overrides": [{"channel_id": CATEGORY.to_string(), "message_notifications": 2}]}),
+        );
+        assert_eq!(should_notify(&s, &m, NOW, false, None), None, "inherited NO_MESSAGES level");
+    }
+
     /// A muted parent channel mutes its threads.
     #[test]
     fn thread_parent_mute() {
@@ -261,6 +289,20 @@ mod tests {
         let m = msg_from(OTHER, 4242, json!({}));
         assert!(should_notify(&s, &m, NOW, false, None).is_some());
         update_settings(&mut s, Some(GUILD), json!({"channel_overrides": [{"channel_id": GENERAL.to_string(), "muted": true}]}));
+        assert_eq!(should_notify(&s, &m, NOW, false, None), None);
+
+        // `isThreadParentMuted` uses `isMutedAtAnyLevel(parentId)`, which also covers the parent's category.
+        let mut s = fixture_state();
+        s.apply(&dispatch(
+            "CHANNEL_CREATE",
+            json!({"id": "4242", "type": 11, "name": "t", "guild_id": GUILD.to_string(), "parent_id": GENERAL.to_string()}),
+        ));
+        let m = msg_from(OTHER, 4242, json!({}));
+        update_settings(
+            &mut s,
+            Some(GUILD),
+            json!({"channel_overrides": [{"channel_id": CATEGORY.to_string(), "muted": true}]}),
+        );
         assert_eq!(should_notify(&s, &m, NOW, false, None), None);
     }
 

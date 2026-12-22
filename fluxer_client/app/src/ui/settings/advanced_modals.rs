@@ -758,6 +758,26 @@ pub(crate) fn active_reverse_image_provider_id(prefs: &crate::prefs::PrefsStore)
         .unwrap_or("google_lens")
 }
 
+pub(crate) fn active_search_engine(prefs: &crate::prefs::PrefsStore) -> (&'static str, &'static str) {
+    let picked = prefs.advanced_choice(SEARCH_ENGINES.default_choice_id, SEARCH_ENGINES.engines[0].2);
+    SEARCH_ENGINES
+        .engines
+        .iter()
+        .find(|(_, _, label)| *label == picked)
+        .map(|(id, _, label)| (*id, *label))
+        .unwrap_or(("google", "Google"))
+}
+
+pub(crate) fn active_translator(prefs: &crate::prefs::PrefsStore) -> (&'static str, &'static str) {
+    let picked = prefs.advanced_choice(TRANSLATORS.default_choice_id, TRANSLATORS.engines[0].2);
+    TRANSLATORS
+        .engines
+        .iter()
+        .find(|(_, _, label)| *label == picked)
+        .map(|(id, _, label)| (*id, *label))
+        .unwrap_or(("google_translate", "Google Translate"))
+}
+
 /// `SettingsTabSection`: 15px/600 title, 13px description, then the control 12px below.
 fn provider_section(
     title: &'static str,

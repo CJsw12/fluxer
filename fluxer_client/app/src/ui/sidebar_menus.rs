@@ -1257,7 +1257,9 @@ pub(crate) fn render_context_menu(
             content
         }
         SidebarMenuKind::Composer => {
-            let has_selection = view.composer.read(cx).selected_text().len() > 0;
+            let selected_raw = view.composer.read(cx).selected_text().to_string();
+            let has_selection = !selected_raw.is_empty();
+            let selected_text = selected_raw.trim().to_owned();
             // (separator before, action, id, flx, label, needs a selection)
             let items: [(bool, ComposerMenuAction, &'static str, &'static str, &'static str, bool); 6] = [
                 (false, ComposerMenuAction::Undo, "composer-menu-undo", "channel.textarea.textarea-context-menu.menu-item.exec-command", "Undo", false),
@@ -1283,6 +1285,42 @@ pub(crate) fn render_context_menu(
                 } else {
                     item.opacity(0.5).cursor_default()
                 });
+            }
+            if !selected_text.is_empty() {
+                let (engine_id, engine_name) =
+                    crate::ui::settings::advanced_modals::active_search_engine(&view.prefs);
+                let (trans_id, trans_name) =
+                    crate::ui::settings::advanced_modals::active_translator(&view.prefs);
+                let search_q = selected_text.clone();
+                let trans_q = selected_text;
+                content = content
+                    .child(div().mx_1().my_1().h(px(1.)).bg(theme.border))
+                    .child(
+                        row(
+                            "composer-menu-search",
+                            "channel.textarea.textarea-context-menu.menu-item.search",
+                            format!("{} ({engine_name})", l10n::tr("Search")),
+                        )
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            if let Some(url) =
+                                crate::ui::message_actions::build_text_search_url(engine_id, &search_q)
+                            {
+                                view.open_external_url(&url, window, cx);
+                            }
+                        })),
+                    )
+                    .child(
+                        row(
+                            "composer-menu-translate",
+                            "channel.textarea.textarea-context-menu.menu-item.translate",
+                            format!("{} ({trans_name})", l10n::tr("Translate")),
+                        )
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.translate_message(trans_id, &trans_q, window, cx);
+                        })),
+                    );
             }
             content = content
                 .child(div().mx_1().my_1().h(px(1.)).bg(theme.border))

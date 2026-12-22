@@ -224,3 +224,43 @@ fn discovery_guild_context_menu_respects_ownership_and_copies_id(cx: &mut TestAp
     assert!(cx.debug_bounds("discovery-menu-report").is_none(), "report item should be hidden for owned guild");
     assert!(cx.debug_bounds("discovery-menu-copy-id").is_some(), "copy id item should remain visible for owned guild");
 }
+
+#[gpui_kit::test]
+fn composer_context_menu_offers_search_and_translate_only_with_selection(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+    backend.state().apply(&ready());
+    let (view, cx) = open_client(cx, backend, events);
+    view.update_in(cx, |v, window, cx| {
+        v.select_channel(Snowflake(11), cx);
+        v.composer.update(cx, |input, cx| input.set_value("hello fluxer", window, cx));
+        v.sidebar_context_menu = Some(SidebarContextMenu {
+            kind: SidebarMenuKind::Composer,
+            anchor: point(px(100.), px(100.)),
+            category_id: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("composer-menu-search").is_none(), "search hidden without selection");
+    assert!(cx.debug_bounds("composer-menu-translate").is_none(), "translate hidden without selection");
+
+    view.update_in(cx, |v, window, cx| {
+        v.composer.update(cx, |input, cx| {
+            input.set_value("hello fluxer", window, cx);
+            input.set_selected_range(0..5, cx);
+        });
+        assert_eq!(v.composer.read(cx).selected_text().to_string(), "hello", "selection must be set before menu opens");
+        v.sidebar_context_menu = Some(SidebarContextMenu {
+            kind: SidebarMenuKind::Composer,
+            anchor: point(px(100.), px(100.)),
+            category_id: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("composer-menu-search").is_some(), "search visible with selection");
+    assert!(cx.debug_bounds("composer-menu-translate").is_some(), "translate visible with selection");
+}

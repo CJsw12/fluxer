@@ -138,6 +138,33 @@ pub fn build_reverse_image_search_url(provider_id: &str, image_url: &str) -> Opt
     Some(template.replace("{url}", &encoded))
 }
 
+/// Built-in web search engine URL templates (`SearchEngine.ts:11-36`).
+pub const SEARCH_ENGINE_PROVIDERS: &[(&str, &str, &str)] = &[
+    ("google", "Google", "https://www.google.com/search?q={query}"),
+    ("bing", "Bing", "https://www.bing.com/search?q={query}"),
+    ("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={query}"),
+    ("yahoo", "Yahoo", "https://search.yahoo.com/search?p={query}"),
+    ("ecosia", "Ecosia", "https://www.ecosia.org/search?q={query}"),
+    ("brave_search", "Brave Search", "https://search.brave.com/search?q={query}"),
+    ("startpage", "Startpage", "https://www.startpage.com/do/dsearch?query={query}"),
+    ("yandex", "Yandex", "https://yandex.com/search/?text={query}"),
+    ("wikipedia", "Wikipedia", "https://en.wikipedia.org/w/index.php?search={query}"),
+    ("youtube", "YouTube", "https://www.youtube.com/results?search_query={query}"),
+    ("github", "GitHub", "https://github.com/search?q={query}"),
+    ("reddit", "Reddit", "https://www.reddit.com/search/?q={query}"),
+];
+
+/// Builds a web search URL for `provider_id` by percent-encoding `query`.
+pub fn build_text_search_url(provider_id: &str, query: &str) -> Option<String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (_, _, template) = SEARCH_ENGINE_PROVIDERS.iter().find(|(id, _, _)| *id == provider_id)?;
+    let encoded = fluxer_client_core::rest::encode_uri_component(trimmed);
+    Some(template.replace("{query}", &encoded))
+}
+
 /// The message the bar acts on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionTarget {
@@ -1191,5 +1218,19 @@ mod tests {
         assert!(build_reverse_image_search_url("iqdb", "https://cdn.example.test/a.png").is_some());
         assert_eq!(build_reverse_image_search_url("google_lens", "   "), None);
         assert_eq!(build_reverse_image_search_url("unknown", "https://cdn.example.test/a.png"), None);
+    }
+
+    #[test]
+    fn text_search_url_builds_all_builtins_and_rejects_empty() {
+        assert_eq!(SEARCH_ENGINE_PROVIDERS.len(), 12);
+        assert_eq!(
+            build_text_search_url("google", "rust gpui").as_deref(),
+            Some("https://www.google.com/search?q=rust%20gpui")
+        );
+        for (id, _, _) in SEARCH_ENGINE_PROVIDERS {
+            assert!(build_text_search_url(id, "hello").is_some(), "missing url for {id}");
+        }
+        assert_eq!(build_text_search_url("google", "   "), None);
+        assert_eq!(build_text_search_url("unknown", "hello"), None);
     }
 }

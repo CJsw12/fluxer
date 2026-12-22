@@ -1583,9 +1583,11 @@ impl Backend {
 
     /// Builds and sends a synced-preferences patch while holding the shared write lock, so the
     /// payload always derives from the latest server-confirmed snapshot (no stale CAS base hash).
+    /// On HTTP `409 Conflict`, refetches `/users/@me/settings`, updates the local snapshot, and
+    /// retries building and sending the patch up to `MAX_SYNCED_PREFERENCES_CONFLICT_RETRIES` times.
     pub fn update_synced_preferences<F>(&self, build: F)
     where
-        F: FnOnce(&Value) -> Option<UserSettingsPatch> + Send + 'static,
+        F: Fn(&Value) -> Option<UserSettingsPatch> + Send + 'static,
     {
         self.spawn_synced_preferences_update(build, None);
     }
@@ -1613,8 +1615,9 @@ impl Backend {
 
     fn spawn_synced_preferences_update<F>(&self, build: F, completion_url: Option<String>)
     where
-        F: FnOnce(&Value) -> Option<UserSettingsPatch> + Send + 'static,
+        F: Fn(&Value) -> Option<UserSettingsPatch> + Send + 'static,
     {
+        const MAX_SYNCED_PREFERENCES_CONFLICT_RETRIES: usize = 3;
         let expected_token_gen = self.rest.token_generation();
         let (expected_user, expected_ready_gen) = {
             let state = self.state();
@@ -1630,65 +1633,142 @@ impl Backend {
         let sent_settings = self.sent_settings.clone();
         self.runtime.spawn(async move {
             let _guard = write_lock.lock().await;
-            if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
-                return;
-            }
-            let (previous, patch) = {
-                let st = lock(&state);
-                if st.current_user_id() != Some(expected_user) || st.ready_generation() != expected_ready_gen {
+            for attempt in 0..=MAX_SYNCED_PREFERENCES_CONFLICT_RETRIES {
+                if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
                     return;
                 }
-                let previous = st.user_settings.raw.get("synced_preferences").cloned();
-                (previous, build(&st.user_settings.raw))
-            };
-            let Some(patch) = patch else {
-                if let Some(url) = completion_url {
-                    let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
-                }
-                return;
-            };
-            #[cfg(test)]
-            super::lock_sent(&sent_settings).push(patch.clone());
-            match rest.update_user_settings_for_generation(&patch, expected_token_gen).await {
-                Ok(response) => {
-                    if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
-                        return;
-                    }
-                    let mut st = lock(&state);
+                let (previous, patch) = {
+                    let st = lock(&state);
                     if st.current_user_id() != Some(expected_user) || st.ready_generation() != expected_ready_gen {
                         return;
                     }
-                    let mut changed = false;
-                    if st.user_settings.raw.get("synced_preferences") == previous.as_ref()
-                        && let Some(snapshot) = response.get("synced_preferences")
-                    {
-                        st.apply_optimistic_user_settings(&json!({ "synced_preferences": snapshot }), false);
-                        changed = true;
-                    }
-                    drop(st);
+                    let previous = st.user_settings.raw.get("synced_preferences").cloned();
+                    (previous, build(&st.user_settings.raw))
+                };
+                let Some(patch) = patch else {
                     if let Some(url) = completion_url {
                         let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
                     }
-                    if changed {
-                        let _ = events.send(UiEvent::StateChanged);
-                    }
-                }
-                Err(err) => {
-                    let st = lock(&state);
-                    if !closed.load(Ordering::Acquire)
-                        && rest.token_generation() == expected_token_gen
-                        && st.current_user_id() == Some(expected_user)
-                        && st.ready_generation() == expected_ready_gen
-                    {
-                        let _ = events.send(UiEvent::SessionActionFailed {
-                            user_id: Some(expected_user),
-                            ready_gen: expected_ready_gen,
-                            guild_scopes: Vec::new(),
-                            error: format!("Could not save settings: {err}"),
-                        });
+                    return;
+                };
+                #[cfg(test)]
+                super::lock_sent(&sent_settings).push(patch.clone());
+                let should_send = || {
+                    !closed.load(Ordering::Acquire) && rest.token_generation() == expected_token_gen
+                };
+                match rest
+                    .update_user_settings_guarded(&patch, expected_token_gen, Some(&should_send))
+                    .await
+                {
+                    Ok(response) => {
+                        if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
+                            return;
+                        }
+                        let mut st = lock(&state);
+                        if st.current_user_id() != Some(expected_user) || st.ready_generation() != expected_ready_gen {
+                            return;
+                        }
+                        let mut changed = false;
+                        if st.user_settings.raw.get("synced_preferences") == previous.as_ref()
+                            && let Some(snapshot) = response.get("synced_preferences")
+                        {
+                            st.confirm_synced_preferences_from_http(snapshot, true);
+                            changed = true;
+                        }
+                        drop(st);
                         if let Some(url) = completion_url {
                             let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
                         }
+                        if changed {
+                            let _ = events.send(UiEvent::StateChanged);
+                        }
+                        return;
+                    }
+                    Err(err) if err.status() == Some(409) && attempt < MAX_SYNCED_PREFERENCES_CONFLICT_RETRIES => {
+                        let gw_rev_before = {
+                            let st = lock(&state);
+                            if st.current_user_id() != Some(expected_user)
+                                || st.ready_generation() != expected_ready_gen
+                            {
+                                return;
+                            }
+                            st.synced_preferences_gw_rev
+                        };
+                        let refetch = rest
+                            .get_user_settings_guarded(expected_token_gen, Some(&should_send))
+                            .await;
+                        if closed.load(Ordering::Acquire) || rest.token_generation() != expected_token_gen {
+                            return;
+                        }
+                        match refetch {
+                            Ok(fetched) => {
+                                let mut st = lock(&state);
+                                if st.current_user_id() != Some(expected_user)
+                                    || st.ready_generation() != expected_ready_gen
+                                {
+                                    return;
+                                }
+                                if st.synced_preferences_gw_rev != gw_rev_before {
+                                    // A newer Gateway snapshot arrived while the GET was in flight;
+                                    // retry from that newer state instead of overwriting it.
+                                    drop(st);
+                                    continue;
+                                }
+                                if let Some(snapshot) = fetched.get("synced_preferences") {
+                                    st.confirm_synced_preferences_from_http(snapshot, false);
+                                    drop(st);
+                                    let _ = events.send(UiEvent::StateChanged);
+                                    continue;
+                                }
+                                drop(st);
+                                let _ = events.send(UiEvent::SessionActionFailed {
+                                    user_id: Some(expected_user),
+                                    ready_gen: expected_ready_gen,
+                                    guild_scopes: Vec::new(),
+                                    error: format!("Could not save settings: {err}"),
+                                });
+                                if let Some(url) = completion_url {
+                                    let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
+                                }
+                                return;
+                            }
+                            Err(refetch_err) => {
+                                let st = lock(&state);
+                                if st.current_user_id() == Some(expected_user)
+                                    && st.ready_generation() == expected_ready_gen
+                                {
+                                    let _ = events.send(UiEvent::SessionActionFailed {
+                                        user_id: Some(expected_user),
+                                        ready_gen: expected_ready_gen,
+                                        guild_scopes: Vec::new(),
+                                        error: format!("Could not save settings: {refetch_err}"),
+                                    });
+                                    if let Some(url) = completion_url {
+                                        let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
+                                    }
+                                }
+                                return;
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        let st = lock(&state);
+                        if !closed.load(Ordering::Acquire)
+                            && rest.token_generation() == expected_token_gen
+                            && st.current_user_id() == Some(expected_user)
+                            && st.ready_generation() == expected_ready_gen
+                        {
+                            let _ = events.send(UiEvent::SessionActionFailed {
+                                user_id: Some(expected_user),
+                                ready_gen: expected_ready_gen,
+                                guild_scopes: Vec::new(),
+                                error: format!("Could not save settings: {err}"),
+                            });
+                            if let Some(url) = completion_url {
+                                let _ = events.send(UiEvent::FavoriteGifsEdited { url: Some(url), error: None });
+                            }
+                        }
+                        return;
                     }
                 }
             }

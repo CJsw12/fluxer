@@ -45,6 +45,8 @@ pub struct MediaContextMenuTarget {
     pub kind: MediaMenuKind,
     pub url: SharedString,
     pub proxy_url: Option<SharedString>,
+    /// Underlying media source URL (e.g. MP4 URL for a GIFv embed whose `url` is a page link).
+    pub media_url: Option<SharedString>,
     pub default_name: Option<SharedString>,
     pub channel_id: Option<Snowflake>,
     pub message_id: Option<Snowflake>,
@@ -59,6 +61,7 @@ impl MediaContextMenuTarget {
             kind,
             url: url.into(),
             proxy_url: None,
+            media_url: None,
             default_name: None,
             channel_id: None,
             message_id: None,
@@ -70,6 +73,11 @@ impl MediaContextMenuTarget {
 
     pub fn with_proxy(mut self, proxy_url: Option<SharedString>) -> Self {
         self.proxy_url = proxy_url;
+        self
+    }
+
+    pub fn with_media_url(mut self, media_url: Option<SharedString>) -> Self {
+        self.media_url = media_url;
         self
     }
 

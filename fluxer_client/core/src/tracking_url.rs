@@ -119,7 +119,7 @@ static REDDIT_MAIL_RE: LazyLock<Regex> =
 static EMPTY_PARAM_VALUE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"=(&|$)").unwrap());
 static TRAILING_PUNCT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[.,;:!?]+$").unwrap());
+    LazyLock::new(|| Regex::new(r"[.,;:!?。！？、，；：」』】）］》〉]+$").unwrap());
 static CONTENT_SEGMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?is)```.*?```|``[^`]*``|`[^`\n]*`|(?-u:\b)https?://[^\s<>'"`)\]]+"#).unwrap()
 });
@@ -194,9 +194,34 @@ fn percent_decode_bytes(input: &str) -> Result<Vec<u8>, ()> {
 }
 
 fn form_decode(input: &str) -> String {
-    let replaced = input.replace('+', " ");
-    let bytes = percent_decode_bytes(&replaced).unwrap_or_else(|()| replaced.into_bytes());
-    String::from_utf8_lossy(&bytes).into_owned()
+    let raw = input.as_bytes();
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        match raw[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < raw.len() => {
+                if let (Some(hi), Some(lo)) = (
+                    (raw[i + 1] as char).to_digit(16),
+                    (raw[i + 2] as char).to_digit(16),
+                ) {
+                    out.push(((hi << 4) | lo) as u8);
+                    i += 3;
+                } else {
+                    out.push(b'%');
+                    i += 1;
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn parse_query(query: &str) -> Vec<QueryPair> {
@@ -965,6 +990,35 @@ mod tests {
         assert_eq!(
             maybe_sanitize_outgoing_message("한글 https://example.com/a?utm_source=x.", true),
             "한글 https://example.com/a."
+        );
+        assert_eq!(
+            maybe_sanitize_outgoing_message("https://example.com/?q=%41%&utm_source=x", true),
+            "https://example.com/?q=A%25"
+        );
+        assert_eq!(
+            maybe_sanitize_outgoing_message("https://example.com/?utm_source=x。", true),
+            "https://example.com/。"
+        );
+        assert_eq!(
+            maybe_sanitize_outgoing_message("https://example.com/?utm_source=abc，def&keep=1", true),
+            "https://example.com/?keep=1"
+        );
+        assert_eq!(
+            maybe_sanitize_outgoing_message("https://example.com/?utm_source=a！b&keep=1", true),
+            "https://example.com/?keep=1"
+        );
+        // Percent-encoding `한글` expands the URL beyond the input length, so the length guard keeps it unchanged;
+        // a longer tracking parameter still strips cleanly while keeping the CJK path.
+        assert_eq!(
+            maybe_sanitize_outgoing_message("https://ko.wikipedia.org/wiki/한글?utm_source=x", true),
+            "https://ko.wikipedia.org/wiki/한글?utm_source=x"
+        );
+        assert_eq!(
+            maybe_sanitize_outgoing_message(
+                "https://ko.wikipedia.org/wiki/한글?utm_source=very_long_tracking_param_value",
+                true
+            ),
+            "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B8%80"
         );
         assert_eq!(
             maybe_sanitize_outgoing_message("참고:https://example.com/a?utm_source=x", true),

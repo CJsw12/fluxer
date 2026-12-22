@@ -496,6 +496,7 @@ fn gifv_image_source_and_video_proxy_url_detection() {
     let gif_source_gifv = MediaView {
         kind: MediaKind::Gifv,
         source: Some("https://media.example/external/tenor.com/x.gif".into()),
+        save_url: Some("https://media.example/external/tenor.com/x.gif".into()),
         poster: Some("https://media.example/external/tenor.com/x.png".into()),
         open_url: Some("https://tenor.com/view/x".into()),
         width: 400.,

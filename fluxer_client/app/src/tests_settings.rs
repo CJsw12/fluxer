@@ -2925,3 +2925,293 @@ fn advanced_hide_muted_channels_switch_confirms_choices_and_surfaces_failure(cx:
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_convert_emoticons_switch_persists_restores_and_handles_failed_save(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, VisualTestContext, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend.clone(), events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    assert!(!UserSettingsPatch::convert_emoticons(&backend.state().user_settings.raw));
+
+    let wait_sent = |cx: &mut VisualTestContext, target: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            if lock_sent(&backend.sent_settings).len() >= target {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for settings patch");
+            rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            });
+        }
+    };
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-convert-emoticons");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
+    draw(cx);
+
+    let enabled_snapshot = {
+        let sent = lock_sent(&backend.sent_settings);
+        let patch = sent.last().unwrap();
+        assert!(patch.synced_preferences_base_hash.is_some(), "synced_preferences patch must carry CAS hash");
+        let encoded = patch.synced_preferences.clone().expect("synced_preferences payload");
+        assert!(UserSettingsPatch::convert_emoticons(&json!({ "synced_preferences": &encoded })));
+        encoded
+    };
+
+    // Failed save keeps OFF state and reports error.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if view.read_with(cx, |v, _| {
+            v.error.as_deref().is_some_and(|e| e.contains("Could not save settings"))
+        }) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for failed save error");
+        rt.block_on(async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+        cx.run_until_parked();
+    }
+    assert!(!UserSettingsPatch::convert_emoticons(&backend.state().user_settings.raw));
+
+    // Server-confirmed USER_SETTINGS_UPDATE enables it; second click disables it.
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 20,
+        d: json!({ "synced_preferences": &enabled_snapshot }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(UserSettingsPatch::convert_emoticons(&backend.state().user_settings.raw));
+
+    let sent_before = lock_sent(&backend.sent_settings).len();
+    let switch_bounds = scroll_advanced_row_into_view(&view, cx, "chat-settings-convert-emoticons");
+    cx.simulate_click(switch_bounds.center(), Modifiers::default());
+    cx.run_until_parked();
+    wait_sent(cx, sent_before + 1);
+    draw(cx);
+    {
+        let sent = lock_sent(&backend.sent_settings);
+        let encoded = sent.last().unwrap().synced_preferences.clone().expect("synced_preferences payload");
+        assert!(!UserSettingsPatch::convert_emoticons(&json!({ "synced_preferences": encoded })));
+    }
+
+    // Restoration on fresh session READY and account isolation on another account.
+    let (backend2, _events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    backend2.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: json!({
+            "session_id": "sess-restore-emoticons",
+            "user": { "id": "100", "username": "me" },
+            "user_settings": { "synced_preferences": &enabled_snapshot },
+            "guilds": []
+        }),
+    });
+    assert!(UserSettingsPatch::convert_emoticons(&backend2.state().user_settings.raw));
+    backend2.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 2,
+        d: json!({
+            "session_id": "sess-other-account",
+            "user": { "id": "300", "username": "other" },
+            "guilds": []
+        }),
+    });
+    assert!(!UserSettingsPatch::convert_emoticons(&backend2.state().user_settings.raw));
+
+    drop(rt);
+}
+
+#[test]
+fn synced_preferences_409_conflict_refetches_and_retries() {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::{ClientIdentity, RestClient, RestConfig, SecretToken, TransportPolicy, UserSettingsPatch};
+    use serde_json::json;
+    use sha2::{Digest as _, Sha256};
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    fn run_scenario(fail_all_patches: bool) -> (bool, usize, usize, Vec<String>, Vec<crate::backend::UiEvent>) {
+        let rt = runtime();
+        let listener = rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).expect("bind mock");
+        let addr = listener.local_addr().expect("local addr");
+        let patch_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let get_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen_hashes = Arc::new(Mutex::new(Vec::<String>::new()));
+
+        let remote_snap = UserSettingsPatch::with_sanitize_urls(&json!({}), true)
+            .unwrap()
+            .synced_preferences
+            .unwrap();
+        let merged_snap = UserSettingsPatch::with_convert_emoticons(
+            &json!({ "synced_preferences": &remote_snap }),
+            true,
+        )
+        .unwrap()
+        .synced_preferences
+        .unwrap();
+
+        let p_cnt = patch_count.clone();
+        let g_cnt = get_count.clone();
+        let hashes = seen_hashes.clone();
+        let remote_for_srv = remote_snap.clone();
+        let merged_for_srv = merged_snap.clone();
+
+        let server = rt.spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else { break };
+                let mut buf = vec![0u8; 8192];
+                let Ok(mut n) = stream.read(&mut buf).await else { break };
+                if n == 0 {
+                    continue;
+                }
+                while let Some(header_end) = buf[..n].windows(4).position(|w| w == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&buf[..header_end]);
+                    let content_len = headers
+                        .lines()
+                        .find_map(|line| {
+                            let (k, v) = line.split_once(':')?;
+                            k.eq_ignore_ascii_case("content-length").then(|| v.trim().parse::<usize>().ok())?
+                        })
+                        .unwrap_or(0);
+                    if n >= header_end + 4 + content_len {
+                        break;
+                    }
+                    let Ok(extra) = stream.read(&mut buf[n..]).await else { break };
+                    if extra == 0 {
+                        break;
+                    }
+                    n += extra;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let first_line = req.lines().next().unwrap_or("");
+                let body_str = req.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+                let (status, resp_body) = if first_line.starts_with("PATCH ") {
+                    let idx = p_cnt.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(body_str)
+                        && let Some(h) = v.get("synced_preferences_base_hash").and_then(|s| s.as_str())
+                    {
+                        hashes.lock().unwrap().push(h.to_owned());
+                    }
+                    if fail_all_patches || idx == 0 {
+                        ("409 Conflict", json!({ "code": "CONFLICT", "message": "stale" }).to_string())
+                    } else {
+                        ("200 OK", json!({ "synced_preferences": merged_for_srv }).to_string())
+                    }
+                } else if first_line.starts_with("GET ") {
+                    g_cnt.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    ("200 OK", json!({ "synced_preferences": remote_for_srv }).to_string())
+                } else {
+                    ("404 Not Found", "{}".to_owned())
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let mut cfg = RestConfig::new(
+            &fluxer_client_core::rest::Endpoints {
+                api_code_version: 1,
+                api: format!("http://{addr}/api"),
+                gateway: "wss://fluxer.invalid/gateway".to_owned(),
+                media: None,
+                static_cdn: None,
+                upload_relay: None,
+                invite: None,
+                webapp: None,
+                discovery_url: format!("http://{addr}/.well-known/fluxer"),
+                document: json!({}),
+            },
+            ClientIdentity::default(),
+        );
+        cfg.policy = TransportPolicy { allow_insecure_loopback: true, ..TransportPolicy::default() };
+        let rest = Arc::new(RestClient::new(cfg).expect("rest client"));
+        rt.block_on(rest.set_token(Some(SecretToken::new("test-token"))));
+        let (backend, mut events) = crate::backend::Backend::new(rt.handle().clone(), rest, None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "sess-409",
+                "user": { "id": "100", "username": "me" },
+                "user_settings": {},
+                "guilds": []
+            }),
+        });
+
+        backend.update_synced_preferences(|raw| UserSettingsPatch::with_convert_emoticons(raw, true));
+        let mut drained = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+            });
+            while let Ok(ev) = events.try_recv() {
+                drained.push(ev);
+            }
+            if (!fail_all_patches && UserSettingsPatch::convert_emoticons(&backend.state().user_settings.raw))
+                || (fail_all_patches
+                    && drained
+                        .iter()
+                        .any(|ev| matches!(ev, crate::backend::UiEvent::SessionActionFailed { .. })))
+            {
+                break;
+            }
+        }
+        server.abort();
+        let final_on = UserSettingsPatch::convert_emoticons(&backend.state().user_settings.raw);
+        let hashes = seen_hashes.lock().unwrap().clone();
+        let expected_remote_hash = format!("{:x}", Sha256::digest(STANDARD.decode(&remote_snap).unwrap()));
+        if !fail_all_patches {
+            assert_eq!(hashes.last().map(String::as_str), Some(expected_remote_hash.as_str()));
+        }
+        (
+            final_on,
+            patch_count.load(std::sync::atomic::Ordering::SeqCst),
+            get_count.load(std::sync::atomic::Ordering::SeqCst),
+            hashes,
+            drained,
+        )
+    }
+
+    let (ok_on, ok_patches, ok_gets, ok_hashes, _) = run_scenario(false);
+    assert!(ok_on, "409 recovery should apply retried server-confirmed snapshot");
+    assert_eq!(ok_patches, 2, "expected initial PATCH + 1 retry after 409");
+    assert_eq!(ok_gets, 1, "expected 1 GET refetch after 409");
+    assert_ne!(ok_hashes[0], ok_hashes[1], "retry PATCH must use the refreshed CAS hash");
+
+    let (fail_on, fail_patches, fail_gets, _, fail_events) = run_scenario(true);
+    assert!(!fail_on, "exhausted 409 retries must not enable the flag");
+    assert_eq!(fail_patches, 4, "expected 1 initial + 3 retries");
+    assert_eq!(fail_gets, 3, "expected 3 refetches before giving up");
+    assert!(fail_events.iter().any(|ev| matches!(
+        ev,
+        crate::backend::UiEvent::SessionActionFailed { error, .. } if error.contains("Could not save settings")
+    )));
+}

@@ -177,6 +177,17 @@ pub struct ClientState {
     /// optimistic write (e.g., Clear), so a matching Gateway confirmation still bumps
     /// `trusted_domains_rev` and prevents a failed local PATCH from rolling back over it.
     pub(super) trusted_domains_optimistic: bool,
+    /// Latest REST-confirmed `synced_preferences` awaiting its matching Gateway echo.
+    pub(super) pending_synced_preferences_echo: Option<serde_json::Value>,
+    /// Pre-write `synced_preferences` snapshot captured when the first local REST confirmation
+    /// arrives with no pending echo, cleared once the matching echo arrives.
+    pub(super) prior_synced_preferences_before_echo: Option<serde_json::Value>,
+    /// Earlier REST-confirmed `synced_preferences` values superseded by a newer REST
+    /// confirmation before their Gateway echo arrived (consumed one-for-one on match).
+    pub(super) superseded_synced_preferences: Vec<serde_json::Value>,
+    /// Monotonic counter bumped on every non-stripped Gateway `USER_SETTINGS_UPDATE`
+    /// carrying `synced_preferences`, so an in-flight 409-recovery GET cannot overwrite it.
+    pub synced_preferences_gw_rev: u64,
     /// Monotonic revision bumped whenever `user_settings.raw["default_hide_muted_channels"]` changes or is confirmed.
     pub default_hide_muted_rev: u64,
     /// Monotonic counter bumped only on non-stripped Authoritative `USER_SETTINGS_UPDATE` changes to `default_hide_muted_channels`.

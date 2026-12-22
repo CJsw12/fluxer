@@ -651,7 +651,7 @@ pub(super) fn render_language_tab(
                             if !word.is_empty() {
                                 this.update_spellcheck(move |p| {
                                     if !p.personal_dictionary.contains(&word) {
-                                        p.personal_dictionary.push(word);
+                                        p.personal_dictionary.push(word.clone());
                                     }
                                 });
                             }

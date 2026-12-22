@@ -111,7 +111,11 @@ impl ClientView {
                     // `sync`) by the refresh below.
                     if status == GatewayStatus::Ready {
                         self.clear_stale_session_error();
-                        self.gif_favorite_pending.clear();
+                        let ready_gen = self.backend.state().ready_generation();
+                        if ready_gen != self.last_ready_generation {
+                            self.gif_favorite_pending.clear();
+                            self.last_ready_generation = ready_gen;
+                        }
                         self.gateway_ever_ready = true;
                         self.member_subscriptions.reset_session();
                         connected = true;

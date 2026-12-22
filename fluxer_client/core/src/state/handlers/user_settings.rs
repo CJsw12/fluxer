@@ -292,6 +292,9 @@ impl ClientState {
         self.pending_trusted_domains_echo = None;
         self.superseded_trusted_domains.clear();
         self.trusted_domains_optimistic = false;
+        self.pending_synced_preferences_echo = None;
+        self.prior_synced_preferences_before_echo = None;
+        self.superseded_synced_preferences.clear();
         self.default_hide_muted_rev = self.default_hide_muted_rev.wrapping_add(1);
         self.default_hide_muted_expected_echoes.clear();
         self.default_hide_muted_prior_before_echo = None;
@@ -1103,6 +1106,33 @@ impl ClientState {
         self.set_user_settings(merged);
     }
 
+    /// Applies a server-confirmed `synced_preferences` snapshot from a REST response
+    /// (PATCH with `expect_gateway_echo = true`, or conflict-recovery GET with `false`).
+    pub fn confirm_synced_preferences_from_http(&mut self, next_snapshot: &Value, expect_gateway_echo: bool) {
+        if expect_gateway_echo {
+            if let Some(prev_pending) = self.pending_synced_preferences_echo.replace(next_snapshot.clone()) {
+                // Always record the replaced pending echo (even when equal to `next_snapshot`),
+                // so duplicate writes like `A -> A -> B` keep the exact echo count.
+                self.superseded_synced_preferences.push(prev_pending);
+            } else {
+                self.prior_synced_preferences_before_echo = self
+                    .user_settings
+                    .raw
+                    .get("synced_preferences")
+                    .filter(|prev| *prev != next_snapshot)
+                    .cloned();
+            }
+        } else if let Some(prev_pending) = self.pending_synced_preferences_echo.take() {
+            // A conflict-recovery GET established a newer server snapshot while an earlier
+            // local PATCH echo was still in flight; move that echo into `superseded` so it
+            // is dropped instead of overwriting the freshly fetched snapshot.
+            self.superseded_synced_preferences.push(prev_pending);
+            self.prior_synced_preferences_before_echo = None;
+        }
+        let patch = serde_json::json!({ "synced_preferences": next_snapshot });
+        self.apply_optimistic_user_settings(&patch, false);
+    }
+
     /// Applies a server-confirmed `default_hide_muted_channels` boolean from REST while
     /// tracking pending Gateway echoes via FIFO expectation queue.
     pub fn apply_confirmed_default_hide_muted_channels(&mut self, confirmed: bool, expect_gateway_echo: bool) {
@@ -1276,6 +1306,20 @@ impl ClientState {
             && let Some(obj) = cloned.get_or_insert_with(|| d.clone()).as_object_mut()
         {
             obj.remove("trusted_domains");
+        }
+        if let Some(next_synced) = d.get("synced_preferences") {
+            if filter_synced_preferences_echo(
+                &mut self.pending_synced_preferences_echo,
+                &mut self.prior_synced_preferences_before_echo,
+                &mut self.superseded_synced_preferences,
+                next_synced,
+            ) {
+                if let Some(obj) = cloned.get_or_insert_with(|| d.clone()).as_object_mut() {
+                    obj.remove("synced_preferences");
+                }
+            } else {
+                self.synced_preferences_gw_rev = self.synced_preferences_gw_rev.wrapping_add(1);
+            }
         }
         let mut dhm_outcome = None;
         let mut dhm_has_other_change = false;
@@ -2516,6 +2560,37 @@ fn filter_echo_value<T: PartialEq>(pending: &mut Option<T>, superseded: &mut Vec
     }
 }
 
+/// Filters delayed local `synced_preferences` echoes from `USER_SETTINGS_UPDATE`.
+/// Note: upstream `UserSettingsResponse` carries no version/origin id, so a remote revert
+/// that matches the pre-write `prior` value while `pending` is still in flight is
+/// indistinguishable from a delayed pre-write snapshot (same limitation as `trusted_domains`).
+fn filter_synced_preferences_echo<T: PartialEq>(
+    pending: &mut Option<T>,
+    prior: &mut Option<T>,
+    superseded: &mut Vec<T>,
+    incoming: &T,
+) -> bool {
+    if pending.as_ref() == Some(incoming) {
+        *pending = None;
+        *prior = None;
+        false
+    } else if let Some(idx) = superseded.iter().position(|v| v == incoming) {
+        // Consume one expected delayed echo from an earlier local REST write before
+        // checking `prior`, so `A -> B -> A -> C` and `A -> A -> B` keep exact counts
+        // and a subsequent genuine remote revert applies.
+        superseded.remove(idx);
+        true
+    } else if pending.is_some() && prior.as_ref() == Some(incoming) {
+        true
+    } else {
+        if let Some(prev) = pending.take() {
+            superseded.push(prev);
+        }
+        *prior = None;
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2574,5 +2649,241 @@ mod tests {
         });
         assert!(state.user_settings.message_display_compact());
         assert_eq!(state.user_settings.trusted_domains(), vec!["example.org", "docs.rs"]);
+    }
+
+    #[test]
+    fn http_confirmed_synced_preferences_suppresses_stale_gateway_echo() {
+        let mut state = ClientState::new();
+        state.apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "s1",
+                "user": { "id": "1", "username": "me" },
+                "user_settings": { "synced_preferences": "snap-1" },
+                "guilds": []
+            }),
+        });
+        assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-1")));
+
+        // HTTP confirms snap-2 while an older Gateway echo carrying snap-1 is still in flight.
+        state.confirm_synced_preferences_from_http(&json!("snap-2"), true);
+        assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-2")));
+
+        // Delayed snap-1 echo while snap-2 is pending must be ignored.
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "synced_preferences": "snap-1" }),
+        });
+        assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-2")));
+
+        // Matching snap-2 echo arrives and clears the pending baseline.
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 3,
+            d: json!({ "synced_preferences": "snap-2" }),
+        });
+        assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-2")));
+
+        // A later genuine remote revert back to snap-1 applies.
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 4,
+            d: json!({ "synced_preferences": "snap-1" }),
+        });
+        assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-1")));
+    }
+
+    #[test]
+    fn http_confirmed_synced_preferences_drops_out_of_order_gateway_b_then_a() {
+        let mut state = ClientState::new();
+        state.apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "s1",
+                "user": { "id": "1", "username": "me" },
+                "user_settings": { "synced_preferences": "snap-0" },
+                "guilds": []
+            }),
+        });
+        // REST confirms A then B; Gateway delivers B then delayed A.
+        state.confirm_synced_preferences_from_http(&json!("snap-a"), true);
+        state.confirm_synced_preferences_from_http(&json!("snap-b"), true);
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "synced_preferences": "snap-b" }),
+        });
+        assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-b")));
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 3,
+            d: json!({ "synced_preferences": "snap-a" }),
+        });
+        assert_eq!(
+            state.user_settings.raw.get("synced_preferences"),
+            Some(&json!("snap-b")),
+            "delayed snap-a echo from the earlier REST write must be consumed without reverting"
+        );
+        // A subsequent genuine remote revert to snap-a applies once the delayed echo was consumed.
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 4,
+            d: json!({ "synced_preferences": "snap-a" }),
+        });
+        assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-a")));
+    }
+
+    #[test]
+    fn http_confirmed_synced_preferences_preserves_duplicate_echo_counts_and_get_does_not_add_echo() {
+        let mut state = ClientState::new();
+        state.apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "s1",
+                "user": { "id": "1", "username": "me" },
+                "user_settings": { "synced_preferences": "snap-0" },
+                "guilds": []
+            }),
+        });
+        // REST confirms A -> B -> A -> C; Gateway delivers C -> A -> A (both delayed A echoes dropped).
+        state.confirm_synced_preferences_from_http(&json!("snap-a"), true);
+        state.confirm_synced_preferences_from_http(&json!("snap-b"), true);
+        state.confirm_synced_preferences_from_http(&json!("snap-a"), true);
+        state.confirm_synced_preferences_from_http(&json!("snap-c"), true);
+        for (seq, snap) in [(2, "snap-c"), (3, "snap-a"), (4, "snap-a")] {
+            state.apply(&Dispatch {
+                t: "USER_SETTINGS_UPDATE".to_owned(),
+                s: seq,
+                d: json!({ "synced_preferences": snap }),
+            });
+            assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-c")));
+        }
+
+        // Conflict-recovery GET (expect_gateway_echo = false) must NOT register a fake echo.
+        state.confirm_synced_preferences_from_http(&json!("snap-get"), false);
+        state.confirm_synced_preferences_from_http(&json!("snap-patch"), true);
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 5,
+            d: json!({ "synced_preferences": "snap-patch" }),
+        });
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 6,
+            d: json!({ "synced_preferences": "snap-get" }),
+        });
+        assert_eq!(
+            state.user_settings.raw.get("synced_preferences"),
+            Some(&json!("snap-get")),
+            "remote revert to GET-fetched snapshot must not be swallowed as a local echo"
+        );
+
+        // PATCH A -> A -> B preserves both A counts so Gateway B -> A -> A drops both A's.
+        state.confirm_synced_preferences_from_http(&json!("snap-x"), true);
+        state.confirm_synced_preferences_from_http(&json!("snap-x"), true);
+        state.confirm_synced_preferences_from_http(&json!("snap-y"), true);
+        for (seq, snap) in [(7, "snap-y"), (8, "snap-x"), (9, "snap-x")] {
+            state.apply(&Dispatch {
+                t: "USER_SETTINGS_UPDATE".to_owned(),
+                s: seq,
+                d: json!({ "synced_preferences": snap }),
+            });
+            assert_eq!(state.user_settings.raw.get("synced_preferences"), Some(&json!("snap-y")));
+        }
+
+        // Conflict-recovery GET B while PATCH A is pending drops the delayed A echo
+        // even when Gateway B arrives before delayed A.
+        state.confirm_synced_preferences_from_http(&json!("snap-pending"), true);
+        state.confirm_synced_preferences_from_http(&json!("snap-fetched"), false);
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 10,
+            d: json!({ "synced_preferences": "snap-fetched" }),
+        });
+        state.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 11,
+            d: json!({ "synced_preferences": "snap-pending" }),
+        });
+        assert_eq!(
+            state.user_settings.raw.get("synced_preferences"),
+            Some(&json!("snap-fetched")),
+            "delayed PATCH echo must not overwrite a newer 409-recovery GET snapshot even after Gateway B"
+        );
+
+        // Initial A -> PATCH B -> A -> C, then Gateway A -> C -> A:
+        // first A consumes the superseded count before checking `prior`, C applies,
+        // and the final A applies as a genuine remote revert.
+        let mut s2 = ClientState::new();
+        s2.apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "s2",
+                "user": { "id": "1", "username": "me" },
+                "user_settings": { "synced_preferences": "A" },
+                "guilds": []
+            }),
+        });
+        s2.confirm_synced_preferences_from_http(&json!("B"), true);
+        s2.confirm_synced_preferences_from_http(&json!("A"), true);
+        s2.confirm_synced_preferences_from_http(&json!("C"), true);
+        s2.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 2,
+            d: json!({ "synced_preferences": "A" }),
+        });
+        assert_eq!(s2.user_settings.raw.get("synced_preferences"), Some(&json!("C")));
+        let rev_before_c = s2.synced_preferences_gw_rev;
+        s2.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 3,
+            d: json!({ "synced_preferences": "C" }),
+        });
+        assert_eq!(s2.user_settings.raw.get("synced_preferences"), Some(&json!("C")));
+        assert_eq!(s2.synced_preferences_gw_rev, rev_before_c + 1, "Gateway C echo must be accepted");
+        s2.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 4,
+            d: json!({ "synced_preferences": "A" }),
+        });
+        assert_eq!(
+            s2.user_settings.raw.get("synced_preferences"),
+            Some(&json!("A")),
+            "final A after consuming delayed A echo must apply as a genuine remote revert"
+        );
+
+        // PATCH A -> remote Gateway B -> delayed Gateway A keeps B; a subsequent A reverts.
+        s2.confirm_synced_preferences_from_http(&json!("P1"), true);
+        s2.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 5,
+            d: json!({ "synced_preferences": "R2" }),
+        });
+        assert_eq!(s2.user_settings.raw.get("synced_preferences"), Some(&json!("R2")));
+        s2.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 6,
+            d: json!({ "synced_preferences": "P1" }),
+        });
+        assert_eq!(
+            s2.user_settings.raw.get("synced_preferences"),
+            Some(&json!("R2")),
+            "delayed P1 echo after remote R2 must be dropped"
+        );
+        s2.apply(&Dispatch {
+            t: "USER_SETTINGS_UPDATE".to_owned(),
+            s: 7,
+            d: json!({ "synced_preferences": "P1" }),
+        });
+        assert_eq!(
+            s2.user_settings.raw.get("synced_preferences"),
+            Some(&json!("P1")),
+            "subsequent genuine remote revert to P1 applies"
+        );
     }
 }

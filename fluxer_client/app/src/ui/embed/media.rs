@@ -379,6 +379,7 @@ pub fn render_with_gallery(
     };
     let rclick_target = MediaContextMenuTarget::new(rclick_kind, rclick_url)
         .with_proxy(media.source.clone())
+        .with_media_url(media.save_url.clone().or_else(|| media.source.clone()))
         .with_name(media.label.clone());
     let view_rclick = ecx.view.clone();
     let box_el = div()

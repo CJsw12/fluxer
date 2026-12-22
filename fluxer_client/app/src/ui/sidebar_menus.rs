@@ -187,7 +187,7 @@ fn composer_spellcheck_rows(view: &ClientView, theme: &Theme, cx: &mut Context<C
                     if remove {
                         prefs.personal_dictionary.retain(|w| *w != word);
                     } else {
-                        prefs.personal_dictionary.push(word);
+                        prefs.personal_dictionary.push(word.clone());
                     }
                 });
                 cx.notify();
@@ -284,13 +284,13 @@ impl ClientView {
     /// Writes a change to the server `spellcheck` synced preference (no-op when logged out or the snapshot is unreadable).
     pub(crate) fn update_spellcheck(
         &mut self,
-        change: impl FnOnce(&mut fluxer_client_core::rest::SpellcheckPrefs) + Send + 'static,
+        change: impl Fn(&mut fluxer_client_core::rest::SpellcheckPrefs) + Send + 'static,
     ) {
         if self.backend.state().current_user_id().is_none() {
             return;
         }
         self.backend.update_synced_preferences(move |raw| {
-            fluxer_client_core::rest::UserSettingsPatch::with_spellcheck(raw, change)
+            fluxer_client_core::rest::UserSettingsPatch::with_spellcheck(raw, |prefs| change(prefs))
         });
     }
 }

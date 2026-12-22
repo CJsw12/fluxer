@@ -499,3 +499,133 @@ fn media_viewer_gif_favorite_honors_save_as_saved_media(cx: &mut TestAppContext)
     assert!(view.read_with(cx, |v, _| matches!(&v.overlay, Overlay::None)));
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn media_viewer_gif_embed_saved_media_pending_dedupe_and_resumed(cx: &mut TestAppContext) {
+    use crate::backend::{GatewayStatus, UiEvent};
+    use crate::ui::media_context_menu::{MediaContextMenuTarget, MediaMenuKind};
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+
+    let (rt, backend, view, cx) = open_media_fixture(cx, Vec::new());
+
+    let enabled = UserSettingsPatch::with_favorite_gifs_save_as_saved_media(&serde_json::json!({}), true)
+        .unwrap()
+        .synced_preferences
+        .unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: serde_json::json!({ "synced_preferences": &enabled }),
+    });
+    view.update(cx, |v, cx| v.refresh(cx));
+
+    // Sync last_ready_generation to current READY before testing RESUMED vs fresh READY.
+    let ready_gen = backend.state().ready_generation();
+    view.update(cx, |v, cx| {
+        v.handle_events(vec![UiEvent::Gateway(GatewayStatus::Ready)], cx);
+    });
+    assert_eq!(view.read_with(cx, |v, _| v.last_ready_generation), ready_gen);
+
+    // 1. Unsaved GIF embed without attachment_id dispatches save_favorite_meme_from_url and marks pending.
+    let target = MediaContextMenuTarget::new(
+        MediaMenuKind::Gif,
+        "https://media.example.com/embed.gif",
+    )
+    .with_proxy(Some("https://proxy.example.com/embed.gif".into()));
+    view.update_in(cx, |v, window, cx| {
+        v.toggle_media_favorite(&target, window, cx);
+        // Duplicate click while pending is ignored (stays pending).
+        v.toggle_media_favorite(&target, window, cx);
+    });
+    assert!(view.read_with(cx, |v, _| v.gif_favorite_pending.get(target.url.as_ref()) == Some(&None)));
+
+    // 2. RESUMED (GatewayStatus::Ready with unchanged ready_generation) preserves pending state.
+    view.update(cx, |v, cx| {
+        v.handle_events(vec![UiEvent::Gateway(GatewayStatus::Ready)], cx);
+    });
+    assert!(view.read_with(cx, |v, _| v.gif_favorite_pending.contains_key(target.url.as_ref())));
+
+    // 3. Saved GIF delete also tracks pending state by both URL and saved meme id,
+    // ignoring duplicate clicks even when displayed under a different URL.
+    view.update(cx, |v, _| {
+        v.gif_favorite_pending.clear();
+        v.favorite_memes.push(crate::ui::media_viewer::SavedFavoriteMeme {
+            id: "meme-42".to_owned(),
+            attachment_id: Some("att-42".to_owned()),
+            url: target.url.to_string(),
+        });
+    });
+    let alt_target = MediaContextMenuTarget::new(
+        MediaMenuKind::Gif,
+        "https://media.example.com/embed-alt.gif",
+    )
+    .with_message_attachment(None, None, Some("att-42".into()), false);
+    view.update_in(cx, |v, window, cx| {
+        v.toggle_media_favorite(&target, window, cx);
+        v.toggle_media_favorite(&alt_target, window, cx);
+    });
+    assert_eq!(
+        view.read_with(cx, |v, _| v.gif_favorite_pending.get(target.url.as_ref()).cloned()),
+        Some(Some("meme-42".to_owned()))
+    );
+    assert!(
+        view.read_with(cx, |v, _| !v.gif_favorite_pending.contains_key(alt_target.url.as_ref())),
+        "second URL referencing the same pending meme id must not queue a duplicate delete"
+    );
+
+    // 4. Fresh READY (bumped ready_generation) clears pending entries.
+    backend.state().apply(&Dispatch {
+        t: "READY".to_owned(),
+        s: 1,
+        d: serde_json::json!({
+            "session_id": "new-session",
+            "user": { "id": "1", "username": "me" },
+            "guilds": []
+        }),
+    });
+    view.update(cx, |v, cx| {
+        v.handle_events(vec![UiEvent::Gateway(GatewayStatus::Ready)], cx);
+    });
+    assert!(view.read_with(cx, |v, _| v.gif_favorite_pending.is_empty()));
+
+    // 5. GIFv embed context target carries the underlying MP4 source URL (not the HTML page or PNG poster),
+    // and finds persisted backend.state().favorite_memes after a simulated restart (empty local list).
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: serde_json::json!({ "synced_preferences": &enabled }),
+    });
+    let gifv_media = crate::ui::embed::MediaView {
+        kind: crate::ui::embed::MediaKind::Gifv,
+        source: None,
+        save_url: Some("https://media.tenor.com/sample.mp4".into()),
+        poster: Some("https://media.tenor.com/sample.png".into()),
+        open_url: Some("https://tenor.com/view/sample-gif".into()),
+        label: Some("sample".into()),
+        width: 320.0,
+        height: 180.0,
+        explicit: false,
+    };
+    let viewer_item = crate::ui::media_viewer::from_embed_media(&gifv_media, 1.0).expect("gifv viewer item");
+    let gifv_target = viewer_item.context_target(false);
+    assert_eq!(gifv_target.media_url.as_deref(), Some("https://media.tenor.com/sample.mp4"));
+    assert_eq!(gifv_target.url.as_ref(), "https://tenor.com/view/sample-gif");
+
+    backend.state().favorite_memes.push(fluxer_client_core::state::FavoriteMeme {
+        id: "persisted-meme-7".to_owned(),
+        url: "https://media.tenor.com/sample.mp4".to_owned(),
+        ..Default::default()
+    });
+    view.update(cx, |v, _| v.favorite_memes.clear());
+    assert!(view.read_with(cx, |v, _| v.is_media_target_favorited(&gifv_target)));
+    view.update_in(cx, |v, window, cx| {
+        v.toggle_media_favorite(&gifv_target, window, cx);
+    });
+    assert_eq!(
+        view.read_with(cx, |v, _| v.gif_favorite_pending.get(gifv_target.url.as_ref()).cloned()),
+        Some(Some("persisted-meme-7".to_owned()))
+    );
+
+    drop(rt);
+}

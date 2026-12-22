@@ -191,6 +191,9 @@ pub struct ClientView {
     /// GIF favorite URLs with an in-flight star/remove request mapped to the saved-meme id
     /// when a saved-media delete is pending (prevents duplicate saves and cross-clearing).
     pub(crate) gif_favorite_pending: BTreeMap<String, Option<String>>,
+    /// Tracks the last `ClientState::ready_generation()` seen on `GatewayStatus::Ready`
+    /// so `RESUMED` does not clear in-flight `gif_favorite_pending` entries.
+    pub(crate) last_ready_generation: u64,
     /// Sound ids (`"message"`, `"mute"`, ...) that currently have a local custom audio file.
     pub(crate) custom_sounds: std::collections::HashSet<String>,
     /// Active desktop Voice Message composer modal (recording / review).
@@ -710,6 +713,7 @@ impl ClientView {
             _toast_timer: None,
             favorite_memes: Vec::new(),
             gif_favorite_pending: BTreeMap::new(),
+            last_ready_generation: 0,
             custom_sounds: std::collections::HashSet::new(),
             voice_message_modal: None,
             _voice_record_timer: None,

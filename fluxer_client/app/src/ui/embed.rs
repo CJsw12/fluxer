@@ -54,6 +54,9 @@ pub struct MediaView {
     pub kind: MediaKind,
     /// Proxy URL the size variants are built from (the video's for gifv).
     pub source: Option<SharedString>,
+    /// Underlying media URL for saving/favoriting when `source` is suppressed
+    /// (e.g. MP4 GIFv embeds where `source` is `None` so the poster renders inline).
+    pub save_url: Option<SharedString>,
     /// Still proxy URL: gifv thumbnail, video poster.
     pub poster: Option<SharedString>,
     /// Size in css px.
@@ -231,6 +234,7 @@ fn sized_image(media: ValidMedia<'_>, width: f32, height: f32) -> MediaView {
     MediaView {
         kind: image_kind(media.media),
         source: Some(shared(media.proxy_url)),
+        save_url: None,
         poster: None,
         width,
         height,
@@ -257,6 +261,7 @@ fn youtube_or_proxied_video_view(embed: &Embed) -> Option<MediaView> {
         return Some(MediaView {
             kind: MediaKind::Video,
             source: None,
+            save_url: None,
             poster: Some(shared(thumbnail.proxy_url)),
             width: width as f32,
             height: height as f32,
@@ -277,6 +282,7 @@ fn video_view(embed: &Embed, video: ValidMedia<'_>) -> MediaView {
     MediaView {
         kind: MediaKind::Video,
         source: None,
+        save_url: None,
         poster: thumbnail.map(|t| shared(t.proxy_url)),
         width: width as f32,
         height: height as f32,
@@ -295,6 +301,7 @@ fn media_only_view(embed: &Embed) -> Option<MediaView> {
         return Some(MediaView {
             kind: MediaKind::Audio,
             source: audio.proxy_url.as_deref().map(shared),
+            save_url: None,
             poster: None,
             width: EMBED_MAX_WIDTH as f32,
             height: 48.,
@@ -329,6 +336,7 @@ fn media_only_view(embed: &Embed) -> Option<MediaView> {
         return Some(MediaView {
             kind: MediaKind::Gifv,
             source: (!is_video).then(|| shared(video.proxy_url)),
+            save_url: Some(shared(video.proxy_url)),
             poster: Some(shared(thumbnail.proxy_url)),
             width: width as f32,
             height: height as f32,

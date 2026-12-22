@@ -152,6 +152,8 @@ pub struct MediaViewerItem {
     pub url: SharedString,
     /// High-resolution proxy variant rendered inside the viewer.
     pub preview_url: SharedString,
+    /// Underlying media source URL for embeds (e.g. MP4 URL for GIFv when `url` is a page link).
+    pub media_url: Option<SharedString>,
     /// Fallback still URL if animated variant fails to decode.
     pub fallback_url: Option<SharedString>,
     pub width: f32,
@@ -191,9 +193,10 @@ impl MediaViewerItem {
         }
     }
 
-    fn context_target(&self, is_favorited: bool) -> MediaContextMenuTarget {
+    pub(crate) fn context_target(&self, is_favorited: bool) -> MediaContextMenuTarget {
         MediaContextMenuTarget::new(self.menu_kind(), self.url.clone())
             .with_proxy(self.file.is_none().then(|| self.preview_url.clone()))
+            .with_media_url(self.media_url.clone())
             .with_name(self.label.clone())
             .with_message_attachment(
                 self.channel_id,
@@ -462,6 +465,7 @@ fn from_attachment_with_message(
     MediaViewerItem {
         url: image.url.clone(),
         preview_url,
+        media_url: None,
         fallback_url,
         width: css_w,
         height: css_h,
@@ -502,6 +506,7 @@ pub fn from_embed_media(media: &MediaView, scale: f32) -> Option<MediaViewerItem
     Some(MediaViewerItem {
         url,
         preview_url,
+        media_url: media.save_url.clone().or_else(|| media.source.clone()),
         fallback_url,
         width: css_w,
         height: css_h,
@@ -521,6 +526,7 @@ pub(super) fn from_file(file: &FileAttachmentRow) -> MediaViewerItem {
     MediaViewerItem {
         url: file.url.clone().into(),
         preview_url: "".into(),
+        media_url: None,
         fallback_url: None,
         width: 0.,
         height: 0.,
@@ -686,11 +692,38 @@ impl ClientView {
         cx.notify();
     }
 
-    fn is_media_favorited_for(&self, kind: MediaMenuKind, attachment_id: Option<&str>, url: &str) -> bool {
-        let saved = self
+    fn find_saved_favorite_meme_id(
+        &self,
+        attachment_id: Option<&str>,
+        url: &str,
+        media_url: Option<&str>,
+    ) -> Option<String> {
+        let matches_url = |candidate: &str| {
+            candidate == url || media_url.is_some_and(|m| !m.is_empty() && candidate == m)
+        };
+        if let Some(m) = self.favorite_memes.iter().find(|m| {
+            attachment_id.is_some_and(|a| m.attachment_id.as_deref() == Some(a)) || matches_url(&m.url)
+        }) {
+            return Some(m.id.clone());
+        }
+        self.backend
+            .state()
             .favorite_memes
             .iter()
-            .any(|m| attachment_id.is_some_and(|a| m.attachment_id.as_deref() == Some(a)) || m.url == url);
+            .find(|m| {
+                attachment_id.is_some_and(|a| m.attachment_id.as_deref() == Some(a)) || matches_url(&m.url)
+            })
+            .map(|m| m.id.clone())
+    }
+
+    fn is_media_favorited_for(
+        &self,
+        kind: MediaMenuKind,
+        attachment_id: Option<&str>,
+        url: &str,
+        media_url: Option<&str>,
+    ) -> bool {
+        let saved = self.find_saved_favorite_meme_id(attachment_id, url, media_url).is_some();
         if matches!(kind, MediaMenuKind::Gif | MediaMenuKind::Gifv) {
             let state = self.backend.state();
             let raw = &state.user_settings.raw;
@@ -704,18 +737,26 @@ impl ClientView {
     /// Whether the media item is favorited, honoring `favoriteGifs.saveAsSavedMedia` for GIFs
     /// (`useMediaFavorite.tsx`: URL-only GIF favorites unless saved media is enabled).
     pub(crate) fn is_media_item_favorited(&self, item: &MediaViewerItem) -> bool {
-        self.is_media_favorited_for(item.menu_kind(), item.attachment_id.as_deref(), item.url.as_ref())
+        self.is_media_favorited_for(
+            item.menu_kind(),
+            item.attachment_id.as_deref(),
+            item.url.as_ref(),
+            item.media_url.as_deref(),
+        )
     }
 
     pub(crate) fn is_media_target_favorited(&self, target: &MediaContextMenuTarget) -> bool {
-        self.is_media_favorited_for(target.kind, target.attachment_id.as_deref(), target.url.as_ref())
+        self.is_media_favorited_for(
+            target.kind,
+            target.attachment_id.as_deref(),
+            target.url.as_ref(),
+            target.media_url.as_deref(),
+        )
     }
 
     /// Whether the session already saved this attachment/url as a favorite meme.
     pub(crate) fn is_media_favorited(&self, attachment_id: Option<&str>, url: &str) -> bool {
-        self.favorite_memes
-            .iter()
-            .any(|m| attachment_id.is_some_and(|a| m.attachment_id.as_deref() == Some(a)) || m.url == url)
+        self.find_saved_favorite_meme_id(attachment_id, url, None).is_some()
     }
 
     /// Official `MediaControls` favorite button / `Add to favorites`: saves an unsaved message
@@ -766,17 +807,59 @@ impl ClientView {
             }
         }
         let attachment_id = target.attachment_id.as_deref();
-        if let Some(saved) = self
-            .favorite_memes
-            .iter()
-            .find(|m| attachment_id.is_some_and(|a| m.attachment_id.as_deref() == Some(a)) || m.url == target.url.as_ref())
+        if let Some(saved_id) =
+            self.find_saved_favorite_meme_id(attachment_id, target.url.as_ref(), target.media_url.as_deref())
         {
-            self.backend.delete_favorite_meme(saved.id.clone());
+            if self.gif_favorite_pending.contains_key(target.url.as_ref())
+                || self
+                    .gif_favorite_pending
+                    .values()
+                    .any(|pending| pending.as_deref() == Some(saved_id.as_str()))
+            {
+                return;
+            }
+            self.gif_favorite_pending.insert(target.url.to_string(), Some(saved_id.clone()));
+            self.backend.delete_favorite_meme(saved_id);
+            cx.notify();
             return;
         }
-        // TODO(backlog): supply embed_index for media without a message attachment.
+        let non_empty_attachment = attachment_id.filter(|id| !id.is_empty());
+        if non_empty_attachment.is_none() && matches!(target.kind, MediaMenuKind::Gif | MediaMenuKind::Gifv) {
+            let url = target.url.to_string();
+            if self.gif_favorite_pending.contains_key(&url) {
+                return;
+            }
+            self.gif_favorite_pending.insert(url.clone(), None);
+            // For GIF/GIFv embeds, prefer the underlying media source URL (e.g. MP4)
+            // over page URLs (e.g. `tenor.com/view/...`) and static PNG posters.
+            let media_url = target
+                .media_url
+                .as_deref()
+                .filter(|u| !u.trim().is_empty())
+                .or_else(|| (!url.trim().is_empty()).then_some(url.as_str()))
+                .unwrap_or_else(|| target.download_url())
+                .to_owned();
+            let mut name = default_meme_name(&media_url);
+            if name == "media" {
+                name = target
+                    .default_name
+                    .as_deref()
+                    .filter(|n| !n.trim().is_empty())
+                    .map(|n| n.trim().chars().take(100).collect())
+                    .unwrap_or(name);
+            }
+            let req = fluxer_client_core::rest::CreateFavoriteMemeRequest {
+                url: media_url,
+                name,
+                ..Default::default()
+            };
+            self.backend.save_favorite_meme_from_url(req, url);
+            cx.notify();
+            return;
+        }
+        // TODO(backlog): supply embed_index for non-GIF media without a message attachment.
         let (Some(channel_id), Some(message_id), Some(attachment_id)) =
-            (target.channel_id, target.message_id, attachment_id.filter(|id| !id.is_empty()))
+            (target.channel_id, target.message_id, non_empty_attachment)
         else {
             return;
         };
@@ -828,12 +911,16 @@ impl ClientView {
 
     fn save_media_favorite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Overlay::SaveMedia(modal) = &self.overlay else { return };
+        if self.gif_favorite_pending.contains_key(&modal.url) {
+            return;
+        }
         let Some(req) = save_media_request(
             &modal.attachment_id,
             modal.name.read(cx).value().as_ref(),
             modal.alt_text.read(cx).value().as_ref(),
             modal.tags.read(cx).value().as_ref(),
         ) else { return };
+        self.gif_favorite_pending.insert(modal.url.clone(), None);
         self.backend.save_favorite_meme(modal.channel_id, modal.message_id, req, modal.url.clone());
         self.close_overlay(window, cx);
     }
@@ -1228,7 +1315,9 @@ pub fn render(
         super::media_player::audio_card(file, &cx.weak_entity(), theme, snap, width)
     } else if let Some(file) = &item.file {
         let kind = super::message_row::file_menu_kind(file.content_type.as_deref());
-        let target = MediaContextMenuTarget::new(kind, item.url.clone()).with_name(item.label.clone());
+        let target = MediaContextMenuTarget::new(kind, item.url.clone())
+            .with_media_url(item.media_url.clone())
+            .with_name(item.label.clone());
         let view = cx.weak_entity();
         div().flex().flex_col().gap_2().p_4().min_w(px(240.))
             .child(div().font_weight(FontWeight::SEMIBOLD).child(file.filename.clone()))
@@ -1775,6 +1864,7 @@ mod tests {
         let media = MediaView {
             kind: MediaKind::Gifv,
             source: Some("https://media.example/external/media.tenor.com/x.mp4".into()),
+            save_url: Some("https://media.example/external/media.tenor.com/x.mp4".into()),
             poster: Some("https://media.example/external/media.tenor.com/x.png".into()),
             open_url: Some("https://tenor.com/view/x".into()),
             width: 400.,

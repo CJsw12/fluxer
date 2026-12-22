@@ -3516,3 +3516,57 @@ fn advanced_show_new_device_alerts_persists_clears_suggestions_and_hides_notice(
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn accessibility_tts_sample_plays_at_rate_toggles_and_stops_on_rate_change(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::rest::UserSettingsPatch;
+    use gpui_kit::{Modifiers, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let patch = UserSettingsPatch::with_tts_rate(&json!({}), 1.5).unwrap();
+    backend.state().apply(&Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 2,
+        d: json!({ "synced_preferences": patch.synced_preferences.unwrap() }),
+    });
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Accessibility, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let sample_btn = scroll_advanced_row_into_view(&view, cx, "settings-accessibility-tts-sample");
+    cx.simulate_click(sample_btn.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| v.tts.is_speaking()));
+    assert_eq!(view.read_with(cx, |v, _| v.tts.spoken_rates()), vec![1.5]);
+
+    // Second click silences the sample.
+    cx.simulate_click(sample_btn.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.tts.is_speaking()));
+
+    // Changing rate while speaking stops playback.
+    cx.simulate_click(sample_btn.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.tts.is_speaking()));
+    let trigger = scroll_advanced_row_into_view(&view, cx, "settings-accessibility-tts-rate");
+    cx.simulate_click(trigger.center(), Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    let option = scroll_advanced_row_into_view(&view, cx, "settings-accessibility-tts-rate-4");
+    cx.simulate_click(option.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.tts.is_speaking()));
+
+    drop(rt);
+}

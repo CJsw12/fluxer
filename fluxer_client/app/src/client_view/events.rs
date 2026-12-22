@@ -184,7 +184,15 @@ impl ClientView {
                 UiEvent::NotifyRelationship(rel) => self.notify_relationship(&rel, cx),
                 UiEvent::Narrate(speech) => {
                     if !self.voice.effective_deafened() && speech.should_play(self.prefs.data.tts_notification_mode) {
-                        match self.tts.narrate(speech.message_id, speech.text, self.prefs.data.notification_volume) {
+                        let rate = fluxer_client_core::rest::UserSettingsPatch::tts_rate(
+                            &self.backend.state().user_settings.raw,
+                        );
+                        match self.tts.narrate(
+                            speech.message_id,
+                            speech.text,
+                            self.prefs.data.notification_volume,
+                            rate,
+                        ) {
                             Ok(true) => self.probe.record_narration(speech.message_id),
                             Ok(false) => {}
                             Err(err) => tracing::warn!(%err, "text-to-speech notification failed"),

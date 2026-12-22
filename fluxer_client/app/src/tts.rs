@@ -144,6 +144,8 @@ pub struct TtsPlayer {
     narrated: std::collections::VecDeque<fluxer_client_core::state::Snowflake>,
     #[cfg(test)]
     spoken_log: Arc<Mutex<Vec<String>>>,
+    #[cfg(test)]
+    spoken_rates: Arc<Mutex<Vec<f64>>>,
 }
 
 impl TtsPlayer {
@@ -168,8 +170,21 @@ impl TtsPlayer {
             .clone()
     }
 
+    #[cfg(test)]
+    pub fn spoken_rates(&self) -> Vec<f64> {
+        self.spoken_rates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    #[cfg(test)]
     pub fn speak(&self, raw_text: String) -> Result<(), String> {
-        self.start(raw_text, 100).map(|_| ())
+        self.speak_with_rate(raw_text, 1.0)
+    }
+
+    pub fn speak_with_rate(&self, raw_text: String, rate: f64) -> Result<(), String> {
+        self.start(raw_text, 100, rate).map(|_| ())
     }
 
     pub fn narrate(
@@ -177,8 +192,9 @@ impl TtsPlayer {
         id: fluxer_client_core::state::Snowflake,
         raw_text: String,
         volume: u16,
+        rate: f64,
     ) -> Result<bool, String> {
-        if self.narrated.contains(&id) || !self.start(raw_text, volume)? {
+        if self.narrated.contains(&id) || !self.start(raw_text, volume, rate)? {
             return Ok(false);
         }
         if self.narrated.len() == 200 {
@@ -188,11 +204,12 @@ impl TtsPlayer {
         Ok(true)
     }
 
-    fn start(&self, raw_text: String, volume: u16) -> Result<bool, String> {
+    fn start(&self, raw_text: String, volume: u16, rate: f64) -> Result<bool, String> {
         let clean = format_tts_text(&raw_text);
         if clean.is_empty() || volume == 0 {
             return Ok(false);
         }
+        let rate = if rate.is_finite() { rate.clamp(0.1, 2.0) } else { 1.0 };
         let epoch = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         self.speaking.store(true, Ordering::Release);
 
@@ -203,6 +220,10 @@ impl TtsPlayer {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(clean);
+            self.spoken_rates
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(rate);
             Ok(true)
         }
 
@@ -213,7 +234,7 @@ impl TtsPlayer {
             std::thread::Builder::new()
                 .name("fluxer-tts".to_owned())
                 .spawn(move || {
-                    if let Err(err) = play_windows_tts(&clean, f32::from(volume) / 100., epoch, &gen_ref) {
+                    if let Err(err) = play_windows_tts(&clean, f32::from(volume) / 100., rate, epoch, &gen_ref) {
                         tracing::warn!(%err, "text-to-speech playback failed");
                     }
                     if gen_ref.load(Ordering::Acquire) == epoch {
@@ -231,7 +252,7 @@ impl TtsPlayer {
 
         #[cfg(all(not(windows), not(test)))]
         {
-            let _ = epoch;
+            let _ = (epoch, rate);
             self.speaking.store(false, Ordering::Release);
             Err("Text-to-speech is not supported on this platform".to_owned())
         }
@@ -239,7 +260,7 @@ impl TtsPlayer {
 }
 
 #[cfg(all(windows, not(test)))]
-fn play_windows_tts(text: &str, volume: f32, my_gen: u64, gen_ref: &AtomicU64) -> Result<(), String> {
+fn play_windows_tts(text: &str, volume: f32, rate: f64, my_gen: u64, gen_ref: &AtomicU64) -> Result<(), String> {
     use std::num::NonZero;
     use std::time::Duration;
 
@@ -250,6 +271,18 @@ fn play_windows_tts(text: &str, volume: f32, my_gen: u64, gen_ref: &AtomicU64) -
     use windows_core::HSTRING;
 
     let synth = SpeechSynthesizer::new().map_err(|e| format!("SpeechSynthesizer init failed: {e}"))?;
+    let mut fallback_speed = 1.0_f32;
+    let applied_synth_rate = synth
+        .Options()
+        .and_then(|opts| opts.SetSpeakingRate(rate.clamp(0.5, 2.0)))
+        .is_ok();
+    if applied_synth_rate {
+        if rate < 0.5 {
+            fallback_speed = (rate / 0.5) as f32;
+        }
+    } else {
+        fallback_speed = rate as f32;
+    }
     let stream = synth
         .SynthesizeTextToStreamAsync(&HSTRING::from(text))
         .map_err(|e| format!("SynthesizeTextToStreamAsync failed: {e}"))?
@@ -302,6 +335,9 @@ fn play_windows_tts(text: &str, volume: f32, my_gen: u64, gen_ref: &AtomicU64) -
     sink.log_on_drop(false);
     let player = Player::connect_new(sink.mixer());
     player.set_volume(volume);
+    if (fallback_speed - 1.0).abs() > f32::EPSILON {
+        player.set_speed(fallback_speed);
+    }
     player.append(SamplesBuffer::new(ch_nz, sr_nz, samples));
 
     while !player.empty() {
@@ -374,6 +410,11 @@ mod tests {
         player.speak("**hi** there".to_owned()).unwrap();
         assert!(player.is_speaking());
         assert_eq!(player.spoken(), vec!["hi there"]);
+        assert_eq!(player.spoken_rates(), vec![1.0]);
+        player.speak_with_rate("fast".to_owned(), 5.0).unwrap();
+        player.speak_with_rate("slow".to_owned(), -1.0).unwrap();
+        player.speak_with_rate("nan".to_owned(), f64::NAN).unwrap();
+        assert_eq!(player.spoken_rates(), vec![1.0, 2.0, 0.1, 1.0]);
         player.stop();
         assert!(!player.is_speaking());
     }

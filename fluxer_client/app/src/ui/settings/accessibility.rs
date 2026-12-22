@@ -79,7 +79,7 @@ pub(super) fn render_accessibility_tab(
                 .child(settings_section(
                     l10n::tr("Text-to-speech"),
                     false,
-                    tts_content(tts_rate_open, tts_rate_ix, theme, cx),
+                    tts_content(tts_rate_open, tts_rate_ix, view.tts.is_speaking(), theme, cx),
                     theme,
                 ))
                 .child(settings_section(
@@ -283,8 +283,16 @@ fn screen_reader_content(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElem
         .into_any_element()
 }
 
+const TTS_SAMPLE_TEXT: &str = "Doc, I'm from the future. I came here in a time machine that you invented. Now, I need your help to get back to the year 1985.";
+
 /// Official `AccessibilityTtsTabContent`: speech speed combobox row plus the sample playback row.
-fn tts_content(rate_open: bool, selected_ix: usize, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+fn tts_content(
+    rate_open: bool,
+    selected_ix: usize,
+    tts_speaking: bool,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     accessibility_css::apply_tts_section(div(), theme)
         .w_full()
         .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-section")
@@ -299,17 +307,28 @@ fn tts_content(rate_open: bool, selected_ix: usize, theme: &Theme, cx: &mut Cont
                         .h(px(34.))
                         .flex_none()
                         .flx("user.accessibility-tab.accessibility-tts-tab-content.tts-preview-button.preview-toggle")
+                        .debug_selector(|| "settings-accessibility-tts-sample".to_owned())
                         .child(
-                            // TODO(backlog): speak the sample line at the chosen rate (Silence sample while
-                            // speaking); the Play/Pause icons need `AppIcon` entries first.
                             Button::new("settings-accessibility-tts-sample")
                                 .primary()
                                 .small()
                                 .min_w(theme.rem(7.5))
                                 .h(px(34.))
                                 .rounded(px(8.))
-                                .label(l10n::tr("Play sample"))
-                                .on_click(cx.listener(|_, _, _, _| {})),
+                                .label(l10n::tr(if tts_speaking { "Silence sample" } else { "Play sample" }))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if this.tts.is_speaking() {
+                                        this.tts.stop();
+                                    } else {
+                                        let rate = fluxer_client_core::rest::UserSettingsPatch::tts_rate(
+                                            &this.backend.state().user_settings.raw,
+                                        );
+                                        if let Err(err) = this.tts.speak_with_rate(l10n::tr(TTS_SAMPLE_TEXT), rate) {
+                                            this.show_error_toast(err, cx);
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
                         ),
                 )
                 .child(
@@ -429,6 +448,9 @@ fn tts_rate_row(open: bool, selected_ix: usize, theme: &Theme, cx: &mut Context<
                         this.backend.update_synced_preferences(move |raw| {
                             fluxer_client_core::rest::UserSettingsPatch::with_tts_rate(raw, rate)
                         });
+                        if this.tts.is_speaking() {
+                            this.tts.stop();
+                        }
                         if let Overlay::Settings(m) = &mut this.overlay {
                             m.open_select = None;
                         }

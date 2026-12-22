@@ -643,8 +643,13 @@ impl ClientView {
             MessageAction::Speak => {
                 if self.tts.is_speaking() {
                     self.tts.stop();
-                } else if let Err(err) = self.tts.speak(target.content.to_string()) {
-                    self.error = Some(err.into());
+                } else {
+                    let rate = fluxer_client_core::rest::UserSettingsPatch::tts_rate(
+                        &self.backend.state().user_settings.raw,
+                    );
+                    if let Err(err) = self.tts.speak_with_rate(target.content.to_string(), rate) {
+                        self.error = Some(err.into());
+                    }
                 }
                 cx.notify();
             }

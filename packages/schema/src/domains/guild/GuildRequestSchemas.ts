@@ -345,7 +345,7 @@ export type GuildListQuery = z.infer<typeof GuildListQuery>;
 
 export const GuildLeaveQuery = z.object({
 	delete_messages: QueryBooleanType.optional().describe(
-		'Also delete every message the caller has authored in the guild before leaving',
+		"Also delete every message the caller authored in the guild before this request, only after leaving the guild succeeds; requires sudo mode verification. If cleanup fails after the leave succeeds, the request returns an error",
 	),
 });
 

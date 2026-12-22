@@ -3,6 +3,7 @@
 import {createTestAccount, type TestAccount} from '@app/api/auth/tests/AuthTestUtils';
 import {createChannelID} from '@app/api/BrandedTypes';
 import {ChannelRepository} from '@app/api/channel/ChannelRepository';
+import {UserMessageDeletionService} from '@app/api/channel/services/message/UserMessageDeletionService';
 import {
 	createChannel,
 	createFriendship,
@@ -12,7 +13,11 @@ import {
 } from '@app/api/channel/tests/ChannelTestUtils';
 import {threadsRequest} from '@app/api/channel/tests/ThreadTestUtils';
 import {clearChannelThreadsTaintCacheForTesting} from '@app/api/experiment/ChannelThreadsGate';
+import {GuildMemberService} from '@app/api/guild/services/GuildMemberService';
+import {acceptInvite, createChannelInvite} from '@app/api/guild/tests/GuildTestUtils';
+import {getSnowflakeService} from '@app/api/middleware/ServiceRegistry';
 import {type ApiTestHarness, createApiTestHarness} from '@app/api/test/ApiTestHarness';
+import type {MockSnowflakeService} from '@app/api/test/mocks/MockSnowflakeService';
 import {createBuilder} from '@app/api/test/TestRequestBuilder';
 import {AuditLogActionType} from '@fluxer/constants/src/AuditLogActionType';
 import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
@@ -21,7 +26,7 @@ import type {StartForumThreadResponse} from '@fluxer/schema/src/domains/channel/
 import type {ThreadChannelResponse} from '@fluxer/schema/src/domains/channel/ThreadRequestSchemas';
 import type {GuildAuditLogListResponse} from '@fluxer/schema/src/domains/guild/GuildAuditLogSchemas';
 import type {MessageResponse} from '@fluxer/schema/src/domains/message/MessageResponseSchemas';
-import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
+import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const repository = new ChannelRepository();
 
@@ -137,7 +142,7 @@ describe('Bulk delete my messages', () => {
 			[extraOwnerMessage.id],
 		);
 	});
-	it('deletes the caller guild messages before leaving a guild', async () => {
+	it('deletes the caller guild messages after the caller leaves a guild', async () => {
 		const {owner, members, guild, systemChannel} = await setupTestGuildWithMembers(harness, 1);
 		const member = members[0]!;
 		const memberMessage = await sendChannelMessage(harness, member.token, systemChannel.id, 'leaver cleanup target');
@@ -149,6 +154,116 @@ describe('Bulk delete my messages', () => {
 			.execute();
 		const messages = await listMessages(harness, owner.token, systemChannel.id);
 		expectMessageVisibility(messages, [ownerMessage.id], [memberMessage.id]);
+	});
+	it('keeps the owner messages when leaving the guild is rejected', async () => {
+		const {owner, guild, systemChannel} = await setupTestGuildWithMembers(harness, 1);
+		const ownerMessage = await sendChannelMessage(harness, owner.token, systemChannel.id, 'owner leave rejected target');
+		await createBuilder(harness, owner.token)
+			.delete(`/users/@me/guilds/${guild.id}?delete_messages=true`)
+			.body({password: owner.password})
+			.expect(400)
+			.execute();
+		expectMessageVisibility(await listMessages(harness, owner.token, systemChannel.id), [ownerMessage.id], []);
+	});
+	it('keeps messages the caller sends after a leave request is received', async () => {
+		const {owner, members, guild, systemChannel} = await setupTestGuildWithMembers(harness, 1);
+		const member = members[0]!;
+		const snowflakes = getSnowflakeService() as MockSnowflakeService;
+		snowflakes.configure({startTimestampMs: Date.now() - 60_000});
+		const oldMessage = await sendChannelMessage(harness, member.token, systemChannel.id, 'before leave request');
+		const invite = await createChannelInvite(harness, owner.token, systemChannel.id);
+		const originalLeaveGuild = GuildMemberService.prototype.leaveGuild;
+		let newMessage: MessageResponse | undefined;
+		const spy = vi
+			.spyOn(GuildMemberService.prototype, 'leaveGuild')
+			.mockImplementationOnce(async function (this: GuildMemberService, ...args) {
+				await originalLeaveGuild.apply(this, args);
+				snowflakes.configure({startTimestampMs: Date.now() + 60_000});
+				await acceptInvite(harness, member.token, invite.code);
+				newMessage = await sendChannelMessage(harness, member.token, systemChannel.id, 'after leave request');
+			});
+		try {
+			await createBuilder(harness, member.token)
+				.delete(`/users/@me/guilds/${guild.id}?delete_messages=true`)
+				.body({password: member.password})
+				.expect(204)
+				.execute();
+		} finally {
+			spy.mockRestore();
+			snowflakes.configure({startTimestampMs: Date.now() - 60_000});
+		}
+		expect(newMessage).toBeDefined();
+		expectMessageVisibility(
+			await listMessages(harness, owner.token, systemChannel.id),
+			[newMessage!.id],
+			[oldMessage.id],
+		);
+	});
+	it('deletes the caller guild messages after leaving through the dedicated route', async () => {
+		const {owner, members, guild, systemChannel} = await setupTestGuildWithMembers(harness, 1);
+		const member = members[0]!;
+		const memberMessage = await sendChannelMessage(harness, member.token, systemChannel.id, 'dedicated cleanup target');
+		const ownerMessage = await sendChannelMessage(harness, owner.token, systemChannel.id, 'owner should stay');
+		await createBuilder(harness, member.token)
+			.delete(`/users/@me/guilds/${guild.id}/leave-and-delete-messages`)
+			.body({password: member.password})
+			.expect(204)
+			.execute();
+		expectMessageVisibility(
+			await listMessages(harness, owner.token, systemChannel.id),
+			[ownerMessage.id],
+			[memberMessage.id],
+		);
+		await createBuilder(harness, owner.token)
+			.get(`/guilds/${guild.id}/members/${member.userId}`)
+			.expect(404, 'UNKNOWN_MEMBER')
+			.execute();
+	});
+	it('rejects the dedicated leave route when sudo verification fails', async () => {
+		const {owner, members, guild, systemChannel} = await setupTestGuildWithMembers(harness, 1);
+		const member = members[0]!;
+		const memberMessage = await sendChannelMessage(harness, member.token, systemChannel.id, 'sudo rejection target');
+		await createBuilder(harness, member.token)
+			.delete(`/users/@me/guilds/${guild.id}/leave-and-delete-messages`)
+			.body({})
+			.expect(403, 'SUDO_MODE_REQUIRED')
+			.execute();
+		await createBuilder(harness, member.token)
+			.delete(`/users/@me/guilds/${guild.id}/leave-and-delete-messages`)
+			.body({password: `wrong-${member.password}`})
+			.expect(400, 'INVALID_FORM_BODY')
+			.execute();
+		expectMessageVisibility(await listMessages(harness, owner.token, systemChannel.id), [memberMessage.id], []);
+		await createBuilder(harness, owner.token)
+			.get(`/guilds/${guild.id}/members/${member.userId}`)
+			.expect(200)
+			.execute();
+	});
+	it('returns a fixed error when message cleanup fails after the caller leaves the guild', async () => {
+		const {owner, members, guild, systemChannel} = await setupTestGuildWithMembers(harness, 1);
+		const member = members[0]!;
+		const memberMessage = await sendChannelMessage(harness, member.token, systemChannel.id, 'cleanup failure target');
+		const serverError = new Error('storage backend rejected the delete request');
+		const spy = vi
+			.spyOn(UserMessageDeletionService.prototype, 'deleteUserMessagesInScope')
+			.mockRejectedValueOnce(serverError);
+		try {
+			const {response, json, text} = await createBuilder<{code?: string}>(harness, member.token)
+				.delete(`/users/@me/guilds/${guild.id}/leave-and-delete-messages`)
+				.body({password: member.password})
+				.executeRaw();
+			expect(response.status).toBe(500);
+			expect(json.code).toBe('GUILD_LEFT_MESSAGE_CLEANUP_FAILED');
+			expect(text).not.toContain(member.password);
+			expect(text).not.toContain(serverError.message);
+		} finally {
+			spy.mockRestore();
+		}
+		await createBuilder(harness, owner.token)
+			.get(`/guilds/${guild.id}/members/${member.userId}`)
+			.expect(404, 'UNKNOWN_MEMBER')
+			.execute();
+		expectMessageVisibility(await listMessages(harness, owner.token, systemChannel.id), [memberMessage.id], []);
 	});
 	it('deletes the caller group DM messages before leaving a group DM', async () => {
 		const owner = await createTestAccount(harness);

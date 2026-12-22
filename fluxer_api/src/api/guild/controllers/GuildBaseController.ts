@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {requireSudoMode} from '@app/api/auth/services/SudoVerificationService';
-import {createGuildID} from '@app/api/BrandedTypes';
+import {requireSudoMode, type SudoVerificationBody} from '@app/api/auth/services/SudoVerificationService';
+import {createGuildID, type GuildID} from '@app/api/BrandedTypes';
 import {Config} from '@app/api/Config';
 import {viewerFromCtx} from '@app/api/experiment/ChannelThreadsGate';
 import {
@@ -11,6 +11,7 @@ import {
 } from '@app/api/guild/services/ThreadPermissionBits';
 import {resolveLimitSafe} from '@app/api/limits/LimitConfigUtils';
 import {createLimitMatchContext} from '@app/api/limits/LimitMatchContextBuilder';
+import {Logger} from '@app/api/Logger';
 import {LoginRequired} from '@app/api/middleware/AuthMiddleware';
 import {requireOAuth2ScopeForBearer} from '@app/api/middleware/OAuth2ScopeMiddleware';
 import {RateLimitMiddleware} from '@app/api/middleware/RateLimitMiddleware';
@@ -18,10 +19,11 @@ import {jsonAssetBodyLimit, RequestBodyLimit} from '@app/api/middleware/RequestB
 import {OpenAPI} from '@app/api/middleware/ResponseTypeMiddleware';
 import {SudoModeMiddleware} from '@app/api/middleware/SudoModeMiddleware';
 import {RateLimitConfigs} from '@app/api/RateLimitConfig';
-import type {HonoApp} from '@app/api/types/HonoEnv';
+import type {HonoApp, HonoEnv} from '@app/api/types/HonoEnv';
 import {assertAccountNotLimited} from '@app/api/user/AccountLimit';
 import {Validator} from '@app/api/Validator';
 import {AdminACLs} from '@fluxer/constants/src/AdminACLs';
+import {FluxerError} from '@fluxer/errors/src/FluxerError';
 import {GuildCreationPermissionRequiredError} from '@fluxer/errors/src/domains/guild/GuildCreationPermissionRequiredError';
 import {SingleCommunityCannotCreateGuildsError} from '@fluxer/errors/src/domains/guild/SingleCommunityCannotCreateGuildsError';
 import {SingleCommunityCannotDeleteError} from '@fluxer/errors/src/domains/guild/SingleCommunityCannotDeleteError';
@@ -42,6 +44,50 @@ import {
 	GuildResponse,
 	GuildVanityURLResponse,
 } from '@fluxer/schema/src/domains/guild/GuildResponseSchemas';
+import type {Context} from 'hono';
+
+async function leaveGuild(
+	ctx: Context<HonoEnv>,
+	options: {
+		guildId: GuildID;
+		body: SudoVerificationBody;
+		deleteMessages: boolean;
+	},
+): Promise<Response> {
+	const {guildId, body, deleteMessages} = options;
+	const deleteBeforeTimestamp = deleteMessages ? Date.now() : undefined;
+	const user = ctx.get('user');
+	const userId = user.id;
+	const policy = await ctx.get('instanceConfigRepository').getInstancePolicyConfig();
+	if (policy.single_community_enabled && policy.single_community_guild_id === guildId.toString()) {
+		throw new SingleCommunityCannotLeaveError();
+	}
+	const auditLogReason = ctx.get('auditLogReason') ?? null;
+	if (deleteMessages) {
+		await ctx.get('guildService').data.operations.getGuild({userId, guildId});
+		await requireSudoMode(ctx, user, body);
+	}
+	await ctx.get('guildService').members.leaveGuild({userId, guildId}, auditLogReason);
+	if (deleteMessages) {
+		try {
+			await ctx.get('channelService').userMessageDeletion.deleteUserMessagesInScope(userId, {
+				guildId,
+				beforeTimestamp: deleteBeforeTimestamp,
+			});
+		} catch (error) {
+			Logger.error(
+				{error, userId: userId.toString(), guildId: guildId.toString()},
+				'Failed to delete user messages after the guild leave succeeded',
+			);
+			throw new FluxerError({
+				code: 'GUILD_LEFT_MESSAGE_CLEANUP_FAILED',
+				status: 500,
+				message: 'Left the guild, but failed to delete your messages.',
+			});
+		}
+	}
+	return ctx.body(null, 204);
+}
 
 export function GuildBaseController(app: HonoApp) {
 	app.post(
@@ -125,7 +171,7 @@ export function GuildBaseController(app: HonoApp) {
 			operationId: 'leave_guild',
 			summary: 'Leave guild',
 			description:
-				"Removes the current user from the specified guild membership. When `delete_messages` is true, the caller's authored messages in the guild are deleted before leaving; that path requires sudo mode verification.",
+				"Removes the current user from the specified guild membership. When `delete_messages` is true, the caller's authored messages in the guild are deleted only after the guild leave succeeds; that path requires sudo mode verification. If message cleanup fails after the leave has succeeded, the request returns an error even though the caller has already left the guild.",
 			requestSchema: SudoVerificationSchema,
 			requestBodyRequired: false,
 			responseSchema: null,
@@ -134,24 +180,39 @@ export function GuildBaseController(app: HonoApp) {
 			tags: ['Guilds'],
 		}),
 		async (ctx) => {
-			const user = ctx.get('user');
-			const userId = user.id;
-			const guildId = createGuildID(ctx.req.valid('param').guild_id);
-			const policy = await ctx.get('instanceConfigRepository').getInstancePolicyConfig();
-			if (policy.single_community_enabled && policy.single_community_guild_id === guildId.toString()) {
-				throw new SingleCommunityCannotLeaveError();
-			}
-			const auditLogReason = ctx.get('auditLogReason') ?? null;
 			const {delete_messages} = ctx.req.valid('query');
-			const body = ctx.req.valid('json');
-			if (delete_messages) {
-				await ctx.get('guildService').data.operations.getGuild({userId, guildId});
-				await requireSudoMode(ctx, user, body);
-				await ctx.get('channelService').userMessageDeletion.deleteUserMessagesInScope(userId, {guildId});
-			}
-			await ctx.get('guildService').members.leaveGuild({userId, guildId}, auditLogReason);
-			return ctx.body(null, 204);
+			return leaveGuild(ctx, {
+				guildId: createGuildID(ctx.req.valid('param').guild_id),
+				body: ctx.req.valid('json'),
+				deleteMessages: delete_messages === true,
+			});
 		},
+	);
+	app.delete(
+		'/users/@me/guilds/:guild_id/leave-and-delete-messages',
+		RateLimitMiddleware(RateLimitConfigs.GUILD_LEAVE),
+		LoginRequired,
+		Validator('param', GuildIdParam),
+		SudoModeMiddleware,
+		Validator('json', SudoVerificationSchema),
+		OpenAPI({
+			operationId: 'leave_guild_and_delete_messages',
+			summary: 'Leave guild and delete my messages',
+			description:
+				"Removes the current user from the specified guild membership and always deletes the caller's authored messages in the guild only after the guild leave succeeds. Requires sudo mode verification. If message cleanup fails after the leave has succeeded, the request returns an error even though the caller has already left the guild.",
+			requestSchema: SudoVerificationSchema,
+			requestBodyRequired: false,
+			responseSchema: null,
+			statusCode: 204,
+			security: ['botToken', 'bearerToken', 'sessionToken'],
+			tags: ['Guilds'],
+		}),
+		async (ctx) =>
+			leaveGuild(ctx, {
+				guildId: createGuildID(ctx.req.valid('param').guild_id),
+				body: ctx.req.valid('json'),
+				deleteMessages: true,
+			}),
 	);
 	app.post(
 		'/users/@me/guilds/:guild_id/messages/bulk-delete-mine',

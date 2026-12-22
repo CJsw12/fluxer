@@ -40,6 +40,7 @@ interface UserMessageDeletionServiceDeps {
 interface DeleteUserMessagesScope {
 	channelIds?: ReadonlyArray<ChannelID>;
 	guildId?: GuildID;
+	beforeTimestamp?: number;
 }
 
 interface BulkDeleteUserMessagesOptions {
@@ -73,7 +74,10 @@ export class UserMessageDeletionService {
 			Logger.debug({userId: userId.toString()}, 'No channels in scope for bulk user message deletion');
 			return 0;
 		}
-		return this.deleteUserMessagesBulk(userId, {channelIdAllowlist});
+		return this.deleteUserMessagesBulk(userId, {
+			channelIdAllowlist,
+			beforeTimestamp: scope.beforeTimestamp,
+		});
 	}
 
 	async deleteUserMessagesBulk(userId: UserID, options: BulkDeleteUserMessagesOptions = {}): Promise<number> {

@@ -20917,7 +20917,7 @@
 						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
 					}
 				},
-				"description": "Removes the current user from the specified guild membership. When `delete_messages` is true, the caller's authored messages in the guild are deleted before leaving; that path requires sudo mode verification.",
+				"description": "Removes the current user from the specified guild membership. When `delete_messages` is true, the caller's authored messages in the guild are deleted only after the guild leave succeeds; that path requires sudo mode verification. If message cleanup fails after the leave has succeeded, the request returns an error even though the caller has already left the guild.",
 				"security": [{"botToken": []}, {"sessionToken": []}],
 				"parameters": [
 					{
@@ -20932,11 +20932,74 @@
 						"in": "query",
 						"required": false,
 						"schema": {
-							"description": "Also delete every message the caller has authored in the guild before leaving",
+							"description": "Also delete every message the caller authored in the guild before this request, only after leaving the guild succeeds; requires sudo mode verification. If cleanup fails after the leave succeeds, the request returns an error",
 							"default": "false",
 							"type": "string"
 						},
-						"description": "Also delete every message the caller has authored in the guild before leaving"
+						"description": "Also delete every message the caller authored in the guild before this request, only after leaving the guild succeeds; requires sudo mode verification. If cleanup fails after the leave succeeds, the request returns an error"
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SudoVerificationSchema"}}}
+				}
+			}
+		},
+		"/users/@me/guilds/{guild_id}/leave-and-delete-messages": {
+			"delete": {
+				"operationId": "leave_guild_and_delete_messages",
+				"summary": "Leave guild and delete my messages",
+				"tags": ["Guilds"],
+				"responses": {
+					"204": {"description": "No Content"},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Removes the current user from the specified guild membership and always deletes the caller's authored messages in the guild only after the guild leave succeeds. Requires sudo mode verification. If message cleanup fails after the leave has succeeded, the request returns an error even though the caller has already left the guild.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
 					}
 				],
 				"requestBody": {

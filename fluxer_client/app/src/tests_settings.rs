@@ -3916,3 +3916,57 @@ fn advanced_desktop_source_maps_switch_persists_locally(cx: &mut TestAppContext)
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_action_bar_shift_expand_gates_expanded_buttons(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::state::Snowflake;
+    use gpui_kit::{px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    backend.state().apply(&Dispatch {
+        t: "MESSAGE_CREATE".to_owned(),
+        s: 2,
+        d: json!({
+            "id": "5101",
+            "channel_id": "11",
+            "author": { "id": "100", "username": "me" },
+            "content": "shift test",
+            "timestamp": "2026-01-01T00:00:00.000Z"
+        }),
+    });
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(cx, |v, cx| {
+        v.select_channel(Snowflake(11), cx);
+        v.hovered_message = Some(Snowflake(5101));
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    // Compact bar by default (Shift not held).
+    assert!(cx.debug_bounds("msg-action-5101-CopyId").is_none(), "CopyId hidden without Shift");
+    assert!(cx.debug_bounds("msg-action-5101-More").is_some(), "More shown without Shift");
+
+    // Holding Shift expands the bar with CopyId and Delete replacing More.
+    cx.simulate_modifiers_change(gpui_kit::Modifiers { shift: true, ..Default::default() });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("msg-action-5101-CopyId").is_some(), "CopyId shown when Shift held");
+    assert!(cx.debug_bounds("msg-action-5101-Delete").is_some(), "Delete shown when Shift held");
+    assert!(cx.debug_bounds("msg-action-5101-More").is_none(), "More replaced by Delete when Shift held");
+
+    // Disabling the flag keeps the bar compact even while Shift is held.
+    view.update(cx, |v, cx| {
+        v.prefs.set_advanced_flag("advanced-modal-action-bar-shift", false, true);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("msg-action-5101-CopyId").is_none(), "CopyId hidden when shift-expand disabled");
+    cx.simulate_modifiers_change(gpui_kit::Modifiers::default());
+
+    drop(rt);
+}

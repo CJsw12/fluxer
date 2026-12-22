@@ -161,17 +161,19 @@ pub struct ActionTarget {
 }
 
 /// `Accessibility.showMessageActionBar*` switches that shape the hover bar of a sent message.
-/// Official defaults: bar shown, only-more off, quick reactions shown.
+/// Official defaults: bar shown, only-more off, quick reactions shown, shift-to-expand on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BarPrefs {
     pub show: bool,
     pub only_more: bool,
     pub quick_reactions: bool,
+    pub shift_expand: bool,
+    pub shift_held: bool,
 }
 
 impl Default for BarPrefs {
     fn default() -> Self {
-        Self { show: true, only_more: false, quick_reactions: true }
+        Self { show: true, only_more: false, quick_reactions: true, shift_expand: true, shift_held: false }
     }
 }
 
@@ -356,6 +358,40 @@ pub const MENU_QUICK_EMOJI: [&str; 4] = ["\u{1F600}", "\u{1F603}", "\u{1F44D}", 
 /// (only one bar exists at a time), so the menu anchors to it.
 pub const MORE_TRIGGER: &str = "message-more-btn";
 
+/// Expanded action bar order when holding Shift with `showMessageActionBarShiftExpand` enabled
+/// (`MessageActionBar.tsx:485-690`). Falls back to [`bar_actions`] when expansion is inactive.
+pub fn expanded_bar_actions(target: &ActionTarget) -> Vec<MessageAction> {
+    if !target.sent || !target.bar.show || target.bar.only_more || !target.bar.shift_expand || !target.bar.shift_held {
+        let mut actions = bar_actions(target);
+        if target.sent && target.bar.only_more {
+            actions.retain(|action| *action == MessageAction::More);
+        }
+        return actions;
+    }
+    let mut actions = Vec::new();
+    if target.developer_mode {
+        actions.push(MessageAction::DebugMessage);
+    }
+    actions.extend([MessageAction::CopyId, MessageAction::CopyLink, MessageAction::MarkUnread]);
+    if target.can_pin {
+        actions.push(MessageAction::Pin);
+    }
+    if target.own {
+        actions.push(MessageAction::Reply);
+    }
+    for action in bar_actions(target) {
+        if action != MessageAction::More {
+            actions.push(action);
+        }
+    }
+    if target.can_delete {
+        actions.push(MessageAction::Delete);
+    } else {
+        actions.push(MessageAction::More);
+    }
+    actions
+}
+
 /// The floating bar of buttons (`MessageActionBar.tsx`): the quick-reaction
 /// emoji, then one 28px slot per action with a 20px icon. Place it with
 /// [`with_hover_actions`].
@@ -377,8 +413,17 @@ pub fn action_bar(
     let bar_border: Hsla = if dark { rgba(0xc9c5d326).into() } else { theme.border };
     let hover_bg = theme.hover_bg;
     let icon_color = theme.muted_foreground;
-    let quick_names: &[&str] =
-        if target.sent && target.bar.quick_reactions && !target.bar.only_more { &BAR_QUICK_EMOJI } else { &[] };
+    let show_full_actions =
+        target.sent && target.bar.show && !target.bar.only_more && target.bar.shift_expand && target.bar.shift_held;
+    let quick_names: &[&str] = if target.sent
+        && target.bar.quick_reactions
+        && !target.bar.only_more
+        && !show_full_actions
+    {
+        &BAR_QUICK_EMOJI
+    } else {
+        &[]
+    };
     let quick = quick_names.iter().map(|name| {
         let on_react = on_react.clone();
         let emoji = PartialEmoji { id: None, name: (*name).to_owned(), animated: false };
@@ -413,21 +458,26 @@ pub fn action_bar(
             )
             .into_any_element()
     });
-    let mut shown = bar_actions(target);
-    if target.sent && target.bar.only_more {
-        shown.retain(|action| *action == MessageAction::More);
-    }
+    let shown = expanded_bar_actions(target);
     let buttons = shown.into_iter().map(|action| {
         let on_action = on_action.clone();
         let id = SharedString::from(format!("msg-action-{key}-{action:?}"));
+        let dbg_id = id.clone();
         let label = tooltip(action, target);
         let disabled = action == MessageAction::Publish && target.is_crossposted;
-        let btn_icon_color = if disabled { icon_color.opacity(0.45) } else { icon_color };
+        let btn_icon_color = if action == MessageAction::Delete {
+            theme.danger
+        } else if disabled {
+            icon_color.opacity(0.45)
+        } else {
+            icon_color
+        };
         div()
             .flx("channel.message-action-bar.message-action-bar-button.tooltip")
             .child(
                 div()
                     .id(id)
+                    .debug_selector(move || dbg_id.to_string())
                     .role(Role::Button)
                     .aria_label(label.clone())
                     .size(px(28.))
@@ -1045,5 +1095,40 @@ mod tests {
             vec![MenuItem::Action(MessageAction::RemoveAllReactions), MenuItem::Action(MessageAction::Delete)]
         );
         assert!(!available_actions(&target(true, true, true, "hi")).contains(&MessageAction::RemoveAllReactions));
+    }
+
+    #[test]
+    fn expanded_bar_actions_follow_shift_expand_rules() {
+        use MessageAction::*;
+        let mut own = target(true, true, true, "hi");
+        own.developer_mode = true;
+        own.can_pin = true;
+        // Shift not held: standard compact bar.
+        assert_eq!(expanded_bar_actions(&own), vec![React, Edit, Forward, CreateThread, More]);
+
+        // Shift held: prefix + middle (no More) + Delete replacing More.
+        own.bar.shift_held = true;
+        assert_eq!(
+            expanded_bar_actions(&own),
+            vec![DebugMessage, CopyId, CopyLink, MarkUnread, Pin, Reply, React, Edit, Forward, CreateThread, Delete]
+        );
+
+        // Shift-expand disabled: stays compact even while Shift is held.
+        let mut no_expand = own.clone();
+        no_expand.bar.shift_expand = false;
+        assert_eq!(expanded_bar_actions(&no_expand), vec![React, Edit, Forward, CreateThread, More]);
+
+        // Only-more overrides Shift-to-expand.
+        let mut only_more = own.clone();
+        only_more.bar.only_more = true;
+        assert_eq!(expanded_bar_actions(&only_more), vec![More]);
+
+        // Other user's message without delete permission keeps More at tail and omits Reply prefix.
+        let mut other = target(false, false, true, "hi");
+        other.bar.shift_held = true;
+        assert_eq!(
+            expanded_bar_actions(&other),
+            vec![CopyId, CopyLink, MarkUnread, React, Reply, Forward, CreateThread, More]
+        );
     }
 }

@@ -498,8 +498,8 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "user.advanced-settings-tab.media-buttons-control.configure-button",
                     AdvancedModalKind::MediaButtons,
                 ),
-                // Persisted in `advanced_flags`. `show`, `only_more`, and `quick_reactions` gate the hover
-                // bar in `message_list.rs`; TODO(backlog): Shift-to-expand action bar mode.
+                // Persisted in `advanced_flags`. `show`, `only_more`, `quick_reactions`, and `shift_expand`
+                // gate the hover bar in `message_list.rs` / `message_actions.rs`.
                 AdvRow::configure(
                     "chat-settings-message-action-bar",
                     "Message action bar",

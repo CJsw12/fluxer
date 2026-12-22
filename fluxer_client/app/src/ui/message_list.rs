@@ -57,11 +57,13 @@ const RUN_CHUNK_MIN_ROWS: usize = 24;
 const RUN_CHUNK_MAX_ROWS: usize = 64;
 
 /// Advanced > Message action bar switches (`advanced_flags` ids of the modal rows).
-fn bar_prefs(prefs: &crate::prefs::PrefsStore) -> message_actions::BarPrefs {
+fn bar_prefs(prefs: &crate::prefs::PrefsStore, shift_held: bool) -> message_actions::BarPrefs {
     message_actions::BarPrefs {
         show: prefs.advanced_flag("advanced-modal-action-bar", true),
         only_more: prefs.advanced_flag("advanced-modal-action-bar-more", false),
         quick_reactions: prefs.advanced_flag("advanced-modal-action-bar-reactions", true),
+        shift_expand: prefs.advanced_flag("advanced-modal-action-bar-shift", true),
+        shift_held,
     }
 }
 
@@ -169,7 +171,7 @@ pub fn render(view: &ClientView, handle: WeakEntity<ClientView>, theme: &Theme) 
     let row_groups = view.row_groups.clone();
     let leave = handle.clone();
     let (picker, hovered) = (view.reaction_picker, view.hovered_message);
-    let bar_prefs = bar_prefs(&view.prefs);
+    let bar_prefs = bar_prefs(&view.prefs, view.shift_held);
     let highlighted_id = view
         .highlighted_message
         .filter(|(ch, _)| Some(*ch) == view.selected_channel)

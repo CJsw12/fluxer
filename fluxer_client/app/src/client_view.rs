@@ -264,6 +264,7 @@ pub struct ClientView {
     pub(crate) reaction_picker: Option<Snowflake>,
     /// Message row under the pointer: only it shows the action bar.
     pub(crate) hovered_message: Option<Snowflake>,
+    pub(crate) shift_held: bool,
     /// Message row selected by keyboard message navigation/actions.
     pub(crate) keyboard_message: Option<Snowflake>,
     /// True while keyboard message-list focus mode (Up/Down) is active.
@@ -757,6 +758,7 @@ impl ClientView {
             _typing_timer: None,
             reaction_picker: None,
             hovered_message: None,
+            shift_held: false,
             keyboard_message: None,
             keyboard_nav_active: false,
             window_handle: window.window_handle(),
@@ -1282,6 +1284,7 @@ impl EventEmitter<ClientEvent> for ClientView {}
 impl Render for ClientView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::parity_probe::count_render();
+        self.shift_held = window.modifiers().shift;
         self.clear_stale_session_error();
         self.sync_watched_video_frame();
         self.sync_voice_focus_state(window, cx);
@@ -1359,6 +1362,12 @@ impl Render for ClientView {
             .on_key_up(cx.listener(|v, ev: &gpui_kit::KeyUpEvent, _, cx| {
                 v.note_user_activity();
                 v.handle_ptt_key_up(&ev.keystroke, cx);
+            }))
+            .on_modifiers_changed(cx.listener(|v, ev: &gpui_kit::ModifiersChangedEvent, _, cx| {
+                if v.shift_held != ev.modifiers.shift {
+                    v.shift_held = ev.modifiers.shift;
+                    cx.notify();
+                }
             }))
             .relative()
             .size_full()

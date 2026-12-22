@@ -55,7 +55,7 @@ fn open_guild(
 
 fn show_menu(view: &gpui_kit::Entity<ClientView>, kind: SidebarMenuKind, cx: &mut VisualTestContext) {
     view.update(cx, |v, cx| {
-        v.sidebar_context_menu = Some(SidebarContextMenu { kind, anchor: point(px(300.), px(200.)) });
+        v.sidebar_context_menu = Some(SidebarContextMenu { kind, anchor: point(px(300.), px(200.)), category_id: None });
         cx.notify();
     });
     draw(cx);

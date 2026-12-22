@@ -248,6 +248,7 @@ impl ClientView {
             Overlay::ImageCrop(modal) => Some(ui::image_crop::render(modal, theme, cx)),
             Overlay::ReactionsModal(modal) => Some(ui::reactions_modal::render(self, modal, theme, cx)),
             Overlay::ReportMessage(modal) => Some(ui::report_modal::render(self, modal, theme, cx)),
+            Overlay::FavoriteName(modal) => Some(ui::favorites_list::render_name_modal(modal, theme, cx)),
             Overlay::None => None,
         }
     }

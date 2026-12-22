@@ -3,16 +3,19 @@
 //! (preferences group 40); it is grouped by category like the official app, and the
 //! guild of a row is only shown by the row icon.
 //!
-//! TODO(backlog): category create/rename, channel nickname edit, `Move to`, drag
-//! reorder and the server `@favorites` route write the favorites group (T3) and are
-//! not implemented; collapsing a category is kept per session only.
+//! TODO(backlog): drag reorder and the server `@favorites` route are not implemented yet.
 
 use std::collections::HashSet;
 
 use fluxer_client_core::rest::{FavoriteChannel, FavoritesList, UserSettingsPatch};
 use fluxer_client_core::state::{ClientState, Snowflake};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{AnyElement, Context, FontWeight, MouseButton, ObjectFit, Role, StyledImage as _, div, img, prelude::*, px};
+use gpui_kit::{
+    AnyElement, Context, Entity, Focusable as _, FontWeight, MouseButton, ObjectFit, Role, StyledImage as _,
+    Subscription, Window, div, img, prelude::*, px,
+};
 
 use super::avatar::{AvatarSpec, render_avatar, render_group_dm_avatar};
 use super::badge;
@@ -20,9 +23,127 @@ use crate::client_view::ClientView;
 use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
+use crate::ui::overlay::{ModalSize, Overlay, modal_sized};
 use crate::ui::l10n;
-use crate::ui::sidebar_menus::{SidebarMenuKind, open_context_menu};
+use crate::ui::sidebar_menus::{SidebarMenuKind, open_category_context_menu, open_context_menu};
 use crate::view_model::{ChannelIcon, ChannelItem, GuildItem, channel_item};
+
+pub enum FavoriteNameKind {
+    ChannelNickname(Snowflake),
+    CreateCategory,
+    RenameCategory(String),
+}
+
+pub struct FavoriteNameModal {
+    pub kind: FavoriteNameKind,
+    pub input: Entity<InputState>,
+    pub _sub: Subscription,
+}
+
+impl ClientView {
+    pub(crate) fn open_favorite_name_modal(
+        &mut self,
+        kind: FavoriteNameKind,
+        initial: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let placeholder = match &kind {
+            FavoriteNameKind::ChannelNickname(_) => l10n::tr("Enter a nickname"),
+            FavoriteNameKind::CreateCategory | FavoriteNameKind::RenameCategory(_) => l10n::tr("Category name"),
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(initial));
+        let sub = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
+                this.submit_favorite_name_modal(window, cx);
+            }
+        });
+        let focus = input.read(cx).focus_handle(cx);
+        self.overlay = Overlay::FavoriteName(FavoriteNameModal { kind, input, _sub: sub });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn submit_favorite_name_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Overlay::FavoriteName(modal) = &self.overlay else { return };
+        let value = modal.input.read(cx).value().to_string();
+        let trimmed = value.trim().to_owned();
+        match &modal.kind {
+            FavoriteNameKind::ChannelNickname(channel_id) => {
+                let id = *channel_id;
+                let nick = (!trimmed.is_empty()).then_some(trimmed.as_str());
+                self.set_favorite_channel_nickname(id, nick, cx);
+                self.close_overlay(window, cx);
+            }
+            FavoriteNameKind::CreateCategory => {
+                if trimmed.is_empty() {
+                    return;
+                }
+                self.create_favorite_category(&trimmed, cx);
+                self.close_overlay(window, cx);
+            }
+            FavoriteNameKind::RenameCategory(category_id) => {
+                if trimmed.is_empty() {
+                    return;
+                }
+                let id = category_id.clone();
+                self.rename_favorite_category(&id, &trimmed, cx);
+                self.close_overlay(window, cx);
+            }
+        }
+    }
+}
+
+#[inline(never)]
+pub(crate) fn render_name_modal(
+    modal: &FavoriteNameModal,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let (title, ok_label) = match &modal.kind {
+        FavoriteNameKind::ChannelNickname(_) => (l10n::tr("Change nickname"), l10n::tr("Save")),
+        FavoriteNameKind::CreateCategory => (l10n::tr("Create category"), l10n::tr("Create")),
+        FavoriteNameKind::RenameCategory(_) => (l10n::tr("Rename category"), l10n::tr("Save")),
+    };
+    let body = div()
+        .w_full()
+        .p(px(20.))
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(
+            div()
+                .text_size(px(18.))
+                .line_height(px(24.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .child(title),
+        )
+        .child(Input::new(&modal.input).w_full())
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    Button::new("favorite-name-cancel")
+                        .label(l10n::tr("Cancel"))
+                        .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+                )
+                .child(
+                    Button::new("favorite-name-submit")
+                        .primary()
+                        .label(ok_label)
+                        .on_click(cx.listener(|this, _, window, cx| this.submit_favorite_name_modal(window, cx))),
+                ),
+        );
+    let handle = cx.entity().downgrade();
+    let dismiss = move |window: &mut Window, cx: &mut gpui_kit::App| {
+        let _ = handle.update(cx, |this, cx| this.close_overlay(window, cx));
+    };
+    modal_sized(body.id("favorite-name-modal"), ModalSize::Small, theme, dismiss)
+}
 
 /// One favorite channel that still exists.
 pub(crate) struct FavoriteRow {
@@ -352,6 +473,7 @@ fn render_row(
 #[inline(never)]
 fn render_category(id: String, name: String, collapsed: bool, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let toggle_id = id.clone();
+    let menu_id = id.clone();
     div()
         .id(SharedStringId::from(format!("favorite-category-{id}")))
         .role(Role::Button)
@@ -371,6 +493,14 @@ fn render_category(id: String, name: String, collapsed: bool, theme: &Theme, cx:
         .hover(|s| s.text_color(theme.foreground))
         .flx("app.favorites-channel-list-content.favorite-category-item.click")
         .on_click(cx.listener(move |this, _, _, cx| this.toggle_favorites_category(&toggle_id, cx)))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                this.close_overlay(window, cx);
+                open_category_context_menu(menu_id.clone(), this, ev, cx);
+            }),
+        )
         .child(
             Icon::new(if collapsed { AppIcon::CaretRight } else { AppIcon::CaretDown })
                 .with_size(px(12.))

@@ -1111,6 +1111,7 @@ impl ClientView {
                 | Overlay::ImageCrop(_)
                 | Overlay::ReactionsModal(_)
                 | Overlay::ReportMessage(_)
+                | Overlay::FavoriteName(_)
         );
         if matches!(self.overlay, Overlay::MediaViewer(_)) {
             self.stop_video_playback(cx);

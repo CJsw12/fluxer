@@ -94,6 +94,7 @@ pub enum Overlay {
     ImageCrop(ImageCropModal),
     ReactionsModal(crate::ui::reactions_modal::ReactionsModal),
     ReportMessage(crate::ui::report_modal::ReportMessageModal),
+    FavoriteName(crate::ui::favorites_list::FavoriteNameModal),
 }
 
 impl Overlay {

@@ -736,6 +736,289 @@ impl UserSettingsPatch {
         write_varint_pref(raw, FAVORITES, FAVORITES_HIDE_MUTED, u64::from(hide))
     }
 
+    /// Removes `channel` from favorites without ever re-adding it (safe across 409 conflict retries).
+    /// Returns `None` when `channel` is not currently present.
+    pub fn remove_channel_favorite(raw: &Value, channel: &str) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let fields = preference_fields(&group)?;
+        let mut found = false;
+        let mut bytes = Vec::with_capacity(group.len());
+        let mut count: u64 = 0;
+        for field in &fields {
+            if field.number == FAVORITE_CHANNEL && field.wire == 2 {
+                if favorite_id(field.value).is_some_and(|id| id == channel.as_bytes()) {
+                    found = true;
+                    continue;
+                }
+                if let Some(entry) = with_favorite_position(field.value, count) {
+                    push_message(&mut bytes, FAVORITE_CHANNEL, &entry);
+                } else {
+                    bytes.extend_from_slice(field.bytes);
+                }
+                count += 1;
+            } else {
+                bytes.extend_from_slice(field.bytes);
+            }
+        }
+        if !found {
+            return None;
+        }
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+
+    /// Sets or clears `FavoriteChannel.nickname` (field 5) for `channel`, preserving all other fields.
+    pub fn with_favorite_channel_nickname(raw: &Value, channel: &str, nickname: Option<&str>) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let fields = preference_fields(&group)?;
+        let trimmed = nickname.map(str::trim).filter(|s| !s.is_empty());
+        let mut found = false;
+        let mut bytes = Vec::with_capacity(group.len() + trimmed.map_or(0, |s| s.len() + 2));
+        for field in &fields {
+            if field.number == FAVORITE_CHANNEL
+                && field.wire == 2
+                && favorite_id(field.value).is_some_and(|id| id == channel.as_bytes())
+            {
+                found = true;
+                let entry = with_favorite_string_field(field.value, 5, trimmed)?;
+                push_message(&mut bytes, FAVORITE_CHANNEL, &entry);
+            } else {
+                bytes.extend_from_slice(field.bytes);
+            }
+        }
+        if !found {
+            return None;
+        }
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+
+    /// Moves `channel` to the end of `parent_id` (`None` = uncategorized), renumbering all channels `0..n`.
+    /// Validates that `channel` exists and that any target category exists.
+    /// Keeps the first valid entry per channel ID consistently with `read_favorites`.
+    pub fn with_favorite_channel_moved(raw: &Value, channel: &str, parent_id: Option<&str>) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let fields = preference_fields(&group)?;
+        let target_parent = parent_id.map(str::trim).filter(|s| !s.is_empty());
+        if let Some(cat_id) = target_parent {
+            let cat_exists = fields.iter().any(|field| {
+                field.number == FAVORITE_CATEGORY
+                    && field.wire == 2
+                    && read_favorite_category(field.value).is_some_and(|c| c.id == cat_id)
+            });
+            if !cat_exists {
+                return None;
+            }
+        }
+        // Collect unique valid channel entries (first occurrence wins, matching `read_favorites`).
+        let mut entries: Vec<(i32, Option<String>, Vec<u8>, bool)> = Vec::new();
+        let mut seen_ids: Vec<String> = Vec::new();
+        let mut malformed: Vec<Vec<u8>> = Vec::new();
+        let mut found = false;
+        for field in &fields {
+            if field.number == FAVORITE_CHANNEL && field.wire == 2 {
+                if let Some(parsed) = read_favorite_channel(field.value) {
+                    if seen_ids.iter().any(|id| id == &parsed.channel_id) {
+                        continue;
+                    }
+                    let is_target = parsed.channel_id == channel;
+                    if is_target {
+                        found = true;
+                    }
+                    seen_ids.push(parsed.channel_id);
+                    entries.push((parsed.position, parsed.parent_id, field.value.to_vec(), is_target));
+                } else {
+                    malformed.push(field.value.to_vec());
+                }
+            }
+        }
+        if !found {
+            return None;
+        }
+        entries.sort_by_key(|(pos, _, _, _)| *pos);
+        let moved_ix = entries.iter().position(|(_, _, _, is_target)| *is_target)?;
+        let (_, _, moved_bytes, _) = entries.remove(moved_ix);
+        let updated_bytes = with_favorite_string_field(&moved_bytes, 3, target_parent)?;
+        let insert_at = entries
+            .iter()
+            .rposition(|(_, p, _, _)| p.as_deref() == target_parent)
+            .map_or(entries.len(), |ix| ix + 1);
+        entries.insert(
+            insert_at,
+            (0, target_parent.map(str::to_owned), updated_bytes, true),
+        );
+        // Emit non-channel fields verbatim and re-emit channel entries in new position order.
+        let mut bytes = Vec::with_capacity(group.len() + 16);
+        let mut emitted_channels = false;
+        for field in &fields {
+            if field.number == FAVORITE_CHANNEL && field.wire == 2 {
+                if !emitted_channels {
+                    for (pos, (_, _, entry_bytes, _)) in entries.iter().enumerate() {
+                        let renumbered = with_favorite_position(entry_bytes, pos as u64)?;
+                        push_message(&mut bytes, FAVORITE_CHANNEL, &renumbered);
+                    }
+                    for raw_entry in &malformed {
+                        push_message(&mut bytes, FAVORITE_CHANNEL, raw_entry);
+                    }
+                    emitted_channels = true;
+                }
+            } else {
+                bytes.extend_from_slice(field.bytes);
+            }
+        }
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+
+    /// Appends a new `FavoriteCategory` (`position` = `max_position + 1`, or `0` if empty).
+    /// Rejects empty or duplicate ids and empty names.
+    pub fn with_favorite_category_created(raw: &Value, id: &str, name: &str) -> Option<Self> {
+        let id = id.trim();
+        let name = name.trim();
+        if id.is_empty() || name.is_empty() {
+            return None;
+        }
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let fields = preference_fields(&group)?;
+        let mut next_pos: i64 = 0;
+        let mut bytes = Vec::with_capacity(group.len() + id.len() + name.len() + 8);
+        for field in &fields {
+            if field.number == FAVORITE_CATEGORY && field.wire == 2 {
+                if favorite_id(field.value).is_some_and(|existing| existing == id.as_bytes()) {
+                    return None;
+                }
+                if let Some(cat) = read_favorite_category(field.value) {
+                    next_pos = next_pos.max(i64::from(cat.position).saturating_add(1).min(i64::from(i32::MAX)));
+                }
+            }
+            bytes.extend_from_slice(field.bytes);
+        }
+        let mut cat = Vec::new();
+        push_message(&mut cat, 1, id.as_bytes());
+        push_message(&mut cat, 2, name.as_bytes());
+        push_varint(&mut cat, 3 << 3);
+        push_varint(&mut cat, next_pos.max(0) as u64);
+        push_message(&mut bytes, FAVORITE_CATEGORY, &cat);
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+
+    /// Renames `FavoriteCategory.name` (field 2) for `category_id`, preserving unknown fields.
+    pub fn with_favorite_category_renamed(raw: &Value, category_id: &str, name: &str) -> Option<Self> {
+        let name = name.trim();
+        if category_id.is_empty() || name.is_empty() {
+            return None;
+        }
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let fields = preference_fields(&group)?;
+        let mut found = false;
+        let mut bytes = Vec::with_capacity(group.len() + name.len() + 4);
+        for field in &fields {
+            if field.number == FAVORITE_CATEGORY
+                && field.wire == 2
+                && favorite_id(field.value).is_some_and(|id| id == category_id.as_bytes())
+            {
+                found = true;
+                let updated = with_favorite_string_field(field.value, 2, Some(name))?;
+                push_message(&mut bytes, FAVORITE_CATEGORY, &updated);
+            } else {
+                bytes.extend_from_slice(field.bytes);
+            }
+        }
+        if !found {
+            return None;
+        }
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+
+    /// Removes `category_id`, renumbers remaining categories `0..n` in display (`position`) order,
+    /// clears `parent_id` on channels that belonged to it, and drops `category_id` from `collapsed_category_ids`.
+    pub fn with_favorite_category_removed(raw: &Value, category_id: &str) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let fields = preference_fields(&group)?;
+        let mut found = false;
+        let mut remaining_cats: Vec<(i32, Vec<u8>)> = Vec::new();
+        let mut malformed_cats: Vec<Vec<u8>> = Vec::new();
+        for field in &fields {
+            if field.number == FAVORITE_CATEGORY && field.wire == 2 {
+                if favorite_id(field.value).is_some_and(|id| id == category_id.as_bytes()) {
+                    found = true;
+                    continue;
+                }
+                if let Some(cat) = read_favorite_category(field.value) {
+                    remaining_cats.push((cat.position, field.value.to_vec()));
+                } else {
+                    malformed_cats.push(field.value.to_vec());
+                }
+            }
+        }
+        if !found {
+            return None;
+        }
+        remaining_cats.sort_by_key(|(pos, _)| *pos);
+        let mut emitted_cats = false;
+        let mut bytes = Vec::with_capacity(group.len());
+        for field in &fields {
+            match (field.number, field.wire) {
+                (FAVORITE_CATEGORY, 2) => {
+                    if !emitted_cats {
+                        for (pos, (_, cat_bytes)) in remaining_cats.iter().enumerate() {
+                            let renumbered = with_favorite_varint_field(cat_bytes, 3, pos as u64)?;
+                            push_message(&mut bytes, FAVORITE_CATEGORY, &renumbered);
+                        }
+                        for raw_cat in &malformed_cats {
+                            push_message(&mut bytes, FAVORITE_CATEGORY, raw_cat);
+                        }
+                        emitted_cats = true;
+                    }
+                }
+                (FAVORITE_CHANNEL, 2) => {
+                    if read_favorite_channel(field.value)
+                        .is_some_and(|ch| ch.parent_id.as_deref() == Some(category_id))
+                    {
+                        let cleared = with_favorite_string_field(field.value, 3, None)?;
+                        push_message(&mut bytes, FAVORITE_CHANNEL, &cleared);
+                    } else {
+                        bytes.extend_from_slice(field.bytes);
+                    }
+                }
+                (FAVORITE_COLLAPSED, 2) if field.value == category_id.as_bytes() => {}
+                _ => bytes.extend_from_slice(field.bytes),
+            }
+        }
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+
+    /// Adds or removes `category_id` in `FavoritesState.collapsed_category_ids` (outer field 3), deduplicating.
+    pub fn with_favorite_category_collapsed(raw: &Value, category_id: &str, collapsed: bool) -> Option<Self> {
+        let snapshot = preference_snapshot(raw)?;
+        let group = nested_preference(&snapshot, FAVORITES)?;
+        let fields = preference_fields(&group)?;
+        if collapsed {
+            let exists = fields.iter().any(|field| {
+                field.number == FAVORITE_CATEGORY
+                    && field.wire == 2
+                    && read_favorite_category(field.value).is_some_and(|c| c.id == category_id)
+            });
+            if !exists {
+                return None;
+            }
+        }
+        let mut bytes = Vec::with_capacity(group.len() + category_id.len() + 2);
+        for field in &fields {
+            if field.number == FAVORITE_COLLAPSED && field.wire == 2 && field.value == category_id.as_bytes() {
+                continue;
+            }
+            bytes.extend_from_slice(field.bytes);
+        }
+        if collapsed {
+            push_message(&mut bytes, FAVORITE_COLLAPSED, category_id.as_bytes());
+        }
+        preference_patch(&snapshot, FAVORITES, &bytes)
+    }
+
     /// `FavoriteGifSettings.save_as_saved_media` (`favorite_gifs` group 25, field 2, default off).
     pub fn favorite_gifs_save_as_saved_media(raw: &Value) -> bool {
         read_varint_pref(raw, FAVORITE_GIFS, FAVORITE_GIF_SAVE_AS_SAVED_MEDIA).is_some_and(|value| value != 0)
@@ -921,14 +1204,31 @@ fn read_favorites(raw: &Value) -> Option<FavoritesList> {
 
 /// Rewrites only `position` (field 4) of one serialized `FavoriteChannel`.
 fn with_favorite_position(entry: &[u8], position: u64) -> Option<Vec<u8>> {
+    with_favorite_varint_field(entry, 4, position)
+}
+
+fn with_favorite_varint_field(entry: &[u8], field_number: u64, value: u64) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(entry.len() + 2);
     for field in preference_fields(entry)? {
-        if !(field.number == 4 && field.wire == 0) {
+        if !(field.number == field_number && field.wire == 0) {
             out.extend_from_slice(field.bytes);
         }
     }
-    push_varint(&mut out, 4 << 3);
-    push_varint(&mut out, position);
+    push_varint(&mut out, field_number << 3);
+    push_varint(&mut out, value);
+    Some(out)
+}
+
+fn with_favorite_string_field(entry: &[u8], field_number: u64, value: Option<&str>) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(entry.len() + value.map_or(0, |s| s.len() + 2));
+    for field in preference_fields(entry)? {
+        if !(field.number == field_number && field.wire == 2) {
+            out.extend_from_slice(field.bytes);
+        }
+    }
+    if let Some(s) = value {
+        push_message(&mut out, field_number, s.as_bytes());
+    }
     Some(out)
 }
 
@@ -1749,6 +2049,97 @@ mod tests {
         assert_eq!(list.channels.len(), 4);
         assert_eq!(list.channels[0].nickname.as_deref(), Some("General"));
         assert_eq!(UserSettingsPatch::favorites_list(&serde_json::json!({})), FavoritesList::default());
+    }
+
+    #[test]
+    fn favorites_mutations_preserve_unknown_fields_and_maintain_invariants() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |patch: UserSettingsPatch| serde_json::json!({"synced_preferences": patch.synced_preferences.unwrap()});
+        let mut group = Vec::new();
+        push_message(&mut group, FAVORITE_CHANNEL, &favorite_entry("10", "1", None, 0, None, true));
+        push_message(&mut group, FAVORITE_CHANNEL, &favorite_entry("20", "1", None, 1, Some("Old"), false));
+        push_message(&mut group, 15, b"unknown-group-field");
+        let mut input = Vec::new();
+        push_message(&mut input, FAVORITES, &group);
+        let base = serde_json::json!({"synced_preferences": STANDARD.encode(&input)});
+
+        // Nickname set, trim, and clear.
+        assert!(UserSettingsPatch::with_favorite_channel_nickname(&base, "999", Some("X")).is_none());
+        let nick = raw(UserSettingsPatch::with_favorite_channel_nickname(&base, "10", Some("  Main  ")).unwrap());
+        assert_eq!(UserSettingsPatch::favorites_list(&nick).channels[0].nickname.as_deref(), Some("Main"));
+        let cleared = raw(UserSettingsPatch::with_favorite_channel_nickname(&nick, "10", Some("   ")).unwrap());
+        assert_eq!(UserSettingsPatch::favorites_list(&cleared).channels[0].nickname, None);
+        assert!(preference_snapshot(&cleared).unwrap().windows(6).any(|w| w == b"future"));
+
+        // Category create + validation.
+        assert!(UserSettingsPatch::with_favorite_category_created(&cleared, "", "Work").is_none());
+        assert!(UserSettingsPatch::with_favorite_category_created(&cleared, "c1", "   ").is_none());
+        let cat1 = raw(UserSettingsPatch::with_favorite_category_created(&cleared, "c1", "Work").unwrap());
+        assert!(UserSettingsPatch::with_favorite_category_created(&cat1, "c1", "Dup").is_none());
+        let cat2 = raw(UserSettingsPatch::with_favorite_category_created(&cat1, "c2", "Play").unwrap());
+        let list = UserSettingsPatch::favorites_list(&cat2);
+        assert_eq!(list.categories.iter().map(|c| (c.id.as_str(), c.position)).collect::<Vec<_>>(), [("c1", 0), ("c2", 1)]);
+
+        // Move channel into category and back to uncategorized.
+        assert!(UserSettingsPatch::with_favorite_channel_moved(&cat2, "10", Some("missing")).is_none());
+        assert!(UserSettingsPatch::with_favorite_channel_moved(&cat2, "999", Some("c1")).is_none());
+        let moved = raw(UserSettingsPatch::with_favorite_channel_moved(&cat2, "10", Some("c1")).unwrap());
+        let list = UserSettingsPatch::favorites_list(&moved);
+        let ch10 = list.channels.iter().find(|c| c.channel_id == "10").unwrap();
+        assert_eq!(ch10.parent_id.as_deref(), Some("c1"));
+        assert_eq!(list.channels.iter().map(|c| c.position).collect::<Vec<_>>(), [0, 1]);
+
+        // Category rename + validation.
+        assert!(UserSettingsPatch::with_favorite_category_renamed(&moved, "missing", "New").is_none());
+        assert!(UserSettingsPatch::with_favorite_category_renamed(&moved, "c1", "  ").is_none());
+        let renamed = raw(UserSettingsPatch::with_favorite_category_renamed(&moved, "c1", "Office").unwrap());
+        assert_eq!(UserSettingsPatch::favorites_list(&renamed).categories[0].name, "Office");
+
+        // Collapse persists and deduplicates.
+        assert!(UserSettingsPatch::with_favorite_category_collapsed(&renamed, "missing", true).is_none());
+        let collapsed = raw(UserSettingsPatch::with_favorite_category_collapsed(&renamed, "c1", true).unwrap());
+        let collapsed = raw(UserSettingsPatch::with_favorite_category_collapsed(&collapsed, "c1", true).unwrap());
+        assert_eq!(UserSettingsPatch::favorites_list(&collapsed).collapsed_category_ids, ["c1"]);
+
+        // Category remove clears parent_id on member channels, clears collapsed id, and renumbers categories.
+        assert!(UserSettingsPatch::with_favorite_category_removed(&collapsed, "missing").is_none());
+        let removed = raw(UserSettingsPatch::with_favorite_category_removed(&collapsed, "c1").unwrap());
+        let list = UserSettingsPatch::favorites_list(&removed);
+        assert_eq!(list.categories.iter().map(|c| (c.id.as_str(), c.position)).collect::<Vec<_>>(), [("c2", 0)]);
+        assert!(list.collapsed_category_ids.is_empty());
+        assert!(list.channels.iter().all(|c| c.parent_id.is_none()));
+        let bytes = preference_snapshot(&removed).unwrap();
+        assert!(bytes.windows(19).any(|w| w == b"unknown-group-field"));
+        assert!(bytes.windows(6).any(|w| w == b"future"));
+
+        // Remove-only helper never re-adds a missing entry (safe across 409 retries).
+        let after_rm = raw(UserSettingsPatch::remove_channel_favorite(&removed, "10").unwrap());
+        assert!(!UserSettingsPatch::is_channel_favorite(&after_rm, "10"));
+        assert!(UserSettingsPatch::remove_channel_favorite(&after_rm, "10").is_none());
+
+        // Appending a category after sparse positions (`0, 4`) appends at `5`, and removing preserves order.
+        let mut sparse_group = Vec::new();
+        for (id, name, pos) in [("a", "A", 4u64), ("b", "B", 0u64), ("c", "C", 2u64)] {
+            let mut cat = Vec::new();
+            push_message(&mut cat, 1, id.as_bytes());
+            push_message(&mut cat, 2, name.as_bytes());
+            push_varint(&mut cat, 3 << 3);
+            push_varint(&mut cat, pos);
+            push_message(&mut sparse_group, FAVORITE_CATEGORY, &cat);
+        }
+        let mut sparse_outer = Vec::new();
+        push_message(&mut sparse_outer, FAVORITES, &sparse_group);
+        let sparse = serde_json::json!({"synced_preferences": STANDARD.encode(&sparse_outer)});
+        let appended = raw(UserSettingsPatch::with_favorite_category_created(&sparse, "d", "D").unwrap());
+        let d_pos = UserSettingsPatch::favorites_list(&appended).categories.into_iter().find(|c| c.id == "d").unwrap().position;
+        assert_eq!(d_pos, 5);
+        let deleted_mid = raw(UserSettingsPatch::with_favorite_category_removed(&appended, "c").unwrap());
+        let order: Vec<_> = UserSettingsPatch::favorites_list(&deleted_mid)
+            .categories
+            .into_iter()
+            .map(|c| (c.id, c.position))
+            .collect();
+        assert_eq!(order, [("b".to_owned(), 0), ("a".to_owned(), 1), ("d".to_owned(), 2)]);
     }
 
     #[test]

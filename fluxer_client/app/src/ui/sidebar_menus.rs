@@ -27,6 +27,10 @@ pub(crate) enum SidebarMenuKind {
     FavoritesList,
     /// Right-click menu of a favorites row (`FavoritesChannelContextMenu`).
     FavoriteChannel(Snowflake),
+    /// Right-click menu of a favorites category row (`FavoritesCategoryContextMenu`).
+    FavoriteCategory,
+    /// `Move to` submenu of a favorite channel row.
+    FavoriteChannelMoveTo(Snowflake),
     /// Right-click menu of a guild icon in the server rail (`GuildContextMenu.tsx`).
     Guild(Snowflake),
     /// Mute-duration list of the guild menu (replaces it at the same anchor, like `CategoryMute`).
@@ -92,6 +96,26 @@ pub(crate) fn header_actions(kind: ChannelKind, invite: bool, manage: bool) -> V
 pub(crate) struct SidebarContextMenu {
     pub(crate) kind: SidebarMenuKind,
     pub(crate) anchor: Point<Pixels>,
+    pub(crate) category_id: Option<String>,
+}
+
+pub(crate) fn open_category_context_menu(
+    category_id: String,
+    view: &mut ClientView,
+    event: &MouseDownEvent,
+    cx: &mut Context<ClientView>,
+) {
+    view.user_area_popout_open = false;
+    view.user_area_submenu = None;
+    view.guild_header_popout_open = false;
+    view.voice_popout = None;
+    view.voice_context_menu = None;
+    view.sidebar_context_menu = Some(SidebarContextMenu {
+        kind: SidebarMenuKind::FavoriteCategory,
+        anchor: event.position,
+        category_id: Some(category_id),
+    });
+    cx.notify();
 }
 
 pub(crate) fn open_context_menu(
@@ -105,7 +129,7 @@ pub(crate) fn open_context_menu(
     view.guild_header_popout_open = false;
     view.voice_popout = None;
     view.voice_context_menu = None;
-    view.sidebar_context_menu = Some(SidebarContextMenu { kind, anchor: event.position });
+    view.sidebar_context_menu = Some(SidebarContextMenu { kind, anchor: event.position, category_id: None });
     cx.notify();
 }
 
@@ -450,6 +474,7 @@ pub(crate) fn render_context_menu(
     let menu = view.sidebar_context_menu.as_ref()?;
     let width = px(280.).min((viewport.width - px(18.)).max(px(1.)));
     let anchor = menu.anchor;
+    let menu_category_id = menu.category_id.clone();
     let handle = cx.entity().downgrade();
     let dismiss = move |_: &mut Window, cx: &mut App| {
         let _ = handle.update(cx, close_context_menu);
@@ -543,50 +568,247 @@ pub(crate) fn render_context_menu(
         SidebarMenuKind::FavoritesList => {
             let hide_muted = fluxer_client_core::rest::UserSettingsPatch::favorites_list(&view.backend.state().user_settings.raw)
                 .hide_muted_channels;
-            content.flx("ui.action-menu.favorites-channel-list-context-menu.menu-group").child(
-                row("favorites-list-menu-hide-muted", "ui.action-menu.favorites-channel-list-context-menu.checkbox-item", l10n::tr("Hide muted channels"))
-                    .child(div().flex_none().size(px(16.)).children(
-                        hide_muted.then(|| Icon::new(AppIcon::Check).size(px(16.)).text_color(theme.brand)),
-                    ))
-                    .justify_between()
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        close_context_menu(view, cx);
-                        view.toggle_favorites_hide_muted(cx);
-                    })),
-            )
-        }
-        SidebarMenuKind::FavoriteChannel(channel_id) => {
-            // TODO(backlog): `Change nickname`, `Move to`, `Invite people`, `Mute channel`, notification
-            // settings and `Edit`/`Delete` need the favorites write path or guild actions (T3 / later batch).
-            let (unread, guild) = {
-                let state = view.backend.state();
-                let channel = state.channels.get(&channel_id)?;
-                let unread = state.channel_unread(channel_id);
-                (unread.unread || unread.mention_count > 0, channel.guild_id)
-            };
             content
-                .flx("ui.action-menu.favorites-channel-context-menu.menu-group")
+                .flx("ui.action-menu.favorites-channel-list-context-menu.menu-group")
                 .child(
-                    row("favorite-menu-remove", "ui.action-menu.favorites-channel-context-menu.menu-item.remove-from-favorites", l10n::tr("Remove from favorites"))
-                        .on_click(cx.listener(move |view, _, _, cx| {
+                    row("favorites-list-menu-hide-muted", "ui.action-menu.favorites-channel-list-context-menu.checkbox-item", l10n::tr("Hide muted channels"))
+                        .child(div().flex_none().size(px(16.)).children(
+                            hide_muted.then(|| Icon::new(AppIcon::Check).size(px(16.)).text_color(theme.brand)),
+                        ))
+                        .justify_between()
+                        .on_click(cx.listener(|view, _, _, cx| {
                             close_context_menu(view, cx);
-                            view.toggle_favorite_channel(channel_id, cx);
+                            view.toggle_favorites_hide_muted(cx);
                         })),
                 )
-                .children(unread.then(|| {
-                    row("favorite-menu-mark-read", "ui.action-menu.favorites-channel-context-menu.menu-item.mark-as-read", l10n::tr("Mark as read"))
+                .child(
+                    row("favorites-list-menu-create-category", "ui.action-menu.favorites-channel-list-context-menu.menu-item.create-category", l10n::tr("Create category"))
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_favorite_name_modal(
+                                crate::ui::favorites_list::FavoriteNameKind::CreateCategory,
+                                String::new(),
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+        }
+        SidebarMenuKind::FavoriteCategory => {
+            let Some(category_id) = menu_category_id else { return None };
+            let (name, collapsed) = {
+                let state = view.backend.state();
+                let list = fluxer_client_core::rest::UserSettingsPatch::favorites_list(&state.user_settings.raw);
+                let cat = list.categories.iter().find(|c| c.id == category_id)?;
+                let collapsed = match &view.favorites_collapsed {
+                    Some(set) => set.contains(&category_id),
+                    None => list.collapsed_category_ids.iter().any(|c| c == &category_id),
+                };
+                (cat.name.clone(), collapsed)
+            };
+            let rename_id = category_id.clone();
+            let toggle_id = category_id.clone();
+            let remove_id = category_id;
+            let rename_initial = name;
+            content
+                .flx("ui.action-menu.favorites-category-context-menu.menu-group")
+                .child(
+                    row("favorite-category-menu-rename", "ui.action-menu.favorites-category-context-menu.menu-item.rename", l10n::tr("Rename category"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            close_context_menu(view, cx);
+                            view.open_favorite_name_modal(
+                                crate::ui::favorites_list::FavoriteNameKind::RenameCategory(rename_id.clone()),
+                                rename_initial.clone(),
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    row(
+                        "favorite-category-menu-toggle-collapse",
+                        "ui.action-menu.favorites-category-context-menu.menu-item.toggle-collapse",
+                        l10n::tr(if collapsed { "Expand category" } else { "Collapse category" }),
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        close_context_menu(view, cx);
+                        view.toggle_favorites_category(&toggle_id, cx);
+                    })),
+                )
+                .child(
+                    primitives::context_menu_item_shell("favorite-category-menu-delete", true, false, theme)
+                        .role(Role::Button)
+                        .aria_label(l10n::tr("Delete category"))
+                        .flx("ui.action-menu.favorites-category-context-menu.menu-item.remove")
+                        .child(div().min_w_0().child(l10n::tr("Delete category")))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             close_context_menu(view, cx);
-                            view.mark_favorite_read(channel_id, cx);
-                        }))
-                }))
-                .children(guild.map(|guild_id| {
-                    row("favorite-menu-open-in-community", "ui.action-menu.favorites-channel-context-menu.menu-item.open-in-community", l10n::tr("Open in community"))
+                            view.remove_favorite_category(&remove_id, cx);
+                        })),
+                )
+        }
+        SidebarMenuKind::FavoriteChannelMoveTo(channel_id) => {
+            let (parent_id, targets): (Option<String>, Vec<(Option<String>, String)>) = {
+                let state = view.backend.state();
+                let list = fluxer_client_core::rest::UserSettingsPatch::favorites_list(&state.user_settings.raw);
+                let key = channel_id.to_string();
+                let fav = list.channels.iter().find(|c| c.channel_id == key)?;
+                let mut opts = Vec::new();
+                if fav.parent_id.is_some() {
+                    opts.push((None, l10n::tr("Uncategorized")));
+                }
+                for cat in list.categories {
+                    if fav.parent_id.as_deref() != Some(cat.id.as_str()) {
+                        opts.push((Some(cat.id), cat.name));
+                    }
+                }
+                (fav.parent_id.clone(), opts)
+            };
+            let _ = parent_id;
+            content
+                .flx("ui.action-menu.favorites-channel-context-menu.menu-group--4")
+                .children(targets.into_iter().enumerate().map(|(ix, (target_id, label))| {
+                    primitives::context_menu_item_shell(("favorite-menu-move-target", ix), false, false, theme)
+                        .role(Role::Button)
+                        .aria_label(label.clone())
+                        .flx("ui.action-menu.favorites-channel-context-menu.menu-item.move-to")
+                        .child(div().min_w_0().child(label))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             close_context_menu(view, cx);
-                            view.open_channel(Some(guild_id), channel_id, cx);
+                            view.move_favorite_channel(channel_id, target_id.as_deref(), cx);
                         }))
                 }))
+        }
+        SidebarMenuKind::FavoriteChannel(channel_id) => {
+            let dev_mode = view.backend.state().user_settings.developer_mode();
+            let info = {
+                let state = view.backend.state();
+                let list = fluxer_client_core::rest::UserSettingsPatch::favorites_list(&state.user_settings.raw);
+                let key = channel_id.to_string();
+                let fav = list.channels.iter().find(|c| c.channel_id == key);
+                state.channels.get(&channel_id).map(|channel| {
+                    let now_ms = i64::try_from(crate::accounts::now_ms()).unwrap_or(i64::MAX);
+                    let unread = state.channel_unread(channel_id);
+                    let muted = channel.guild_id.is_some_and(|g| state.is_channel_muted(Some(g), channel_id, now_ms));
+                    let can_mute = channel.guild_id.is_some() && channel.kind != ChannelKind::GuildLink;
+                    let can_invite = channel
+                        .guild_id
+                        .is_some_and(|g| {
+                            !channel.kind.is_thread()
+                                && channel.kind != ChannelKind::GuildLink
+                                && (state.channel_permissions(channel_id) & bits::CREATE_INSTANT_INVITE != 0)
+                                && state.guilds.contains_key(&g)
+                        });
+                    let initial_nick = fav
+                        .and_then(|f| f.nickname.clone())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| channel.name.clone().unwrap_or_default());
+                    let parent_id = fav.and_then(|f| f.parent_id.as_deref());
+                    let can_move = parent_id.is_some()
+                        || list.categories.iter().any(|c| Some(c.id.as_str()) != parent_id);
+                    (
+                        unread.unread || unread.mention_count > 0,
+                        channel.guild_id,
+                        muted,
+                        can_mute,
+                        can_invite,
+                        initial_nick,
+                        can_move,
+                    )
+                })
+            };
+            match info {
+                None => {
+                    // Match upstream: deleted/unavailable channel still offers `Remove from favorites`
+                    // inside the anchored popover wrapper.
+                    content
+                        .flx("ui.action-menu.favorites-channel-context-menu.menu-group")
+                        .child(
+                            row(
+                                "favorite-menu-remove",
+                                "ui.action-menu.favorites-channel-context-menu.menu-item.remove-from-favorites",
+                                l10n::tr("Remove from favorites"),
+                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.remove_favorite_channel(channel_id, cx);
+                            })),
+                        )
+                }
+                Some((unread, guild, muted, can_mute, can_invite, initial_nick, can_move)) => content
+                    .flx("ui.action-menu.favorites-channel-context-menu.menu-group")
+                    .children(unread.then(|| {
+                        row("favorite-menu-mark-read", "ui.action-menu.favorites-channel-context-menu.menu-item.mark-as-read", l10n::tr("Mark as read"))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.mark_favorite_read(channel_id, cx);
+                            }))
+                    }))
+                    .children((guild.is_some() && can_invite).then(|| {
+                        let guild_id = guild.unwrap();
+                        row("favorite-menu-invite", "ui.action-menu.favorites-channel-context-menu.invite-people-to-channel-menu-item", l10n::tr("Invite members"))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_invite_members_for(guild_id, Some(channel_id), window, cx);
+                            }))
+                    }))
+                    .child(
+                        row("favorite-menu-nickname", "ui.action-menu.favorites-channel-context-menu.menu-item.set-nickname", l10n::tr("Change nickname"))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                close_context_menu(view, cx);
+                                view.open_favorite_name_modal(
+                                    crate::ui::favorites_list::FavoriteNameKind::ChannelNickname(channel_id),
+                                    initial_nick.clone(),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .children(guild.map(|guild_id| {
+                        row("favorite-menu-open-in-community", "ui.action-menu.favorites-channel-context-menu.menu-item.open-in-community", l10n::tr("Open in community"))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.open_channel(Some(guild_id), channel_id, cx);
+                            }))
+                    }))
+                    .children(can_move.then(|| {
+                        row("favorite-menu-move-to", "ui.action-menu.favorites-channel-context-menu.menu-item-submenu", l10n::tr("Move to"))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.sidebar_context_menu = Some(SidebarContextMenu {
+                                    kind: SidebarMenuKind::FavoriteChannelMoveTo(channel_id),
+                                    anchor,
+                                    category_id: None,
+                                });
+                                cx.notify();
+                            }))
+                    }))
+                    .children(guild.filter(|_| can_mute).map(|guild_id| {
+                        row(
+                            "favorite-menu-toggle-mute",
+                            "ui.action-menu.favorites-channel-context-menu.mute-channel-menu-item",
+                            l10n::tr(if muted { "Unmute channel" } else { "Mute channel" }),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            close_context_menu(view, cx);
+                            view.backend.set_channel_muted(Some(guild_id), channel_id, !muted);
+                            view.refresh(cx);
+                        }))
+                    }))
+                    .child(
+                        row("favorite-menu-remove", "ui.action-menu.favorites-channel-context-menu.menu-item.remove-from-favorites", l10n::tr("Remove from favorites"))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                view.remove_favorite_channel(channel_id, cx);
+                            })),
+                    )
+                    .children(dev_mode.then(|| {
+                        row("favorite-menu-copy-id", "ui.action-menu.favorites-channel-context-menu.copy-channel-id-menu-item", l10n::tr("Copy channel ID"))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                close_context_menu(view, cx);
+                                cx.write_to_clipboard(ClipboardItem::new_string(channel_id.to_string()));
+                            }))
+                    })),
+            }
         }
         SidebarMenuKind::Guild(guild_id) => {
             let info = guild_menu_info(view, guild_id)?;
@@ -625,7 +847,7 @@ pub(crate) fn render_context_menu(
                             // Several reachable tabs: official submenu; a single tab opens directly.
                             if guild_settings_tabs(view, guild_id).len() > 1 {
                                 view.sidebar_context_menu = Some(SidebarContextMenu {
-                                    kind: SidebarMenuKind::GuildSettings(guild_id), anchor,
+                                    kind: SidebarMenuKind::GuildSettings(guild_id), anchor, category_id: None,
                                 });
                                 cx.notify();
                             } else {
@@ -760,7 +982,7 @@ pub(crate) fn render_context_menu(
                                 view.toggle_guild_muted(guild_id, false, cx);
                             } else {
                                 view.sidebar_context_menu = Some(SidebarContextMenu {
-                                    kind: SidebarMenuKind::GuildMute(guild_id), anchor,
+                                    kind: SidebarMenuKind::GuildMute(guild_id), anchor, category_id: None,
                                 });
                                 cx.notify();
                             }
@@ -996,7 +1218,7 @@ pub(crate) fn render_context_menu(
                     .justify_between()
                     .child(Icon::new(AppIcon::CaretRight).size(px(16.)))
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        view.sidebar_context_menu = Some(SidebarContextMenu { kind: SidebarMenuKind::ComposerSpellcheck, anchor });
+                        view.sidebar_context_menu = Some(SidebarContextMenu { kind: SidebarMenuKind::ComposerSpellcheck, anchor, category_id: None });
                         cx.notify();
                     })),
                 );
@@ -1106,7 +1328,7 @@ pub(crate) fn render_context_menu(
                                 view.refresh(cx);
                             } else {
                                 view.sidebar_context_menu = Some(SidebarContextMenu {
-                                    kind: SidebarMenuKind::CategoryMute(category_id), anchor,
+                                    kind: SidebarMenuKind::CategoryMute(category_id), anchor, category_id: None,
                                 });
                                 cx.notify();
                             }
@@ -1261,6 +1483,7 @@ pub(crate) fn render_context_menu(
                             view.sidebar_context_menu = Some(SidebarContextMenu {
                                 kind: SidebarMenuKind::ChannelMoveCategory(channel_id),
                                 anchor,
+                                category_id: None,
                             });
                             cx.notify();
                         })),

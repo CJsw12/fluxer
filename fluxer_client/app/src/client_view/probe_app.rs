@@ -1187,5 +1187,6 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::CameraPreview(_) => "CameraPreview",
         O::ScreenSharePicker(_) => "ScreenSharePicker",
         O::ImageCrop(_) => "ImageCrop",
+        O::FavoriteName(_) => "FavoriteName",
     }
 }

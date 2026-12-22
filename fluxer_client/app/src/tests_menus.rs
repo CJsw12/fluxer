@@ -85,6 +85,7 @@ fn offscreen_header_menu_stays_in_viewport_and_escape_closes_it(cx: &mut TestApp
         view.sidebar_context_menu = Some(SidebarContextMenu {
             kind: SidebarMenuKind::Header(Snowflake(11)),
             anchor: point(viewport.width + px(50.), viewport.height + px(50.)),
+            category_id: None,
         });
         cx.notify();
     });

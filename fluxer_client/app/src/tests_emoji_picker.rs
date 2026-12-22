@@ -225,6 +225,25 @@ fn empty_search_shows_empty_state_and_click_cell_works(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn saved_media_shortcut_toggles_media_with_gif_search_enabled(cx: &mut TestAppContext) {
+    use crate::ui::emoji_picker::ExpressionTab;
+
+    let (rt, _backend, view, cx) = open_emoji_channel(cx);
+    view.update(cx, |v, _| v.backend.set_gif_enabled_for_test(true));
+    focus_composer(&view, cx);
+    cx.simulate_keystrokes("ctrl-shift-g");
+    cx.run_until_parked();
+    draw(cx);
+    assert!(view.read_with(cx, |v, _| {
+        matches!(&v.overlay, Overlay::EmojiPicker(p) if p.active_tab == ExpressionTab::Media)
+    }));
+    cx.simulate_keystrokes("ctrl-shift-g");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::None)));
+    drop(rt);
+}
+
+#[gpui_kit::test]
 fn composer_expression_tabs_switch_and_toggle_close(cx: &mut TestAppContext) {
     use crate::ui::emoji_picker::ExpressionTab;
 

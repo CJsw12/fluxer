@@ -187,8 +187,12 @@ impl ClientView {
     }
 
     pub(crate) fn toggle_saved_media_shortcut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // TODO(backlog): dedicated Saved Media filter tab; currently toggles the Media picker.
-        self.toggle_gif_picker(window, cx);
+        self.toggle_expression_tab(
+            ui::emoji_picker::ExpressionTab::Media,
+            Self::default_composer_anchor(window),
+            window,
+            cx,
+        );
     }
 
     pub(crate) fn is_dnd_active(&self) -> bool {

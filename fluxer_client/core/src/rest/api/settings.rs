@@ -143,6 +143,48 @@ fn take_varint(input: &mut &[u8]) -> Option<u64> {
     None
 }
 
+const MAX_PROTO_GROUP_DEPTH: usize = 32;
+
+fn skip_proto_group(input: &mut &[u8], group_number: u64, depth: usize) -> Option<()> {
+    if depth >= MAX_PROTO_GROUP_DEPTH {
+        return None;
+    }
+    while !input.is_empty() {
+        let tag = take_varint(input)?;
+        let number = tag >> 3;
+        let wire = tag & 7;
+        if number == 0 || number > (1 << 29) - 1 {
+            return None;
+        }
+        match wire {
+            0 => {
+                take_varint(input)?;
+            }
+            1 => {
+                let (_, rest) = input.split_at_checked(8)?;
+                *input = rest;
+            }
+            2 => {
+                let len = usize::try_from(take_varint(input)?).ok()?;
+                let (_, rest) = input.split_at_checked(len)?;
+                *input = rest;
+            }
+            3 => {
+                skip_proto_group(input, number, depth + 1)?;
+            }
+            4 => {
+                return (number == group_number).then_some(());
+            }
+            5 => {
+                let (_, rest) = input.split_at_checked(4)?;
+                *input = rest;
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 fn preference_fields(mut input: &[u8]) -> Option<Vec<PreferenceField<'_>>> {
     let mut fields = Vec::new();
     while !input.is_empty() {
@@ -157,6 +199,10 @@ fn preference_fields(mut input: &[u8]) -> Option<Vec<PreferenceField<'_>>> {
             let start = input;
             take_varint(&mut input)?;
             &start[..start.len() - input.len()]
+        } else if wire == 3 {
+            let val_start = input;
+            skip_proto_group(&mut input, number, 0)?;
+            &val_start[..val_start.len() - input.len()]
         } else {
             let len = match wire {
                 1 => 8,
@@ -1584,7 +1630,8 @@ impl UserSettingsPatch {
         prefs.personal_dictionary = normalize_words(&prefs.personal_dictionary);
         let mut bytes = Vec::new();
         for field in preference_fields(&group)? {
-            if !matches!(field.number, 1..=5) {
+            let is_known = matches!((field.number, field.wire), (1 | 4, 0) | (2 | 3 | 5, 2));
+            if !is_known {
                 bytes.extend_from_slice(field.bytes);
             }
         }
@@ -2127,6 +2174,90 @@ mod tests {
             .synced_preferences
             .unwrap());
         assert!(UserSettingsPatch::show_active_now(&on_raw));
+    }
+
+    #[test]
+    fn preference_fields_preserves_unknown_proto2_groups_and_rejects_malformed() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let raw = |encoded: String| serde_json::json!({ "synced_preferences": encoded });
+
+        // Top-level unknown group (field 99) + nested unknown group (field 7) inside PrivacyPreferences.
+        let mut inner_group = Vec::new();
+        push_varint(&mut inner_group, (7 << 3) | 3);
+        push_varint(&mut inner_group, 1 << 3);
+        push_varint(&mut inner_group, 42);
+        push_varint(&mut inner_group, (7 << 3) | 4);
+
+        let mut privacy = inner_group.clone();
+        push_varint(&mut privacy, SHOW_ACTIVE_NOW << 3);
+        push_varint(&mut privacy, 0); // false
+
+        let mut outer = Vec::new();
+        push_varint(&mut outer, (99 << 3) | 3);
+        push_message(&mut outer, 1, b"grp");
+        push_varint(&mut outer, (99 << 3) | 4);
+        let top_group = outer.clone();
+        push_message(&mut outer, PRIVACY, &privacy);
+
+        let base = raw(STANDARD.encode(&outer));
+        assert!(!UserSettingsPatch::show_active_now(&base));
+
+        let toggled = raw(UserSettingsPatch::with_show_active_now(&base, true)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        assert!(UserSettingsPatch::show_active_now(&toggled));
+        let snap = preference_snapshot(&toggled).unwrap();
+        assert!(snap.starts_with(&top_group));
+        let priv_after = nested_preference(&snap, PRIVACY).unwrap();
+        assert!(priv_after.starts_with(&inner_group));
+
+        // Stray end group (wire 4).
+        let mut stray = Vec::new();
+        push_varint(&mut stray, (7 << 3) | 4);
+        assert!(preference_fields(&stray).is_none());
+
+        // Mismatched end group.
+        let mut mismatch = Vec::new();
+        push_varint(&mut mismatch, (7 << 3) | 3);
+        push_varint(&mut mismatch, (8 << 3) | 4);
+        assert!(preference_fields(&mismatch).is_none());
+
+        // Unclosed start group.
+        let mut unclosed = Vec::new();
+        push_varint(&mut unclosed, (7 << 3) | 3);
+        push_varint(&mut unclosed, 1 << 3);
+        push_varint(&mut unclosed, 1);
+        assert!(preference_fields(&unclosed).is_none());
+
+        // Excessive nesting depth (> MAX_PROTO_GROUP_DEPTH).
+        let mut deep = Vec::new();
+        for _ in 0..=MAX_PROTO_GROUP_DEPTH {
+            push_varint(&mut deep, (7 << 3) | 3);
+        }
+        for _ in 0..=MAX_PROTO_GROUP_DEPTH {
+            push_varint(&mut deep, (7 << 3) | 4);
+        }
+        assert!(preference_fields(&deep).is_none());
+
+        // `with_spellcheck` preserves unknown wire-type-3 groups even on field numbers 1..=5.
+        let mut spell_grp = Vec::new();
+        push_varint(&mut spell_grp, (2 << 3) | 3);
+        push_varint(&mut spell_grp, 1 << 3);
+        push_varint(&mut spell_grp, 99);
+        push_varint(&mut spell_grp, (2 << 3) | 4);
+        let spell_unknown = spell_grp.clone();
+        push_varint(&mut spell_grp, 1 << 3);
+        push_varint(&mut spell_grp, 1);
+        let mut spell_outer = Vec::new();
+        push_message(&mut spell_outer, SPELLCHECK, &spell_grp);
+        let spell_raw = raw(STANDARD.encode(&spell_outer));
+        let spell_updated = raw(UserSettingsPatch::with_spellcheck(&spell_raw, |p| p.enabled = false)
+            .unwrap()
+            .synced_preferences
+            .unwrap());
+        let spell_after = nested_preference(&preference_snapshot(&spell_updated).unwrap(), SPELLCHECK).unwrap();
+        assert!(spell_after.starts_with(&spell_unknown));
     }
 
     fn favorite_entry(channel: &str, guild: &str, parent: Option<&str>, position: u64, nickname: Option<&str>, unknown: bool) -> Vec<u8> {

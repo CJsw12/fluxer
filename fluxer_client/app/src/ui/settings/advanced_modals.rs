@@ -405,9 +405,9 @@ pub(super) fn render(
             cx,
         ),
         AdvancedModalKind::InputButtons => input_button_rows(prefs, theme, cx),
-        AdvancedModalKind::ReverseSearch => provider_content(&REVERSE_IMAGE_SEARCH, theme),
-        AdvancedModalKind::SearchEngines => provider_content(&SEARCH_ENGINES, theme),
-        AdvancedModalKind::Translators => provider_content(&TRANSLATORS, theme),
+        AdvancedModalKind::ReverseSearch => provider_content(&REVERSE_IMAGE_SEARCH, open_select, prefs, theme, cx),
+        AdvancedModalKind::SearchEngines => provider_content(&SEARCH_ENGINES, open_select, prefs, theme, cx),
+        AdvancedModalKind::Translators => provider_content(&TRANSLATORS, open_select, prefs, theme, cx),
         AdvancedModalKind::EncoderControls => encoder_controls(open_select, prefs, theme, cx),
     };
 
@@ -650,6 +650,7 @@ fn input_button_rows(prefs: &crate::prefs::PrefsStore, theme: &Theme, cx: &mut C
 // ---------------------------------------------------------------------------------------------------
 
 struct ProviderSpec {
+    default_choice_id: &'static str,
     default_title: &'static str,
     default_description: &'static str,
     built_in_title: &'static str,
@@ -657,11 +658,14 @@ struct ProviderSpec {
     custom_title: &'static str,
     custom_description: &'static str,
     add_label: &'static str,
-    /// Built-in providers in store order; only the first one (the suggested default) is enabled.
-    engines: &'static [&'static str],
+    /// When true, all built-in engines start enabled; otherwise only index 0 starts enabled.
+    default_all_enabled: bool,
+    /// `(provider_id, advanced_flag_key, display_name)` in store order.
+    engines: &'static [(&'static str, &'static str, &'static str)],
 }
 
 const SEARCH_ENGINES: ProviderSpec = ProviderSpec {
+    default_choice_id: "advanced-provider-default-search",
     default_title: "Default search engine",
     default_description: "Choose which search engine is used by default when searching selected text.",
     built_in_title: "Built-in search engines",
@@ -669,23 +673,25 @@ const SEARCH_ENGINES: ProviderSpec = ProviderSpec {
     custom_title: "Custom search engines",
     custom_description: "Add your own search engines with a custom URL pattern. Use {query} as a placeholder for the search text.",
     add_label: "Add search engine",
+    default_all_enabled: false,
     engines: &[
-        "Google",
-        "Bing",
-        "DuckDuckGo",
-        "Yahoo",
-        "Ecosia",
-        "Brave Search",
-        "Startpage",
-        "Yandex",
-        "Wikipedia",
-        "YouTube",
-        "GitHub",
-        "Reddit",
+        ("google", "advanced-provider-search-google", "Google"),
+        ("bing", "advanced-provider-search-bing", "Bing"),
+        ("duckduckgo", "advanced-provider-search-duckduckgo", "DuckDuckGo"),
+        ("yahoo", "advanced-provider-search-yahoo", "Yahoo"),
+        ("ecosia", "advanced-provider-search-ecosia", "Ecosia"),
+        ("brave_search", "advanced-provider-search-brave_search", "Brave Search"),
+        ("startpage", "advanced-provider-search-startpage", "Startpage"),
+        ("yandex", "advanced-provider-search-yandex", "Yandex"),
+        ("wikipedia", "advanced-provider-search-wikipedia", "Wikipedia"),
+        ("youtube", "advanced-provider-search-youtube", "YouTube"),
+        ("github", "advanced-provider-search-github", "GitHub"),
+        ("reddit", "advanced-provider-search-reddit", "Reddit"),
     ],
 };
 
 const TRANSLATORS: ProviderSpec = ProviderSpec {
+    default_choice_id: "advanced-provider-default-translate",
     default_title: "Default translator",
     default_description: "Choose which translator is used by default when translating selected text.",
     built_in_title: "Built-in translators",
@@ -693,18 +699,20 @@ const TRANSLATORS: ProviderSpec = ProviderSpec {
     custom_title: "Custom translators",
     custom_description: "Add your own translators with a custom URL pattern. Use {query} as a placeholder for the text to translate.",
     add_label: "Add translator",
+    default_all_enabled: true,
     engines: &[
-        "Google Translate",
-        "DeepL",
-        "Bing Translator",
-        "Yandex Translate",
-        "Reverso",
-        "Linguee",
-        "Papago",
+        ("google_translate", "advanced-provider-translate-google_translate", "Google Translate"),
+        ("deepl", "advanced-provider-translate-deepl", "DeepL"),
+        ("bing_translator", "advanced-provider-translate-bing_translator", "Bing Translator"),
+        ("yandex_translate", "advanced-provider-translate-yandex_translate", "Yandex Translate"),
+        ("reverso", "advanced-provider-translate-reverso", "Reverso"),
+        ("linguee", "advanced-provider-translate-linguee", "Linguee"),
+        ("papago", "advanced-provider-translate-papago", "Papago"),
     ],
 };
 
 const REVERSE_IMAGE_SEARCH: ProviderSpec = ProviderSpec {
+    default_choice_id: "advanced-provider-default-reverse",
     default_title: "Default reverse image search",
     default_description: "Choose which reverse image search service is used by default when searching an image.",
     built_in_title: "Built-in reverse image search",
@@ -712,8 +720,43 @@ const REVERSE_IMAGE_SEARCH: ProviderSpec = ProviderSpec {
     custom_title: "Custom reverse image search",
     custom_description: "Add your own reverse image search providers with a custom URL pattern. Use {url} as a placeholder for the image URL.",
     add_label: "Add reverse image search",
-    engines: &["Google Lens", "Yandex", "Bing", "TinEye", "SauceNAO", "IQDB"],
+    default_all_enabled: false,
+    engines: &[
+        ("google_lens", "advanced-provider-reverse-google_lens", "Google Lens"),
+        ("yandex", "advanced-provider-reverse-yandex", "Yandex"),
+        ("bing", "advanced-provider-reverse-bing", "Bing"),
+        ("tineye", "advanced-provider-reverse-tineye", "TinEye"),
+        ("saucenao", "advanced-provider-reverse-saucenao", "SauceNAO"),
+        ("iqdb", "advanced-provider-reverse-iqdb", "IQDB"),
+    ],
 };
+
+pub(crate) fn translator_enabled(prefs: &crate::prefs::PrefsStore, id: &str) -> bool {
+    let Some((_, flag_key, _)) = TRANSLATORS.engines.iter().find(|(eid, _, _)| *eid == id) else {
+        return true;
+    };
+    prefs.advanced_flag(flag_key, TRANSLATORS.default_all_enabled)
+}
+
+pub(crate) fn default_translator_id(prefs: &crate::prefs::PrefsStore) -> &'static str {
+    let picked = prefs.advanced_choice(TRANSLATORS.default_choice_id, TRANSLATORS.engines[0].2);
+    TRANSLATORS
+        .engines
+        .iter()
+        .find(|(_, _, label)| *label == picked)
+        .map(|(id, _, _)| *id)
+        .unwrap_or("google_translate")
+}
+
+pub(crate) fn active_reverse_image_provider_id(prefs: &crate::prefs::PrefsStore) -> &'static str {
+    let picked = prefs.advanced_choice(REVERSE_IMAGE_SEARCH.default_choice_id, REVERSE_IMAGE_SEARCH.engines[0].2);
+    REVERSE_IMAGE_SEARCH
+        .engines
+        .iter()
+        .find(|(_, _, label)| *label == picked)
+        .map(|(id, _, _)| *id)
+        .unwrap_or("google_lens")
+}
 
 /// `SettingsTabSection`: 15px/600 title, 13px description, then the control 12px below.
 fn provider_section(
@@ -766,18 +809,49 @@ fn provider_section(
         .into_any_element()
 }
 
-/// Default provider combobox, built-in provider switches and the custom provider button.
-/// TODO(backlog): default selection, enabled flags and custom providers need the `searchEngines`
-/// preference (`textSearchEngineId` / `reverseImageSearchEngineId` / `translationProviderId`) plus the
-/// provider lists, and the add / edit / remove custom provider modals; all display-only for now.
-fn provider_content(spec: &'static ProviderSpec, theme: &Theme) -> AnyElement {
-    // The official default combobox is empty (`Select...`) until a default engine is stored.
+/// Default provider combobox and interactive built-in provider switches stored in `Prefs`.
+/// Custom URL-pattern provider creation remains TODO(backlog).
+fn provider_content(
+    spec: &'static ProviderSpec,
+    open_select: Option<&'static str>,
+    prefs: &crate::prefs::PrefsStore,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let default_label = spec.engines[0].2;
+    let selected_label = prefs.advanced_choice(spec.default_choice_id, default_label);
+    let values: Vec<&'static str> = spec.engines.iter().map(|(_, _, name)| *name).collect();
+    let options: Vec<PopupOption> = spec
+        .engines
+        .iter()
+        .map(|(_, _, name)| PopupOption {
+            label: (*name).to_owned(),
+            selected: *name == selected_label,
+            disabled: false,
+        })
+        .collect();
+    let trigger = combobox_trigger(spec.default_choice_id, selected_label.to_owned(), None, false, false, theme);
     let last = spec.engines.len().saturating_sub(1);
     let rows: Vec<AnyElement> = spec
         .engines
         .iter()
         .enumerate()
-        .map(|(ix, name)| provider_switch_row(*name, ix == 0, ix == last, theme))
+        .map(|(ix, (_, flag_key, name))| {
+            let default_on = spec.default_all_enabled || ix == 0;
+            let checked = prefs.advanced_flag(flag_key, default_on);
+            switch_group_item(
+                flag_key,
+                (*name).to_owned(),
+                checked,
+                ix == last,
+                theme,
+                move |view, next, _, cx| {
+                    view.prefs.set_advanced_flag(flag_key, *next, default_on);
+                    cx.notify();
+                },
+                cx,
+            )
+        })
         .collect();
     let add_button = div()
         .id("advanced-provider-add")
@@ -809,12 +883,16 @@ fn provider_content(spec: &'static ProviderSpec, theme: &Theme) -> AnyElement {
             div()
                 .w_full()
                 .flx("user.chat-settings-tab.search-engines-tab.engine-section.select.set-default-engine")
-                .child(
-                    div()
-                        .w_full()
-                        .flx("ui.form.combobox.control-wrap")
-                        .child(combobox_trigger("advanced-provider-default", l10n::tr("Select..."), None, false, true, theme)),
-                )
+                .child(combobox_with_choice(
+                    spec.default_choice_id,
+                    trigger,
+                    280.,
+                    options,
+                    open_select == Some(spec.default_choice_id),
+                    Some(ChoiceStore { values, default: default_label }),
+                    theme,
+                    cx,
+                ))
                 .into_any_element(),
             theme,
         ))

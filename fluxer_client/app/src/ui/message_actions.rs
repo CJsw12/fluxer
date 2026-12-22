@@ -117,6 +117,27 @@ pub fn build_translate_url(provider_id: &str, text: &str) -> Option<String> {
     Some(template.replace("{query}", &encoded))
 }
 
+/// Built-in reverse image search URL templates (`ReverseImageSearch.ts:12-42`).
+pub const REVERSE_IMAGE_SEARCH_PROVIDERS: &[(&str, &str, &str)] = &[
+    ("google_lens", "Google Lens", "https://lens.google.com/uploadbyurl?url={url}"),
+    ("yandex", "Yandex", "https://yandex.com/images/search?rpt=imageview&url={url}"),
+    ("bing", "Bing", "https://www.bing.com/images/searchbyimage?cbir=sbi&imgurl={url}"),
+    ("tineye", "TinEye", "https://tineye.com/search?url={url}"),
+    ("saucenao", "SauceNAO", "https://saucenao.com/search.php?url={url}"),
+    ("iqdb", "IQDB", "https://iqdb.org/?url={url}"),
+];
+
+/// Builds a reverse image search URL for `provider_id` by percent-encoding `image_url`.
+pub fn build_reverse_image_search_url(provider_id: &str, image_url: &str) -> Option<String> {
+    let trimmed = image_url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (_, _, template) = REVERSE_IMAGE_SEARCH_PROVIDERS.iter().find(|(id, _, _)| *id == provider_id)?;
+    let encoded = fluxer_client_core::rest::encode_uri_component(trimmed);
+    Some(template.replace("{url}", &encoded))
+}
+
 /// The message the bar acts on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionTarget {
@@ -1154,5 +1175,21 @@ mod tests {
         assert_eq!(shortcut_hint(MessageAction::CopyText), Some("C"));
         assert_eq!(shortcut_hint(MessageAction::React), Some("+"));
         assert_eq!(shortcut_hint(MessageAction::Forward), None);
+    }
+
+    #[test]
+    fn reverse_image_search_url_builds_all_builtins_and_rejects_empty() {
+        assert_eq!(REVERSE_IMAGE_SEARCH_PROVIDERS.len(), 6);
+        assert_eq!(
+            build_reverse_image_search_url("google_lens", "https://cdn.example.test/a.png?size=1").as_deref(),
+            Some("https://lens.google.com/uploadbyurl?url=https%3A%2F%2Fcdn.example.test%2Fa.png%3Fsize%3D1")
+        );
+        assert!(build_reverse_image_search_url("yandex", "https://cdn.example.test/a.png").is_some());
+        assert!(build_reverse_image_search_url("bing", "https://cdn.example.test/a.png").is_some());
+        assert!(build_reverse_image_search_url("tineye", "https://cdn.example.test/a.png").is_some());
+        assert!(build_reverse_image_search_url("saucenao", "https://cdn.example.test/a.png").is_some());
+        assert!(build_reverse_image_search_url("iqdb", "https://cdn.example.test/a.png").is_some());
+        assert_eq!(build_reverse_image_search_url("google_lens", "   "), None);
+        assert_eq!(build_reverse_image_search_url("unknown", "https://cdn.example.test/a.png"), None);
     }
 }

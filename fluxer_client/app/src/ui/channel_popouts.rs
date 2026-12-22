@@ -830,7 +830,7 @@ pub fn render(
         ChannelPopoutKind::MessageMenu { target, translate_submenu: true, .. }
             if !target.content.trim().is_empty() =>
         {
-            Some((render_translate_submenu(&target.content, theme, bg, border, hover_bg, cx), 190., 64.))
+            Some((render_translate_submenu(&view.prefs, &target.content, theme, bg, border, hover_bg, cx), 190., 64.))
         }
         ChannelPopoutKind::NotificationSettings { channel_id, mute_submenu: true }
             if !channel_notification_state(&view.backend.state(), *channel_id).0 =>
@@ -1370,6 +1370,7 @@ fn render_message_menu(
 }
 
 fn render_translate_submenu(
+    prefs: &crate::prefs::PrefsStore,
     content: &SharedString,
     theme: &Theme,
     bg: gpui_kit::Hsla,
@@ -1377,6 +1378,22 @@ fn render_translate_submenu(
     hover_bg: gpui_kit::Hsla,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    let mut providers: Vec<(&'static str, &'static str, &'static str)> = message_actions::TRANSLATION_PROVIDERS
+        .iter()
+        .copied()
+        .filter(|(id, _, _)| crate::ui::settings::advanced_modals::translator_enabled(prefs, id))
+        .collect();
+    if providers.is_empty() {
+        let fallback_id = crate::ui::settings::advanced_modals::default_translator_id(prefs);
+        if let Some(p) = message_actions::TRANSLATION_PROVIDERS
+            .iter()
+            .copied()
+            .find(|(id, _, _)| *id == fallback_id)
+            .or_else(|| message_actions::TRANSLATION_PROVIDERS.first().copied())
+        {
+            providers.push(p);
+        }
+    }
     div()
         .id("message-translate-submenu")
         .debug_selector(|| "message-translate-submenu".to_owned())
@@ -1391,8 +1408,8 @@ fn render_translate_submenu(
         .flex()
         .flex_col()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .children(message_actions::TRANSLATION_PROVIDERS.iter().map(|(id, name, _)| {
-            let provider_id = *id;
+        .children(providers.into_iter().map(|(id, name, _)| {
+            let provider_id = id;
             let text = content.clone();
             context_menu_item(format!("translate-provider-{provider_id}"), hover_bg)
                 .text_color(theme.foreground)
@@ -1400,7 +1417,7 @@ fn render_translate_submenu(
                     this.close_overlay(window, cx);
                     this.translate_message(provider_id, &text, window, cx);
                 }))
-                .child(div().flex_1().min_w_0().truncate().child(*name))
+                .child(div().flex_1().min_w_0().truncate().child(name))
                 .child(Icon::new(AppIcon::ArrowSquareOut).with_size(px(14.)).text_color(theme.muted_foreground))
         }))
         .into_any_element()

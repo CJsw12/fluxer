@@ -4164,3 +4164,68 @@ fn debug_message_modal_switches_between_json_and_ast_tabs(cx: &mut TestAppContex
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_provider_modals_persist_switches_and_filter_translate_submenu(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use fluxer_client_core::state::Snowflake;
+    use gpui_kit::{Modifiers, point, px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    backend.state().apply(&Dispatch {
+        t: "MESSAGE_CREATE".to_owned(),
+        s: 2,
+        d: json!({
+            "id": "5501",
+            "channel_id": "11",
+            "author": { "id": "100", "username": "me" },
+            "content": "hello world",
+            "timestamp": "2026-01-01T00:00:00.000Z"
+        }),
+    });
+    let target = {
+        let st = backend.state();
+        let msg = st.messages.message(Snowflake(11), Snowflake(5501)).unwrap();
+        crate::ui::message_actions::ActionTarget::of(&st, msg)
+    };
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+
+    // Toggle DeepL off in Translators modal.
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+        v.settings_open_advanced_modal(crate::ui::settings::advanced_modals::AdvancedModalKind::Translators, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let deepl = cx.debug_bounds("advanced-provider-translate-deepl").expect("deepl switch in translators modal");
+    cx.simulate_click(gpui_kit::point(deepl.right() - px(22.0), deepl.center().y), Modifiers::default());
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| crate::ui::settings::advanced_modals::translator_enabled(&v.prefs, "deepl")));
+
+    // Translate submenu hides DeepL while keeping Google Translate.
+    view.update_in(cx, |v, window, cx| {
+        v.close_overlay(window, cx);
+        v.select_channel(Snowflake(11), cx);
+        v.open_message_menu_at(target.clone(), point(px(300.), px(200.)), window, cx);
+        v.set_message_menu_translate_submenu(true, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("translate-provider-google_translate").is_some(), "google_translate stays visible");
+    assert!(cx.debug_bounds("translate-provider-deepl").is_none(), "disabled deepl hidden from translate submenu");
+
+    // Reverse image search default updates active provider id.
+    view.update(cx, |v, _| {
+        v.prefs.set_advanced_choice("advanced-provider-default-reverse", "TinEye", "Google Lens");
+    });
+    assert_eq!(
+        view.read_with(cx, |v, _| crate::ui::settings::advanced_modals::active_reverse_image_provider_id(&v.prefs)),
+        "tineye"
+    );
+
+    drop(rt);
+}

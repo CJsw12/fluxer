@@ -34,7 +34,7 @@ use crate::updater::{CURRENT_VERSION, UpdateStatus};
 pub(crate) mod accessibility;
 mod account;
 mod advanced;
-mod advanced_modals;
+pub(crate) mod advanced_modals;
 mod advanced_rows;
 mod appearance;
 mod applications;

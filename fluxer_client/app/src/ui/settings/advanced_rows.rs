@@ -516,7 +516,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "user.advanced-settings-tab.input-buttons-control.configure-button",
                     AdvancedModalKind::InputButtons,
                 ),
-                // TODO(backlog): The provider modal is display-only until `ReverseImageSearch.engines` exists.
+                // Built-in switches & default provider stored in `Prefs`; TODO(backlog): custom URL providers.
                 AdvRow::configure(
                     "chat-settings-reverse-image-search",
                     "Reverse image search",
@@ -549,7 +549,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         )
                     },
                 ),
-                // TODO(backlog): The provider modal is display-only until `SearchEngine.engines` exists.
+                // Built-in switches & default provider stored in `Prefs`; TODO(backlog): custom URL providers.
                 AdvRow::configure(
                     "chat-settings-search-engines",
                     "Search engines",
@@ -578,7 +578,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         cx.notify();
                     },
                 ),
-                // TODO(backlog): The provider modal is display-only until the `Translation` engine settings exist.
+                // Built-in switches & default provider stored in `Prefs` (filters Translate submenu); TODO(backlog): custom URL providers.
                 AdvRow::configure(
                     "chat-settings-translators",
                     "Translators",

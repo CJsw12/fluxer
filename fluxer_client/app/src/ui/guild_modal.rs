@@ -11,6 +11,7 @@ use fluxer_client_core::state::Snowflake;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight, Image, ObjectFit,
     PathPromptOptions, SharedString, Subscription, Window, div, img, prelude::*, px,
@@ -56,6 +57,9 @@ pub struct JoinGuildModal {
 pub struct LeaveGuildModal {
     pub guild_id: Snowflake,
     pub guild_name: SharedString,
+    pub membership_gen: u64,
+    pub delete_messages: bool,
+    pub password_input: Entity<InputState>,
     pub focus: FocusHandle,
 }
 
@@ -335,12 +339,13 @@ impl ClientView {
     }
 
     pub(crate) fn open_leave_guild(&mut self, guild_id: Snowflake, window: &mut Window, cx: &mut Context<Self>) {
-        let (is_owner, guild_name) = {
+        let (is_owner, guild_name, membership_gen) = {
             let state = self.backend.state();
             let Some(guild) = state.guilds.get(&guild_id) else { return };
             (
                 state.current_user_id().is_some() && guild.owner_id == state.current_user_id(),
                 SharedString::from(guild.name.clone()),
+                state.guild_membership_gen.get(&guild_id).copied().unwrap_or(0),
             )
         };
         if is_owner {
@@ -349,16 +354,43 @@ impl ClientView {
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
         let focus = cx.focus_handle();
-        self.overlay = Overlay::LeaveGuild(LeaveGuildModal { guild_id, guild_name, focus: focus.clone() });
+        let password_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(l10n::tr("Password (if required)"))
+                .masked(true)
+        });
+        self.overlay = Overlay::LeaveGuild(LeaveGuildModal {
+            guild_id,
+            guild_name,
+            membership_gen,
+            delete_messages: false,
+            password_input,
+            focus: focus.clone(),
+        });
         window.focus(&focus, cx);
         cx.notify();
     }
 
     pub(crate) fn confirm_leave_guild(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Overlay::LeaveGuild(modal) = &self.overlay else { return };
-        let guild_id = modal.guild_id;
+        let (guild_id, membership_gen, delete_messages, password, password_input) = {
+            let Overlay::LeaveGuild(modal) = &self.overlay else { return };
+            let raw = modal.password_input.read(cx).value().to_string();
+            let password = if modal.delete_messages && !raw.is_empty() { Some(raw) } else { None };
+            (modal.guild_id, modal.membership_gen, modal.delete_messages, password, modal.password_input.clone())
+        };
+        let allowed = {
+            let state = self.backend.state();
+            state.guild_membership_gen.get(&guild_id).copied().unwrap_or(0) == membership_gen
+                && state
+                    .guilds
+                    .get(&guild_id)
+                    .is_some_and(|guild| state.current_user_id().is_some() && guild.owner_id != state.current_user_id())
+        };
+        password_input.update(cx, |input, cx| input.set_value("", window, cx));
         self.close_overlay(window, cx);
-        self.backend.leave_guild(guild_id);
+        if allowed {
+            self.backend.leave_guild(guild_id, membership_gen, delete_messages, password);
+        }
     }
 }
 
@@ -713,7 +745,6 @@ pub fn render_join(modal: &JoinGuildModal, theme: &Theme, cx: &mut Context<Clien
 }
 
 pub fn render_leave(modal: &LeaveGuildModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
-    // TODO(backlog): official `Delete my messages` switch (`?delete_messages=true`) is T3 (message deletion).
     let prompt = l10n::tr("Leave this community? You won't see its messages anymore.");
     let content = div()
         .id("leave-guild-modal")
@@ -729,6 +760,84 @@ pub fn render_leave(modal: &LeaveGuildModal, theme: &Theme, cx: &mut Context<Cli
         }))
         .child(div().text_lg().font_weight(FontWeight::BOLD).child(l10n::tr("Leave community")))
         .child(div().text_sm().text_color(theme.muted_foreground).child(prompt))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .flx("guild.leave-confirm-modal.switch.set-delete-messages")
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.foreground)
+                                .child(l10n::tr("Delete my messages")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(l10n::tr("Wipe every message you've sent here on the way out. Can't be undone.")),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "leave-guild-delete-messages".to_owned())
+                        .child(
+                            Switch::new("leave-guild-delete-messages")
+                                .checked(modal.delete_messages)
+                                .accessibility_label(l10n::tr("Delete my messages"))
+                                .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                    if let Overlay::LeaveGuild(modal) = &mut this.overlay {
+                                        modal.delete_messages = *checked;
+                                        if !*checked {
+                                            let old_input = modal.password_input.clone();
+                                            let focus = modal.focus.clone();
+                                            old_input.update(cx, |s, cx| s.set_value("", window, cx));
+                                            // Replace with a fresh masked InputState so reveal toggle cannot linger.
+                                            modal.password_input = cx.new(|cx| {
+                                                InputState::new(window, cx)
+                                                    .placeholder(l10n::tr("Password (if required)"))
+                                                    .masked(true)
+                                            });
+                                            window.focus(&focus, cx);
+                                        }
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                ),
+        )
+        .when(modal.delete_messages, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(l10n::tr("Password (if required)")),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "leave-guild-password".to_owned())
+                            .child(Input::new(&modal.password_input).small().mask_toggle()),
+                    ),
+            )
+        })
         .child(
             div()
                 .flex()

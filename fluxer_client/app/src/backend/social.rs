@@ -6,7 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use fluxer_client_core::Dispatch;
 use fluxer_client_core::rest::{CreateGuildRequest, CreateInviteRequest, DiscoveryGuildQuery, RestError, parse_user_tag};
-use fluxer_client_core::state::Snowflake;
+use fluxer_client_core::state::{ClientState, Snowflake};
 use serde_json::{Value, json};
 
 use super::{Backend, UiEvent, lock};
@@ -97,7 +97,126 @@ pub enum SocialCall {
     FetchInvite(String),
     AcceptInvite(String),
     CreateGuild { name: String, icon: Option<String> },
-    LeaveGuild(Snowflake),
+    LeaveGuild { guild_id: Snowflake, delete_messages: bool, has_password: bool },
+}
+
+const LEAVE_GUILD_MFA_WEB_MESSAGE: &str = "Two-factor verification is required to leave this community and delete your messages. Complete leaving this community in the web client.";
+const LEAVE_GUILD_VERIFY_WEB_MESSAGE: &str = "Additional verification is required to leave this community and delete your messages. Enter your password, or complete leaving this community in the web client.";
+const LEAVE_GUILD_UNCERTAIN_DELETE_MESSAGE: &str = "We couldn't confirm whether you left the community or your messages were deleted. Check the community in the web client to see what happened.";
+const LEAVE_GUILD_CLEANUP_FAILED_MESSAGE: &str = "You left the community, but message cleanup failed, so some messages may remain. Check the community in the web client to see what happened.";
+const LEAVE_GUILD_OLD_SERVER_MESSAGE: &str = "This community server may be older or out of date and doesn't support leaving while deleting your messages. You can still leave the community without deleting your messages.";
+
+pub(crate) fn format_leave_guild_error(err: &RestError, delete_messages: bool) -> String {
+    let uncertain_delete = delete_messages && err.outcome_unknown();
+    match err {
+        RestError::Api(api) => match api.code.as_str() {
+            // The server leaves the community before attempting message cleanup; this
+            // error means the leave succeeded even though deletion is unconfirmed.
+            "GUILD_LEFT_MESSAGE_CLEANUP_FAILED" => LEAVE_GUILD_CLEANUP_FAILED_MESSAGE.to_owned(),
+            "INVALID_PASSWORD" | "INVALID_CREDENTIALS" | "WRONG_PASSWORD" => {
+                "Incorrect password. Could not leave community.".to_owned()
+            }
+            "SUDO_MODE_REQUIRED" | "SUDO_REQUIRED" | "REAUTHENTICATION_REQUIRED" => {
+                // The sensitive-response path always drops the body, so `has_mfa` is never
+                // available here; give neutral guidance that covers password or web-completion.
+                LEAVE_GUILD_VERIFY_WEB_MESSAGE.to_owned()
+            }
+            "SUDO_SECOND_FACTOR_REQUIRED" | "INVALID_MFA_CODE" | "MFA_EMAIL_VERIFICATION_REQUIRED" => {
+                LEAVE_GUILD_MFA_WEB_MESSAGE.to_owned()
+            }
+            "SINGLE_COMMUNITY_CANNOT_LEAVE" => "You cannot leave this community.".to_owned(),
+            "UNKNOWN_GUILD" => "This community is no longer available.".to_owned(),
+            // Older servers lack the dedicated delete-messages route and answer with a
+            // redacted 404. Never retry through the legacy route automatically.
+            "API_ERROR" if api.status == 404 && delete_messages => LEAVE_GUILD_OLD_SERVER_MESSAGE.to_owned(),
+            _ if uncertain_delete => LEAVE_GUILD_UNCERTAIN_DELETE_MESSAGE.to_owned(),
+            _ if delete_messages => "Could not leave community and delete your messages. Please try again.".to_owned(),
+            _ => "Could not leave community. Please try again.".to_owned(),
+        },
+        RestError::RateLimited { .. } => "Too many attempts. Please wait a moment and try again.".to_owned(),
+        _ if uncertain_delete => LEAVE_GUILD_UNCERTAIN_DELETE_MESSAGE.to_owned(),
+        _ if delete_messages => "Could not leave community and delete your messages. Please try again.".to_owned(),
+        _ => "Could not leave community. Please try again.".to_owned(),
+    }
+}
+
+/// Outcome of settling a leave request against the current membership generation.
+pub(crate) struct LeaveSettlement {
+    pub(crate) membership_gen: u64,
+    /// The membership ended for this leave (or its echo was already applied), so a
+    /// duplicate gateway `GUILD_DELETE` bump must not drop the UI result.
+    pub(crate) left: bool,
+    /// Emit `StateChanged` so the view reconciles a locally applied `GUILD_DELETE`.
+    pub(crate) state_changed: bool,
+    pub(crate) error: Option<String>,
+}
+
+fn apply_synthetic_guild_delete(state: &mut ClientState, guild_id: Snowflake) -> u64 {
+    state.apply(&Dispatch {
+        t: "GUILD_DELETE".to_owned(),
+        s: 0,
+        d: json!({ "id": guild_id.to_string() }),
+    });
+    state.guild_membership_gen.get(&guild_id).copied().unwrap_or(0)
+}
+
+/// Applies a leave REST result with the same membership-generation guard used by
+/// the gateway echo: a success or cleanup failure reflects the leave locally when
+/// the echo has not arrived yet, reuses the echo generation when it has, and drops
+/// the result for a rejoin or new membership (`None`).
+pub(crate) fn leave_guild_result(
+    state: &mut ClientState,
+    guild_id: Snowflake,
+    expected_membership_gen: u64,
+    result: Result<(), RestError>,
+    delete_messages: bool,
+) -> Option<LeaveSettlement> {
+    let current_gen = state.guild_membership_gen.get(&guild_id).copied().unwrap_or(0);
+    let same_leave_echo =
+        current_gen == expected_membership_gen.wrapping_add(1) && !state.guilds.contains_key(&guild_id);
+    match result {
+        Ok(()) => {
+            let membership_gen = if current_gen == expected_membership_gen {
+                apply_synthetic_guild_delete(state, guild_id)
+            } else if same_leave_echo {
+                // The gateway GUILD_DELETE for this same leave arrived before the ACK.
+                current_gen
+            } else {
+                return None;
+            };
+            Some(LeaveSettlement {
+                membership_gen,
+                left: true,
+                state_changed: true,
+                error: None,
+            })
+        }
+        Err(err) => {
+            let cleanup_failed = err.code() == Some("GUILD_LEFT_MESSAGE_CLEANUP_FAILED");
+            let uncertain_delete = delete_messages && err.outcome_unknown();
+            let membership_gen = if current_gen == expected_membership_gen {
+                if cleanup_failed {
+                    // The server already left the guild; reflect it locally even though
+                    // the response is an error.
+                    apply_synthetic_guild_delete(state, guild_id)
+                } else {
+                    current_gen
+                }
+            } else if same_leave_echo && (cleanup_failed || uncertain_delete) {
+                // The gateway echo for this same leave arrived before the error ACK.
+                // Stale only if the membership was rejoined or replaced (checked above).
+                current_gen
+            } else {
+                return None;
+            };
+            Some(LeaveSettlement {
+                membership_gen,
+                left: cleanup_failed || uncertain_delete || same_leave_echo,
+                state_changed: cleanup_failed && current_gen == expected_membership_gen,
+                error: Some(format_leave_guild_error(&err, delete_messages)),
+            })
+        }
+    }
 }
 
 pub(crate) fn format_create_guild_error(err: &RestError) -> String {
@@ -522,29 +641,99 @@ impl Backend {
         });
     }
 
-    pub fn leave_guild(&self, guild_id: Snowflake) {
+    pub fn leave_guild(
+        &self,
+        guild_id: Snowflake,
+        expected_membership_gen: u64,
+        delete_messages: bool,
+        password: Option<String>,
+    ) {
+        let expected_token_gen = self.rest.token_generation();
+        let (expected_user, expected_ready_gen, can_leave) = {
+            let state = self.state();
+            let uid = state.current_user_id();
+            let gen_ok = state.guild_membership_gen.get(&guild_id).copied().unwrap_or(0) == expected_membership_gen;
+            let ok = gen_ok
+                && uid.is_some_and(|u| {
+                    state.guilds.get(&guild_id).is_some_and(|g| g.owner_id != Some(u))
+                });
+            (uid, state.ready_generation(), ok)
+        };
+        let Some(expected_user) = expected_user else { return };
+        if !can_leave {
+            return;
+        }
+        let effective_password = if delete_messages {
+            password.filter(|p| !p.is_empty())
+        } else {
+            None
+        };
         #[cfg(test)]
-        super::lock_sent(&self.sent_social).push(SocialCall::LeaveGuild(guild_id));
+        super::lock_sent(&self.sent_social).push(SocialCall::LeaveGuild {
+            guild_id,
+            delete_messages,
+            has_password: effective_password.is_some(),
+        });
         let rest = self.rest.clone();
         let state = self.state.clone();
         let events = self.events.clone();
+        let closed = self.closed.clone();
         self.runtime.spawn(async move {
-            match rest.leave_guild(&guild_id.to_string(), false).await {
-                Ok(()) => {
-                    lock(&state).apply(&Dispatch {
-                        t: "GUILD_DELETE".to_owned(),
-                        s: 0,
-                        d: json!({ "id": guild_id.to_string() }),
-                    });
-                    let _ = events.send(UiEvent::GuildLeft { guild_id, error: None });
-                    let _ = events.send(UiEvent::StateChanged);
+            let should_send = || {
+                if closed.load(std::sync::atomic::Ordering::Acquire)
+                    || rest.token_generation() != expected_token_gen
+                {
+                    return false;
                 }
-                Err(err) => {
-                    let _ = events.send(UiEvent::GuildLeft {
-                        guild_id,
-                        error: Some(format!("Could not leave community: {err}")),
-                    });
+                let st = lock(&state);
+                !closed.load(std::sync::atomic::Ordering::Acquire)
+                    && rest.token_generation() == expected_token_gen
+                    && st.current_user_id() == Some(expected_user)
+                    && st.ready_generation() == expected_ready_gen
+                    && st.guild_membership_gen.get(&guild_id).copied().unwrap_or(0) == expected_membership_gen
+                    && st.guilds.get(&guild_id).is_some_and(|g| g.owner_id != Some(expected_user))
+            };
+            let result = rest
+                .leave_guild_guarded(
+                    &guild_id.to_string(),
+                    delete_messages,
+                    effective_password.as_deref(),
+                    Some(expected_token_gen),
+                    Some(&should_send),
+                )
+                .await;
+            if closed.load(std::sync::atomic::Ordering::Acquire)
+                || rest.token_generation() != expected_token_gen
+            {
+                return;
+            }
+            let settlement = {
+                let mut st = lock(&state);
+                if closed.load(std::sync::atomic::Ordering::Acquire)
+                    || rest.token_generation() != expected_token_gen
+                    || st.current_user_id() != Some(expected_user)
+                    || st.ready_generation() != expected_ready_gen
+                {
+                    return;
                 }
+                let Some(settlement) =
+                    leave_guild_result(&mut st, guild_id, expected_membership_gen, result, delete_messages)
+                else {
+                    // Rejoined or a new membership exists: this result is stale.
+                    return;
+                };
+                settlement
+            };
+            let _ = events.send(UiEvent::GuildLeft {
+                guild_id,
+                user_id: Some(expected_user),
+                ready_gen: expected_ready_gen,
+                membership_gen: settlement.membership_gen,
+                left: settlement.left,
+                error: settlement.error,
+            });
+            if settlement.state_changed {
+                let _ = events.send(UiEvent::StateChanged);
             }
         });
     }

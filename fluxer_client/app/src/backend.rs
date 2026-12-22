@@ -207,8 +207,20 @@ pub enum UiEvent {
     InviteAccepted { code: String, result: Result<AcceptedInvite, InviteAcceptError> },
     /// `POST /guilds` community creation finished; `Ok(CreatedGuild)`.
     GuildCreated { seq: u64, result: Result<CreatedGuild, String> },
-    /// `DELETE /users/@me/guilds/{id}` finished.
-    GuildLeft { guild_id: Snowflake, error: Option<String> },
+    /// `DELETE /users/@me/guilds/{id}` finished. Scoped to the `(user_id, ready_gen)`
+    /// session and the `(guild_id, membership_gen)` membership so results queued
+    /// before a reconnect, account switch, or rejoin are dropped when drained.
+    /// `left` is set when the membership ended for this leave (success, cleanup
+    /// failure after leaving, or its gateway `GUILD_DELETE` echo already arrived),
+    /// allowing the UI guard to accept one duplicate echo generation bump.
+    GuildLeft {
+        guild_id: Snowflake,
+        user_id: Option<Snowflake>,
+        ready_gen: u64,
+        membership_gen: u64,
+        left: bool,
+        error: Option<String>,
+    },
     /// `POST /search/messages` finished for client request `seq`.
     SearchLoaded { seq: u64, result: Result<MessageSearchOutcome, String> },
     /// `POST /users/@me/channels` finished for a group DM (`Ok(channel_id)`).
@@ -442,6 +454,8 @@ pub use group_dm::GroupDmCall;
 pub use moderation::ModerationCall;
 #[cfg(test)]
 pub use social::SocialCall;
+#[cfg(test)]
+pub(crate) use social::{format_leave_guild_error, leave_guild_result};
 pub use social::{
     AcceptedInvite, CreatedGuild, CreatedInvite, InviteAcceptError, InviteEmbedCacheEntry, InvitePreview,
     cached_invite_embed, extract_invite_code, extract_invite_codes_from_message,

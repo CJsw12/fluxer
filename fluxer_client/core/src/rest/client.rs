@@ -176,6 +176,8 @@ pub(crate) struct RequestOptions<'a> {
     pub allow_when_closed: bool,
     /// Optional caller predicate checked before every send and 429/transient retry.
     pub should_send: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
+    /// Do not follow HTTP redirects for this request (surfaces 3xx as [`RestError::UnexpectedRedirect`]).
+    pub disable_redirects: bool,
 }
 
 /// The body of one request attempt.
@@ -196,6 +198,7 @@ struct TokenSlot {
 
 pub struct RestClient {
     http: reqwest::Client,
+    http_no_redirect: reqwest::Client,
     /// `<api_base>/v<N>`
     versioned_base: String,
     installation_id: String,
@@ -254,17 +257,22 @@ impl RestClient {
             HeaderValue::from_str(&client_properties_header(&config.identity))
                 .map_err(|_| RestError::InvalidArgument("client properties"))?,
         );
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent(&config.identity))
-            .default_headers(defaults)
-            .redirect(same_origin_redirects())
-            .timeout(config.request_timeout)
-            .build()
-            .map_err(RestError::Transport)?;
+        let build_http = |policy: reqwest::redirect::Policy| -> Result<reqwest::Client, RestError> {
+            reqwest::Client::builder()
+                .user_agent(user_agent(&config.identity))
+                .default_headers(defaults.clone())
+                .redirect(policy)
+                .timeout(config.request_timeout)
+                .build()
+                .map_err(RestError::Transport)
+        };
+        let http = build_http(same_origin_redirects())?;
+        let http_no_redirect = build_http(reqwest::redirect::Policy::none())?;
         let versioned_base = format!("{base}/v{}", config.api_code_version);
         let rate = RateState::new(config.max_requests_per_second);
         Ok(Self {
             http,
+            http_no_redirect,
             versioned_base,
             installation_id,
             config,
@@ -549,7 +557,8 @@ impl RestClient {
                     return Err(RestError::NotAuthenticated);
                 }
             }
-            let mut builder = self.http.request(method.clone(), url.clone());
+            let http = if options.disable_redirects { &self.http_no_redirect } else { &self.http };
+            let mut builder = http.request(method.clone(), url.clone());
             if options.omit_channel_threads {
                 builder = builder.header("x-fluxer-features", "view_channel_members_permission");
             }

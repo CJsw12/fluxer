@@ -20,8 +20,8 @@ use crate::nav::ChannelFilter;
 use crate::prefs::{CustomKeybindEntry, Prefs};
 use crate::ui::message_actions::MessageAction;
 use crate::ui::{
-    access, account_switcher, channel_modal, create_thread_modal, explore, forward_modal, guild_settings_modals,
-    invite_modal, moderation_modal, quick_switcher, search_panel,
+    access, account_switcher, channel_modal, create_thread_modal, explore, forward_modal, guild_modal,
+    guild_settings_modals, invite_modal, moderation_modal, quick_switcher, search_panel,
 };
 
 gpui_kit::actions!(
@@ -136,6 +136,7 @@ const IN_CREATE_THREAD_INPUT: &str = "CreateThreadModal > Input";
 const IN_INVITE_INPUT: &str = "InviteMembersModal > Input";
 const IN_GUILD_PROFILE_INPUT: &str = "GuildProfileModal > Input";
 const IN_DELETE_GUILD_MESSAGES_INPUT: &str = "DeleteMyGuildMessagesModal > Input";
+const IN_LEAVE_GUILD_INPUT: &str = "LeaveGuildModal > Input";
 
 const MODAL_CONTEXTS: &[&str] = &[
     search_panel::CONTEXT,
@@ -153,6 +154,7 @@ const MODAL_CONTEXTS: &[&str] = &[
     guild_settings_modals::PRIVACY_CONTEXT,
     guild_settings_modals::PROFILE_CONTEXT,
     guild_settings_modals::DELETE_MESSAGES_CONTEXT,
+    guild_modal::LEAVE_CONTEXT,
     guild_settings_modals::PURGE_NOTES_CONTEXT,
     explore::PREVIEW_CONTEXT,
 ];
@@ -239,6 +241,8 @@ fn bindings() -> Vec<KeyBinding> {
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(IN_GUILD_PROFILE_INPUT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(guild_settings_modals::DELETE_MESSAGES_CONTEXT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(IN_DELETE_GUILD_MESSAGES_INPUT)));
+    out.push(KeyBinding::new("ctrl-k", NoAction, Some(guild_modal::LEAVE_CONTEXT)));
+    out.push(KeyBinding::new("ctrl-k", NoAction, Some(IN_LEAVE_GUILD_INPUT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(guild_settings_modals::PURGE_NOTES_CONTEXT)));
     out.push(KeyBinding::new("ctrl-k", NoAction, Some(explore::PREVIEW_CONTEXT)));
     both(&mut out, "ctrl-e", ToggleEmojiPicker);

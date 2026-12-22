@@ -294,16 +294,168 @@ async fn guild_hide_muted_patch_omits_channel_threads_header() {
 async fn leave_guild_route() {
     let fixture = Fixture::start(ok_fixture()).await;
     let client = authed(&fixture).await;
-    client.leave_guild(GUILD, false).await.unwrap();
+    client.leave_guild_guarded(GUILD, false, Some("secret"), None, None).await.unwrap();
     client.leave_guild(GUILD, true).await.unwrap();
+    client.leave_guild_guarded(GUILD, true, Some(" my secret "), None, None).await.unwrap();
+    client.leave_guild_guarded(GUILD, true, Some(""), None, None).await.unwrap();
+    let delete_path = format!("/api/v1/users/@me/guilds/{GUILD}/leave-and-delete-messages");
     assert_eq!(
         lines(&fixture),
         vec![
             l("DELETE", format!("/api/v1/users/@me/guilds/{GUILD}")),
-            l("DELETE", format!("/api/v1/users/@me/guilds/{GUILD}?delete_messages=true")),
+            l("DELETE", delete_path.clone()),
+            l("DELETE", delete_path.clone()),
+            l("DELETE", delete_path),
         ]
     );
+    let requests = fixture.requests();
+    assert!(requests[0].body.is_empty(), "delete_messages=false must ignore password and omit body");
+    assert_eq!(requests[1].json(), json!({}));
+    assert_eq!(requests[2].json(), json!({ "password": " my secret " }));
+    assert_eq!(requests[3].json(), json!({}));
     assert!(matches!(client.leave_guild("1/../2", false).await, Err(RestError::InvalidArgument(_))));
+
+    // Sensitive response redaction: echoed password in API error message/body/code/errors must not appear in Display or Debug.
+    let echo_fixture = Fixture::start(|_, _| {
+        Resp::json(
+            400,
+            json!({
+                "code": "INVALID_PASSWORD",
+                "message": "bad password mysecretpass",
+                "errors": [{ "path": "password", "code": "MY_SECRET_123", "message": "wrong mysecretpass" }]
+            }),
+        )
+    })
+    .await;
+    let echo_client = authed(&echo_fixture).await;
+    let err = echo_client
+        .leave_guild_guarded(GUILD, true, Some("mysecretpass"), None, None)
+        .await
+        .expect_err("expected 400 error");
+    assert!(!format!("{err}").contains("mysecretpass"), "Display leaked password: {err}");
+    assert!(!format!("{err:?}").contains("mysecretpass"), "Debug leaked password: {err:?}");
+    assert!(!format!("{err}").contains("MY_SECRET_123"), "Display leaked code: {err}");
+    assert!(!format!("{err:?}").contains("MY_SECRET_123"), "Debug leaked code: {err:?}");
+    match err {
+        RestError::Api(api) => {
+            assert_eq!(api.code, "INVALID_PASSWORD");
+            assert!(api.message.is_empty());
+            assert!(api.errors.is_empty());
+        }
+        other => panic!("expected RestError::Api, got {other:?}"),
+    }
+
+    let code_echo_fixture = Fixture::start(|_, _| {
+        Resp::json(
+            400,
+            json!({
+                "code": "MY_SECRET_123",
+                "message": "echoed",
+                "errors": [{ "path": "password", "code": "MY_SECRET_123", "message": "echoed" }]
+            }),
+        )
+    })
+    .await;
+    let code_echo_client = authed(&code_echo_fixture).await;
+    let err = code_echo_client
+        .leave_guild_guarded(GUILD, true, Some("MY_SECRET_123"), None, None)
+        .await
+        .expect_err("expected 400 error");
+    assert!(!format!("{err}").contains("MY_SECRET_123"), "Display leaked code: {err}");
+    assert!(!format!("{err:?}").contains("MY_SECRET_123"), "Debug leaked code: {err:?}");
+    match err {
+        RestError::Api(api) => {
+            assert_eq!(api.code, "API_ERROR");
+            assert!(api.message.is_empty());
+            assert!(api.errors.is_empty());
+        }
+        other => panic!("expected RestError::Api, got {other:?}"),
+    }
+
+    // Leave succeeded but cleanup failed: keep the fixed server code while still redacting other fields.
+    let cleanup_fixture = Fixture::start(|_, _| {
+        Resp::json(
+            500,
+            json!({
+                "code": "GUILD_LEFT_MESSAGE_CLEANUP_FAILED",
+                "message": "cleanup failed mysecretpass",
+                "errors": [{ "path": "guild", "code": "CLEANUP_CODE", "message": "mysecretpass" }]
+            }),
+        )
+    })
+    .await;
+    let cleanup_client = authed(&cleanup_fixture).await;
+    let err = cleanup_client
+        .leave_guild_guarded(GUILD, true, Some("mysecretpass"), None, None)
+        .await
+        .expect_err("expected 500 error");
+    assert!(!format!("{err}").contains("mysecretpass"), "Display leaked password: {err}");
+    assert!(!format!("{err:?}").contains("mysecretpass"), "Debug leaked password: {err:?}");
+    assert!(!format!("{err}").contains("CLEANUP_CODE"), "Display leaked error code: {err}");
+    assert!(!format!("{err:?}").contains("CLEANUP_CODE"), "Debug leaked error code: {err:?}");
+    match err {
+        RestError::Api(api) => {
+            assert_eq!(api.code, "GUILD_LEFT_MESSAGE_CLEANUP_FAILED");
+            assert!(api.message.is_empty());
+            assert!(api.errors.is_empty());
+            assert_eq!(api.body, Value::Null);
+        }
+        other => panic!("expected RestError::Api, got {other:?}"),
+    }
+
+    // Same-origin 307 redirect must not be followed (would replay DELETE body without re-running should_send).
+    let redirect_fixture = Fixture::start(|_, _| Resp {
+        status: 307,
+        headers: vec![("location".to_owned(), format!("/api/v1/users/@me/guilds/{GUILD}/redirected"))],
+        body: Vec::new(),
+        omit_length: false,
+    })
+    .await;
+    let redirect_client = authed(&redirect_fixture).await;
+    let err = redirect_client
+        .leave_guild_guarded(GUILD, true, Some("pw"), None, None)
+        .await
+        .expect_err("expected UnexpectedRedirect");
+    assert!(matches!(err, RestError::UnexpectedRedirect { status: 307 }), "got {err:?}");
+    assert_eq!(redirect_fixture.requests().len(), 1);
+
+    // Older servers without the dedicated route return 404: no fallback to the legacy
+    // `?delete_messages=true` request and no response body exposure.
+    let not_found_fixture = Fixture::start(|_, _| {
+        Resp::json(
+            404,
+            json!({
+                "code": "UNKNOWN_ROUTE",
+                "message": "no route marker-body-secret",
+                "errors": [{ "path": "guild", "code": "MARKER_CODE", "message": "marker-body-secret" }],
+                "detail": "marker-body-secret"
+            }),
+        )
+    })
+    .await;
+    let not_found_client = authed(&not_found_fixture).await;
+    let err = not_found_client
+        .leave_guild_guarded(GUILD, true, Some("pw"), None, None)
+        .await
+        .expect_err("expected 404 error");
+    assert!(!format!("{err}").contains("marker-body-secret"), "Display leaked body: {err}");
+    assert!(!format!("{err:?}").contains("marker-body-secret"), "Debug leaked body: {err:?}");
+    assert!(!format!("{err}").contains("MARKER_CODE"), "Display leaked error code: {err}");
+    assert!(!format!("{err:?}").contains("MARKER_CODE"), "Debug leaked error code: {err:?}");
+    match &err {
+        RestError::Api(api) => {
+            assert!(api.message.is_empty());
+            assert!(api.errors.is_empty());
+            assert_eq!(api.body, Value::Null);
+        }
+        other => panic!("expected RestError::Api, got {other:?}"),
+    }
+    let requests = not_found_fixture.requests();
+    assert_eq!(requests.len(), 1, "404 must not fall back to another leave route");
+    assert_eq!(
+        (requests[0].method.as_str(), requests[0].target.as_str()),
+        ("DELETE", "/api/v1/users/@me/guilds/523456789012345678/leave-and-delete-messages")
+    );
 }
 
 #[tokio::test]

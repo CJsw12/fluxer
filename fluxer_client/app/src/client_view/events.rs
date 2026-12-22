@@ -17,6 +17,30 @@ fn guild_scopes_valid(
         })
 }
 
+fn guild_left_is_current(
+    state: &fluxer_client_core::state::ClientState,
+    guild_id: Snowflake,
+    user_id: Option<Snowflake>,
+    ready_gen: u64,
+    membership_gen: u64,
+    left: bool,
+) -> bool {
+    if user_id.is_none() || state.current_user_id() != user_id || state.ready_generation() != ready_gen {
+        return false;
+    }
+    let current_gen = state.guild_membership_gen.get(&guild_id).copied().unwrap_or(0);
+    if current_gen == membership_gen {
+        return true;
+    }
+    // A gateway GUILD_DELETE echo for this same leave can bump the generation again
+    // after the local delete (or cleanup-failure error) while the guild stays gone;
+    // keep the leave result instead of dropping it as stale.
+    left
+        && current_gen == membership_gen.wrapping_add(1)
+        && !state.guilds.contains_key(&guild_id)
+        && !state.unavailable_guilds.contains(&guild_id)
+}
+
 impl ClientView {
     fn handle_action_failed(&mut self, error: String, always_toast: bool, cx: &mut Context<Self>) -> SharedString {
         self.session_error_scope = None;
@@ -386,9 +410,37 @@ impl ClientView {
                         }
                     }
                 }
-                UiEvent::GuildLeft { guild_id, error } => {
+                UiEvent::GuildLeft { guild_id, user_id, ready_gen, membership_gen, left, error } => {
+                    let current = if self.backend.is_closed() {
+                        false
+                    } else {
+                        let state = self.backend.state();
+                        guild_left_is_current(
+                            &state,
+                            guild_id,
+                            user_id,
+                            ready_gen,
+                            membership_gen,
+                            left,
+                        )
+                    };
+                    if !current {
+                        continue;
+                    }
                     if let Some(err) = error {
                         self.error = Some(err.into());
+                        let guild_gone = !self.backend.is_closed()
+                            && !self.backend.state().guilds.contains_key(&guild_id);
+                        if guild_gone {
+                            self.last_channel.remove(&Some(guild_id));
+                            if self.last_guild == Some(guild_id) {
+                                self.last_guild = None;
+                            }
+                            if self.place == Place::Guild(guild_id) {
+                                self.place = Place::Home;
+                                self.selected_channel = None;
+                            }
+                        }
                     } else {
                         self.last_channel.remove(&Some(guild_id));
                         if self.last_guild == Some(guild_id) {

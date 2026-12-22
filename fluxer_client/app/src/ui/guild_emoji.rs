@@ -2,8 +2,8 @@
 //! search field and slot counter, emoji upload through the bulk endpoint, rename, and delete behind a
 //! confirmation modal. Both tabs share this one modal (the Stickers page lists, renames and deletes only).
 //!
-//! TODO(backlog): sticker upload (name/description/tags modal), drag and drop, the clone-allowed toggle and the
-//! list/grid layout switch are not built.
+//! TODO(backlog): sticker upload (name/description/tags modal), drag and drop, and the clone-allowed toggle
+//! are not built.
 
 use std::path::PathBuf;
 
@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use fluxer_client_core::state::{Snowflake, bits};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, WindowExt as _};
+use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, WindowExt as _};
 use gpui_kit::{
     AnyElement, Context, Entity, Focusable as _, FontWeight, ObjectFit, PathPromptOptions, SharedString, StyledImage as _,
     Subscription, Window, div, img, prelude::*, px,
@@ -92,6 +92,7 @@ pub struct GuildExpressionsModal {
     pub search_input: Entity<InputState>,
     pub rename_input: Entity<InputState>,
     pub renaming: Option<Snowflake>,
+    pub grid_layout: bool,
     _subscription: Subscription,
 }
 
@@ -139,6 +140,7 @@ impl ClientView {
             search_input,
             rename_input,
             renaming: None,
+            grid_layout: false,
             _subscription: subscription,
         });
         let seq = self.next_invite_seq();
@@ -556,7 +558,22 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
             )
         });
 
-    let mut rows = div().id("guild-expressions-list").flex().flex_col().gap_1();
+    let mut rows = if modal.grid_layout {
+        div()
+            .id("guild-expressions-grid")
+            .debug_selector(|| "guild-expressions-grid".to_owned())
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap_2()
+    } else {
+        div()
+            .id("guild-expressions-list")
+            .debug_selector(|| "guild-expressions-list".to_owned())
+            .flex()
+            .flex_col()
+            .gap_1()
+    };
     if modal.loading && modal.items.is_empty() {
         rows = rows.child(div().p_4().text_sm().text_color(theme.muted_foreground).child(l10n::tr("Loading…")));
     } else if modal.items.is_empty() {
@@ -578,8 +595,47 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
         );
     }
     for (idx, item) in shown.iter().enumerate() {
-        rows = rows.child(item_row(idx, item, modal, manage, media.as_deref(), theme, cx));
+        if modal.grid_layout {
+            rows = rows.child(item_grid_card(idx, item, modal, manage, media.as_deref(), theme, cx));
+        } else {
+            rows = rows.child(item_row(idx, item, modal, manage, media.as_deref(), theme, cx));
+        }
     }
+
+    let layout_toggle = div()
+        .flex()
+        .flex_row()
+        .gap_1()
+        .child(
+            div().debug_selector(|| "guild-emoji-layout-list".to_owned()).child(
+                Button::new("guild-emoji-layout-list")
+                    .ghost()
+                    .small()
+                    .selected(!modal.grid_layout)
+                    .label(l10n::tr("List"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Overlay::GuildExpressions(m) = &mut this.overlay {
+                            m.grid_layout = false;
+                            cx.notify();
+                        }
+                    })),
+            ),
+        )
+        .child(
+            div().debug_selector(|| "guild-emoji-layout-grid".to_owned()).child(
+                Button::new("guild-emoji-layout-grid")
+                    .ghost()
+                    .small()
+                    .selected(modal.grid_layout)
+                    .label(l10n::tr("Grid"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Overlay::GuildExpressions(m) = &mut this.overlay {
+                            m.grid_layout = true;
+                            cx.notify();
+                        }
+                    })),
+            ),
+        );
 
     let body = div()
         .id("guild-expressions-modal")
@@ -587,7 +643,21 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
         .flex()
         .flex_col()
         .gap_3()
-        .child(div().debug_selector(|| "guild-expressions-search".to_owned()).child(Input::new(&modal.search_input).small()))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .debug_selector(|| "guild-expressions-search".to_owned())
+                        .child(Input::new(&modal.search_input).small()),
+                )
+                .child(layout_toggle),
+        )
         .child(slots)
         .when_some(modal.error.clone(), |d, err| {
             d.child(div().text_xs().text_color(theme.danger).child(err))
@@ -719,6 +789,63 @@ fn item_row(
         .child(div().flex_none().w(px(40.)).h(px(40.)).flex().items_center().justify_center().child(picture))
         .child(name_cell)
         .child(actions)
+        .into_any_element()
+}
+
+#[inline(never)]
+fn item_grid_card(
+    idx: usize,
+    item: &ExpressionItem,
+    modal: &GuildExpressionsModal,
+    manage: bool,
+    media: Option<&str>,
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let id = item.id;
+    let sticker = modal.sticker;
+    let size = if sticker { 64. } else { 44. };
+    let url = media.map(|media| {
+        let media = media.trim_end_matches('/');
+        if sticker {
+            format!("{media}/stickers/{id}.webp?size=96")
+        } else {
+            format!("{media}/emojis/{id}.webp?size=64")
+        }
+    });
+    let picture = match url {
+        Some(url) => img(SharedString::from(url)).size(px(size)).object_fit(ObjectFit::Contain).into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    };
+    let label: SharedString = if sticker { item.name.clone().into() } else { format!(":{}:", item.name).into() };
+    let delete_btn = manage.then(|| {
+        let disabled = modal.busy;
+        Button::new(("guild-expression-grid-delete", idx))
+            .ghost()
+            .xsmall()
+            .disabled(disabled)
+            .label(l10n::tr("Delete"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.confirm_delete_expression(id, window, cx);
+            }))
+    });
+    div()
+        .id(("guild-expression-card", idx))
+        .debug_selector(move || format!("guild-expression-card-{idx}"))
+        .w(px(140.))
+        .p_2()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .hover(|s| s.bg(theme.hover_bg))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_1()
+        .child(div().w_full().h(px(64.)).flex().items_center().justify_center().child(picture))
+        .child(div().w_full().text_xs().font_weight(FontWeight::MEDIUM).truncate().text_center().child(label))
+        .children(delete_btn)
         .into_any_element()
 }
 

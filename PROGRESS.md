@@ -21,7 +21,8 @@
 - Wave 5 완료(`5649224ec`, `91930a4c4`, `d66576ccf`, `b90158d99`): 알 수 없는 protobuf 그룹(wire type 3/4) 보존·`with_spellcheck` 가드(Codex T3 PASS), `saturation_factor`·`screen_reader_announce_new_messages`·`skip_p2p_join_confirm` + FIFO `synced_preferences_queue_tail` + `synced_preferences_in_flight` RAII 가드 + `visual_content` Acquire 읽기 순서(Codex T3 PASS), `accessibility-video-seek-thumbnails` 로컬 저장(`parity actions` `empty=10`), `DiscoveryGuildContextMenu`(`Report community`/`Copy community ID`).
 - Wave 6A/6B 완료(`7ccff18f9`, `a900b802d`): `MediaButtons` 첨부 호버 툴바·GIF 배지·만료 표시줄 연동, `desktop-source-maps` 로컬 저장(`parity actions` `empty=9`).
 - Wave 7 완료(`34c53e2c4`, `f05db0201`, `d5e238bb9`, `69320cde3`): `MessageActionBar` Shift-to-expand, 임베드 인라인 `Suppress embeds` 버튼, `ExpressionAutocomplete` 스티커·저장 미디어 소스(`advanced_modals.rs` 스위치 전체 연결 완료), 초대 미리보기 `ALIGNMENT_MIN_WIDTH`(1600px) 가드, 메시지 컨텍스트 메뉴 단축키 배지(`show_context_menu_shortcuts`).
-- 검증: `dev.py check` PASS, 코어 393건·`tests_settings` 42건·`message_actions`·`embed`·`autocomplete` 5건·`guild_overview_tab` 통과, `parity actions` `empty=9`.
+- Wave 8 완료(`6c156bca6`, `6ccb8fc81`, `6e0075d14`, 이번 커밋): `accessibility-smooth-scrolling` → `smooth_wheel` 4곳 연동, `DebugMessageModal` `"Message AST"` 탭(파싱 시간 포함), 검색·번역·이미지 역검색 프로바이더 설정 대화형 전환 및 번역 서브메뉴 필터링, `MediaContextMenu` 이미지 역검색 항목 추가, `ReactionsModal` `:name:` 툴팁.
+- 검증: `dev.py check` PASS, 코어 393건·`tests_settings` 45건·`message_actions`·`message_list`·`error_modal`·`tests_media_menu`·`media_context_menu`·`reactions_modal` 통과, `parity actions` `empty=9`.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).
@@ -35,5 +36,5 @@
 - 골든 4종 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)과 실서버 2계정 음성·화면 공유 검증은 시험 터널 복구 대기 중이다.
 
 ## Next Steps
-1. Wave 8: `accessibility-smooth-scrolling`을 `smooth_wheel` 4곳에 연동, `DebugMessageModal` `"Message AST"` 탭(파싱 시간 포함) 추가.
+1. Wave 9: `advanced_modals.rs` 미사용 정적 헬퍼 정리, 남은 UI/설정 `TODO(backlog)` 및 T3 항목(`leave_guild` `delete_messages` 등) 검토.
 2. 시험 터널 복구 후 2계정 미디어 실기 검증과 골든 `parity layout` 실측 수행.

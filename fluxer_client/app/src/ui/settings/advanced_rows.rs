@@ -363,13 +363,17 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     enable_text_selection,
                     |view, checked, _, cx| patch_synced_flag(view, checked, fluxer_client_core::rest::UserSettingsPatch::with_enable_text_selection, cx),
                 ),
-                // TODO(backlog): Persist video seek thumbnails (local + `accessibility`, F3-2).
+                // Saved in `advanced_flags` (default off). TODO(backlog): video scrubber preview frames are
+                // not rendered yet (F3-2).
                 AdvRow::switch(
                     "accessibility-video-seek-thumbnails",
                     "Enable video seek thumbnails",
                     "Thumbnail or live frame while scrubbing video",
-                    false,
-                    |_, _, _, _| {},
+                    view.prefs.advanced_flag("accessibility-video-seek-thumbnails", false),
+                    |view, checked, _, cx| {
+                        view.prefs.set_advanced_flag("accessibility-video-seek-thumbnails", checked, false);
+                        cx.notify();
+                    },
                 ),
                 // Saved in `advanced_flags` (default on). TODO(backlog): GPUI list wheel handling does not
                 // read it yet and there is no restart prompt (F3-3).

@@ -3778,3 +3778,43 @@ fn accessibility_announce_p2p_and_saturation_reset_persist_and_isolate_accounts(
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_video_seek_thumbnails_switch_persists_locally(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, px, size};
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    draw(cx);
+
+    assert!(!view.read_with(cx, |v, _| v.prefs.advanced_flag("accessibility-video-seek-thumbnails", false)));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let bounds = scroll_advanced_row_into_view(&view, cx, "accessibility-video-seek-thumbnails");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.prefs.advanced_flag("accessibility-video-seek-thumbnails", false)));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.prefs.data.advanced_flags.get("accessibility-video-seek-thumbnails").copied()),
+        Some(true)
+    );
+
+    let bounds = scroll_advanced_row_into_view(&view, cx, "accessibility-video-seek-thumbnails");
+    cx.simulate_click(gpui_kit::point(bounds.right() - px(22.0), bounds.center().y), Modifiers::default());
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.prefs.advanced_flag("accessibility-video-seek-thumbnails", false)));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.prefs.data.advanced_flags.get("accessibility-video-seek-thumbnails").copied()),
+        None
+    );
+
+    drop(rt);
+}

@@ -577,9 +577,9 @@ pub(super) fn render(
 }
 
 /// `SwitchGroup` of switches stored in `Prefs::advanced_flags` (official defaults while unset).
-/// Saved only: the controls these flags describe (media buttons, message action bar, expression
-/// autocomplete) are drawn by other modules that do not read them yet.
-// TODO(backlog): make the message list, attachment toolbar and autocomplete read these flags.
+/// Most flags are read by `message_row.rs`/`hover_toolbar.rs` (media buttons), `message_list.rs`
+/// (action bar), and `client_view/keyboard.rs` (expression autocomplete); remaining unbuilt controls
+/// are inline `suppress_embeds`, Shift-to-expand, and sticker/saved-media autocomplete.
 fn switch_rows(
     prefs: &crate::prefs::PrefsStore,
     rows: &[(&'static str, &'static str, bool)],

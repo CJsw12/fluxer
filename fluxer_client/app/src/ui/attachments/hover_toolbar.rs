@@ -27,11 +27,39 @@ const ICON_SIZE: f32 = 18.0;
 /// Click handler shared with the tile (kept `Rc` so one closure can back a button).
 pub(crate) type ToolbarHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// Buttons of one tile toolbar; `delete` is `None` unless the viewer may delete the attachment.
+/// Advanced > Media buttons switches (`advanced_flags` ids of the modal rows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MediaButtonsPrefs {
+    pub gif_indicator: bool,
+    pub attachment_expiry: bool,
+    pub delete: bool,
+    pub download: bool,
+    pub favorite: bool,
+}
+
+impl Default for MediaButtonsPrefs {
+    fn default() -> Self {
+        Self { gif_indicator: true, attachment_expiry: true, delete: true, download: true, favorite: true }
+    }
+}
+
+impl MediaButtonsPrefs {
+    pub(crate) fn from_prefs(prefs: &crate::prefs::PrefsStore) -> Self {
+        Self {
+            gif_indicator: prefs.advanced_flag("advanced-modal-media-gif-indicator", true),
+            attachment_expiry: prefs.advanced_flag("advanced-modal-media-attachment-expiry", true),
+            delete: prefs.advanced_flag("advanced-modal-media-delete", true),
+            download: prefs.advanced_flag("advanced-modal-media-download", true),
+            favorite: prefs.advanced_flag("advanced-modal-media-favorite", true),
+        }
+    }
+}
+
+/// Buttons of one tile toolbar; each action is `None` when hidden by prefs or permissions.
 pub(crate) struct ToolbarActions {
     pub delete: Option<ToolbarHandler>,
-    pub download: ToolbarHandler,
-    pub favorite: ToolbarHandler,
+    pub download: Option<ToolbarHandler>,
+    pub favorite: Option<ToolbarHandler>,
     pub download_tip: String,
     pub favorite_tip: String,
     pub delete_tip: String,
@@ -40,6 +68,9 @@ pub(crate) struct ToolbarActions {
 /// Official `getMediaOverlayFit`: the toolbar needs `n` buttons plus both-side insets in width
 /// and one row plus both insets in height.
 pub(crate) fn toolbar_fits(button_count: usize, tile_w: f32, tile_h: f32) -> bool {
+    if button_count == 0 {
+        return false;
+    }
     let n = button_count as f32;
     let width = n * ITEM_SIZE + (n - 1.0) * ITEM_GAP + 2.0 * PADDING + 2.0 * INSET;
     let height = ITEM_SIZE + 2.0 * PADDING + 2.0 * INSET;
@@ -55,8 +86,10 @@ fn toolbar_button(
     color: Hsla,
     hover_bg: Hsla,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let dbg_id = id.clone();
     div()
         .id(id)
+        .debug_selector(move || dbg_id.to_string())
         .size(px(ITEM_SIZE))
         .flex_none()
         .rounded(px(6.))
@@ -83,8 +116,10 @@ pub(crate) fn media_hover_toolbar(
     tile_h: f32,
     actions: ToolbarActions,
 ) -> Option<AnyElement> {
-    let count = 2 + usize::from(actions.delete.is_some());
-    if !toolbar_fits(count, tile_w, tile_h) {
+    let count = usize::from(actions.delete.is_some())
+        + usize::from(actions.download.is_some())
+        + usize::from(actions.favorite.is_some());
+    if count == 0 || !toolbar_fits(count, tile_w, tile_h) {
         return None;
     }
     let color = theme.text_secondary;
@@ -119,22 +154,24 @@ pub(crate) fn media_hover_toolbar(
             .flx("channel.embeds.media.media-container.button.delete-click"),
         );
     }
-    bar = bar
-        .child(
+    if let Some(download) = actions.download {
+        bar = bar.child(
             toolbar_button(
                 SharedString::from(format!("attachment-download-{key}")),
-                actions.download,
+                download,
                 actions.download_tip,
                 AppIcon::DownloadSimple,
                 color,
                 hover_bg,
             )
             .flx("channel.embeds.media.media-container.button.download-click"),
-        )
-        .child(
+        );
+    }
+    if let Some(favorite) = actions.favorite {
+        bar = bar.child(
             toolbar_button(
                 SharedString::from(format!("attachment-favorite-{key}")),
-                actions.favorite,
+                favorite,
                 actions.favorite_tip,
                 AppIcon::Star,
                 color,
@@ -142,6 +179,7 @@ pub(crate) fn media_hover_toolbar(
             )
             .flx("channel.embeds.media.media-container.button.favorite-click"),
         );
+    }
     Some(bar.into_any_element())
 }
 
@@ -153,6 +191,7 @@ pub(crate) struct AttachmentToolbarArgs<'a> {
     pub tile: (f32, f32),
     pub can_delete: bool,
     pub animated: bool,
+    pub media_buttons: MediaButtonsPrefs,
     pub target: &'a MediaContextMenuTarget,
     pub view: &'a WeakEntity<ClientView>,
 }
@@ -163,19 +202,19 @@ pub(crate) struct AttachmentToolbarArgs<'a> {
 pub(crate) fn attachment_hover_toolbar(args: AttachmentToolbarArgs<'_>) -> Option<AnyElement> {
     let view = args.view.clone();
     let target = args.target.clone();
-    let download: ToolbarHandler = {
+    let download: Option<ToolbarHandler> = args.media_buttons.download.then(|| -> ToolbarHandler {
         let (view, target) = (view.clone(), target.clone());
         Rc::new(move |_, _, cx| {
             let _ = view.update(cx, |v, cx| v.download_media(&target, cx));
         })
-    };
-    let favorite: ToolbarHandler = {
+    });
+    let favorite: Option<ToolbarHandler> = args.media_buttons.favorite.then(|| -> ToolbarHandler {
         let (view, target) = (view.clone(), target.clone());
         Rc::new(move |_, window, cx| {
             let _ = view.update(cx, |v, cx| v.toggle_media_favorite(&target, window, cx));
         })
-    };
-    let delete: Option<ToolbarHandler> = args.can_delete.then(|| -> ToolbarHandler {
+    });
+    let delete: Option<ToolbarHandler> = (args.can_delete && args.media_buttons.delete).then(|| -> ToolbarHandler {
         let (view, target) = (view.clone(), target.clone());
         Rc::new(move |ev, window, cx| {
             let skip_confirm = ev.modifiers().shift;
@@ -210,5 +249,7 @@ mod tests {
         assert!(!toolbar_fits(3, 109.0, 50.0));
         assert!(!toolbar_fits(3, 110.0, 49.0));
         assert!(toolbar_fits(2, 80.0, 50.0));
+        assert!(toolbar_fits(1, 50.0, 50.0));
+        assert!(!toolbar_fits(0, 200.0, 200.0));
     }
 }

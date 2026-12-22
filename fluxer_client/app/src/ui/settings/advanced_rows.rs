@@ -489,7 +489,8 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         cx.notify();
                     },
                 ),
-                // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
+                // Persisted in `advanced_flags`. `gif_indicator`, `attachment_expiry`, `delete`, `download`,
+                // and `favorite` gate attachment overlays; TODO(backlog): inline `suppress_embeds` button.
                 AdvRow::configure(
                     "chat-settings-media-buttons",
                     "Media buttons",
@@ -497,7 +498,8 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "user.advanced-settings-tab.media-buttons-control.configure-button",
                     AdvancedModalKind::MediaButtons,
                 ),
-                // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
+                // Persisted in `advanced_flags`. `show`, `only_more`, and `quick_reactions` gate the hover
+                // bar in `message_list.rs`; TODO(backlog): Shift-to-expand action bar mode.
                 AdvRow::configure(
                     "chat-settings-message-action-bar",
                     "Message action bar",
@@ -505,7 +507,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     "user.advanced-settings-tab.message-action-bar-control.configure-button",
                     AdvancedModalKind::MessageActionBar,
                 ),
-                // TODO(backlog): The modal switches are display-only until the `Accessibility` display flags exist.
+                // Persisted in `prefs.composer_show_*`; composer buttons follow immediately.
                 AdvRow::configure(
                     "chat-settings-input-buttons",
                     "Message input buttons",

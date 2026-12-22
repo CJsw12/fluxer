@@ -18,7 +18,7 @@ use crate::client_view::ClientView;
 use crate::parity_probe::FlxExt as _;
 use crate::icons::AppIcon;
 use crate::theme::Theme;
-use crate::ui::attachments::hover_toolbar::{AttachmentToolbarArgs, attachment_hover_toolbar};
+use crate::ui::attachments::hover_toolbar::{AttachmentToolbarArgs, MediaButtonsPrefs, attachment_hover_toolbar};
 use crate::ui::avatar::{AvatarSpec, render_clickable_avatar_tagged};
 use crate::ui::media_context_menu::{MediaContextMenuTarget, MediaMenuKind};
 use crate::ui::media_viewer::{self, MediaViewerItem};
@@ -547,6 +547,7 @@ fn render_invite_embeds(
 
 fn expiry_footnote(label: SharedString, theme: &Theme) -> AnyElement {
     div()
+        .debug_selector(|| "attachment-expiry-footnote".to_owned())
         .flex()
         .flex_row()
         .h(px(24.))
@@ -952,6 +953,10 @@ pub fn render(
         });
     let mut has_accessories = false;
     let playback = super::attachments::Playback::get(cx);
+    let media_buttons = view
+        .upgrade()
+        .map(|v| MediaButtonsPrefs::from_prefs(&v.read(cx).prefs))
+        .unwrap_or_default();
     let placeholder = theme.image_placeholder;
     if !row.images.is_empty() {
         has_accessories = true;
@@ -1103,10 +1108,11 @@ pub fn render(
                     tile: (tile_w, tile_h),
                     can_delete: can_delete_attachments,
                     animated: image.animated,
+                    media_buttons,
                     target: &media_target_toolbar,
                     view: &view,
                 }))
-                .when(image.animated, |d| {
+                .when(image.animated && media_buttons.gif_indicator, |d| {
                     d.child(
                         div()
                             .debug_selector(move || format!("attachment-gif-badge-{}-{ix}", row.id.0))
@@ -1155,7 +1161,9 @@ pub fn render(
                 .overflow_hidden()
                 .flx("channel.embeds.attachments.attachment-mosaic.attachment-mosaic-component.mosaic-container-wrapper")
                 .child(container)
-                .children(row.image_expiry.clone().map(|label| expiry_footnote(label, theme))),
+                .when(media_buttons.attachment_expiry, |d| {
+                    d.children(row.image_expiry.clone().map(|label| expiry_footnote(label, theme)))
+                }),
         );
     }
     if !row.stickers.is_empty() {
@@ -1420,7 +1428,9 @@ pub fn render(
                     .when_some(snap.error, |d, err| {
                         d.child(div().text_xs().text_color(theme.danger).child(err))
                     })
-                    .children(vm.expiry.clone().map(|label| expiry_footnote(label, theme))),
+                    .when(media_buttons.attachment_expiry, |d| {
+                        d.children(vm.expiry.clone().map(|label| expiry_footnote(label, theme)))
+                    }),
             );
         }
         accessories = accessories.child(list);
@@ -1525,7 +1535,9 @@ pub fn render(
                             .text_xs()
                             .child(body))
                     })
-                    .children(file.expiry.clone().map(|label| expiry_footnote(label, theme))),
+                    .when(media_buttons.attachment_expiry, |d| {
+                        d.children(file.expiry.clone().map(|label| expiry_footnote(label, theme)))
+                    }),
             );
         }
         accessories = accessories.child(list);

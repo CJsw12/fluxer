@@ -3818,3 +3818,67 @@ fn advanced_video_seek_thumbnails_switch_persists_locally(cx: &mut TestAppContex
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn advanced_media_buttons_flags_gate_attachment_overlays(cx: &mut TestAppContext) {
+    use fluxer_client_core::Dispatch;
+    use gpui_kit::{px, size};
+    use serde_json::json;
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    backend.state().apply(&Dispatch {
+        t: "MESSAGE_CREATE".to_owned(),
+        s: 2,
+        d: json!({
+            "id": "5001",
+            "channel_id": "11",
+            "author": { "id": "100", "username": "me" },
+            "content": "look",
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "attachments": [{
+                "id": "9001",
+                "filename": "clip.gif",
+                "content_type": "image/gif",
+                "url": "https://cdn.example.test/clip.gif",
+                "proxy_url": "https://cdn.example.test/clip.gif",
+                "width": 240,
+                "height": 180,
+                "size": 1234,
+                "expires_at": "2099-01-01T00:00:00.000Z"
+            }]
+        }),
+    });
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(cx, |v, cx| {
+        v.select_channel(fluxer_client_core::state::Snowflake(11), cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    assert!(cx.debug_bounds("attachment-gif-badge-5001-0").is_some(), "GIF badge visible by default");
+    assert!(cx.debug_bounds("attachment-delete-5001-0").is_some(), "delete button visible for own sent message");
+    assert!(cx.debug_bounds("attachment-download-5001-0").is_some(), "download button visible by default");
+    assert!(cx.debug_bounds("attachment-favorite-5001-0").is_some(), "favorite button visible by default");
+    assert!(cx.debug_bounds("attachment-expiry-footnote").is_some(), "expiry footnote visible by default");
+
+    view.update(cx, |v, cx| {
+        v.prefs.set_advanced_flag("advanced-modal-media-gif-indicator", false, true);
+        v.prefs.set_advanced_flag("advanced-modal-media-attachment-expiry", false, true);
+        v.prefs.set_advanced_flag("advanced-modal-media-delete", false, true);
+        v.prefs.set_advanced_flag("advanced-modal-media-download", false, true);
+        v.prefs.set_advanced_flag("advanced-modal-media-favorite", false, true);
+        v.redraw_messages(cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    assert!(cx.debug_bounds("attachment-gif-badge-5001-0").is_none(), "GIF badge hidden when disabled");
+    assert!(cx.debug_bounds("attachment-delete-5001-0").is_none(), "delete button hidden when disabled");
+    assert!(cx.debug_bounds("attachment-download-5001-0").is_none(), "download button hidden when disabled");
+    assert!(cx.debug_bounds("attachment-favorite-5001-0").is_none(), "favorite button hidden when disabled");
+    assert!(cx.debug_bounds("attachment-expiry-footnote").is_none(), "expiry footnote hidden when disabled");
+
+    drop(rt);
+}

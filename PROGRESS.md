@@ -24,6 +24,7 @@
 - Wave 10B 완료(`70ed5eb1a`): `Ctrl+Shift+G`로 GIF 검색 활성 여부와 관계없이 저장 미디어 탭을 열고 닫는다. `dev.py check` 및 `tests_emoji_picker` 14건 통과.
 - Wave 10A 완료(`3c744da06`, `8d60b12f8`): 서버 탈퇴 성공 뒤 요청 전 메시지만 정리하고, 데스크톱은 전용 sudo 경로와 부분 실패 안내 및 재가입 세대 가드를 사용한다. API 14건·앱 3건·REST 1건, API 타입 검사·OpenAPI 검증·`dev.py check` 통과.
 - Wave 10C–10E 완료(`aefe0d650`, `c9c6b54a0`, `cac81ce0e`): `voice-video-screen-share-codec` 저장 및 AV1/H.265 opt-in 연동·자동 복귀, `CustomStatusModal` 캐시/조회 프로필 bio·pronouns 미리보기, `keybinds-sync-across-devices` 로컬 저장.
+- Wave 11 완료(`b6ce3dacd`, `1218332d2`, `e60956f3e`): `PrefsStore::effective_screen_share_codec()` → `ScreenSharePickerModal` 연동, 중복 `#[inline(never)]`·미사용 import·오래된 인코더 TODO 정리, `Tab`(`FocusTextarea`) 키보드 내비게이션 모드 진입(`tests_keyboard` 23건 통과).
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).

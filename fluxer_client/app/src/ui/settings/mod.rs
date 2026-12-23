@@ -75,6 +75,7 @@ pub use self::sidebar::render;
 pub(crate) use self::common::privacy_review_pending;
 
 pub const CONTEXT: &str = "SettingsModal";
+const KEYBINDS_SYNC_FLAG: &str = "keybinds-sync-across-devices";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsTab {
@@ -624,7 +625,7 @@ impl ClientView {
             keybinds_open_action_menu: None,
             keybinds_open_default_menu: None,
             keybinds_confirm_reset: false,
-            keybinds_sync_across_devices: false,
+            keybinds_sync_across_devices: self.prefs.advanced_flag(KEYBINDS_SYNC_FLAG, false),
             _keybinds_search_sub: keybinds_search_sub,
             notif_push_menu_open: false,
             notif_all_sounds_expanded: false,
@@ -844,7 +845,8 @@ impl ClientView {
     }
 
     pub(crate) fn settings_set_sync_keybinds(&mut self, sync: bool, cx: &mut Context<Self>) {
-        // TODO(backlog): persist keybind sync preference and wire remote sync.
+        // Persisted locally; remote cross-device sync remains TODO(backlog).
+        self.prefs.set_advanced_flag(KEYBINDS_SYNC_FLAG, sync, false);
         if let Overlay::Settings(modal) = &mut self.overlay {
             modal.keybinds_sync_across_devices = sync;
         }

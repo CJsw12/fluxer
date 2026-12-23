@@ -4309,3 +4309,33 @@ fn screen_share_codec_persists_and_resets_when_opt_in_disabled(cx: &mut TestAppC
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn keybinds_sync_toggle_persists_across_settings_reopen(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        let Overlay::Settings(m) = &v.overlay else { panic!("settings not open") };
+        assert!(!m.keybinds_sync_across_devices);
+        v.settings_set_sync_keybinds(true, cx);
+        v.close_overlay(window, cx);
+        v.open_settings(window, cx);
+    });
+    view.read_with(cx, |v, _| {
+        let Overlay::Settings(m) = &v.overlay else { panic!("settings not open") };
+        assert!(m.keybinds_sync_across_devices, "keybind sync toggle should persist locally");
+    });
+    view.update_in(cx, |v, window, cx| {
+        v.settings_set_sync_keybinds(false, cx);
+        v.close_overlay(window, cx);
+        v.open_settings(window, cx);
+    });
+    view.read_with(cx, |v, _| {
+        let Overlay::Settings(m) = &v.overlay else { panic!("settings not open") };
+        assert!(!m.keybinds_sync_across_devices);
+    });
+    drop(rt);
+}

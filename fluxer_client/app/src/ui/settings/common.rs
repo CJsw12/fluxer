@@ -655,6 +655,49 @@ pub(super) fn settings_combobox_row(
     theme: &Theme,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
+    settings_combobox_row_inner(id, flx_base, label, None, selected_label, options, open, width_range, theme, cx)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn settings_combobox_row_with_description(
+    id: &'static str,
+    flx_base: RowFlx,
+    label: String,
+    description: String,
+    selected_label: String,
+    options: Vec<PickOption>,
+    open: bool,
+    width_range: (f32, f32),
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    settings_combobox_row_inner(
+        id,
+        flx_base,
+        label,
+        Some(description),
+        selected_label,
+        options,
+        open,
+        width_range,
+        theme,
+        cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settings_combobox_row_inner(
+    id: &'static str,
+    flx_base: RowFlx,
+    label: String,
+    description: Option<String>,
+    selected_label: String,
+    options: Vec<PickOption>,
+    open: bool,
+    width_range: (f32, f32),
+    theme: &Theme,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
     const CH: f32 = 8.625;
     let width = (selected_label.chars().count() as f32 * CH + 64.).clamp(width_range.0, width_range.1);
     let hover_bg = theme.hover_bg;
@@ -760,7 +803,10 @@ pub(super) fn settings_combobox_row(
                                         .flx(flx_base.label)
                                         .child(label),
                                 ),
-                        ),
+                        )
+                        .when_some(description, |d, desc| {
+                            d.child(combobox_row_css::apply_description(div(), theme).child(desc))
+                        }),
                 )
                 .child(
                     div()

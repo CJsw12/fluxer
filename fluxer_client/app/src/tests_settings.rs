@@ -724,14 +724,13 @@ fn m5_user_area_popout_and_interactive_settings_prefs_work(cx: &mut TestAppConte
     });
     vcx.run_until_parked();
     draw(vcx);
-    assert!(vcx.debug_bounds("settings-input-mode-vad").is_some());
     assert!(vcx.debug_bounds("settings-input-mode-ptt").is_some());
 
     let custom_btn = vcx.debug_bounds("settings-voice-profile-custom").unwrap().center();
     vcx.simulate_click(custom_btn, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
     draw(vcx);
-    assert!(vcx.debug_bounds("settings-noise-suppression").is_some());
+    assert!(vcx.debug_bounds("settings-ns-backend-combo").is_some());
     assert!(vcx.debug_bounds("settings-vad-threshold").is_none());
     let auto_switch = vcx.debug_bounds("settings-vad-auto-threshold").unwrap().center();
     vcx.simulate_click(auto_switch, gpui_kit::Modifiers::default());
@@ -805,15 +804,12 @@ fn m7_guild_rail_hover_indicator_and_full_video_voice_settings_work(cx: &mut Tes
         "settings-auto-gain-control",
         "settings-mic-test-btn",
         "settings-mic-test-meter",
-        "settings-camera-res-1080p",
+        "settings-camera-quality-combo",
         "settings-mirror-camera",
-        "settings-video-res-1440p",
-        "settings-video-res-source",
-        "settings-video-fps-30",
-        "settings-video-codec-h265",
-        "settings-video-codec-av1",
-        "settings-video-bitrate-8000",
-        "settings-video-hw-accel",
+        "settings-video-res-combo",
+        "settings-video-fps-combo",
+        "settings-video-bitrate-combo",
+        "settings-open-advanced-media",
     ] {
         assert!(vcx.debug_bounds(sel).is_some(), "{sel} must be rendered in Voice & Video tab");
     }
@@ -825,63 +821,94 @@ fn m7_guild_rail_hover_indicator_and_full_video_voice_settings_work(cx: &mut Tes
         draw(vcx);
     }
     for sel in [
-        "settings-ns-backend-deepfilternet",
+        "settings-ns-backend-combo",
         "settings-echo-cancellation",
-        "settings-ptt-delay-500",
+        "settings-ptt-delay-combo",
     ] {
         assert!(vcx.debug_bounds(sel).is_some(), "{sel} must be rendered in custom PTT mode");
     }
 
-    for (section_sel, click_sels) in [
-        (
-            "settings-subitem-audio",
-            &[
-                "settings-ptt-delay-500",
-                "settings-voice-profile-custom",
-                "settings-ns-backend-deepfilternet",
-                "settings-mic-test-btn",
-            ][..],
-        ),
-        (
-            "settings-subitem-video",
-            &[
-                "settings-camera-res-1080p",
-                "settings-video-res-1440p",
-                "settings-video-fps-30",
-                "settings-video-codec-h265",
-                "settings-video-bitrate-8000",
-            ][..],
-        ),
-    ] {
-        let sec_pt = vcx.debug_bounds(section_sel).expect(section_sel).center();
-        vcx.simulate_click(sec_pt, gpui_kit::Modifiers::default());
-        vcx.run_until_parked();
-        draw(vcx);
-        for &click_sel in click_sels {
-            if click_sel == "settings-ptt-delay-500" || click_sel == "settings-mic-test-btn" {
-                let scroll_pos = vcx.debug_bounds("settings-voice-profile-custom").expect("scroll anchor").center();
-                vcx.simulate_event(gpui_kit::ScrollEvent {
-                    position: scroll_pos,
-                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-400.))),
-                    ..Default::default()
-                });
-                vcx.run_until_parked();
-                draw(vcx);
-            }
-            let pt = vcx.debug_bounds(click_sel).expect(click_sel).center();
-            vcx.simulate_click(pt, gpui_kit::Modifiers::default());
+    let sec_pt = vcx.debug_bounds("settings-subitem-audio").expect("settings-subitem-audio").center();
+    vcx.simulate_click(sec_pt, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+
+    // Open PTT release delay combobox and pick 500ms.
+    let scroll_pos = vcx.debug_bounds("settings-voice-profile-custom").expect("scroll anchor").center();
+    vcx.simulate_event(gpui_kit::ScrollEvent {
+        position: scroll_pos,
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-400.))),
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    let ptt_delay_pt = vcx.debug_bounds("settings-ptt-delay-combo").expect("settings-ptt-delay-combo").center();
+    vcx.simulate_click(ptt_delay_pt, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    let ptt_delay_opt_pt = vcx.debug_bounds("settings-ptt-delay-500").expect("settings-ptt-delay-500").center();
+    vcx.simulate_click(ptt_delay_opt_pt, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+
+    // Open Noise suppression combobox and pick DeepFilterNet while it is scrolled in view.
+    let ns_pt = vcx.debug_bounds("settings-ns-backend-combo").expect("settings-ns-backend-combo").center();
+    vcx.simulate_click(ns_pt, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    let ns_opt_pt = vcx
+        .debug_bounds("settings-ns-backend-deepfilternet")
+        .expect("settings-ns-backend-deepfilternet")
+        .center();
+    vcx.simulate_click(ns_opt_pt, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+
+    for click_sel in ["settings-voice-profile-custom", "settings-mic-test-btn"] {
+        if click_sel == "settings-mic-test-btn" {
+            let scroll_pos = vcx.debug_bounds("settings-voice-profile-custom").expect("scroll anchor").center();
+            vcx.simulate_event(gpui_kit::ScrollEvent {
+                position: scroll_pos,
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-400.))),
+                ..Default::default()
+            });
             vcx.run_until_parked();
             draw(vcx);
-            if click_sel == "settings-mic-test-btn" {
-                vcx.simulate_event(gpui_kit::ScrollEvent {
-                    position: pt,
-                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(800.))),
-                    ..Default::default()
-                });
-                vcx.run_until_parked();
-                draw(vcx);
-            }
         }
+        let pt = vcx.debug_bounds(click_sel).expect(click_sel).center();
+        vcx.simulate_click(pt, gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        draw(vcx);
+        if click_sel == "settings-mic-test-btn" {
+            vcx.simulate_event(gpui_kit::ScrollEvent {
+                position: pt,
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(800.))),
+                ..Default::default()
+            });
+            vcx.run_until_parked();
+            draw(vcx);
+        }
+    }
+
+    let sec_pt = vcx.debug_bounds("settings-subitem-video").expect("settings-subitem-video").center();
+    vcx.simulate_click(sec_pt, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+
+    for (combo_sel, option_sel) in [
+        ("settings-camera-quality-combo", "settings-camera-res-1080p"),
+        ("settings-video-res-combo", "settings-video-res-1440p"),
+        ("settings-video-fps-combo", "settings-video-fps-30"),
+        ("settings-video-bitrate-combo", "settings-video-bitrate-8000"),
+    ] {
+        let combo_pt = vcx.debug_bounds(combo_sel).expect(combo_sel).center();
+        vcx.simulate_click(combo_pt, gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        draw(vcx);
+        let opt_pt = vcx.debug_bounds(option_sel).expect(option_sel).center();
+        vcx.simulate_click(opt_pt, gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        draw(vcx);
     }
 
     view.read_with(vcx, |v, _| {
@@ -892,8 +919,20 @@ fn m7_guild_rail_hover_indicator_and_full_video_voice_settings_work(cx: &mut Tes
         assert_eq!(v.prefs.data.camera_resolution, "1080p");
         assert_eq!(v.prefs.data.video_resolution, "1440p");
         assert_eq!(v.prefs.data.video_fps, 30);
-        assert_eq!(v.prefs.data.video_codec, "h265");
         assert_eq!(v.prefs.data.video_bitrate_kbps, 8000);
+    });
+
+    // Clicking "Open advanced media settings" switches to Advanced -> Media.
+    let adv_pt = vcx.debug_bounds("settings-open-advanced-media").expect("settings-open-advanced-media").center();
+    vcx.simulate_click(adv_pt, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+    view.read_with(vcx, |v, _| match &v.overlay {
+        crate::ui::overlay::Overlay::Settings(m) => {
+            assert_eq!(m.active_tab, crate::ui::settings::SettingsTab::Advanced);
+            assert_eq!(m.active_section, Some("advanced-settings-media"));
+        }
+        _ => panic!("expected Settings overlay"),
     });
 
     drop(rt);

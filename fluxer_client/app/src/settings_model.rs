@@ -115,11 +115,14 @@ pub enum SettingsEffect {
     CameraDeviceChanged(Option<String>),
     CameraResolutionChanged(String),
     MirrorCameraChanged(bool),
+    #[allow(dead_code)]
     StreamingModeChanged(String),
     VideoResolutionChanged(String),
     VideoFpsChanged(u8),
+    #[allow(dead_code)]
     VideoCodecChanged(String),
     VideoBitrateChanged(u16),
+    #[allow(dead_code)]
     VideoHardwareAccelerationChanged(bool),
     AllowGuildDmsChanged(bool),
     FriendRequestAccessChanged(String),

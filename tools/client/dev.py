@@ -100,6 +100,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         ("css --check", [PY, "-I", str(REPO / "tools/client/codegen_css.py"), "--check"], REPO, None),
         ("colors", [PY, "-I", str(REPO / "tools/parity_lab/check_colors.py")], REPO, None),
         ("icons", [PY, "-I", str(REPO / "tools/parity_lab/check_icons.py")], REPO, None),
+        ("settings parity", [PY, "-I", str(REPO / "tools/parity_lab/check_settings_parity.py")], REPO, None),
         (
             "cargo check",
             ["cargo", "check", "--workspace", "-j", "4"],

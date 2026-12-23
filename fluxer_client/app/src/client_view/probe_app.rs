@@ -1169,6 +1169,7 @@ fn overlay_name(overlay: &Overlay) -> &'static str {
         O::ReportMessage(_) => "ReportMessage",
         O::GuildInvites(_) => "GuildInvites",
         O::GuildAuditLog(_) => "GuildAuditLog",
+        O::GuildWebhooks(_) => "GuildWebhooks",
         O::GuildExpressions(_) => "GuildExpressions",
         O::GuildOverview(_) => "GuildOverview",
         O::Access(_) => "Access",

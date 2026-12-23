@@ -347,7 +347,7 @@ fn guild_menu_info(view: &ClientView, guild_id: Snowflake) -> Option<GuildMenuIn
         can_settings: state.can_manage_guild(guild_id)
             || state.can_manage_guild_roles(guild_id)
             || state.guild_permissions(guild_id)
-                & (bits::CREATE_EXPRESSIONS | bits::MANAGE_EXPRESSIONS | bits::VIEW_AUDIT_LOG)
+                & (bits::CREATE_EXPRESSIONS | bits::MANAGE_EXPRESSIONS | bits::VIEW_AUDIT_LOG | bits::MANAGE_WEBHOOKS)
                 != 0,
         can_manage_channels: state.can_manage_guild_channels(guild_id),
         is_owner: me.is_some() && guild.owner_id == me,
@@ -358,7 +358,7 @@ fn guild_menu_info(view: &ClientView, guild_id: Snowflake) -> Option<GuildMenuIn
 
 /// Community settings tabs the Rust client implements, in official order and filtered by
 /// permission (`GuildSettingsConstants.ts`).
-// TODO(backlog): moderation, discovery and webhooks tabs have no Rust screen yet,
+// TODO(backlog): moderation and discovery tabs have no Rust screen yet,
 // so the submenu omits them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GuildSettingsEntry {
@@ -370,6 +370,7 @@ enum GuildSettingsEntry {
     Invites,
     VanityUrl,
     AuditLog,
+    Webhooks,
     Bans,
 }
 
@@ -384,6 +385,7 @@ impl GuildSettingsEntry {
             Self::Invites => "guild-settings-menu-invites",
             Self::VanityUrl => "guild-settings-menu-vanity-url",
             Self::AuditLog => "guild-settings-menu-audit-log",
+            Self::Webhooks => "guild-settings-menu-webhooks",
             Self::Bans => "guild-settings-menu-bans",
         }
     }
@@ -398,6 +400,7 @@ impl GuildSettingsEntry {
             Self::Invites => "Invites",
             Self::VanityUrl => "Vanity URL",
             Self::AuditLog => "Activity log",
+            Self::Webhooks => "Webhooks",
             Self::Bans => "Bans",
         }
     }
@@ -437,6 +440,9 @@ fn guild_settings_tabs(view: &ClientView, guild_id: Snowflake) -> Vec<GuildSetti
     if state.guild_permissions(guild_id) & bits::VIEW_AUDIT_LOG != 0 {
         tabs.push(GuildSettingsEntry::AuditLog);
     }
+    if state.guild_permissions(guild_id) & bits::MANAGE_WEBHOOKS != 0 {
+        tabs.push(GuildSettingsEntry::Webhooks);
+    }
     if state.can_ban_members(guild_id) {
         tabs.push(GuildSettingsEntry::Bans);
     }
@@ -460,6 +466,12 @@ fn open_guild_settings_tab(
                 view.select_place(crate::view_model::Place::Guild(guild_id), cx);
             }
             view.open_guild_audit_log(guild_id, window, cx);
+        }
+        GuildSettingsEntry::Webhooks => {
+            if view.place != crate::view_model::Place::Guild(guild_id) {
+                view.select_place(crate::view_model::Place::Guild(guild_id), cx);
+            }
+            view.open_guild_webhooks(guild_id, window, cx);
         }
         GuildSettingsEntry::Emoji | GuildSettingsEntry::Stickers => {
             if view.place != crate::view_model::Place::Guild(guild_id) {

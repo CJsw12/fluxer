@@ -941,6 +941,56 @@ impl Backend {
         });
     }
 
+    /// Lists webhooks in a guild (`GET /guilds/{g}/webhooks`).
+    pub fn list_guild_webhooks(&self, seq: u64, guild_id: Snowflake) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .list_guild_webhooks(&guild_id.to_string())
+                .await
+                .map_err(|err| err.to_string());
+            let _ = events.send(UiEvent::GuildWebhooksLoaded { seq, guild_id, result });
+        });
+    }
+
+    /// Creates a webhook in `channel_id` (`POST /channels/{c}/webhooks`).
+    pub fn create_channel_webhook(&self, seq: u64, guild_id: Snowflake, channel_id: Snowflake, name: String) {
+        #[cfg(test)]
+        super::lock_sent(&self.sent_webhook_creates).push((channel_id, name.clone()));
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .create_channel_webhook(&channel_id.to_string(), &name)
+                .await
+                .map_err(|err| err.to_string());
+            let _ = events.send(UiEvent::GuildWebhookSaved { seq, guild_id, result });
+        });
+    }
+
+    /// Renames a webhook (`PATCH /webhooks/{w}`).
+    pub fn update_webhook(&self, seq: u64, guild_id: Snowflake, webhook_id: String, name: String) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .update_webhook(&webhook_id, &name)
+                .await
+                .map_err(|err| err.to_string());
+            let _ = events.send(UiEvent::GuildWebhookSaved { seq, guild_id, result });
+        });
+    }
+
+    /// Builds the full executable webhook URL.
+    pub fn webhook_url(&self, webhook_id: &str, token: &str) -> String {
+        format!(
+            "{}/v{}/webhooks/{webhook_id}/{token}",
+            self.rest.api_base().trim_end_matches('/'),
+            self.rest.api_code_version()
+        )
+    }
+
     /// Requests deletion of all current user messages in `guild_id`, echoing `seq`.
     pub fn bulk_delete_my_guild_messages(&self, seq: u64, guild_id: Snowflake, password: Option<String>) {
         #[cfg(test)]

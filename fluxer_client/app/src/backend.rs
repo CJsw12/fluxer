@@ -360,6 +360,18 @@ pub enum UiEvent {
         append: bool,
         result: Result<fluxer_client_core::rest::GuildAuditLogPage, String>,
     },
+    /// `GET /guilds/{g}/webhooks` finished.
+    GuildWebhooksLoaded {
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<Vec<fluxer_client_core::rest::GuildWebhook>, String>,
+    },
+    /// `POST /channels/{c}/webhooks` or `PATCH /webhooks/{w}` finished.
+    GuildWebhookSaved {
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<fluxer_client_core::rest::GuildWebhook, String>,
+    },
     /// `PATCH /guilds/{g}` community overview save finished.
     GuildUpdated { seq: u64, guild_id: Snowflake, error: Option<String> },
     /// `POST /guilds/{g}/members-search` for owner transfer candidates finished.
@@ -619,6 +631,9 @@ pub struct Backend {
     /// Recorded `PATCH /guilds/{g}/vanity-url` payloads (tests).
     #[cfg(test)]
     pub(crate) sent_vanity_updates: Arc<Mutex<Vec<(Snowflake, Option<String>)>>>,
+    /// Recorded `POST /channels/{c}/webhooks` payloads (tests).
+    #[cfg(test)]
+    pub(crate) sent_webhook_creates: Arc<Mutex<Vec<(Snowflake, String)>>>,
     /// Recorded `POST /users/@me/guilds/{g}/messages/bulk-delete-mine` calls `(guild_id, had_password)` (tests).
     #[cfg(test)]
     pub(crate) sent_guild_bulk_deletes: Arc<Mutex<Vec<(Snowflake, bool)>>>,
@@ -799,6 +814,8 @@ impl Backend {
             sent_guild_patches: Arc::default(),
             #[cfg(test)]
             sent_vanity_updates: Arc::default(),
+            #[cfg(test)]
+            sent_webhook_creates: Arc::default(),
             #[cfg(test)]
             sent_guild_bulk_deletes: Arc::default(),
             #[cfg(test)]

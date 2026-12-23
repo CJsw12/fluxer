@@ -222,6 +222,7 @@ impl ClientView {
             Overlay::GuildMembers(modal) => Some(ui::guild_members_modal::render(self, modal, theme, cx)),
             Overlay::GuildInvites(modal) => Some(ui::guild_invites_tab::render(self, modal, theme, cx)),
             Overlay::GuildAuditLog(modal) => Some(ui::guild_audit_log::render(self, modal, theme, cx)),
+            Overlay::GuildWebhooks(modal) => Some(ui::guild_webhooks::render(self, modal, theme, cx)),
             Overlay::GuildExpressions(modal) => Some(ui::guild_emoji::render(self, modal, theme, cx)),
             Overlay::GuildOverview(modal) => Some(ui::guild_overview_tab::render(
                 self,

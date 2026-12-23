@@ -978,6 +978,12 @@ impl ClientView {
                 UiEvent::GuildAuditLogsLoaded { seq, guild_id, append, result } => {
                     self.guild_audit_logs_loaded(seq, guild_id, append, result, cx);
                 }
+                UiEvent::GuildWebhooksLoaded { seq, guild_id, result } => {
+                    self.guild_webhooks_loaded(seq, guild_id, result, cx);
+                }
+                UiEvent::GuildWebhookSaved { seq, guild_id, result } => {
+                    self.guild_webhook_saved(seq, guild_id, result, cx);
+                }
                 UiEvent::GuildUpdated { seq, guild_id, error } => {
                     if matches!(&self.overlay, Overlay::MessageHistory(m) if m.guild_id == guild_id) {
                         self.message_history_saved(seq, error, cx);
@@ -1427,6 +1433,13 @@ impl ClientView {
                         || !state.guilds.contains_key(&m.guild_id)
                         || state.guild_permissions(m.guild_id)
                             & fluxer_client_core::state::bits::VIEW_AUDIT_LOG
+                            == 0
+                }
+                Overlay::GuildWebhooks(m) => {
+                    self.place != Place::Guild(m.guild_id)
+                        || !state.guilds.contains_key(&m.guild_id)
+                        || state.guild_permissions(m.guild_id)
+                            & fluxer_client_core::state::bits::MANAGE_WEBHOOKS
                             == 0
                 }
                 Overlay::GuildOverview(m) => {

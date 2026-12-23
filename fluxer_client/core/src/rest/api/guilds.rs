@@ -655,6 +655,52 @@ impl RestClient {
         let value = self.request(Method::GET, &path, &query, None, Auth::Required).await?;
         parse_guild_audit_log_page(&value)
     }
+
+    /// `GET /guilds/{guild_id}/webhooks` -> `Vec<GuildWebhook>`.
+    pub async fn list_guild_webhooks(&self, guild_id: &str) -> Result<Vec<GuildWebhook>, RestError> {
+        check_snowflake(guild_id, "guild_id")?;
+        let path = format!("/guilds/{guild_id}/webhooks");
+        let value = self.request(Method::GET, &path, &[], None, Auth::Required).await?;
+        serde_json::from_value(value).map_err(|e| RestError::Decode(format!("guild webhooks: {e}")))
+    }
+
+    /// `POST /channels/{channel_id}/webhooks` with `{ name }`.
+    pub async fn create_channel_webhook(&self, channel_id: &str, name: &str) -> Result<GuildWebhook, RestError> {
+        check_snowflake(channel_id, "channel_id")?;
+        let trimmed = name.trim();
+        let len = trimmed.chars().count();
+        if !(1..=80).contains(&len) {
+            return Err(RestError::InvalidArgument("name"));
+        }
+        let path = format!("/channels/{channel_id}/webhooks");
+        let body = serde_json::json!({ "name": trimmed });
+        let value = self.request(Method::POST, &path, &[], Some(&body), Auth::Required).await?;
+        serde_json::from_value(value).map_err(|e| RestError::Decode(format!("webhook create: {e}")))
+    }
+
+    /// `PATCH /webhooks/{webhook_id}` with `{ name }`.
+    pub async fn update_webhook(&self, webhook_id: &str, name: &str) -> Result<GuildWebhook, RestError> {
+        check_snowflake(webhook_id, "webhook_id")?;
+        let trimmed = name.trim();
+        let len = trimmed.chars().count();
+        if !(1..=80).contains(&len) {
+            return Err(RestError::InvalidArgument("name"));
+        }
+        let path = format!("/webhooks/{webhook_id}");
+        let body = serde_json::json!({ "name": trimmed });
+        let value = self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await?;
+        serde_json::from_value(value).map_err(|e| RestError::Decode(format!("webhook update: {e}")))
+    }
+}
+
+/// Guild webhook summary (`WebhookResponse`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GuildWebhook {
+    pub id: String,
+    pub channel_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub token: Option<String>,
 }
 
 /// One changed field in an audit log entry (`AuditLogChangeSchema`).
@@ -1077,5 +1123,51 @@ mod tests {
         assert_eq!(audit_log_action_label(999), "Action");
         assert_eq!(page.users.get("1").map(String::as_str), Some("Mod One"));
         assert_eq!(page.users.get("2").map(String::as_str), Some("spammer"));
+    }
+
+    #[test]
+    fn webhook_rest_validation_and_parsing() {
+        let parsed: GuildWebhook = serde_json::from_value(json!({
+            "id": "900",
+            "channel_id": "10",
+            "name": "Deploy Hook",
+            "token": "secret-tok"
+        }))
+        .unwrap();
+        assert_eq!(parsed.id, "900");
+        assert_eq!(parsed.channel_id, "10");
+        assert_eq!(parsed.name, "Deploy Hook");
+        assert_eq!(parsed.token.as_deref(), Some("secret-tok"));
+
+        use crate::rest::client::{ClientIdentity, RestConfig};
+        use crate::rest::discovery::Endpoints;
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let endpoints = Endpoints {
+            api_code_version: 1,
+            api: "https://example.invalid/api".to_owned(),
+            gateway: "wss://example.invalid/gw".to_owned(),
+            media: None,
+            static_cdn: None,
+            upload_relay: None,
+            invite: None,
+            webapp: None,
+            discovery_url: "https://example.invalid".to_owned(),
+            document: json!({}),
+        };
+        let client = RestClient::new(RestConfig::new(&endpoints, ClientIdentity::default())).unwrap();
+        rt.block_on(async {
+            assert!(matches!(
+                client.list_guild_webhooks("bad").await,
+                Err(RestError::InvalidArgument("guild_id"))
+            ));
+            assert!(matches!(
+                client.create_channel_webhook("10", "   ").await,
+                Err(RestError::InvalidArgument("name"))
+            ));
+            assert!(matches!(
+                client.update_webhook("900", &"a".repeat(81)).await,
+                Err(RestError::InvalidArgument("name"))
+            ));
+        });
     }
 }

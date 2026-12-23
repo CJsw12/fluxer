@@ -1095,6 +1095,7 @@ impl ClientView {
                 | Overlay::GuildMembers(_)
                 | Overlay::GuildInvites(_)
                 | Overlay::GuildAuditLog(_)
+                | Overlay::GuildWebhooks(_)
                 | Overlay::GuildOverview(_)
                 | Overlay::Access(_)
                 | Overlay::ForwardMessage(_)

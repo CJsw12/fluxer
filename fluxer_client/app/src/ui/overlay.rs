@@ -74,6 +74,7 @@ pub enum Overlay {
     GuildMembers(crate::ui::guild_members_modal::GuildMembersModal),
     GuildInvites(crate::ui::guild_invites_tab::GuildInvitesModal),
     GuildAuditLog(crate::ui::guild_audit_log::GuildAuditLogModal),
+    GuildWebhooks(crate::ui::guild_webhooks::GuildWebhooksModal),
     GuildExpressions(crate::ui::guild_emoji::GuildExpressionsModal),
     GuildOverview(crate::ui::guild_overview_tab::GuildOverviewModal),
     Access(AccessModal),

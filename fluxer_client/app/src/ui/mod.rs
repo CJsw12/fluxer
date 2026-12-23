@@ -34,6 +34,7 @@ pub mod guild_members_modal;
 pub mod guild_modal;
 pub mod guild_overview_tab;
 pub mod guild_settings_modals;
+pub mod guild_webhooks;
 pub mod guild_rail;
 pub mod header;
 pub mod image_crop;

@@ -36,7 +36,7 @@ pub use api::{
     AckRequest, BanMemberRequest, ChannelOverride, ChannelTypingIndicatorMode, CreateGuildChannelRequest, CreateGuildRequest, CreateInviteRequest,
     GuildInviteMetadata, GuildVanityUrl, MAX_INVITE_AGE_SECONDS, MAX_INVITE_USES, parse_guild_invites,
     AuditLogChange, GuildAuditLogEntry, GuildAuditLogPage, audit_log_action_label, parse_guild_audit_log_page,
-    validate_vanity_code,
+    GuildWebhook, validate_vanity_code,
     CreateThreadFromMessageRequest, CreateThreadRequest, CustomStatus, DiscoveryCategory, DiscoveryCategoryCount,
     DiscoveryGuild, DiscoveryGuildList, Gif, DiscoveryGuildQuery, DmMessagePreviewMode, EditMessageRequest, ExistingAttachment, GroupDmPatch, GuildBanEntry, HdrDisplayMode,
     GuildChannelPatch, GuildMemberPatch, GuildMemberSearchHit, GuildMemberSearchRequest,

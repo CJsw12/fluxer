@@ -295,6 +295,16 @@ impl RestClient {
         &self.installation_id
     }
 
+    /// Configured REST base URL (without trailing slash).
+    pub fn api_base(&self) -> &str {
+        &self.config.api_base
+    }
+
+    /// Configured API code version (`/v{N}`).
+    pub fn api_code_version(&self) -> u32 {
+        self.config.api_code_version
+    }
+
     pub async fn set_token(&self, token: Option<SecretToken>) {
         let mut slot = self.token.write().await;
         slot.token = token;

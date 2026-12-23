@@ -27,6 +27,7 @@
 - Wave 11 완료(`b6ce3dacd`, `1218332d2`, `e60956f3e`): `PrefsStore::effective_screen_share_codec()` → `ScreenSharePickerModal` 연동, 중복 `#[inline(never)]`·미사용 import·오래된 인코더 TODO 정리, `Tab`(`FocusTextarea`) 키보드 내비게이션 모드 진입(`tests_keyboard` 23건 통과).
 - Wave 12 완료(`f8c08c86f`): 비-GIF 임베드 미디어 저장(`embed_index`) 연동(`MediaContextMenuTarget`/`MediaViewerItem`/`SaveMediaModal` 확장, `embed::render`에 `channel_id`·`allow_suppress` 전달). `dev.py check` PASS, `media_viewer` 15건·`tests_media_display` 5건·`tests_media_menu` 8건 통과.
 - Wave 13 완료(`5782ed63c`): `Guild::toggleable_features()`에서 사용자 토글 가능 기능 8종 보존·`CLONE_STICKER_ENABLED` 파싱, `GuildExpressionsModal`에 `CloneAllowedToggle` 연동(`MANAGE_GUILD` 가드). `dev.py check` PASS, `toggleable_features` 1건·`guild_emoji` 4건 통과.
+- Wave 14 완료(`5f4c3e3f2`): `POST /guilds/{g}/stickers/bulk` 스티커 업로드(320px 리사이즈·`sanitize_sticker_name`) 및 DM/그룹 DM 통화 E2EE 표시기(`dm_voice`, `VoiceE2EEIndicator` `call` variant). `dev.py check` PASS, `dm_call_e2ee`(core/app)·`bulk_create_stickers`·`guild_emoji` 통과.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).

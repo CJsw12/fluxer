@@ -633,6 +633,128 @@ impl RestClient {
         let value = self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await?;
         Ok(value.get("code").and_then(Value::as_str).map(str::to_owned))
     }
+
+    /// `GET /guilds/{guild_id}/audit-logs` with optional `before`, `action_type`, and `limit` (1..=100).
+    pub async fn list_guild_audit_logs(
+        &self,
+        guild_id: &str,
+        before: Option<&str>,
+        action_type: Option<u16>,
+        limit: u8,
+    ) -> Result<GuildAuditLogPage, RestError> {
+        check_snowflake(guild_id, "guild_id")?;
+        let mut query = vec![("limit", limit.clamp(1, 100).to_string())];
+        if let Some(before) = before {
+            check_snowflake(before, "before")?;
+            query.push(("before", before.to_owned()));
+        }
+        if let Some(action_type) = action_type {
+            query.push(("action_type", action_type.to_string()));
+        }
+        let path = format!("/guilds/{guild_id}/audit-logs");
+        let value = self.request(Method::GET, &path, &query, None, Auth::Required).await?;
+        parse_guild_audit_log_page(&value)
+    }
+}
+
+/// One changed field in an audit log entry (`AuditLogChangeSchema`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct AuditLogChange {
+    pub key: String,
+    #[serde(default)]
+    pub old_value: Option<Value>,
+    #[serde(default)]
+    pub new_value: Option<Value>,
+}
+
+/// One row from `GET /guilds/{guild_id}/audit-logs` (`GuildAuditLogEntryResponse`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct GuildAuditLogEntry {
+    pub id: String,
+    pub action_type: u16,
+    #[serde(default)]
+    pub user_id: Option<String>,
+    #[serde(default)]
+    pub target_id: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub changes: Vec<AuditLogChange>,
+}
+
+/// Parsed page of audit log entries paired with actor display names (`users`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GuildAuditLogPage {
+    pub entries: Vec<GuildAuditLogEntry>,
+    pub users: std::collections::BTreeMap<String, String>,
+}
+
+/// Human-readable label for all `AuditLogActionType` values.
+pub fn audit_log_action_label(action_type: u16) -> &'static str {
+    match action_type {
+        1 => "Community updated",
+        10 => "Channel created",
+        11 => "Channel updated",
+        12 => "Channel deleted",
+        13 => "Permission overwrite created",
+        14 => "Permission overwrite updated",
+        15 => "Permission overwrite deleted",
+        20 => "Member kicked",
+        21 => "Members pruned",
+        22 => "Member banned",
+        23 => "Member unbanned",
+        24 => "Member updated",
+        25 => "Member roles updated",
+        26 => "Member moved",
+        27 => "Member disconnected",
+        28 => "Bot added",
+        30 => "Role created",
+        31 => "Role updated",
+        32 => "Role deleted",
+        40 => "Invite created",
+        41 => "Invite updated",
+        42 => "Invite deleted",
+        50 => "Webhook created",
+        51 => "Webhook updated",
+        52 => "Webhook deleted",
+        60 => "Emoji created",
+        61 => "Emoji updated",
+        62 => "Emoji deleted",
+        72 => "Message deleted",
+        73 => "Messages bulk deleted",
+        74 => "Message pinned",
+        75 => "Message unpinned",
+        90 => "Sticker created",
+        91 => "Sticker updated",
+        92 => "Sticker deleted",
+        110 => "Thread created",
+        111 => "Thread updated",
+        112 => "Thread deleted",
+        _ => "Action",
+    }
+}
+
+/// Parses `GuildAuditLogListResponse` into entries and a `user_id -> display_name` map.
+pub fn parse_guild_audit_log_page(value: &Value) -> Result<GuildAuditLogPage, RestError> {
+    let entries_val = value
+        .get("audit_log_entries")
+        .ok_or_else(|| RestError::Decode("missing audit_log_entries".to_owned()))?;
+    let entries: Vec<GuildAuditLogEntry> = serde_json::from_value(entries_val.clone())
+        .map_err(|e| RestError::Decode(format!("audit_log_entries: {e}")))?;
+    let mut users = std::collections::BTreeMap::new();
+    if let Some(list) = value.get("users").and_then(Value::as_array) {
+        for user in list {
+            let Some(id) = user.get("id").and_then(Value::as_str) else { continue };
+            let name = user
+                .get("global_name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .or_else(|| user.get("username").and_then(Value::as_str))
+                .unwrap_or(id);
+            users.insert(id.to_owned(), name.to_owned());
+        }
+    }
+    Ok(GuildAuditLogPage { entries, users })
 }
 
 /// Custom guild invite code metadata (`GuildVanityURLResponse`).
@@ -929,5 +1051,31 @@ mod tests {
                 Err(RestError::InvalidArgument("code"))
             ));
         });
+    }
+
+    #[test]
+    fn audit_log_parsing_and_action_labels() {
+        let payload = json!({
+            "audit_log_entries": [{
+                "id": "500",
+                "action_type": 22,
+                "user_id": "1",
+                "target_id": "2",
+                "reason": "spam",
+                "changes": [{ "key": "name", "old_value": "a", "new_value": "b" }]
+            }],
+            "users": [
+                { "id": "1", "username": "mod", "global_name": "Mod One" },
+                { "id": "2", "username": "spammer" }
+            ]
+        });
+        let page = parse_guild_audit_log_page(&payload).unwrap();
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].id, "500");
+        assert_eq!(audit_log_action_label(page.entries[0].action_type), "Member banned");
+        assert_eq!(audit_log_action_label(112), "Thread deleted");
+        assert_eq!(audit_log_action_label(999), "Action");
+        assert_eq!(page.users.get("1").map(String::as_str), Some("Mod One"));
+        assert_eq!(page.users.get("2").map(String::as_str), Some("spammer"));
     }
 }

@@ -353,6 +353,13 @@ pub enum UiEvent {
         guild_id: Snowflake,
         result: Result<Option<String>, String>,
     },
+    /// `GET /guilds/{g}/audit-logs` finished.
+    GuildAuditLogsLoaded {
+        seq: u64,
+        guild_id: Snowflake,
+        append: bool,
+        result: Result<fluxer_client_core::rest::GuildAuditLogPage, String>,
+    },
     /// `PATCH /guilds/{g}` community overview save finished.
     GuildUpdated { seq: u64, guild_id: Snowflake, error: Option<String> },
     /// `POST /guilds/{g}/members-search` for owner transfer candidates finished.

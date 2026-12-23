@@ -921,6 +921,26 @@ impl Backend {
         });
     }
 
+    /// Fetches audit log entries (`GET /guilds/{g}/audit-logs`).
+    pub fn list_guild_audit_logs(
+        &self,
+        seq: u64,
+        guild_id: Snowflake,
+        before: Option<String>,
+        action_type: Option<u16>,
+        append: bool,
+    ) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .list_guild_audit_logs(&guild_id.to_string(), before.as_deref(), action_type, 50)
+                .await
+                .map_err(|err| err.to_string());
+            let _ = events.send(UiEvent::GuildAuditLogsLoaded { seq, guild_id, append, result });
+        });
+    }
+
     /// Requests deletion of all current user messages in `guild_id`, echoing `seq`.
     pub fn bulk_delete_my_guild_messages(&self, seq: u64, guild_id: Snowflake, password: Option<String>) {
         #[cfg(test)]

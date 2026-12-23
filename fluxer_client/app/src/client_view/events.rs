@@ -975,6 +975,9 @@ impl ClientView {
                 UiEvent::GuildVanityUrlUpdated { seq, guild_id, result } => {
                     self.guild_vanity_url_updated(seq, guild_id, result, cx);
                 }
+                UiEvent::GuildAuditLogsLoaded { seq, guild_id, append, result } => {
+                    self.guild_audit_logs_loaded(seq, guild_id, append, result, cx);
+                }
                 UiEvent::GuildUpdated { seq, guild_id, error } => {
                     if matches!(&self.overlay, Overlay::MessageHistory(m) if m.guild_id == guild_id) {
                         self.message_history_saved(seq, error, cx);
@@ -1418,6 +1421,13 @@ impl ClientView {
                     self.place != Place::Guild(m.guild_id)
                         || !state.guilds.contains_key(&m.guild_id)
                         || !state.can_manage_guild(m.guild_id)
+                }
+                Overlay::GuildAuditLog(m) => {
+                    self.place != Place::Guild(m.guild_id)
+                        || !state.guilds.contains_key(&m.guild_id)
+                        || state.guild_permissions(m.guild_id)
+                            & fluxer_client_core::state::bits::VIEW_AUDIT_LOG
+                            == 0
                 }
                 Overlay::GuildOverview(m) => {
                     self.place != Place::Guild(m.guild_id)

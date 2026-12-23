@@ -668,7 +668,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                         },
                     )
                 },
-                // TODO(backlog): The encoder modal is display-only until the `VoiceSettings.screenShare*` keys exist.
+                // Picks are stored in `Prefs::advanced_choices` and applied when starting a screen share.
                 AdvRow::configure(
                     "voice-video-screen-share-encoder-controls",
                     "Screen share encoder controls",

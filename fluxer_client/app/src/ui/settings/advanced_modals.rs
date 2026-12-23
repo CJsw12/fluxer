@@ -1060,9 +1060,7 @@ const ENCODER_ROWS: [EncoderRow; 3] = [
     },
 ];
 
-/// Picks are stored in `Prefs::advanced_choices` (`VoiceSettings.screenShareEncoderMode` /
-/// `screenShareScalabilityMode` / `screenShareContentHint` equivalents).
-// TODO(backlog): the voice worker does not read the encoder path / SVC mode / content hint yet.
+/// Picks are stored in `Prefs::advanced_choices` and applied by `confirm_screen_share_picker`.
 fn encoder_controls(
     open_select: Option<&'static str>,
     prefs: &crate::prefs::PrefsStore,

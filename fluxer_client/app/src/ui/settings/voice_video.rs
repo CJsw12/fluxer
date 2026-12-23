@@ -320,11 +320,10 @@ impl RenderOnce for VoiceDeviceSelect {
                 &cx.entity(),
                 window,
                 move |state: &mut SelectState<SearchableVec<String>>, _, event: &SelectEvent<SearchableVec<String>>, window, cx| {
-                    if let SelectEvent::Confirm(_) = event {
-                        if let Some(index) = state.selected_index(cx) {
-                            let device = index.row.checked_sub(1).and_then(|index| values.get(index).cloned());
-                            let _ = view.update(cx, |view, cx| view.apply_settings_effect(effect(device), window, cx));
-                        }
+                    let SelectEvent::Confirm(_) = event;
+                    if let Some(index) = state.selected_index(cx) {
+                        let device = index.row.checked_sub(1).and_then(|index| values.get(index).cloned());
+                        let _ = view.update(cx, |view, cx| view.apply_settings_effect(effect(device), window, cx));
                     }
                 },
             )

@@ -1215,7 +1215,6 @@ fn set_composer_tip(idx: u8, hovered: bool) -> bool {
 /// TODO(backlog): Phosphor `GifIcon` (no AppIcon yet), a text glyph stands in.
 /// Kept out of line so the already large composer render frame does not grow (debug stack depth).
 #[inline(never)]
-#[inline(never)]
 fn render_send_button(theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     div()
         .id("composer-send-wrap")

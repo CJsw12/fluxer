@@ -1136,7 +1136,6 @@ fn single_control_button(
 }
 
 #[inline(never)]
-#[inline(never)]
 fn render_camera_popout(
     view: &ClientView,
     theme: &Theme,
@@ -1547,7 +1546,6 @@ pub fn render_popout(view: &ClientView, theme: &Theme, viewport_height: f32, cx:
     render_stage(view, theme, 0., true, viewport_height, cx)
 }
 
-#[inline(never)]
 #[inline(never)]
 fn render_stage(
     view: &ClientView,

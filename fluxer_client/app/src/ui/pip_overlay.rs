@@ -9,7 +9,7 @@
 
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, FontWeight, Hsla, ImageSource, MouseButton, MouseDownEvent, ObjectFit,
+    AnyElement, ClickEvent, Context, Hsla, ImageSource, MouseButton, MouseDownEvent, ObjectFit,
     Role, SharedString, StyledImage as _, Window, div, img, prelude::*, px,
 };
 

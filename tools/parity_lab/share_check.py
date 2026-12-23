@@ -64,7 +64,7 @@ def launch_rust_same_desktop(exe: Path) -> subprocess.Popen:
     proc.terminate()
     raise RuntimeError("Rust client did not reach Status: Online within 35s")
 
-FLX_CONTROL_BAR_BTN = "voice.voice-control-bar.voice-control-bar-inner.button.undefined"
+FLX_CONTROL_BAR_BTN = "voice.voice-control-bar.voice-control-bar-inner.button.undefined--4"
 FLX_PANEL_MEDIA_BTN = "voice.voice-connection-status.local-participant-controls.media-button.undefined"
 FLX_PICKER_MODAL = "voice.screen-share-picker-modal.preloader.root"
 FLX_PICKER_TAB = "ui.tabs.tab.button"  # index 1 = "Entire screen"
@@ -130,21 +130,45 @@ def pick_rust_source(window_title: str | None) -> dict:
 
 
 def click_share_button() -> dict:
-    """Clicks the Rust screen-share toggle via .flx (control bar index 3, fallback panel index 1)."""
-    res = rp.send("probe_click", flx=FLX_CONTROL_BAR_BTN, index=3)
+    """Clicks the Rust screen-share toggle via .flx (control bar button, fallback panel index 1)."""
+    res = rp.send("probe_click", flx=FLX_CONTROL_BAR_BTN)
     if res.get("ok"):
         return res
     return rp.send("probe_click", flx=FLX_PANEL_MEDIA_BTN, index=1)
+
+
+def wait_for_voice_connected(timeout: float = 35.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        state = rp.send("probe_app", cmd="state", args={"last": 0})
+        if state.get("voice", {}).get("state") == "Connected":
+            return True
+        time.sleep(0.5)
+    return False
 
 
 def stop_rust_share() -> dict:
     click = click_share_button()
     if not click.get("ok"):
         return {"ok": False, "click": click}
-    time.sleep(2)
-    state = rp.send("probe_app", cmd="state", args={"last": 0})
-    self_stream = state.get("voice", {}).get("stream", {}).get("self_stream")
-    return {"ok": state.get("ok") is True and self_stream is False, "click": click, "self_stream": self_stream}
+    time.sleep(0.5)
+    stop_menu = rp.send("probe_click", flx="voice.active-screen-share-menu.stop")
+    deadline = time.time() + 15.0
+    self_stream = None
+    ok = False
+    while time.time() < deadline:
+        state = rp.send("probe_app", cmd="state", args={"last": 0})
+        self_stream = state.get("voice", {}).get("stream", {}).get("self_stream")
+        if state.get("ok") is True and self_stream is False:
+            ok = True
+            break
+        time.sleep(0.5)
+    return {
+        "ok": ok,
+        "click": click,
+        "stop_menu": stop_menu,
+        "self_stream": self_stream,
+    }
 
 
 def stage_crop_box() -> tuple[int, int, int, int]:
@@ -224,12 +248,22 @@ def main(argv: list[str]) -> int:
         mute = ensure_rust_mic_muted()
         report["rust_mic"] = mute
         report["rust_join"] = rp.deep_link(f"fluxer://scene/voice/{guild}/{channel}")
-        time.sleep(7)
+        connected = wait_for_voice_connected(35.0)
+        report["rust_connected"] = connected
+        if connected:
+            time.sleep(1.5)
         report["official_join"] = official(attach, "join", "--guild", guild, "--channel", channel)
 
         # Rust -> official via Screen Share Picker modal (.flx driven)
+        rp.send("probe_key", key="escape")
+        time.sleep(0.3)
         report["rust_share_open"] = click_share_button()
         time.sleep(1.5)
+        if not find_flx(inspect_elements(), FLX_PICKER_MODAL):
+            rp.send("probe_key", key="escape")
+            time.sleep(0.5)
+            report["rust_share_open_retry"] = click_share_button()
+            time.sleep(1.5)
         picker_steps = pick_rust_source(opts.rust_window)
         report["rust_picker"] = picker_steps
         if not picker_steps["go_live"].get("ok"):

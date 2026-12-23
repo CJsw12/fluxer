@@ -666,6 +666,7 @@ pub fn message_pane_with_options(
     message_pane_at_with_options(state, channel_id, media, unread_anchor, &Local::now(), hide_blocked)
 }
 
+#[cfg(test)]
 pub fn message_pane_at<Tz: TimeZone>(
     state: &ClientState,
     channel_id: Snowflake,

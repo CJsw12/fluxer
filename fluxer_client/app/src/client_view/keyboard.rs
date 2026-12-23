@@ -720,6 +720,7 @@ impl ClientView {
     }
 
     /// Enters keyboard message-list focus mode on the newest sent message.
+    #[cfg(test)]
     pub(crate) fn enter_keyboard_message_nav(&mut self, cx: &mut Context<Self>) {
         let last_id = self
             .rows

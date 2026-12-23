@@ -56,6 +56,7 @@ pub struct JoinGuildModal {
 
 pub struct LeaveGuildModal {
     pub guild_id: Snowflake,
+    #[allow(dead_code)]
     pub guild_name: SharedString,
     pub membership_gen: u64,
     pub delete_messages: bool,

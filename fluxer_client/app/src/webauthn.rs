@@ -79,6 +79,7 @@ pub fn is_supported() -> bool {
 }
 
 /// Returns true when a platform authenticator (e.g. Windows Hello) is available.
+#[cfg(test)]
 pub fn is_platform_authenticator_available() -> bool {
     #[cfg(windows)]
     {
@@ -510,6 +511,7 @@ mod win {
 
     struct WebAuthnApi {
         version: u32,
+        #[allow(dead_code)]
         is_platform_available: IsPlatformAvailableFn,
         make_credential: MakeCredentialFn,
         get_assertion: GetAssertionFn,
@@ -578,6 +580,7 @@ mod win {
         api().map_or(0, |a| a.version)
     }
 
+    #[cfg(test)]
     pub(super) fn is_platform_available() -> bool {
         let Some(api) = api() else {
             return false;

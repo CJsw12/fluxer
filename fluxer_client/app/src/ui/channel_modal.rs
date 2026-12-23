@@ -51,6 +51,7 @@ pub const SLOWMODE_OPTIONS: &[(u32, &str)] = &[
 ];
 
 pub struct DuplicateChannelSource {
+    #[allow(dead_code)]
     pub source_channel_id: Snowflake,
     pub source_name: String,
     pub topic: Option<String>,

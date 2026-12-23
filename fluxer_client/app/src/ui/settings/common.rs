@@ -26,6 +26,7 @@ pub(super) fn settings_divider(theme: &Theme) -> AnyElement {
     div().w_full().h(px(1.)).flex_none().bg(theme.divider).into_any_element()
 }
 
+#[allow(dead_code)]
 pub(super) fn sidebar_section_heading(title: String, theme: &Theme) -> impl IntoElement {
     div()
         .text_size(px(12.))

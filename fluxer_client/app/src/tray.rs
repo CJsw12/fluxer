@@ -189,6 +189,7 @@ pub fn sync_voice_state(next: TrayVoiceState) {
 }
 
 /// Maps a clicked tray menu item ID to its corresponding [`TrayAction`].
+#[cfg(test)]
 pub fn map_menu_action<Id: PartialEq>(
     clicked_id: &Id,
     open_id: &Id,

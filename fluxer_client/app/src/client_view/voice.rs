@@ -1582,6 +1582,7 @@ impl ClientView {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn pointer_left_voice_stage(&mut self, cx: &mut Context<Self>) {
         if self.voice_hud_pinned() {
             return;

@@ -634,6 +634,7 @@ impl ClientView {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn media_viewer_set_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
         if let Overlay::MediaViewer(modal) = &mut self.overlay {
             let next = clamp_zoom(scale);
@@ -784,6 +785,7 @@ impl ClientView {
     }
 
     /// Whether the session already saved this attachment/url as a favorite meme.
+    #[cfg(test)]
     pub(crate) fn is_media_favorited(&self, attachment_id: Option<&str>, url: &str) -> bool {
         self.find_saved_favorite_meme_id(attachment_id, url, None).is_some()
     }

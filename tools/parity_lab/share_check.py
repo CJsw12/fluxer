@@ -179,19 +179,14 @@ def changed(a: Path, b: Path, box: tuple[int, int, int, int]) -> float:
 
 
 def ensure_rust_mic_muted() -> str:
-    """The mute control toggles, so read its accessible label first (UIA via Orca computer use)."""
-    r = subprocess.run(
-        ["orca", "computer", "get-app-state", "--app", "fluxer_client", "--no-screenshot", "--query", "microphone"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
-    if "Unmute microphone" in r.stdout:
-        return "already muted"
-    if "Mute microphone" in r.stdout:
-        rp.send("probe_click", flx="app.user-area.user-area-inner.control-button.mute")
-        return "muted now"
+    """Read self_mute via parity probe IPC before toggling the mute button."""
+    state = rp.send("probe_app", cmd="state", args={"last": 0})
+    voice = state.get("voice") if isinstance(state, dict) else None
+    if isinstance(voice, dict) and isinstance(voice.get("self_mute"), bool):
+        if voice["self_mute"]:
+            return "already muted"
+        res = rp.send("probe_click", flx="app.user-area.user-area-inner.control-button.mute")
+        return "muted now" if res.get("ok") else "unknown (mute click failed)"
     return "unknown (mic state not found)"
 
 

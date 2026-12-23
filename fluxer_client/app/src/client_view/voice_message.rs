@@ -526,7 +526,7 @@ fn run_player_thread(rx: mpsc::Receiver<PlayerCmd>, status: Arc<PlaybackStatus>)
     let mut current_pos_secs: f32 = 0.0;
     let mut current_duration: f32 = 0.0;
     let mut current_speed: f32 = 1.0;
-    let mut current_volume: f32 = 1.0;
+    let mut current_volume: f32;
     let mut is_paused = false;
     let mut last_tick = Instant::now();
 
@@ -552,7 +552,7 @@ fn run_player_thread(rx: mpsc::Receiver<PlayerCmd>, status: Arc<PlaybackStatus>)
                     current_pos_secs = start;
                     current_duration = audio.duration_secs;
                     current_speed = speed;
-                    current_volume = volume;
+                    let _ = volume;
                     is_paused = false;
                     last_tick = Instant::now();
                     status.finished.store(false, Ordering::Relaxed);

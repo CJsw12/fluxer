@@ -1650,6 +1650,7 @@ impl PrefsStore {
         self.persist();
     }
 
+    #[cfg(test)]
     pub fn set_convert_emoticons(&mut self, enabled: bool) {
         self.data.convert_emoticons = enabled;
         self.persist();

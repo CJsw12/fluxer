@@ -856,6 +856,7 @@ fn clear_guild_patch_field(patch: &mut GuildSettingsPatch, key: &str) {
 type OverrideSessionKey = (Option<Snowflake>, u64, u64);
 
 struct OverrideWrite {
+    #[allow(dead_code)]
     patch: GuildSettingsPatch,
     edits: BTreeMap<Snowflake, ChannelOverrideEdit>,
     attempted_ch_gw_rev: BTreeMap<Snowflake, u64>,

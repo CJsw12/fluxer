@@ -245,6 +245,7 @@ pub fn action_flx(action: MediaMenuAction) -> &'static str {
     }
 }
 
+#[cfg(test)]
 pub fn menu_height(kind: MediaMenuKind) -> f32 {
     let groups = menu_groups(kind);
     let item_count: usize = groups.iter().map(Vec::len).sum();

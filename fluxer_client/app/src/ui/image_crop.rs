@@ -166,9 +166,12 @@ pub struct DecodedCropImage {
 /// Cropped & PNG-encoded result ready for REST upload and local preview.
 pub struct CroppedAsset {
     pub data_url: String,
+    #[allow(dead_code)]
     pub png_bytes: Vec<u8>,
     pub preview: Arc<Image>,
+    #[allow(dead_code)]
     pub width: u32,
+    #[allow(dead_code)]
     pub height: u32,
 }
 

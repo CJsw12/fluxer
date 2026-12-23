@@ -549,6 +549,7 @@ pub fn render(
             EmbedBody::Media(media) => media::render(media, &ecx.id("media"), &ecx, cx),
             EmbedBody::Card(card) => card::render(card, hidden, &ecx, cx),
         };
+        let row_group = SharedString::from(format!("embed-row-{}-{}", message_id.0, embed.index));
         let suppress_btn = suppress_channel.map(|channel_id| {
             use crate::parity_probe::FlxExt as _;
             let embed_index = embed.index;
@@ -559,15 +560,19 @@ pub fn render(
                 .role(gpui_kit::Role::Button)
                 .aria_label(crate::ui::l10n::tr("Suppress embeds"))
                 .flex_none()
-                .size(gpui_kit::px(20.))
+                .size(gpui_kit::px(24.))
+                .mt(gpui_kit::px(4.))
+                .ml(gpui_kit::px(6.))
                 .rounded(gpui_kit::px(4.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_xs()
                 .text_color(theme.muted_foreground)
+                .opacity(0.)
+                .group_hover(row_group.clone(), |s| s.opacity(1.))
                 .cursor_pointer()
-                .hover(|s| s.bg(theme.hover_bg).text_color(theme.foreground))
+                .hover(|s| s.text_color(theme.danger))
                 .flx("channel.embeds.embed.render-suppress-button.suppress-button.suppress-embeds")
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
@@ -578,10 +583,10 @@ pub fn render(
         // A row keeps media-only embeds and cards at their own width.
         column = column.child(
             div()
+                .group(row_group)
                 .flex()
                 .flex_row()
                 .items_start()
-                .gap_1()
                 .child(element)
                 .children(suppress_btn),
         );

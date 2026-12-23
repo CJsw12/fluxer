@@ -14,10 +14,7 @@
 - 화면 공유 `h265` 코덱 복원(`94d6c0039`): `ScreenSharePickerModal`·`Prefs`에서 `h265` 복원 및 테스트 통과.
 - `chat-settings-convert-emoticons` 동기화(`b3699ecc2`): `synced_preferences` `ChatInputSettings`(필드 `112`)로 계정별 격리 저장하고 `emoticons.rs`를 발신·편집 경로에 연결.
 - `17bb8b6cf` Codex T3 검토 후속 수정(`919040748`): `synced_preferences` `409 Conflict` refetch/재시도 루프(`synced_preferences_gw_rev` 경합 가드 포함), `superseded` 다중 에코 카운팅, `tracking_url.rs` `form_decode`·후행 CJK 문장부호 정리, `MediaView::save_url` MP4 GIFv URL 보존 및 저장 미디어 ID 중복 검사, `RESUMED` 시 pending 유지.
-- Phase B 1차(`b1f834e72`): `weblate.fluxer.tools` 외부 링크 연결, `stayInteractiveWhenUnfocused` 설정 및 미디어 뷰어 연동 완료.
-- Phase B 2차(`1340f1bcc`): `confirm_before_starting_calls`(필드 `53`, `allow_ring = false` 경합 가드)·`animate_gif_picker`(필드 `68`, 정적 WebP 프리뷰/타일별 호버 ID 및 직접 URL `.id` 생략) 구현 및 Codex T3 검토 통과.
-- Phase B 3차(`9b3ad3daa`, `dec63c2bd`, `7543f3400`): `advanced-automatic-updates` 확인 모달 및 저장, `tts_rate`(필드 `50`), Favorites 카테고리 생성·이름변경·삭제·접기 동기화·채널 닉네임·이동·`remove_channel_favorite`·컨텍스트 메뉴 구현 및 Codex T3 검토 통과.
-- Phase B 4차(`ad7da18bc`, `af05e9aeb`, `6f775b4d8`, `e12ee874d`, `f3add0792`): `voice-video-new-device-alerts`, `tts_rate` 재생 속도 및 `Play sample`/`Silence sample`, `hdr_display_mode`(필드 `54`), `AddFavoriteChannelModal`, `show_active_now`(`PrivacyPreferences` 그룹 `80` 필드 `2`) 구현.
+- Phase B 1~4차(`b1f834e72`..`f3add0792`): `weblate` 링크, `stayInteractiveWhenUnfocused`, `confirm_before_starting_calls`·`animate_gif_picker`(Codex T3 PASS), `advanced-automatic-updates`, `tts_rate`·샘플, `hdr_display_mode`, Favorites 관리·`AddFavoriteChannelModal`, `show_active_now`.
 - Wave 5 완료(`5649224ec`, `91930a4c4`, `d66576ccf`, `b90158d99`): 알 수 없는 protobuf 그룹(wire type 3/4) 보존·`with_spellcheck` 가드(Codex T3 PASS), `saturation_factor`·`screen_reader_announce_new_messages`·`skip_p2p_join_confirm` + FIFO `synced_preferences_queue_tail` + `synced_preferences_in_flight` RAII 가드 + `visual_content` Acquire 읽기 순서(Codex T3 PASS), `accessibility-video-seek-thumbnails` 로컬 저장(`parity actions` `empty=10`), `DiscoveryGuildContextMenu`(`Report community`/`Copy community ID`).
 - Wave 6A/6B 완료(`7ccff18f9`, `a900b802d`): `MediaButtons` 첨부 호버 툴바·GIF 배지·만료 표시줄 연동, `desktop-source-maps` 로컬 저장(`parity actions` `empty=9`).
 - Wave 7 완료(`34c53e2c4`, `f05db0201`, `d5e238bb9`, `69320cde3`): `MessageActionBar` Shift-to-expand, 임베드 인라인 `Suppress embeds` 버튼, `ExpressionAutocomplete` 스티커·저장 미디어 소스(`advanced_modals.rs` 스위치 전체 연결 완료), 초대 미리보기 `ALIGNMENT_MIN_WIDTH`(1600px) 가드, 메시지 컨텍스트 메뉴 단축키 배지(`show_context_menu_shortcuts`).
@@ -26,6 +23,7 @@
 - 검증: `dev.py check` PASS, `reactions_modal` 3건·`message_actions`·`tests_menus` 6건·`guild_emoji` 3건 통과, `parity actions` `empty=9`.
 - Wave 10B 완료(`70ed5eb1a`): `Ctrl+Shift+G`로 GIF 검색 활성 여부와 관계없이 저장 미디어 탭을 열고 닫는다. `dev.py check` 및 `tests_emoji_picker` 14건 통과.
 - Wave 10A 완료(`3c744da06`, `8d60b12f8`): 서버 탈퇴 성공 뒤 요청 전 메시지만 정리하고, 데스크톱은 전용 sudo 경로와 부분 실패 안내 및 재가입 세대 가드를 사용한다. API 14건·앱 3건·REST 1건, API 타입 검사·OpenAPI 검증·`dev.py check` 통과.
+- Wave 10C–10E 완료(`aefe0d650`, `c9c6b54a0`, `cac81ce0e`): `voice-video-screen-share-codec` 저장 및 AV1/H.265 opt-in 연동·자동 복귀, `CustomStatusModal` 캐시/조회 프로필 bio·pronouns 미리보기, `keybinds-sync-across-devices` 로컬 저장.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).

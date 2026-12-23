@@ -2,11 +2,9 @@
 //! `AdvancedVideoControls.tsx`) and the compact combobox shared by the Media codec select and the
 //! encoder-controls modal (`FormCombobox` compact density + `CompactComboboxRow`).
 //!
-//! The modals are drawn at the settings modal root (not inside the scrolling tab) and show the official
-//! defaults. Nothing persists yet: the official stores (`Accessibility` display flags, `VoiceSettings`
-//! screen share keys, `SearchEngine` / `Translation` / `ReverseImageSearch` provider lists) have no Rust
-//! counterpart, and adding them is a storage-format change that needs a separate reviewed batch. Every
-//! control is therefore display-only with a `TODO(backlog)`.
+//! The modals are drawn at the settings modal root (not inside the scrolling tab). All built-in switches,
+//! codec selectors, and provider defaults persist through `Prefs` / `UserSettingsPatch`; only custom
+//! URL-pattern provider creation remains `TODO(backlog)`.
 
 use super::*;
 use crate::css_generated::{form_combobox as form_combobox_css, modal as modal_css};

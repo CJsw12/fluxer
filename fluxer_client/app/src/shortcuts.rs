@@ -844,9 +844,9 @@ pub fn on_actions(root: Div, cx: &mut Context<ClientView>) -> Div {
                 v.toggle_shortcuts_overlay(window, cx);
             }
         }))
-        .on_action(cx.listener(|v, _: &MiscHelp, _, cx| {
+        .on_action(cx.listener(|v, _: &MiscHelp, window, cx| {
             if v.should_run_builtin_shortcut("misc_help") {
-                v.open_help(cx);
+                v.open_help(window, cx);
             }
         }))
         .on_action(cx.listener(|v, _: &MiscOpenContextMenu, window, cx| {

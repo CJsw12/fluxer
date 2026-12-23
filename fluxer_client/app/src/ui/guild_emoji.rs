@@ -1,8 +1,6 @@
 //! Community settings Emoji and Stickers tabs (`GuildEmojiTab.tsx` / `GuildStickersTab.tsx`): the list with a
 //! search field and slot counter, emoji upload through the bulk endpoint, rename, and delete behind a
-//! confirmation modal. Both tabs share this one modal (the Stickers page lists, renames and deletes only).
-//!
-//! TODO(backlog): drag and drop is not built.
+//! confirmation modal. Both tabs share this one modal.
 
 use std::path::PathBuf;
 
@@ -14,8 +12,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, WindowExt as _};
 use gpui_kit::{
-    AnyElement, Context, Entity, Focusable as _, FontWeight, ObjectFit, PathPromptOptions, SharedString, StyledImage as _,
-    Subscription, Window, div, img, prelude::*, px,
+    AnyElement, Context, Entity, ExternalPaths, Focusable as _, FontWeight, ObjectFit, PathPromptOptions, SharedString,
+    StyledImage as _, Subscription, Window, div, img, prelude::*, px,
 };
 
 use crate::client_view::ClientView;
@@ -248,12 +246,62 @@ impl ClientView {
     }
 
     /// Opens the file picker and uploads the chosen images as emojis (`handleFileSelect`).
+    pub(crate) fn upload_expression_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (guild_id, sticker, item_count) = {
+            let Overlay::GuildExpressions(modal) = &self.overlay else { return };
+            if modal.busy {
+                return;
+            }
+            (modal.guild_id, modal.sticker, modal.items.len())
+        };
+        if !(can_create(self, guild_id) || can_manage(self, guild_id)) {
+            return;
+        }
+        let free_slots = MAX_SLOTS.saturating_sub(item_count);
+        if free_slots == 0 {
+            if let Overlay::GuildExpressions(modal) = &mut self.overlay {
+                modal.error = Some(if sticker {
+                    l10n::tr("You can't add more stickers. Delete some existing stickers to make room.")
+                } else {
+                    l10n::tr("You can't add more emojis. Delete some existing emojis to make room.")
+                });
+                cx.notify();
+            }
+            return;
+        }
+        let paths: Vec<PathBuf> = paths.into_iter().take(free_slots.min(MAX_PER_UPLOAD)).collect();
+        if paths.is_empty() {
+            return;
+        }
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let prepared = cx
+                .background_executor()
+                .spawn(async move {
+                    if sticker {
+                        prepare_stickers(&paths)
+                    } else {
+                        prepare_emojis(&paths)
+                    }
+                })
+                .await;
+            let _ = window_handle.update(cx, |_, _, cx| {
+                let _ = this.update(cx, |view, cx| view.submit_expression_upload(guild_id, sticker, prepared, cx));
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn pick_emoji_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Overlay::GuildExpressions(modal) = &mut self.overlay else { return };
         if modal.busy {
             return;
         }
-        let guild_id = modal.guild_id;
         let sticker = modal.sticker;
         let free_slots = MAX_SLOTS.saturating_sub(modal.items.len());
         if free_slots == 0 {
@@ -285,22 +333,8 @@ impl ClientView {
                     return;
                 }
             };
-            let paths: Vec<PathBuf> = paths.into_iter().take(free_slots.min(MAX_PER_UPLOAD)).collect();
-            if paths.is_empty() {
-                return;
-            }
-            let prepared = cx
-                .background_executor()
-                .spawn(async move {
-                    if sticker {
-                        prepare_stickers(&paths)
-                    } else {
-                        prepare_emojis(&paths)
-                    }
-                })
-                .await;
-            let _ = window_handle.update(cx, |_, _, cx| {
-                let _ = this.update(cx, |view, cx| view.submit_expression_upload(guild_id, sticker, prepared, cx));
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |view, cx| view.upload_expression_paths(paths, window, cx));
             });
         })
         .detach();
@@ -809,12 +843,21 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
             })
     });
 
+    let brand = theme.brand;
     let body = div()
         .id("guild-expressions-modal")
         .debug_selector(|| "guild-expressions-modal".to_owned())
         .flex()
         .flex_col()
         .gap_3()
+        .when(upload && !modal.busy, |d| {
+            d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                s.border_1().border_color(brand).rounded(px(8.))
+            })
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.upload_expression_paths(paths.paths().to_vec(), window, cx);
+            }))
+        })
         .child(
             div()
                 .flex()
@@ -1135,6 +1178,56 @@ mod tests {
                 features,
                 vec!["CLONE_STICKER_ENABLED", "INVITES_DISABLED", "MEMBER_DMS_DISABLED"]
             );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn upload_expression_paths_checks_slots_and_permissions(cx: &mut gpui_kit::TestAppContext) {
+        use crate::backend::Backend;
+        use crate::tests::{offline_rest, open_client, runtime};
+        use fluxer_client_core::Dispatch;
+        use serde_json::json;
+
+        let guild_id = Snowflake(10);
+        let owner_id = Snowflake(1);
+        let rt = runtime();
+        let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "upload-test",
+                "user": { "id": owner_id.to_string(), "username": "owner" },
+                "guilds": [{
+                    "id": guild_id.to_string(),
+                    "name": "Upload Guild",
+                    "owner_id": owner_id.to_string(),
+                    "roles": [{
+                        "id": guild_id.to_string(),
+                        "name": "@everyone",
+                        "permissions": (bits::MANAGE_EXPRESSIONS).to_string()
+                    }],
+                }],
+            }),
+        });
+        let (view, vcx) = open_client(cx, backend, events);
+        view.update_in(vcx, |v, window, cx| {
+            v.open_guild_expressions(guild_id, true, window, cx);
+            if let Overlay::GuildExpressions(modal) = &mut v.overlay {
+                modal.items = (0..MAX_SLOTS)
+                    .map(|i| ExpressionItem {
+                        id: Snowflake(1000 + i as u64),
+                        name: format!("s{i}"),
+                        description: String::new(),
+                        tags: Vec::new(),
+                        animated: false,
+                        uploader: None,
+                    })
+                    .collect();
+            }
+            v.upload_expression_paths(vec![PathBuf::from("a.png")], window, cx);
+            let Overlay::GuildExpressions(modal) = &v.overlay else { panic!("expected modal") };
+            assert!(modal.error.as_deref().is_some_and(|e| e.contains("stickers")));
         });
     }
 }

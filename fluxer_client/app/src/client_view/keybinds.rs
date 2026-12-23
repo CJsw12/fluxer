@@ -98,7 +98,7 @@ impl ClientView {
             "system_toggle_downloads" => self.toggle_downloads_panel(cx),
             "system_open_theme_studio_popout" => self.open_theme_studio_popout(cx),
             "system_toggle_custom_css" => self.toggle_custom_css(cx),
-            "misc_help" => self.open_help(cx),
+            "misc_help" => self.open_help(window, cx),
             "misc_open_context_menu" => self.open_cursor_context_menu(window, cx),
             "dnd_start" => self.start_dnd(cx),
             "dnd_move_up" => self.move_dnd(-1, cx),
@@ -419,8 +419,8 @@ impl ClientView {
         self.open_voice_message_modal(cx);
     }
 
-    pub(crate) fn open_help(&mut self, _cx: &mut Context<Self>) {
-        // TODO(backlog): help overlay/documentation shortcut is not implemented yet.
+    pub(crate) fn open_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_external_url("https://help.fluxer.app", window, cx);
     }
 
     pub(crate) fn open_theme_studio_popout(&mut self, _cx: &mut Context<Self>) {

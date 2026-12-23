@@ -2001,6 +2001,8 @@ mod default_focus_tests {
                 visiting: false,
                 roles: Default::default(),
                 default_message_notifications: 0,
+                verification_level: 0,
+                explicit_content_filter: 0,
                 large_feature: false,
                 member_dms_disabled: false,
                 invites_disabled: false,

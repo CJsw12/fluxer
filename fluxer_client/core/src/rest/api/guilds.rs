@@ -334,6 +334,12 @@ pub struct GuildPatch {
     /// `0` = all messages, `1` = only mentions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_message_notifications: Option<u8>,
+    /// `0` = none .. `4` = very high.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verification_level: Option<u8>,
+    /// `0` = disabled, `1` = members without roles, `2` = all members.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit_content_filter: Option<u8>,
     /// Toggleable guild feature flags (e.g. `INVITES_DISABLED`, `TEXT_CHANNEL_FLEXIBLE_NAMES`, `HIDE_OWNER_CROWN`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub features: Option<Vec<String>>,
@@ -365,6 +371,8 @@ pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
         && patch.afk_channel_id.is_none()
         && patch.afk_timeout.is_none()
         && patch.default_message_notifications.is_none()
+        && patch.verification_level.is_none()
+        && patch.explicit_content_filter.is_none()
         && patch.features.is_none()
         && patch.message_history_cutoff.is_none()
     {
@@ -414,6 +422,16 @@ pub fn validate_guild_patch(patch: &GuildPatch) -> Result<(), RestError> {
     {
         return Err(RestError::InvalidArgument("default_message_notifications"));
     }
+    if let Some(level) = patch.verification_level
+        && level > 4
+    {
+        return Err(RestError::InvalidArgument("verification_level"));
+    }
+    if let Some(level) = patch.explicit_content_filter
+        && level > 2
+    {
+        return Err(RestError::InvalidArgument("explicit_content_filter"));
+    }
     if let Some(features) = &patch.features
         && features.len() > MAX_GUILD_FEATURES
     {
@@ -459,6 +477,8 @@ impl RestClient {
             afk_channel_id: patch.afk_channel_id.clone(),
             afk_timeout: patch.afk_timeout,
             default_message_notifications: patch.default_message_notifications,
+            verification_level: patch.verification_level,
+            explicit_content_filter: patch.explicit_content_filter,
             features: patch.features.clone(),
             message_history_cutoff: patch.message_history_cutoff.clone(),
         };
@@ -1059,6 +1079,14 @@ mod tests {
         assert!(matches!(
             validate_guild_patch(&GuildPatch { default_message_notifications: Some(2), ..Default::default() }),
             Err(RestError::InvalidArgument("default_message_notifications"))
+        ));
+        assert!(matches!(
+            validate_guild_patch(&GuildPatch { verification_level: Some(5), ..Default::default() }),
+            Err(RestError::InvalidArgument("verification_level"))
+        ));
+        assert!(matches!(
+            validate_guild_patch(&GuildPatch { explicit_content_filter: Some(3), ..Default::default() }),
+            Err(RestError::InvalidArgument("explicit_content_filter"))
         ));
     }
 

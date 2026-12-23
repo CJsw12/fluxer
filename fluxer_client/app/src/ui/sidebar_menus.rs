@@ -358,11 +358,12 @@ fn guild_menu_info(view: &ClientView, guild_id: Snowflake) -> Option<GuildMenuIn
 
 /// Community settings tabs the Rust client implements, in official order and filtered by
 /// permission (`GuildSettingsConstants.ts`).
-// TODO(backlog): moderation and discovery tabs have no Rust screen yet,
-// so the submenu omits them.
+// TODO(backlog): discovery tab has no Rust screen yet,
+// so the submenu omits it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GuildSettingsEntry {
     Overview,
+    Moderation,
     Roles,
     Emoji,
     Stickers,
@@ -378,6 +379,7 @@ impl GuildSettingsEntry {
     fn id(self) -> &'static str {
         match self {
             Self::Overview => "guild-settings-menu-overview",
+            Self::Moderation => "guild-settings-menu-moderation",
             Self::Roles => "guild-settings-menu-roles",
             Self::Emoji => "guild-settings-menu-emoji",
             Self::Stickers => "guild-settings-menu-stickers",
@@ -393,6 +395,7 @@ impl GuildSettingsEntry {
     fn label(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::Moderation => "Moderation",
             Self::Roles => "Roles",
             Self::Emoji => "Emoji",
             Self::Stickers => "Stickers",
@@ -424,6 +427,7 @@ fn guild_settings_tabs(view: &ClientView, guild_id: Snowflake) -> Vec<GuildSetti
     let mut tabs = Vec::new();
     if manage {
         tabs.push(GuildSettingsEntry::Overview);
+        tabs.push(GuildSettingsEntry::Moderation);
     }
     if state.can_manage_guild_roles(guild_id) {
         tabs.push(GuildSettingsEntry::Roles);
@@ -459,7 +463,7 @@ fn open_guild_settings_tab(
     cx: &mut Context<ClientView>,
 ) {
     match tab {
-        GuildSettingsEntry::Overview => view.open_guild_overview(guild_id, window, cx),
+        GuildSettingsEntry::Overview | GuildSettingsEntry::Moderation => view.open_guild_overview(guild_id, window, cx),
         GuildSettingsEntry::Invites | GuildSettingsEntry::VanityUrl => view.open_guild_invites(guild_id, window, cx),
         GuildSettingsEntry::AuditLog => {
             if view.place != crate::view_model::Place::Guild(guild_id) {

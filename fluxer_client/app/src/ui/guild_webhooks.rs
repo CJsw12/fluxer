@@ -21,6 +21,8 @@ pub struct GuildWebhooksModal {
     pub error: Option<String>,
     pub selected_channel: Option<Snowflake>,
     pub name_input: Entity<InputState>,
+    pub rename_input: Entity<InputState>,
+    pub renaming: Option<String>,
     pub copied_id: Option<String>,
 }
 
@@ -49,6 +51,7 @@ impl ClientView {
         self.autocomplete = None;
         let selected_channel = guild_text_channels(self, guild_id).first().map(|(id, _)| *id);
         let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("Webhook name")));
+        let rename_input = cx.new(|cx| InputState::new(window, cx));
         let seq = self.next_invite_seq();
         self.overlay = Overlay::GuildWebhooks(GuildWebhooksModal {
             seq,
@@ -59,6 +62,8 @@ impl ClientView {
             error: None,
             selected_channel,
             name_input,
+            rename_input,
+            renaming: None,
             copied_id: None,
         });
         self.backend.list_guild_webhooks(seq, guild_id);
@@ -137,6 +142,49 @@ impl ClientView {
             modal.copied_id = Some(id);
         }
         self.show_toast(l10n::tr("Webhook URL copied"), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn begin_rename_webhook(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Overlay::GuildWebhooks(modal) = &mut self.overlay else { return };
+        let Some(hook) = modal.webhooks.iter().find(|w| w.id == id) else { return };
+        let current_name = hook.name.clone();
+        modal.renaming = Some(id);
+        modal.rename_input.update(cx, |input, cx| input.set_value(current_name, window, cx));
+        modal.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_rename_webhook(&mut self, cx: &mut Context<Self>) {
+        let Overlay::GuildWebhooks(modal) = &mut self.overlay else { return };
+        modal.renaming = None;
+        cx.notify();
+    }
+
+    pub(crate) fn commit_rename_webhook(&mut self, cx: &mut Context<Self>) {
+        let (guild_id, id, name) = {
+            let Overlay::GuildWebhooks(modal) = &mut self.overlay else { return };
+            if modal.busy {
+                return;
+            }
+            let Some(id) = modal.renaming.clone() else { return };
+            let name = modal.rename_input.read(cx).value().trim().to_owned();
+            let len = name.chars().count();
+            if !(1..=80).contains(&len) {
+                modal.error = Some(l10n::tr("Webhook name must be between 1 and 80 characters."));
+                cx.notify();
+                return;
+            }
+            modal.renaming = None;
+            modal.busy = true;
+            modal.error = None;
+            (modal.guild_id, id, name)
+        };
+        let seq = self.next_invite_seq();
+        if let Overlay::GuildWebhooks(modal) = &mut self.overlay {
+            modal.seq = seq;
+        }
+        self.backend.update_webhook(seq, guild_id, id, name);
         cx.notify();
     }
 
@@ -303,18 +351,69 @@ pub fn render(view: &ClientView, modal: &GuildWebhooksModal, theme: &Theme, cx: 
                 .find(|(cid, _)| cid.to_string() == hook.channel_id)
                 .map(|(_, name)| format!("#{name}"))
                 .unwrap_or_else(|| format!("#{}", hook.channel_id));
+            let renaming = modal.renaming.as_deref() == Some(hook.id.as_str());
             let copied = modal.copied_id.as_deref() == Some(hook.id.as_str());
-            let copy_btn = hook.token.clone().map(|token| {
-                let id = hook.id.clone();
-                Button::new(("guild-webhook-copy", idx))
-                    .ghost()
-                    .small()
-                    .disabled(hide_urls)
-                    .label(if copied { l10n::tr("Copied") } else { l10n::tr("Copy URL") })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.copy_webhook_url(id.clone(), token.clone(), cx);
-                    }))
-            });
+            let actions = if renaming {
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        Button::new(("guild-webhook-rename-save", idx))
+                            .primary()
+                            .small()
+                            .disabled(modal.busy)
+                            .label(l10n::tr("Save"))
+                            .on_click(cx.listener(|this, _, _, cx| this.commit_rename_webhook(cx))),
+                    )
+                    .child(
+                        Button::new(("guild-webhook-rename-cancel", idx))
+                            .ghost()
+                            .small()
+                            .label(l10n::tr("Cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel_rename_webhook(cx))),
+                    )
+            } else {
+                let rename_id = hook.id.clone();
+                let copy_btn = hook.token.clone().map(|token| {
+                    let id = hook.id.clone();
+                    Button::new(("guild-webhook-copy", idx))
+                        .ghost()
+                        .small()
+                        .disabled(hide_urls)
+                        .label(if copied { l10n::tr("Copied") } else { l10n::tr("Copy URL") })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy_webhook_url(id.clone(), token.clone(), cx);
+                        }))
+                });
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        Button::new(("guild-webhook-rename", idx))
+                            .ghost()
+                            .small()
+                            .disabled(modal.busy)
+                            .label(l10n::tr("Rename"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.begin_rename_webhook(rename_id.clone(), window, cx);
+                            })),
+                    )
+                    .children(copy_btn)
+            };
+            let info = if renaming {
+                div().flex_1().min_w_0().child(Input::new(&modal.rename_input).small())
+            } else {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).truncate().child(SharedString::from(hook.name.clone())))
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(ch_label))
+            };
             list = list.child(
                 div()
                     .id(("guild-webhook-row", idx))
@@ -330,17 +429,8 @@ pub fn render(view: &ClientView, modal: &GuildWebhooksModal, theme: &Theme, cx: 
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).truncate().child(SharedString::from(hook.name.clone())))
-                            .child(div().text_xs().text_color(theme.muted_foreground).child(ch_label)),
-                    )
-                    .children(copy_btn),
+                    .child(info)
+                    .child(actions),
             );
         }
     }
@@ -413,6 +503,30 @@ mod tests {
             let creates = v.backend.sent_webhook_creates.lock().unwrap();
             assert_eq!(creates.len(), 1);
             assert_eq!(creates[0], (channel_id, "CI Hook".to_owned()));
+            drop(creates);
+            v.guild_webhook_saved(
+                match &v.overlay {
+                    Overlay::GuildWebhooks(m) => m.seq,
+                    _ => panic!("expected webhooks modal"),
+                },
+                guild_id,
+                Ok(GuildWebhook {
+                    id: "900".to_owned(),
+                    channel_id: channel_id.to_string(),
+                    name: "CI Hook".to_owned(),
+                    token: Some("tok".to_owned()),
+                }),
+                cx,
+            );
+            v.begin_rename_webhook("900".to_owned(), window, cx);
+            assert!(matches!(&v.overlay, Overlay::GuildWebhooks(m) if m.renaming.as_deref() == Some("900")));
+            if let Overlay::GuildWebhooks(m) = &v.overlay {
+                m.rename_input.update(cx, |input, cx| input.set_value("   ".to_owned(), window, cx));
+            }
+            v.commit_rename_webhook(cx);
+            assert!(matches!(&v.overlay, Overlay::GuildWebhooks(m) if m.error.is_some()));
+            v.cancel_rename_webhook(cx);
+            assert!(matches!(&v.overlay, Overlay::GuildWebhooks(m) if m.renaming.is_none()));
         });
     }
 }

@@ -72,6 +72,8 @@ pub struct GuildOverviewModal {
     pub afk_channel_id: Option<Snowflake>,
     pub afk_timeout: u32,
     pub default_message_notifications: u8,
+    pub verification_level: u8,
+    pub explicit_content_filter: u8,
     pub flexible_channel_names: bool,
     pub hide_owner_crown: bool,
     pub advanced_open: bool,
@@ -145,6 +147,12 @@ impl GuildOverviewModal {
         if self.default_message_notifications != guild_notifs {
             patch.default_message_notifications = Some(self.default_message_notifications);
         }
+        if self.verification_level != guild.verification_level {
+            patch.verification_level = Some(self.verification_level);
+        }
+        if self.explicit_content_filter != guild.explicit_content_filter {
+            patch.explicit_content_filter = Some(self.explicit_content_filter);
+        }
         if self.flexible_channel_names != guild.text_channel_flexible_names
             || self.hide_owner_crown != guild.hide_owner_crown
             || self.detached_banner != guild.detached_banner
@@ -173,6 +181,8 @@ impl GuildOverviewModal {
             || patch.afk_channel_id.is_some()
             || patch.afk_timeout.is_some()
             || patch.default_message_notifications.is_some()
+            || patch.verification_level.is_some()
+            || patch.explicit_content_filter.is_some()
             || patch.features.is_some();
         has_any.then_some(patch)
     }
@@ -240,6 +250,8 @@ impl ClientView {
             afk_channel_id: guild_snapshot.afk_channel_id,
             afk_timeout: guild_snapshot.afk_timeout,
             default_message_notifications: default_notifs,
+            verification_level: guild_snapshot.verification_level,
+            explicit_content_filter: guild_snapshot.explicit_content_filter,
             flexible_channel_names: guild_snapshot.text_channel_flexible_names,
             hide_owner_crown: guild_snapshot.hide_owner_crown,
             advanced_open: false,
@@ -358,6 +370,8 @@ impl ClientView {
             modal.afk_timeout = guild.afk_timeout;
             modal.default_message_notifications =
                 u8::try_from(guild.default_message_notifications).unwrap_or(0).min(1);
+            modal.verification_level = guild.verification_level;
+            modal.explicit_content_filter = guild.explicit_content_filter;
             modal.flexible_channel_names = guild.text_channel_flexible_names;
             modal.hide_owner_crown = guild.hide_owner_crown;
             modal.error = None;
@@ -1302,6 +1316,79 @@ pub fn render(
             )
         });
 
+    let moderation_section = div()
+        .p_4()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(l10n::tr("Moderation")))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr("Verification level")))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_1()
+                        .children([(0u8, "None"), (1, "Low"), (2, "Medium"), (3, "High"), (4, "Very High")].into_iter().map(
+                            |(level, label)| {
+                                Button::new(("guild-overview-verify", level as usize))
+                                    .ghost()
+                                    .small()
+                                    .selected(modal.verification_level == level)
+                                    .disabled(saving)
+                                    .label(l10n::tr(label))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                            m.verification_level = level;
+                                            m.saved_notice = false;
+                                            cx.notify();
+                                        }
+                                    }))
+                            },
+                        )),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr("Explicit content filter")))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_1()
+                        .children([(0u8, "Disabled"), (1, "Members without roles"), (2, "All members")].into_iter().map(
+                            |(level, label)| {
+                                Button::new(("guild-overview-explicit", level as usize))
+                                    .ghost()
+                                    .small()
+                                    .selected(modal.explicit_content_filter == level)
+                                    .disabled(saving)
+                                    .label(l10n::tr(label))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Overlay::GuildOverview(m) = &mut this.overlay {
+                                            m.explicit_content_filter = level;
+                                            m.saved_notice = false;
+                                            cx.notify();
+                                        }
+                                    }))
+                            },
+                        )),
+                ),
+        );
+
     // Advanced collapsible group (scenario 48)
     let advanced_section = div()
         .p_4()
@@ -1558,6 +1645,7 @@ pub fn render(
         .child(system_section)
         .child(afk_section)
         .child(notif_section)
+        .child(moderation_section)
         .child(advanced_section)
         .when_some(owner_section, |d, sec| d.child(sec))
         .child(save_bar)

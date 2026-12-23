@@ -43,6 +43,8 @@ impl ClientState {
             id,
             features: props.features,
             default_message_notifications: props.default_message_notifications,
+            verification_level: props.verification_level,
+            explicit_content_filter: props.explicit_content_filter,
             large_feature,
             member_dms_disabled,
             invites_disabled,
@@ -278,6 +280,8 @@ impl ClientState {
         let Some(guild) = self.guilds.get_mut(&id) else { return };
         let owner_changed = guild.owner_id != props.owner_id;
         guild.default_message_notifications = props.default_message_notifications;
+        guild.verification_level = props.verification_level;
+        guild.explicit_content_filter = props.explicit_content_filter;
         guild.large_feature = props.large_feature();
         guild.member_dms_disabled = props.has_feature("MEMBER_DMS_DISABLED");
         guild.invites_disabled = props.has_feature("INVITES_DISABLED");

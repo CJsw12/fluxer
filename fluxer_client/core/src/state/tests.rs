@@ -162,6 +162,8 @@ fn guild(owner: Option<u64>, roles: &[(u64, u64)]) -> Guild {
         member_count: None,
         visiting: false,
         default_message_notifications: 0,
+        verification_level: 0,
+        explicit_content_filter: 0,
         large_feature: false,
         member_dms_disabled: false,
         invites_disabled: false,

@@ -141,6 +141,12 @@ pub struct Guild {
     pub roles: BTreeMap<Snowflake, Role>,
     /// `default_message_notifications` (ALL_MESSAGES = 0, ONLY_MENTIONS = 1).
     pub default_message_notifications: i8,
+    /// `verification_level` (0..=4).
+    #[serde(default)]
+    pub verification_level: u8,
+    /// `explicit_content_filter` (0..=2).
+    #[serde(default)]
+    pub explicit_content_filter: u8,
     /// `LARGE_GUILD_OVERRIDE` or `VERY_LARGE_GUILD` in `features`.
     pub large_feature: bool,
     /// `MEMBER_DMS_DISABLED` in `features`.
@@ -264,6 +270,10 @@ pub(crate) struct GuildProperties {
     pub mfa_level: Option<u8>,
     #[serde(default, deserialize_with = "null_default")]
     pub default_message_notifications: i8,
+    #[serde(default, deserialize_with = "null_default")]
+    pub verification_level: u8,
+    #[serde(default, deserialize_with = "null_default")]
+    pub explicit_content_filter: u8,
     #[serde(default)]
     pub system_channel_id: Option<Snowflake>,
     #[serde(default, deserialize_with = "null_default")]

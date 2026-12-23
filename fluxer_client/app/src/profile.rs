@@ -500,6 +500,8 @@ mod tests {
             visiting: false,
             roles: roles.into_iter().map(|role| (role.id, role)).collect(),
             default_message_notifications: 0,
+            verification_level: 0,
+            explicit_content_filter: 0,
             large_feature: false,
             member_dms_disabled: false,
             invites_disabled: false,

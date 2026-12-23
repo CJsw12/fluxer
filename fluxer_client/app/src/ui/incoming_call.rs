@@ -620,5 +620,73 @@ pub fn render_dm_call_surface(
             ),
     };
 
-    Some(root.child(controls).into_any_element())
+    let dm_e2ee_banner = (variant != CallControlsVariant::InCall)
+        .then(|| view.backend.state().dm_call_e2ee_status(channel_id))
+        .and_then(|status| crate::ui::voice_join::e2ee_indicator(status, true, theme));
+
+    Some(root.child(controls).children(dm_e2ee_banner).into_any_element())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::Backend;
+    use crate::tests::{draw, offline_rest, open_client, runtime};
+    use crate::view_model::Place;
+    use fluxer_client_core::Dispatch;
+    use serde_json::json;
+
+    #[gpui_kit::test]
+    fn dm_call_e2ee_indicator_tracks_participants(cx: &mut gpui_kit::TestAppContext) {
+        let rt = runtime();
+        let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "dm-e2ee",
+                "user": { "id": "1", "username": "me" },
+                "private_channels": [{
+                    "id": "50",
+                    "type": 1,
+                    "recipients": [{ "id": "2", "username": "peer" }]
+                }],
+            }),
+        });
+        let (view, vcx) = open_client(cx, backend, events);
+        view.update(vcx, |v, cx| {
+            v.place = Place::Home;
+            v.selected_channel = Some(Snowflake(50));
+            cx.notify();
+        });
+        draw(vcx);
+        assert!(vcx.debug_bounds("dm-call-e2ee-indicator").is_none());
+
+        view.update(vcx, |v, cx| {
+            v.backend.state().apply(&Dispatch {
+                t: "CALL_CREATE".to_owned(),
+                s: 2,
+                d: json!({ "channel_id": "50", "ringing": ["1"] }),
+            });
+            v.backend.state().apply(&Dispatch {
+                t: "VOICE_STATE_UPDATE".to_owned(),
+                s: 3,
+                d: json!({ "user_id": "2", "connection_id": "p", "channel_id": "50", "e2ee_capable": true }),
+            });
+            cx.notify();
+        });
+        draw(vcx);
+        assert!(vcx.debug_bounds("dm-call-e2ee-indicator").is_some());
+
+        view.update(vcx, |v, cx| {
+            v.backend.state().apply(&Dispatch {
+                t: "VOICE_STATE_UPDATE".to_owned(),
+                s: 4,
+                d: json!({ "user_id": "3", "connection_id": "u", "channel_id": "50", "e2ee_capable": false }),
+            });
+            cx.notify();
+        });
+        draw(vcx);
+        assert!(vcx.debug_bounds("dm-call-e2ee-indicator").is_some());
+    }
 }

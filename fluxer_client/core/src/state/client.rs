@@ -278,6 +278,8 @@ pub struct ClientState {
     pub stickers: BTreeMap<Snowflake, Vec<GuildSticker>>,
     /// guild id -> (user, connection) -> voice channel id.
     pub(super) guild_voice: BTreeMap<Snowflake, BTreeMap<(Snowflake, String), (Snowflake, bool)>>,
+    /// DM / group DM channel id -> (user, connection) -> `e2ee_capable`.
+    pub(super) dm_voice: BTreeMap<Snowflake, BTreeMap<(Snowflake, String), bool>>,
     /// Guilds with the `VOICE_E2EE` feature (`computeChannelE2EEStatus` returns `none` without it).
     pub(super) voice_e2ee_guilds: BTreeSet<Snowflake>,
     /// guild id -> `online_count` from the guild payload.

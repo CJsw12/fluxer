@@ -119,23 +119,35 @@ impl ClientView {
     }
 }
 
-/// Official `VoiceE2EEIndicator` (`variant="voice_channel"`): a centred status line under the join button,
+/// Official `VoiceE2EEIndicator`: a centred status line under the join button (or DM call controls),
 /// green when every participant is `e2ee_capable`, red when an unsupported one is connected, absent otherwise.
-/// TODO(backlog): the P2P variant and the DM call banner (`variant="call"`) are not ported.
+/// TODO(backlog): the P2P variant is not ported.
 #[inline(never)]
-fn e2ee_indicator(status: ChannelE2eeStatus, theme: &Theme) -> Option<AnyElement> {
-    let (text, flx) = match status {
-        ChannelE2eeStatus::None => return None,
-        ChannelE2eeStatus::Encrypted => (
+pub(crate) fn e2ee_indicator(status: ChannelE2eeStatus, call_variant: bool, theme: &Theme) -> Option<AnyElement> {
+    let (text, flx, selector) = match (status, call_variant) {
+        (ChannelE2eeStatus::None, _) => return None,
+        (ChannelE2eeStatus::Encrypted, false) => (
             l10n::tr("Microphone, camera, and screen share content are end-to-end encrypted."),
             "voice.voice-e2ee-indicator.encrypted.voice_channel",
+            "voice-e2ee-indicator",
         ),
-        ChannelE2eeStatus::Broken => (
+        (ChannelE2eeStatus::Broken, false) => (
             l10n::tr("End-to-end encryption is unavailable because an unsupported participant is in this voice channel."),
             "voice.voice-e2ee-indicator.broken.voice_channel",
+            "voice-e2ee-indicator",
+        ),
+        (ChannelE2eeStatus::Encrypted, true) => (
+            l10n::tr("This call is end-to-end encrypted."),
+            "voice.voice-e2ee-indicator.encrypted.call",
+            "dm-call-e2ee-indicator",
+        ),
+        (ChannelE2eeStatus::Broken, true) => (
+            l10n::tr("End-to-end encryption is unavailable because an unsupported participant is in this call."),
+            "voice.voice-e2ee-indicator.broken.call",
+            "dm-call-e2ee-indicator",
         ),
     };
-    let indicator = div().debug_selector(|| "voice-e2ee-indicator".to_owned()).flx(flx).child(text);
+    let indicator = div().debug_selector(move || selector.to_owned()).flx(flx).child(text);
     let indicator = match status {
         ChannelE2eeStatus::Encrypted => indicator.css(e2ee_css::apply_indicator_encrypted, theme),
         ChannelE2eeStatus::Broken => indicator.css(e2ee_css::apply_indicator_broken, theme),
@@ -266,7 +278,7 @@ pub fn render(
                 .child(name),
         )
         .child(div().debug_selector(|| "voice-join-button".to_owned()).flx("voice.voice-join.join-button").child(join))
-        .children(e2ee_indicator(e2ee, theme));
+        .children(e2ee_indicator(e2ee, false, theme));
 
     div()
         .debug_selector(|| "voice-join-screen".to_owned())

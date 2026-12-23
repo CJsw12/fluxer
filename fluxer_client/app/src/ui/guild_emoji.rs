@@ -2,8 +2,7 @@
 //! search field and slot counter, emoji upload through the bulk endpoint, rename, and delete behind a
 //! confirmation modal. Both tabs share this one modal (the Stickers page lists, renames and deletes only).
 //!
-//! TODO(backlog): sticker upload (name/description/tags modal) and drag and drop
-//! are not built.
+//! TODO(backlog): drag and drop is not built.
 
 use std::path::PathBuf;
 
@@ -33,6 +32,8 @@ const MAX_SLOTS: usize = 500;
 const EMOJI_MAX_BYTES: usize = 512 * 1024;
 /// Static emoji are resized to fit 128x128 before upload (`optimizeEmojiImage(file, maxSize, 128)`).
 const EMOJI_EDGE: u32 = 128;
+/// Static stickers are resized to fit 320x320 before upload.
+const STICKER_EDGE: u32 = 320;
 /// Bulk upload batch limit (`MAX_EMOJIS_PER_UPLOAD`).
 const MAX_PER_UPLOAD: usize = 50;
 
@@ -249,13 +250,18 @@ impl ClientView {
     /// Opens the file picker and uploads the chosen images as emojis (`handleFileSelect`).
     pub(crate) fn pick_emoji_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Overlay::GuildExpressions(modal) = &mut self.overlay else { return };
-        if modal.sticker || modal.busy {
+        if modal.busy {
             return;
         }
         let guild_id = modal.guild_id;
+        let sticker = modal.sticker;
         let free_slots = MAX_SLOTS.saturating_sub(modal.items.len());
         if free_slots == 0 {
-            modal.error = Some(l10n::tr("You can't add more emojis. Delete some existing emojis to make room."));
+            modal.error = Some(if sticker {
+                l10n::tr("You can't add more stickers. Delete some existing stickers to make room.")
+            } else {
+                l10n::tr("You can't add more emojis. Delete some existing emojis to make room.")
+            });
             cx.notify();
             return;
         }
@@ -263,7 +269,11 @@ impl ClientView {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some(l10n::tr("Upload emoji").into()),
+            prompt: Some(if sticker {
+                l10n::tr("Upload sticker").into()
+            } else {
+                l10n::tr("Upload emoji").into()
+            }),
         });
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -271,7 +281,7 @@ impl ClientView {
                 Ok(Ok(Some(paths))) => paths,
                 Ok(Ok(None)) | Err(_) => return,
                 Ok(Err(err)) => {
-                    tracing::warn!(%err, "emoji file picker failed");
+                    tracing::warn!(%err, "expression file picker failed");
                     return;
                 }
             };
@@ -279,17 +289,32 @@ impl ClientView {
             if paths.is_empty() {
                 return;
             }
-            let prepared = cx.background_executor().spawn(async move { prepare_emojis(&paths) }).await;
+            let prepared = cx
+                .background_executor()
+                .spawn(async move {
+                    if sticker {
+                        prepare_stickers(&paths)
+                    } else {
+                        prepare_emojis(&paths)
+                    }
+                })
+                .await;
             let _ = window_handle.update(cx, |_, _, cx| {
-                let _ = this.update(cx, |view, cx| view.submit_emoji_upload(guild_id, prepared, cx));
+                let _ = this.update(cx, |view, cx| view.submit_expression_upload(guild_id, sticker, prepared, cx));
             });
         })
         .detach();
     }
 
-    fn submit_emoji_upload(&mut self, guild_id: Snowflake, prepared: PreparedEmojis, cx: &mut Context<Self>) {
+    fn submit_expression_upload(
+        &mut self,
+        guild_id: Snowflake,
+        sticker: bool,
+        prepared: PreparedEmojis,
+        cx: &mut Context<Self>,
+    ) {
         let Overlay::GuildExpressions(modal) = &mut self.overlay else { return };
-        if modal.guild_id != guild_id || modal.sticker {
+        if modal.guild_id != guild_id || modal.sticker != sticker {
             return;
         }
         if prepared.ready.is_empty() {
@@ -301,7 +326,11 @@ impl ClientView {
         // Files that could not be prepared are reported next to the server's own failures.
         modal.error = (!prepared.failures.is_empty()).then(|| prepared.failures.join("; "));
         let seq = self.next_invite_seq();
-        self.backend.upload_guild_emojis(seq, guild_id, prepared.ready);
+        if sticker {
+            self.backend.upload_guild_stickers(seq, guild_id, prepared.ready);
+        } else {
+            self.backend.upload_guild_emojis(seq, guild_id, prepared.ready);
+        }
         cx.notify();
     }
 
@@ -409,12 +438,21 @@ pub struct PreparedEmojis {
 
 /// `sanitizeEmojiName`: the file stem without non-word characters, padded to 2 and cut to 32.
 pub fn sanitize_emoji_name(file_name: &str) -> String {
+    sanitize_expression_name(file_name, 32)
+}
+
+/// Sticker name rules: stem without non-word characters, padded to 2 and cut to 30.
+pub fn sanitize_sticker_name(file_name: &str) -> String {
+    sanitize_expression_name(file_name, 30)
+}
+
+fn sanitize_expression_name(file_name: &str, max_len: usize) -> String {
     let stem = file_name.split('.').next().unwrap_or_default();
     let mut name: String = stem.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
     while name.chars().count() < 2 {
         name.push('_');
     }
-    name.chars().take(32).collect()
+    name.chars().take(max_len).collect()
 }
 
 fn prepare_emojis(paths: &[PathBuf]) -> PreparedEmojis {
@@ -422,7 +460,7 @@ fn prepare_emojis(paths: &[PathBuf]) -> PreparedEmojis {
     let mut failures = Vec::new();
     for path in paths {
         let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match prepare_emoji(path) {
+        match prepare_asset(path, EMOJI_EDGE) {
             Ok(image) => ready.push((sanitize_emoji_name(&file_name), image)),
             Err(reason) => failures.push(format!("{file_name}: {reason}")),
         }
@@ -430,9 +468,22 @@ fn prepare_emojis(paths: &[PathBuf]) -> PreparedEmojis {
     PreparedEmojis { ready, failures }
 }
 
-/// Static PNG/JPEG are resized to fit 128x128 and re-encoded as PNG; animated or other formats must already fit the
-/// size limit and are sent unchanged.
-fn prepare_emoji(path: &std::path::Path) -> Result<String, String> {
+fn prepare_stickers(paths: &[PathBuf]) -> PreparedEmojis {
+    let mut ready = Vec::new();
+    let mut failures = Vec::new();
+    for path in paths {
+        let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match prepare_asset(path, STICKER_EDGE) {
+            Ok(image) => ready.push((sanitize_sticker_name(&file_name), image)),
+            Err(reason) => failures.push(format!("{file_name}: {reason}")),
+        }
+    }
+    PreparedEmojis { ready, failures }
+}
+
+/// Static PNG/JPEG are resized to fit `max_edge`x`max_edge` and re-encoded as PNG; animated or other formats must
+/// already fit the size limit and are sent unchanged.
+fn prepare_asset(path: &std::path::Path, max_edge: u32) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
     let extension = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let mime = match extension.as_str() {
@@ -449,8 +500,8 @@ fn prepare_emoji(path: &std::path::Path) -> Result<String, String> {
             return data_url_within_limit(mime, &bytes);
         }
         let decoded = image::load_from_memory(&bytes).map_err(|err| err.to_string())?;
-        let resized = if decoded.width() > EMOJI_EDGE || decoded.height() > EMOJI_EDGE {
-            decoded.resize(EMOJI_EDGE, EMOJI_EDGE, image::imageops::FilterType::Lanczos3)
+        let resized = if decoded.width() > max_edge || decoded.height() > max_edge {
+            decoded.resize(max_edge, max_edge, image::imageops::FilterType::Lanczos3)
         } else {
             decoded
         };
@@ -568,12 +619,12 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
         )
     };
     let requirements = if sticker {
-        l10n::tr("Stickers must be under 512 KB. Sticker upload is not available in this client yet.")
+        l10n::tr("Stickers are saved at 320x320 pixels and must be under 512 KB. Static images are resized and compressed automatically. Animated stickers must already fit the limit.")
     } else {
         l10n::tr("Emoji names need at least 2 characters and can use letters, numbers, and underscores. Emojis must be under 512 KB. Static images are resized to 128x128 pixels and compressed automatically. Animated emojis must already fit the limit.")
     };
 
-    let upload = (create || manage) && !sticker;
+    let upload = create || manage;
     let slots = div()
         .rounded(px(8.))
         .border_1()
@@ -608,7 +659,7 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
                         .primary()
                         .small()
                         .disabled(modal.busy)
-                        .label(l10n::tr("Upload emoji"))
+                        .label(if sticker { l10n::tr("Upload sticker") } else { l10n::tr("Upload emoji") })
                         .on_click(cx.listener(|this, _, window, cx| this.pick_emoji_files(window, cx))),
                 ),
             )
@@ -981,6 +1032,9 @@ mod tests {
         assert_eq!(sanitize_emoji_name("a.png"), "a_");
         assert_eq!(sanitize_emoji_name("!!.png"), "__");
         assert_eq!(sanitize_emoji_name(&format!("{}.png", "x".repeat(40))).chars().count(), 32);
+        assert_eq!(sanitize_sticker_name("cool-sticker.png"), "coolsticker");
+        assert_eq!(sanitize_sticker_name("s.png"), "s_");
+        assert_eq!(sanitize_sticker_name(&format!("{}.png", "y".repeat(40))).chars().count(), 30);
     }
 
     #[test]

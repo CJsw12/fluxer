@@ -46,7 +46,20 @@ impl ClientState {
     }
 
     pub(in crate::state) fn apply_voice_state_update(&mut self, d: &Value, out: &mut Vec<StateChange>) {
-        let (Some(guild_id), Some(key)) = (id_field(d, "guild_id"), connection_key(d)) else { return };
+        let Some(key) = connection_key(d) else { return };
+        let Some(guild_id) = id_field(d, "guild_id") else {
+            let channel = d.get("channel_id").and_then(id_value);
+            self.dm_voice.retain(|ch, members| {
+                if channel != Some(*ch) {
+                    members.remove(&key);
+                }
+                !members.is_empty()
+            });
+            if let Some(ch) = channel {
+                self.dm_voice.entry(ch).or_default().insert(key, e2ee_capable(d));
+            }
+            return;
+        };
         let channel = d.get("channel_id").and_then(id_value);
         let changed = match channel {
             Some(channel) => {
@@ -91,6 +104,23 @@ impl ClientState {
         match (total, capable) {
             (0, _) => ChannelE2eeStatus::Encrypted,
             (_, 0) => ChannelE2eeStatus::None,
+            (t, c) if t == c => ChannelE2eeStatus::Encrypted,
+            _ => ChannelE2eeStatus::Broken,
+        }
+    }
+
+    /// `computeChannelE2EEStatus(null, channelId, {emptyChannelStatus: 'none'})` for a DM / group DM call.
+    pub fn dm_call_e2ee_status(&self, channel_id: Snowflake) -> ChannelE2eeStatus {
+        let Some(members) = self.dm_voice.get(&channel_id) else {
+            return ChannelE2eeStatus::None;
+        };
+        let (mut total, mut capable) = (0usize, 0usize);
+        for &cap in members.values() {
+            total += 1;
+            capable += usize::from(cap);
+        }
+        match (total, capable) {
+            (0, _) | (_, 0) => ChannelE2eeStatus::None,
             (t, c) if t == c => ChannelE2eeStatus::Encrypted,
             _ => ChannelE2eeStatus::Broken,
         }
@@ -241,5 +271,37 @@ mod tests {
         assert_eq!(s.guild_counts(Snowflake(10)), None);
         s.apply(&Dispatch { t: "GUILD_DELETE".into(), s: 0, d: json!({"id": "10"}) });
         assert_eq!(s.guild_counts(Snowflake(10)), None);
+    }
+
+    #[test]
+    fn dm_call_e2ee_status_follows_capable_participants() {
+        use super::ChannelE2eeStatus::{Broken, Encrypted, None};
+        let ch = Snowflake(50);
+        let mut s = ClientState::new();
+        assert_eq!(s.dm_call_e2ee_status(ch), None);
+        s.apply(&Dispatch {
+            t: "VOICE_STATE_UPDATE".into(),
+            s: 1,
+            d: json!({"user_id": "1", "connection_id": "a", "channel_id": "50", "e2ee_capable": true}),
+        });
+        assert_eq!(s.dm_call_e2ee_status(ch), Encrypted);
+        s.apply(&Dispatch {
+            t: "VOICE_STATE_UPDATE".into(),
+            s: 2,
+            d: json!({"user_id": "2", "connection_id": "b", "channel_id": "50", "e2ee_capable": false}),
+        });
+        assert_eq!(s.dm_call_e2ee_status(ch), Broken);
+        s.apply(&Dispatch {
+            t: "VOICE_STATE_UPDATE".into(),
+            s: 3,
+            d: json!({"user_id": "2", "connection_id": "b", "channel_id": null}),
+        });
+        assert_eq!(s.dm_call_e2ee_status(ch), Encrypted);
+        s.apply(&Dispatch {
+            t: "VOICE_STATE_UPDATE".into(),
+            s: 4,
+            d: json!({"user_id": "1", "connection_id": "a", "channel_id": null}),
+        });
+        assert_eq!(s.dm_call_e2ee_status(ch), None);
     }
 }

@@ -805,6 +805,35 @@ impl Backend {
         });
     }
 
+    /// Uploads prepared sticker `(name, base64 data URL)` pairs through the bulk endpoint; failed entries come back
+    /// as one joined error string.
+    pub fn upload_guild_stickers(&self, seq: u64, guild_id: Snowflake, stickers: Vec<(String, String)>) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let error = match rest.bulk_create_guild_stickers(&guild_id.to_string(), &stickers).await {
+                Ok(body) => {
+                    let failed = body
+                        .get("failed")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|list| {
+                            list.iter()
+                                .map(|f| {
+                                    let name = f.get("name").and_then(serde_json::Value::as_str).unwrap_or("?");
+                                    let why = f.get("error").and_then(serde_json::Value::as_str).unwrap_or("failed");
+                                    format!("{name}: {why}")
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    (!failed.is_empty()).then(|| failed.join("; "))
+                }
+                Err(err) => Some(err.to_string()),
+            };
+            let _ = events.send(UiEvent::GuildExpressionChanged { seq, guild_id, sticker: true, error });
+        });
+    }
+
     /// Renames a guild emoji, or a sticker (keeping its description and tags).
     pub fn rename_guild_expression(&self, seq: u64, guild_id: Snowflake, id: Snowflake, sticker: bool, name: String, description: String, tags: Vec<String>) {
         let rest = self.rest.clone();

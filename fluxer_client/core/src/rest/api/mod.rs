@@ -68,14 +68,10 @@ pub use settings::{
     ChannelOverride, ChannelTypingIndicatorMode, CustomStatus, DmMessagePreviewMode, GuildSettingsPatch, HdrDisplayMode, MAX_FAVORITE_EMOJI, MAX_FAVORITE_GIFS, MuteConfig,
     FavoriteCategory, FavoriteChannel, FavoriteGifEntry, FavoriteGifMediaFormat, FavoriteGifSettings, FavoritesList, SpellcheckPrefs, UserSettingsPatch, serialize_guild_settings_patch,
 };
-pub use memes::{
-    CreateFavoriteMemeRequest, SaveMessageMemeRequest, create_favorite_meme_body, delete_favorite_meme_path,
-    save_message_meme_body, save_message_meme_path,
-};
+pub use memes::{CreateFavoriteMemeRequest, SaveMessageMemeRequest};
 pub(in crate::rest) use messages::message_body;
 pub use messages::{
     EditMessageRequest, ExistingAttachment, MessageQuery, MessageReference, PinsQuery, SendMessageRequest,
-    message_attachment_path,
 };
 pub use reactions::{ReactionEmoji, ReactionUsersPage, ReactionUsersQuery, encode_uri_component};
 pub use read_states::AckRequest;

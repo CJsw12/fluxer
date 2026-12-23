@@ -239,6 +239,8 @@ impl ClientView {
 
 pub fn render(view: &ClientView, modal: &GuildWebhooksModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let guild_id = modal.guild_id;
+    let can_manage = view.backend.state().can_manage_guild(guild_id);
+    let can_audit = view.backend.state().guild_permissions(guild_id) & bits::VIEW_AUDIT_LOG != 0;
     let channels = guild_text_channels(view, guild_id);
     let selected_channel_label = modal
         .selected_channel
@@ -260,6 +262,49 @@ pub fn render(view: &ClientView, modal: &GuildWebhooksModal, theme: &Theme, cx: 
                 .flex()
                 .flex_col()
                 .gap_1()
+                .when(can_manage, |d| {
+                    d.child(
+                        div()
+                            .id("guild-webhooks-nav-overview")
+                            .px_2()
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_color(theme.muted_foreground)
+                            .hover(|s| s.bg(theme.muted).text_color(theme.foreground))
+                            .text_sm()
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_guild_overview(guild_id, window, cx)))
+                            .child(l10n::tr("Overview")),
+                    )
+                    .child(
+                        div()
+                            .id("guild-webhooks-nav-invites")
+                            .px_2()
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_color(theme.muted_foreground)
+                            .hover(|s| s.bg(theme.muted).text_color(theme.foreground))
+                            .text_sm()
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_guild_invites(guild_id, window, cx)))
+                            .child(l10n::tr("Invites")),
+                    )
+                })
+                .when(can_audit, |d| {
+                    d.child(
+                        div()
+                            .id("guild-webhooks-nav-audit-log")
+                            .px_2()
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_color(theme.muted_foreground)
+                            .hover(|s| s.bg(theme.muted).text_color(theme.foreground))
+                            .text_sm()
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_guild_audit_log(guild_id, window, cx)))
+                            .child(l10n::tr("Activity log")),
+                    )
+                })
                 .child(
                     div()
                         .id("guild-settings-tab-webhooks")

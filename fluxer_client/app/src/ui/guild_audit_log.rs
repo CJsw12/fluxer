@@ -148,7 +148,10 @@ fn change_summary(entry: &GuildAuditLogEntry) -> Option<String> {
     Some(parts.join(" · "))
 }
 
-pub fn render(_view: &ClientView, modal: &GuildAuditLogModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+pub fn render(view: &ClientView, modal: &GuildAuditLogModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
+    let guild_id = modal.guild_id;
+    let can_manage = view.backend.state().can_manage_guild(guild_id);
+    let can_webhooks = view.backend.state().guild_permissions(guild_id) & bits::MANAGE_WEBHOOKS != 0;
     let query = modal.search_input.read(cx).value().trim().to_lowercase();
     let shown: Vec<&GuildAuditLogEntry> = modal
         .entries
@@ -187,6 +190,34 @@ pub fn render(_view: &ClientView, modal: &GuildAuditLogModal, theme: &Theme, cx:
                 .flex()
                 .flex_col()
                 .gap_1()
+                .when(can_manage, |d| {
+                    d.child(
+                        div()
+                            .id("guild-audit-nav-overview")
+                            .px_2()
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_color(theme.muted_foreground)
+                            .hover(|s| s.bg(theme.muted).text_color(theme.foreground))
+                            .text_sm()
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_guild_overview(guild_id, window, cx)))
+                            .child(l10n::tr("Overview")),
+                    )
+                    .child(
+                        div()
+                            .id("guild-audit-nav-invites")
+                            .px_2()
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_color(theme.muted_foreground)
+                            .hover(|s| s.bg(theme.muted).text_color(theme.foreground))
+                            .text_sm()
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_guild_invites(guild_id, window, cx)))
+                            .child(l10n::tr("Invites")),
+                    )
+                })
                 .child(
                     div()
                         .id("guild-settings-tab-audit-log")
@@ -198,7 +229,22 @@ pub fn render(_view: &ClientView, modal: &GuildAuditLogModal, theme: &Theme, cx:
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
                         .child(l10n::tr("Activity log")),
-                ),
+                )
+                .when(can_webhooks, |d| {
+                    d.child(
+                        div()
+                            .id("guild-audit-nav-webhooks")
+                            .px_2()
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_color(theme.muted_foreground)
+                            .hover(|s| s.bg(theme.muted).text_color(theme.foreground))
+                            .text_sm()
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_guild_webhooks(guild_id, window, cx)))
+                            .child(l10n::tr("Webhooks")),
+                    )
+                }),
         )
         .child(
             div().flex_none().px_3().py_3().border_t_1().border_color(theme.border).child(

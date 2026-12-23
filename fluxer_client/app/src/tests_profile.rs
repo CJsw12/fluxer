@@ -12,6 +12,7 @@ use crate::tests::{draw, msg_id, offline_rest, open_client, runtime};
 use crate::ui::overlay::Overlay;
 use crate::view_model::Place;
 
+const ME: Snowflake = Snowflake(100);
 const GUILD: Snowflake = Snowflake(1);
 const SECOND_GUILD: Snowflake = Snowflake(2);
 const GENERAL: Snowflake = Snowflake(11);
@@ -248,5 +249,45 @@ fn profile_opens_loads_saves_note_and_navigates(cx: &mut TestAppContext) {
         let Overlay::Profile(pop) = &v.overlay else { panic!("profile closed") };
         assert_eq!(pop.saved_note, "initial note");
     });
+    drop(rt);
+}
+
+#[gpui_kit::test]
+fn custom_status_modal_preview_shows_cached_bio_and_pronouns(cx: &mut TestAppContext) {
+    let (rt, _backend, view, cx) = open_profile_fixture(cx);
+    view.update_in(cx, |v, window, cx| {
+        v.open_custom_status_modal(window, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("custom-status-preview-bio").is_none());
+
+    let loaded = UserProfileFull {
+        user: Some(ProfileUser {
+            id: ME,
+            username: "me".to_owned(),
+            discriminator: Some("0001".to_owned()),
+            global_name: Some("Me".to_owned()),
+            avatar: None,
+            avatar_color: None,
+            banner: None,
+            bot: false,
+        }),
+        user_profile: Some(UserProfileData {
+            bio: Some("Rust builder".to_owned()),
+            pronouns: Some("he/him".to_owned()),
+            banner: None,
+            banner_color: None,
+            accent_color: None,
+        }),
+        ..Default::default()
+    };
+    view.update(cx, |v, cx| {
+        v.handle_events(vec![UiEvent::ProfileLoaded { user_id: ME, guild_id: None, result: Ok(loaded) }], cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+    assert!(cx.debug_bounds("custom-status-preview-bio").is_some());
+    assert!(cx.debug_bounds("custom-status-preview-pronouns").is_some());
     drop(rt);
 }

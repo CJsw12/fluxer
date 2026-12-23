@@ -7,8 +7,8 @@
 //! single overlay slot, so the draft is parked in `ClientView::custom_status_draft` and the modal is
 //! rebuilt from it once the picker closes (picked or dismissed).
 //!
-//! The profile preview card above the field (`ProfilePreview`) shows the avatar, name, tag and the draft status
-//! line; bio, badges and the time zone are not drawn (TODO(backlog): they need `GET /users/{id}/profile`).
+//! The profile preview card above the field (`ProfilePreview`) shows the avatar, name, tag, cached/fetched
+//! bio & pronouns (`GET /users/{id}/profile`), and the draft status line.
 
 use chrono::{DateTime, Duration, Local, Utc};
 use fluxer_client_core::rest::{CustomStatus as CustomStatusPatch, UserSettingsPatch};
@@ -242,6 +242,12 @@ impl ClientView {
             opened_at: now,
             _subscription: subscription,
         });
+        if let Some(me) = self.backend.state().current_user_id()
+            && self.profile_cache.get(&(me, None)).is_none()
+            && self.profile_in_flight.insert((me, None))
+        {
+            self.backend.request_profile(me, None);
+        }
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -314,7 +320,9 @@ fn profile_preview(view: &ClientView, modal: &CustomStatusModal, text: &str, the
     let media = view.backend.media();
     let card = {
         let state = view.backend.state();
-        state.current_user_id().map(|me| crate::profile::build_profile_card(&state, media, me, None, None))
+        state.current_user_id().map(|me| {
+            crate::profile::build_profile_card(&state, media, me, None, view.profile_cache.get(&(me, None)))
+        })
     };
     let Some(card) = card else { return div().into_any_element() };
     let draft = CustomStatus {
@@ -375,12 +383,27 @@ fn profile_preview(view: &ClientView, modal: &CustomStatusModal, text: &str, the
             div()
                 .h(px(18.))
                 .min_w_0()
-                .truncate()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
                 .text_size(px(14.))
                 .line_height(px(18.))
                 .text_color(theme.muted_foreground)
                 .flx("user.profile.profile-card.profile-card-user-info.username-row")
-                .child(card.username_tag.clone()),
+                .child(div().truncate().child(card.username_tag.clone()))
+                .when_some(
+                    card.pronouns.as_deref().filter(|s| !s.is_empty()).map(str::to_owned),
+                    |d, pronouns| {
+                        d.child(div().flex_none().child("·")).child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .debug_selector(|| "custom-status-preview-pronouns".to_owned())
+                                .child(pronouns),
+                        )
+                    },
+                ),
         );
     let content = div()
         .mt(px(4.))
@@ -398,7 +421,19 @@ fn profile_preview(view: &ClientView, modal: &CustomStatusModal, text: &str, the
                 .items_center()
                 .flx("user.profile.profile-preview.profile-custom-status")
                 .child(crate::ui::profile_popout::profile_custom_status(status, theme))
-        }));
+        }))
+        .when_some(
+            card.bio.as_deref().filter(|s| !s.is_empty()).map(str::to_owned),
+            |d, bio| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .debug_selector(|| "custom-status-preview-bio".to_owned())
+                        .child(bio),
+                )
+            },
+        );
     let _ = cx;
     div()
         .w_full()

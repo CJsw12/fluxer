@@ -357,6 +357,15 @@ def build_review_prompt(item: dict[str, Any], diff_text: str) -> str:
     ])
 
 
+def claude_effort_for_tier(tier: str, read_only: bool = False) -> str:
+    """Map task tier to Claude Code `--effort` for DeepSeek V4.1 Flash 1214."""
+    if read_only or tier == "T0":
+        return "low"
+    if tier == "T1":
+        return "high"
+    return "max"
+
+
 def invoke_worker(
     provider: str,
     model: str | None,
@@ -376,11 +385,14 @@ def invoke_worker(
     if provider == "claude":
         mode = "plan" if read_only else "acceptEdits"
         mdl = model or "deepseek-flash"
+        effort = claude_effort_for_tier(tier, read_only=read_only)
         cmd = [
             exe,
             "-p",
             "--permission-mode",
             mode,
+            "--effort",
+            effort,
             "--no-session-persistence",
             "--output-format",
             "text",
@@ -490,6 +502,10 @@ def run_selftest() -> int:
     # 2. Tier routing across configured toolchains (claude=DeepSeek T0, codex, agy)
     all_3 = ["claude", "codex", "agy"]
     assert choose_provider("T0", quotas=q, available_override=all_3) == ("claude", "deepseek-flash")
+    assert claude_effort_for_tier("T0", read_only=True) == "low"
+    assert claude_effort_for_tier("T1", read_only=True) == "low"
+    assert claude_effort_for_tier("T1", read_only=False) == "high"
+    assert claude_effort_for_tier("T2", read_only=False) == "max"
     # T1 balances toward agy when agy has >15% more weekly headroom than codex
     assert choose_provider("T1", quotas={"codex": 20, "agy": 60}, available_override=all_3) == ("agy", "gemini-4-hydrogen-medium")
     assert choose_provider("T1", quotas={"codex": 50, "agy": 45}, available_override=all_3) == ("codex", None)

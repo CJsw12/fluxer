@@ -53,7 +53,7 @@ pub use guilds::{
     MAX_TEMP_BAN_DURATION_SECONDS, MIN_AFK_TIMEOUT_SECONDS, SUPPRESS_JOIN_NOTIFICATIONS_FLAG, validate_guild_patch,
     MAX_TIMEOUT_DURATION_SECONDS, MIN_TEMP_BAN_DURATION_SECONDS, MemberQuery, normalize_audit_log_reason,
     validate_audit_log_reason, validate_ban_request, validate_create_guild_request, validate_member_patch,
-    validate_member_search_request,
+    validate_member_search_request, GuildVanityUrl, validate_vanity_code,
 };
 pub use guild_discovery::{
     DiscoveryCategory, DiscoveryCategoryCount, DiscoveryGuild, DiscoveryGuildList, DiscoveryGuildQuery,

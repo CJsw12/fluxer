@@ -6,8 +6,9 @@ use std::collections::HashSet;
 use fluxer_client_core::rest::GuildInviteMetadata;
 use fluxer_client_core::state::Snowflake;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, WindowExt as _};
-use gpui_kit::{AnyElement, ClipboardItem, Context, FontWeight, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, ClipboardItem, Context, Entity, FontWeight, Window, div, prelude::*, px};
 
 use crate::client_view::ClientView;
 use crate::icons::AppIcon;
@@ -26,6 +27,13 @@ pub struct GuildInvitesModal {
     pub pausing: bool,
     pub pause_seq: Option<u64>,
     pub revoking: HashSet<String>,
+    pub vanity_code: Option<String>,
+    pub vanity_uses: i32,
+    pub vanity_loading: bool,
+    pub vanity_saving: bool,
+    pub vanity_seq: u64,
+    pub vanity_input: Entity<InputState>,
+    pub vanity_error: Option<String>,
 }
 
 impl ClientView {
@@ -36,6 +44,7 @@ impl ClientView {
         self.prepare_overlay_replace(cx);
         self.autocomplete = None;
         let seq = self.next_invite_seq();
+        let vanity_input = cx.new(|cx| InputState::new(window, cx).placeholder(l10n::tr("custom-code")));
         self.overlay = Overlay::GuildInvites(GuildInvitesModal {
             seq,
             guild_id,
@@ -47,9 +56,16 @@ impl ClientView {
             pausing: false,
             pause_seq: None,
             revoking: HashSet::new(),
+            vanity_code: None,
+            vanity_uses: 0,
+            vanity_loading: true,
+            vanity_saving: false,
+            vanity_seq: seq,
+            vanity_input,
+            vanity_error: None,
         });
         self.backend.list_guild_invites(seq, guild_id);
-        let _ = window;
+        self.backend.get_guild_vanity_url(seq, guild_id);
         cx.notify();
     }
 
@@ -60,9 +76,101 @@ impl ClientView {
             modal.seq = next_seq;
             modal.loading = true;
             modal.error = None;
+            modal.vanity_loading = true;
+            modal.vanity_seq = next_seq;
+            modal.vanity_error = None;
             modal.guild_id
         };
         self.backend.list_guild_invites(next_seq, guild_id);
+        self.backend.get_guild_vanity_url(next_seq, guild_id);
+        cx.notify();
+    }
+
+    pub(crate) fn guild_vanity_url_loaded(
+        &mut self,
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<fluxer_client_core::rest::GuildVanityUrl, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Overlay::GuildInvites(modal) = &mut self.overlay else { return };
+        if modal.guild_id != guild_id || modal.vanity_seq != seq {
+            return;
+        }
+        modal.vanity_loading = false;
+        match result {
+            Ok(vanity) => {
+                modal.vanity_code = vanity.code;
+                modal.vanity_uses = vanity.uses;
+                modal.vanity_error = None;
+            }
+            Err(err) => modal.vanity_error = Some(err),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn guild_vanity_url_updated(
+        &mut self,
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<Option<String>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Overlay::GuildInvites(modal) = &mut self.overlay else { return };
+        if modal.guild_id != guild_id || modal.vanity_seq != seq {
+            return;
+        }
+        modal.vanity_saving = false;
+        match result {
+            Ok(code) => {
+                modal.vanity_code = code;
+                modal.vanity_error = None;
+            }
+            Err(err) => modal.vanity_error = Some(err),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn save_guild_vanity_url(&mut self, cx: &mut Context<Self>) {
+        let (guild_id, code) = {
+            let Overlay::GuildInvites(modal) = &mut self.overlay else { return };
+            if modal.vanity_saving {
+                return;
+            }
+            let raw = modal.vanity_input.read(cx).value().trim().to_owned();
+            if !raw.is_empty() && !fluxer_client_core::rest::validate_vanity_code(&raw) {
+                modal.vanity_error = Some(l10n::tr("Vanity URL must be 2–32 letters, numbers, or hyphens."));
+                cx.notify();
+                return;
+            }
+            (modal.guild_id, (!raw.is_empty()).then_some(raw))
+        };
+        let seq = self.next_invite_seq();
+        if let Overlay::GuildInvites(modal) = &mut self.overlay {
+            modal.vanity_saving = true;
+            modal.vanity_seq = seq;
+            modal.vanity_error = None;
+        }
+        self.backend.update_guild_vanity_url(seq, guild_id, code);
+        cx.notify();
+    }
+
+    pub(crate) fn clear_guild_vanity_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let guild_id = {
+            let Overlay::GuildInvites(modal) = &mut self.overlay else { return };
+            if modal.vanity_saving {
+                return;
+            }
+            modal.vanity_input.update(cx, |input, cx| input.set_value(String::new(), window, cx));
+            modal.guild_id
+        };
+        let seq = self.next_invite_seq();
+        if let Overlay::GuildInvites(modal) = &mut self.overlay {
+            modal.vanity_saving = true;
+            modal.vanity_seq = seq;
+            modal.vanity_error = None;
+        }
+        self.backend.update_guild_vanity_url(seq, guild_id, None);
         cx.notify();
     }
 
@@ -530,12 +638,87 @@ pub fn render(view: &ClientView, modal: &GuildInvitesModal, theme: &Theme, cx: &
         }
     }
 
+    let vanity_card = div()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background_secondary)
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .debug_selector(|| "guild-vanity-url-card".to_owned())
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(l10n::tr("Vanity URL")))
+                .when(modal.vanity_code.is_some(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(l10n::tr_args("{uses} uses", &[("uses", &modal.vanity_uses.to_string())])),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .debug_selector(|| "guild-vanity-url-input".to_owned())
+                        .child(Input::new(&modal.vanity_input).small()),
+                )
+                .child(
+                    Button::new("guild-vanity-url-save")
+                        .primary()
+                        .small()
+                        .disabled(modal.vanity_saving)
+                        .label(l10n::tr("Save"))
+                        .on_click(cx.listener(|this, _, _, cx| this.save_guild_vanity_url(cx))),
+                )
+                .when_some(modal.vanity_code.clone(), |d, code| {
+                    d.child(
+                        Button::new("guild-vanity-url-copy")
+                            .ghost()
+                            .small()
+                            .disabled(hide_invites)
+                            .label(l10n::tr("Copy"))
+                            .accessibility_label(l10n::tr("Copy"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.copy_guild_invite_code(code.clone(), cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("guild-vanity-url-remove")
+                            .ghost()
+                            .small()
+                            .disabled(modal.vanity_saving)
+                            .label(l10n::tr("Remove"))
+                            .accessibility_label(l10n::tr("Remove"))
+                            .on_click(cx.listener(|this, _, window, cx| this.clear_guild_vanity_url(window, cx))),
+                    )
+                }),
+        )
+        .when_some(modal.vanity_error.clone(), |d, err| {
+            d.child(div().text_xs().text_color(theme.danger).child(err))
+        });
+
     let body = div()
         .id("guild-invites-modal")
         .debug_selector(|| "guild-invites-modal".to_owned())
         .flex()
         .flex_col()
         .gap_3()
+        .child(vanity_card)
         .child(toolbar)
         .when(invites_paused, |d| {
             d.child(
@@ -579,4 +762,56 @@ pub fn render(view: &ClientView, modal: &GuildInvitesModal, theme: &Theme, cx: &
     overlay::settings_modal(sidebar, l10n::tr("Invites").into(), body, theme, move |window, cx| {
         let _ = view.update(cx, |v, cx| v.close_overlay(window, cx));
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::Backend;
+    use crate::tests::{offline_rest, open_client, runtime};
+    use fluxer_client_core::Dispatch;
+    use serde_json::json;
+
+    #[gpui_kit::test]
+    fn vanity_url_validates_and_submits_updates(cx: &mut gpui_kit::TestAppContext) {
+        let guild_id = Snowflake(10);
+        let owner_id = Snowflake(1);
+        let rt = runtime();
+        let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "vanity-test",
+                "user": { "id": owner_id.to_string(), "username": "owner" },
+                "guilds": [{
+                    "id": guild_id.to_string(),
+                    "name": "Vanity Guild",
+                    "owner_id": owner_id.to_string(),
+                    "roles": [{
+                        "id": guild_id.to_string(),
+                        "name": "@everyone",
+                        "permissions": (fluxer_client_core::state::bits::MANAGE_GUILD).to_string()
+                    }],
+                }],
+            }),
+        });
+        let (view, vcx) = open_client(cx, backend, events);
+
+        view.update_in(vcx, |v, window, cx| {
+            v.open_guild_invites(guild_id, window, cx);
+            let Overlay::GuildInvites(modal) = &v.overlay else { panic!("expected invites modal") };
+            modal.vanity_input.update(cx, |input, cx| input.set_value("bad_code!".to_owned(), window, cx));
+            v.save_guild_vanity_url(cx);
+            assert!(v.backend.sent_vanity_updates.lock().unwrap().is_empty());
+            let Overlay::GuildInvites(modal) = &v.overlay else { panic!("expected invites modal") };
+            assert!(modal.vanity_error.is_some());
+
+            modal.vanity_input.update(cx, |input, cx| input.set_value("cool-guild".to_owned(), window, cx));
+            v.save_guild_vanity_url(cx);
+            let updates = v.backend.sent_vanity_updates.lock().unwrap();
+            assert_eq!(updates.len(), 1);
+            assert_eq!(updates[0], (guild_id, Some("cool-guild".to_owned())));
+        });
+    }
 }

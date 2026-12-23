@@ -893,6 +893,34 @@ impl Backend {
         });
     }
 
+    /// Loads custom invite code metadata (`GET /guilds/{g}/vanity-url`).
+    pub fn get_guild_vanity_url(&self, seq: u64, guild_id: Snowflake) {
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .get_guild_vanity_url(&guild_id.to_string())
+                .await
+                .map_err(|err| err.to_string());
+            let _ = events.send(UiEvent::GuildVanityUrlLoaded { seq, guild_id, result });
+        });
+    }
+
+    /// Updates or removes custom invite code (`PATCH /guilds/{g}/vanity-url`).
+    pub fn update_guild_vanity_url(&self, seq: u64, guild_id: Snowflake, code: Option<String>) {
+        #[cfg(test)]
+        super::lock_sent(&self.sent_vanity_updates).push((guild_id, code.clone()));
+        let rest = self.rest.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let result = rest
+                .update_guild_vanity_url(&guild_id.to_string(), code.as_deref())
+                .await
+                .map_err(|err| err.to_string());
+            let _ = events.send(UiEvent::GuildVanityUrlUpdated { seq, guild_id, result });
+        });
+    }
+
     /// Requests deletion of all current user messages in `guild_id`, echoing `seq`.
     pub fn bulk_delete_my_guild_messages(&self, seq: u64, guild_id: Snowflake, password: Option<String>) {
         #[cfg(test)]

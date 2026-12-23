@@ -356,7 +356,7 @@ fn guild_menu_info(view: &ClientView, guild_id: Snowflake) -> Option<GuildMenuIn
 
 /// Community settings tabs the Rust client implements, in official order and filtered by
 /// permission (`GuildSettingsConstants.ts`).
-// TODO(backlog): moderation, activity log, discovery, vanity URL and webhooks tabs have no Rust screen yet,
+// TODO(backlog): moderation, activity log, discovery and webhooks tabs have no Rust screen yet,
 // so the submenu omits them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GuildSettingsEntry {
@@ -366,6 +366,7 @@ enum GuildSettingsEntry {
     Stickers,
     Members,
     Invites,
+    VanityUrl,
     Bans,
 }
 
@@ -378,6 +379,7 @@ impl GuildSettingsEntry {
             Self::Stickers => "guild-settings-menu-stickers",
             Self::Members => "guild-settings-menu-members",
             Self::Invites => "guild-settings-menu-invites",
+            Self::VanityUrl => "guild-settings-menu-vanity-url",
             Self::Bans => "guild-settings-menu-bans",
         }
     }
@@ -390,6 +392,7 @@ impl GuildSettingsEntry {
             Self::Stickers => "Stickers",
             Self::Members => "Members",
             Self::Invites => "Invites",
+            Self::VanityUrl => "Vanity URL",
             Self::Bans => "Bans",
         }
     }
@@ -424,6 +427,7 @@ fn guild_settings_tabs(view: &ClientView, guild_id: Snowflake) -> Vec<GuildSetti
     if manage {
         tabs.push(GuildSettingsEntry::Members);
         tabs.push(GuildSettingsEntry::Invites);
+        tabs.push(GuildSettingsEntry::VanityUrl);
     }
     if state.can_ban_members(guild_id) {
         tabs.push(GuildSettingsEntry::Bans);
@@ -442,7 +446,7 @@ fn open_guild_settings_tab(
 ) {
     match tab {
         GuildSettingsEntry::Overview => view.open_guild_overview(guild_id, window, cx),
-        GuildSettingsEntry::Invites => view.open_guild_invites(guild_id, window, cx),
+        GuildSettingsEntry::Invites | GuildSettingsEntry::VanityUrl => view.open_guild_invites(guild_id, window, cx),
         GuildSettingsEntry::Emoji | GuildSettingsEntry::Stickers => {
             if view.place != crate::view_model::Place::Guild(guild_id) {
                 view.select_place(crate::view_model::Place::Guild(guild_id), cx);

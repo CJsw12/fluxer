@@ -341,6 +341,18 @@ pub enum UiEvent {
     GuildInvitesPausedUpdated { seq: u64, guild_id: Snowflake, disabled: bool, error: Option<String> },
     /// `PATCH /guilds/{g}` toggling `CLONE_EMOJI_ENABLED` or `CLONE_STICKER_ENABLED` finished.
     GuildCloneAllowedUpdated { seq: u64, guild_id: Snowflake, sticker: bool, allowed: bool, error: Option<String> },
+    /// `GET /guilds/{g}/vanity-url` finished.
+    GuildVanityUrlLoaded {
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<fluxer_client_core::rest::GuildVanityUrl, String>,
+    },
+    /// `PATCH /guilds/{g}/vanity-url` finished.
+    GuildVanityUrlUpdated {
+        seq: u64,
+        guild_id: Snowflake,
+        result: Result<Option<String>, String>,
+    },
     /// `PATCH /guilds/{g}` community overview save finished.
     GuildUpdated { seq: u64, guild_id: Snowflake, error: Option<String> },
     /// `POST /guilds/{g}/members-search` for owner transfer candidates finished.
@@ -597,6 +609,9 @@ pub struct Backend {
     /// Recorded `PATCH /guilds/{g}` payloads (tests).
     #[cfg(test)]
     pub(crate) sent_guild_patches: Arc<Mutex<Vec<(Snowflake, fluxer_client_core::rest::GuildPatch)>>>,
+    /// Recorded `PATCH /guilds/{g}/vanity-url` payloads (tests).
+    #[cfg(test)]
+    pub(crate) sent_vanity_updates: Arc<Mutex<Vec<(Snowflake, Option<String>)>>>,
     /// Recorded `POST /users/@me/guilds/{g}/messages/bulk-delete-mine` calls `(guild_id, had_password)` (tests).
     #[cfg(test)]
     pub(crate) sent_guild_bulk_deletes: Arc<Mutex<Vec<(Snowflake, bool)>>>,
@@ -775,6 +790,8 @@ impl Backend {
             sent_invite_deletes: Arc::default(),
             #[cfg(test)]
             sent_guild_patches: Arc::default(),
+            #[cfg(test)]
+            sent_vanity_updates: Arc::default(),
             #[cfg(test)]
             sent_guild_bulk_deletes: Arc::default(),
             #[cfg(test)]

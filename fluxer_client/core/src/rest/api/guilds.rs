@@ -607,6 +607,45 @@ impl RestClient {
         let path = format!("/guilds/{guild_id}/members/@me");
         self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await
     }
+
+    /// `GET /guilds/{guild_id}/vanity-url` -> `{ code, uses }`.
+    pub async fn get_guild_vanity_url(&self, guild_id: &str) -> Result<GuildVanityUrl, RestError> {
+        check_snowflake(guild_id, "guild_id")?;
+        let path = format!("/guilds/{guild_id}/vanity-url");
+        let value = self.request(Method::GET, &path, &[], None, Auth::Required).await?;
+        serde_json::from_value(value).map_err(|e| RestError::Decode(format!("vanity url: {e}")))
+    }
+
+    /// `PATCH /guilds/{guild_id}/vanity-url` with `{ code }` (null removes it).
+    pub async fn update_guild_vanity_url(
+        &self,
+        guild_id: &str,
+        code: Option<&str>,
+    ) -> Result<Option<String>, RestError> {
+        check_snowflake(guild_id, "guild_id")?;
+        if let Some(c) = code
+            && !validate_vanity_code(c)
+        {
+            return Err(RestError::InvalidArgument("code"));
+        }
+        let path = format!("/guilds/{guild_id}/vanity-url");
+        let body = serde_json::json!({ "code": code });
+        let value = self.request(Method::PATCH, &path, &[], Some(&body), Auth::Required).await?;
+        Ok(value.get("code").and_then(Value::as_str).map(str::to_owned))
+    }
+}
+
+/// Custom guild invite code metadata (`GuildVanityURLResponse`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GuildVanityUrl {
+    pub code: Option<String>,
+    #[serde(default)]
+    pub uses: i32,
+}
+
+/// `VanityURLCodeType`: 2..=32 ASCII alphanumeric characters or hyphens.
+pub fn validate_vanity_code(code: &str) -> bool {
+    (2..=32).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 fn normalized_member_patch_json(patch: &GuildMemberPatch) -> Result<Value, RestError> {
@@ -853,5 +892,42 @@ mod tests {
             validate_guild_patch(&GuildPatch { default_message_notifications: Some(2), ..Default::default() }),
             Err(RestError::InvalidArgument("default_message_notifications"))
         ));
+    }
+
+    #[test]
+    fn vanity_url_code_validation_and_rest_guards() {
+        assert!(validate_vanity_code("my-guild-1"));
+        assert!(validate_vanity_code("ab"));
+        assert!(!validate_vanity_code("a"));
+        assert!(!validate_vanity_code(&"x".repeat(33)));
+        assert!(!validate_vanity_code("bad_code"));
+        assert!(!validate_vanity_code("has space"));
+
+        use crate::rest::client::{ClientIdentity, RestConfig};
+        use crate::rest::discovery::Endpoints;
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let endpoints = Endpoints {
+            api_code_version: 1,
+            api: "https://example.invalid/api".to_owned(),
+            gateway: "wss://example.invalid/gw".to_owned(),
+            media: None,
+            static_cdn: None,
+            upload_relay: None,
+            invite: None,
+            webapp: None,
+            discovery_url: "https://example.invalid".to_owned(),
+            document: json!({}),
+        };
+        let client = RestClient::new(RestConfig::new(&endpoints, ClientIdentity::default())).unwrap();
+        rt.block_on(async {
+            assert!(matches!(
+                client.get_guild_vanity_url("not-a-id").await,
+                Err(RestError::InvalidArgument("guild_id"))
+            ));
+            assert!(matches!(
+                client.update_guild_vanity_url("123", Some("bad_code")).await,
+                Err(RestError::InvalidArgument("code"))
+            ));
+        });
     }
 }

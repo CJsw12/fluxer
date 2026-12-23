@@ -173,13 +173,98 @@ def _find_window_for_pid(target_pid: int, window: str | None = None, timeout_s: 
     raise RuntimeError(f"No visible top-level window found for PID {target_pid}")
 
 
+def _capture_hwnd_to_png(hwnd: int, out_path: Path) -> tuple[int, int]:
+    import ctypes  # noqa: PLC0415
+    import ctypes.wintypes as wt  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    pw_render_full_content = 0x00000002
+    dib_rgb_colors = 0
+    bi_rgb = 0
+    srccopy = 0x00CC0020
+
+    class BitmapInfoHeader(ctypes.Structure):
+        _fields_ = [
+            ("biSize", wt.DWORD),
+            ("biWidth", wt.LONG),
+            ("biHeight", wt.LONG),
+            ("biPlanes", wt.WORD),
+            ("biBitCount", wt.WORD),
+            ("biCompression", wt.DWORD),
+            ("biSizeImage", wt.DWORD),
+            ("biXPelsPerMeter", wt.LONG),
+            ("biYPelsPerMeter", wt.LONG),
+            ("biClrUsed", wt.DWORD),
+            ("biClrImportant", wt.DWORD),
+        ]
+
+    class BitmapInfo(ctypes.Structure):
+        _fields_ = [("bmiHeader", BitmapInfoHeader), ("bmiColors", wt.DWORD * 3)]
+
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    try:
+        user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+    rect = wt.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        raise RuntimeError(f"GetWindowRect failed for HWND {hwnd}")
+    width = rect.right - rect.left
+    height = rect.bottom - rect.top
+    if width <= 0 or height <= 0:
+        raise RuntimeError(f"Invalid window rect {width}x{height} for HWND {hwnd}")
+
+    hwnd_dc = user32.GetWindowDC(hwnd)
+    mem_dc = gdi32.CreateCompatibleDC(hwnd_dc)
+    bmp = gdi32.CreateCompatibleBitmap(hwnd_dc, width, height)
+    old_bmp = gdi32.SelectObject(mem_dc, bmp)
+    try:
+        ok = user32.PrintWindow(hwnd, mem_dc, pw_render_full_content)
+        if not ok:
+            gdi32.BitBlt(mem_dc, 0, 0, width, height, hwnd_dc, 0, 0, srccopy)
+
+        bmi = BitmapInfo()
+        bmi.bmiHeader.biSize = ctypes.sizeof(BitmapInfoHeader)
+        bmi.bmiHeader.biWidth = width
+        bmi.bmiHeader.biHeight = -height  # top-down DIB
+        bmi.bmiHeader.biPlanes = 1
+        bmi.bmiHeader.biBitCount = 32
+        bmi.bmiHeader.biCompression = bi_rgb
+
+        buf = ctypes.create_string_buffer(width * height * 4)
+        rows = gdi32.GetDIBits(mem_dc, bmp, 0, height, buf, ctypes.byref(bmi), dib_rgb_colors)
+        if rows != height:
+            raise RuntimeError(f"GetDIBits returned {rows} rows, expected {height}")
+
+        img = Image.frombuffer("RGBA", (width, height), buf.raw, "raw", "BGRA", 0, 1).convert("RGB")
+        client_rect = wt.RECT()
+        pt = wt.POINT(0, 0)
+        if user32.GetClientRect(hwnd, ctypes.byref(client_rect)) and user32.ClientToScreen(
+            hwnd, ctypes.byref(pt)
+        ):
+            cl = max(0, pt.x - rect.left)
+            ct = max(0, pt.y - rect.top)
+            cr = min(width, cl + (client_rect.right - client_rect.left))
+            cb = min(height, ct + (client_rect.bottom - client_rect.top))
+            if cr > cl and cb > ct:
+                img = img.crop((cl, ct, cr, cb))
+                width, height = img.size
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out_path, format="PNG")
+        return width, height
+    finally:
+        gdi32.SelectObject(mem_dc, old_bmp)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mem_dc)
+        user32.ReleaseDC(hwnd, hwnd_dc)
+
+
 def screenshot(out: Path, ipc_path: Path | None = None, window: str | None = None) -> Path:
     """Captures the Rust window client area via PrintWindow (works while occluded)."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    import visual_parity_diff as vpd  # noqa: PLC0415
-
     hwnd = _find_window_for_pid(pid(ipc_path), window=window, timeout_s=5.0)
-    vpd.capture_hwnd_to_png(hwnd, out)
+    _capture_hwnd_to_png(hwnd, out)
     return out
 
 
@@ -221,10 +306,7 @@ def wake_a11y(ipc_path: Path | None = None) -> bool:
     try:
         import ctypes  # noqa: PLC0415
 
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-        import visual_parity_diff as vpd  # noqa: PLC0415
-
-        hwnd = vpd._find_window_for_pid(pid(ipc_path), timeout_s=3.0)
+        hwnd = _find_window_for_pid(pid(ipc_path), timeout_s=3.0)
         res = ctypes.c_size_t(0)
         ok = ctypes.windll.user32.SendMessageTimeoutW(
             ctypes.c_void_p(hwnd),

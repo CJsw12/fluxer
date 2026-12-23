@@ -10,7 +10,6 @@
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
 
 ## Done (최근 핵심)
-- Wave 6A/6B 완료(`7ccff18f9`, `a900b802d`): `MediaButtons` 첨부 호버 툴바·GIF 배지·만료 표시줄 연동, `desktop-source-maps` 로컬 저장(`parity actions` `empty=9`).
 - Wave 7 완료(`34c53e2c4`, `f05db0201`, `d5e238bb9`, `69320cde3`): `MessageActionBar` Shift-to-expand, 임베드 인라인 `Suppress embeds` 버튼, `ExpressionAutocomplete` 스티커·저장 미디어 소스(`advanced_modals.rs` 스위치 전체 연결 완료), 초대 미리보기 `ALIGNMENT_MIN_WIDTH`(1600px) 가드, 메시지 컨텍스트 메뉴 단축키 배지(`show_context_menu_shortcuts`).
 - Wave 8 완료(`6c156bca6`, `6ccb8fc81`, `6e0075d14`, `792fdd6b2`): `accessibility-smooth-scrolling` → `smooth_wheel` 4곳 연동, `DebugMessageModal` `"Message AST"` 탭(파싱 시간 포함), 검색·번역·이미지 역검색 프로바이더 설정 대화형 전환 및 번역 서브메뉴 필터링, `MediaContextMenu` 이미지 역검색 항목 추가, `ReactionsModal` `:name:` 툴팁.
 - Wave 9 완료(`536f7b6c2`, `0d5e49678`, `5545ec0fb`): `ReactionsModal` 이미지 역검색 및 반응 0건/삭제 시 자동 닫기, 입력창 선택 텍스트 웹 검색·번역 컨텍스트 메뉴 액션, `GuildExpressionsModal` List/Grid 레이아웃 전환 토글.
@@ -29,6 +28,7 @@
 - Wave 19 완료(`0ea708248`): 웹훅 인라인 이름 변경(`PATCH /webhooks/{w}`), 길드 모더레이션 설정(`verification_level` 0..=4, `explicit_content_filter` 0..=2) 및 `sidebar_menus` `Moderation` 연동. `dev.py check` PASS, `guild_patch`·`webhooks_modal` 통과.
 - Wave 20 완료(`b9a940949`): `fluxer_client_core` 미사용 re-export 경고 제거(0 warnings), `GuildAuditLogModal`/`GuildWebhooksModal` 사이드바 교차 이동 탭 추가. `dev.py check` PASS, core 399건 및 app 회귀 5종 통과.
 - Wave 21 완료(`1aa10d338`): `ReactionsModal` 유니코드 이모지 Twemoji URL(`static_cdn/emoji/{codepoints}.svg?v=2`, 복사/열기/역검색) 연동. `dev.py check` PASS, `reactions_modal` 4건 및 `audit.py --run-headless`(19개 계약, Broken 0 / Diverged 0) PASS.
+- 실기 스모크 복구 및 통과: `tools/parity_lab/rust_probe.py`의 삭제된 `visual_parity_diff` 참조를 자립형 `_capture_hwnd_to_png`/`_find_window_for_pid`로 복구 후 `dev.py smoke` **3 PASS, 0 FAIL, 0 SKIP**(`voice` 7.7s, `message` 1.3s, `screen-share` 12.3s).
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).
@@ -40,7 +40,7 @@
 ## Blockers / WIP
 - 서버 측 Cassandra CAS 원자성(`fluxer_api`)은 클라이언트 범위 밖이다.
 - 재시작 후 `FavoriteMeme` API 응답에 원본 페이지 URL이 없어 서버 복사본 CDN URL과 원본 임베드 URL 매칭은 상위 API 제약이다.
-- 골든 4종 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)과 실서버 2계정 음성·화면 공유 검증은 시험 터널 복구 대기 중이다.
+- 골든 4종 웹 `DOM_DUMP` 대 네이티브 `probe_inspect` 실측(`parity layout`)은 별도 수행 대기 중이다.
 
 ## Next Steps
 1. 시험 터널 복구 후 2계정 미디어 실기 검증과 골든 `parity layout` 실측 수행.

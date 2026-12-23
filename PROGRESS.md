@@ -10,7 +10,6 @@
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
 
 ## Done (최근 핵심)
-- Phase B 1~4차(`b1f834e72`..`f3add0792`): `weblate` 링크, `stayInteractiveWhenUnfocused`, `confirm_before_starting_calls`·`animate_gif_picker`(Codex T3 PASS), `advanced-automatic-updates`, `tts_rate`·샘플, `hdr_display_mode`, Favorites 관리·`AddFavoriteChannelModal`, `show_active_now`.
 - Wave 5 완료(`5649224ec`, `91930a4c4`, `d66576ccf`, `b90158d99`): 알 수 없는 protobuf 그룹(wire type 3/4) 보존·`with_spellcheck` 가드(Codex T3 PASS), `saturation_factor`·`screen_reader_announce_new_messages`·`skip_p2p_join_confirm` + FIFO `synced_preferences_queue_tail` + `synced_preferences_in_flight` RAII 가드 + `visual_content` Acquire 읽기 순서(Codex T3 PASS), `accessibility-video-seek-thumbnails` 로컬 저장(`parity actions` `empty=10`), `DiscoveryGuildContextMenu`(`Report community`/`Copy community ID`).
 - Wave 6A/6B 완료(`7ccff18f9`, `a900b802d`): `MediaButtons` 첨부 호버 툴바·GIF 배지·만료 표시줄 연동, `desktop-source-maps` 로컬 저장(`parity actions` `empty=9`).
 - Wave 7 완료(`34c53e2c4`, `f05db0201`, `d5e238bb9`, `69320cde3`): `MessageActionBar` Shift-to-expand, 임베드 인라인 `Suppress embeds` 버튼, `ExpressionAutocomplete` 스티커·저장 미디어 소스(`advanced_modals.rs` 스위치 전체 연결 완료), 초대 미리보기 `ALIGNMENT_MIN_WIDTH`(1600px) 가드, 메시지 컨텍스트 메뉴 단축키 배지(`show_context_menu_shortcuts`).
@@ -29,6 +28,7 @@
 - Wave 17 완료(`079098e83`): `GET /guilds/{g}/audit-logs` API(37개 `AuditLogActionType` 라벨·페이지네이션), `GuildAuditLogModal`(`VIEW_AUDIT_LOG` 가드·검색·더 보기), `sidebar_menus` `Activity log` 연동. `dev.py check` PASS, `audit_log`(core/app) 통과.
 - Wave 18 완료(`5260ff52d`): `GET/POST/PATCH` 웹훅 API(`GuildWebhook`), `GuildWebhooksModal`(`MANAGE_WEBHOOKS` 가드·생성·URL 복사·채널 전환), `sidebar_menus` `Webhooks` 연동. `dev.py check` PASS, `webhook_rest`·`webhooks_modal` 통과.
 - Wave 19 완료(`0ea708248`): 웹훅 인라인 이름 변경(`PATCH /webhooks/{w}`), 길드 모더레이션 설정(`verification_level` 0..=4, `explicit_content_filter` 0..=2) 및 `sidebar_menus` `Moderation` 연동. `dev.py check` PASS, `guild_patch`·`webhooks_modal` 통과.
+- Wave 20 완료(`b9a940949`): `fluxer_client_core` 미사용 re-export 경고 제거(0 warnings), `GuildAuditLogModal`/`GuildWebhooksModal` 사이드바 교차 이동 탭 추가. `dev.py check` PASS, core 399건 및 app 회귀 5종 통과.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).

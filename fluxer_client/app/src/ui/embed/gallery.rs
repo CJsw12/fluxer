@@ -43,7 +43,11 @@ pub fn render(items: &[MediaView], ecx: &EmbedCx, cx: &mut App) -> AnyElement {
     for item in items {
         if let Some(vi) = media_viewer::from_embed_media(item, ecx.scale) {
             indices.push(Some(viewer_items.len()));
-            viewer_items.push(vi);
+            viewer_items.push(vi.with_message_embed(
+                ecx.channel_id,
+                Some(ecx.message_id),
+                u32::try_from(ecx.index).ok(),
+            ));
         } else {
             indices.push(None);
         }

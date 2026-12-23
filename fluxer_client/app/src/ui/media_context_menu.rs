@@ -51,6 +51,7 @@ pub struct MediaContextMenuTarget {
     pub channel_id: Option<Snowflake>,
     pub message_id: Option<Snowflake>,
     pub attachment_id: Option<SharedString>,
+    pub embed_index: Option<u32>,
     pub can_delete: bool,
     pub is_favorited: bool,
 }
@@ -66,6 +67,7 @@ impl MediaContextMenuTarget {
             channel_id: None,
             message_id: None,
             attachment_id: None,
+            embed_index: None,
             can_delete: false,
             is_favorited: false,
         }
@@ -97,6 +99,18 @@ impl MediaContextMenuTarget {
         self.message_id = message_id;
         self.attachment_id = attachment_id;
         self.can_delete = can_delete;
+        self
+    }
+
+    pub fn with_message_embed(
+        mut self,
+        channel_id: Option<Snowflake>,
+        message_id: Option<Snowflake>,
+        embed_index: Option<u32>,
+    ) -> Self {
+        self.channel_id = channel_id;
+        self.message_id = message_id;
+        self.embed_index = embed_index;
         self
     }
 

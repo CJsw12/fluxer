@@ -1544,12 +1544,20 @@ pub fn render(
     }
     if !row.embeds.is_empty() {
         has_accessories = true;
-        let suppress_channel = (row.actions.sent
+        let allow_suppress = row.actions.sent
             && row.actions.can_suppress_embeds
             && !row.actions.embeds_suppressed
-            && media_buttons.suppress_embeds)
-            .then_some(row.actions.channel_id);
-        accessories = accessories.child(embed::render(row.id, &row.embeds, theme, scale, suppress_channel, view, cx));
+            && media_buttons.suppress_embeds;
+        accessories = accessories.child(embed::render(
+            row.id,
+            &row.embeds,
+            theme,
+            scale,
+            Some(row.actions.channel_id),
+            allow_suppress,
+            view,
+            cx,
+        ));
     }
     if !row.invite_embeds.is_empty() && !mask_invites {
         has_accessories = true;

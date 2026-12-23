@@ -481,6 +481,7 @@ struct EmbedCx {
     theme: Theme,
     /// Window scale factor: proxy sizes are in device px.
     scale: f32,
+    channel_id: Option<Snowflake>,
     message_id: Snowflake,
     index: usize,
     view: WeakEntity<ClientView>,
@@ -520,19 +521,28 @@ fn open_url(url: &str, view: &WeakEntity<ClientView>, window: &mut gpui_kit::Win
 }
 
 /// The embeds under a message body. `scale` is the window's scale factor.
-/// When `suppress_channel` is `Some(channel_id)`, renders an inline suppress-embeds button beside each embed.
+/// When `allow_suppress` is true and `channel_id` is `Some`, renders an inline suppress-embeds button beside each embed.
 pub fn render(
     message_id: Snowflake,
     embeds: &[EmbedView],
     theme: &Theme,
     scale: f32,
-    suppress_channel: Option<Snowflake>,
+    channel_id: Option<Snowflake>,
+    allow_suppress: bool,
     view: &WeakEntity<ClientView>,
     cx: &mut App,
 ) -> AnyElement {
+    let suppress_channel = allow_suppress.then_some(channel_id).flatten();
     let mut column = div().flex().flex_col().gap_1().mt_1();
     for embed in embeds {
-        let ecx = EmbedCx { theme: *theme, scale, message_id, index: embed.index, view: view.clone() };
+        let ecx = EmbedCx {
+            theme: *theme,
+            scale,
+            channel_id,
+            message_id,
+            index: embed.index,
+            view: view.clone(),
+        };
         let hidden = embed.spoiler && !ecx.revealed(cx);
         let element = match &embed.body {
             EmbedBody::Media(media) if hidden => media::spoiler_cover(media.width, media.height, &ecx),

@@ -627,5 +627,20 @@ fn media_viewer_gif_embed_saved_media_pending_dedupe_and_resumed(cx: &mut TestAp
         Some(Some("persisted-meme-7".to_owned()))
     );
 
+    // 6. Non-GIF image embed with embed_index (no attachment_id) opens SaveMedia modal.
+    let img_target = MediaContextMenuTarget::new(
+        MediaMenuKind::Image,
+        "https://example.com/embed.png",
+    )
+    .with_message_embed(
+        Some(fluxer_client_core::state::Snowflake(10)),
+        Some(fluxer_client_core::state::Snowflake(20)),
+        Some(1),
+    );
+    view.update_in(cx, |v, window, cx| {
+        v.toggle_media_favorite(&img_target, window, cx);
+    });
+    assert!(view.read_with(cx, |v, _| matches!(v.overlay, crate::ui::overlay::Overlay::SaveMedia(_))));
+
     drop(rt);
 }

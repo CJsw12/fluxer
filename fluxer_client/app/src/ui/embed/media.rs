@@ -367,7 +367,11 @@ pub fn render_with_gallery(
             _ => image.with_loading(blank).with_fallback(blank),
         }
     });
-    let viewer_pair = gallery.or_else(|| media_viewer::from_embed_media(media, ecx.scale).map(|item| (Arc::new(vec![item]), 0)));
+    let viewer_pair = gallery.or_else(|| {
+        media_viewer::from_embed_media(media, ecx.scale)
+            .map(|item| item.with_message_embed(ecx.channel_id, Some(ecx.message_id), u32::try_from(ecx.index).ok()))
+            .map(|item| (Arc::new(vec![item]), 0))
+    });
     let open = media.open_url.clone();
     let rclick_url = media.open_url.clone().or_else(|| media.source.clone()).unwrap_or_default();
     let rclick_kind = match media.kind {
@@ -380,6 +384,7 @@ pub fn render_with_gallery(
     let rclick_target = MediaContextMenuTarget::new(rclick_kind, rclick_url)
         .with_proxy(media.source.clone())
         .with_media_url(media.save_url.clone().or_else(|| media.source.clone()))
+        .with_message_embed(ecx.channel_id, Some(ecx.message_id), u32::try_from(ecx.index).ok())
         .with_name(media.label.clone());
     let view_rclick = ecx.view.clone();
     let box_el = div()

@@ -40,7 +40,8 @@ pub const CONTEXT: &str = "MediaViewerModal";
 pub struct SaveMediaModal {
     channel_id: Snowflake,
     message_id: Snowflake,
-    attachment_id: String,
+    attachment_id: Option<String>,
+    embed_index: Option<u32>,
     url: String,
     name: Entity<InputState>,
     alt_text: Entity<InputState>,
@@ -48,7 +49,17 @@ pub struct SaveMediaModal {
     _inputs: [Subscription; 3],
 }
 
-fn save_media_request(attachment_id: &str, name: &str, alt_text: &str, tags: &str) -> Option<SaveMessageMemeRequest> {
+fn save_media_request(
+    attachment_id: Option<&str>,
+    embed_index: Option<u32>,
+    name: &str,
+    alt_text: &str,
+    tags: &str,
+) -> Option<SaveMessageMemeRequest> {
+    let attachment_id = attachment_id.filter(|id| !id.is_empty()).map(str::to_owned);
+    if attachment_id.is_none() && embed_index.is_none() {
+        return None;
+    }
     let name = name.trim();
     let alt_text = alt_text.trim();
     let tags: Vec<_> = tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).collect();
@@ -58,11 +69,11 @@ fn save_media_request(attachment_id: &str, name: &str, alt_text: &str, tags: &st
         return None;
     }
     Some(SaveMessageMemeRequest {
-        attachment_id: Some(attachment_id.to_owned()),
+        attachment_id,
+        embed_index,
         name: name.to_owned(),
         alt_text: (!alt_text.is_empty()).then(|| alt_text.to_owned()),
         tags: (!tags.is_empty()).then(|| tags.into_iter().map(str::to_owned).collect()),
-        ..Default::default()
     })
 }
 
@@ -70,7 +81,8 @@ fn save_media_request(attachment_id: &str, name: &str, alt_text: &str, tags: &st
 pub(crate) fn render_save_media(modal: &SaveMediaModal, theme: &Theme, cx: &mut Context<ClientView>) -> AnyElement {
     let name = modal.name.read(cx).value();
     let valid = save_media_request(
-        &modal.attachment_id,
+        modal.attachment_id.as_deref(),
+        modal.embed_index,
         name.as_ref(),
         modal.alt_text.read(cx).value().as_ref(),
         modal.tags.read(cx).value().as_ref(),
@@ -166,16 +178,29 @@ pub struct MediaViewerItem {
     pub channel_id: Option<Snowflake>,
     pub message_id: Option<Snowflake>,
     pub attachment_id: Option<SharedString>,
+    pub embed_index: Option<u32>,
     pub can_delete: bool,
     file: Option<FileAttachmentRow>,
 }
 
 impl MediaViewerItem {
+    pub fn with_message_embed(
+        mut self,
+        channel_id: Option<Snowflake>,
+        message_id: Option<Snowflake>,
+        embed_index: Option<u32>,
+    ) -> Self {
+        self.channel_id = channel_id;
+        self.message_id = message_id;
+        self.embed_index = embed_index;
+        self
+    }
+
     pub fn can_favorite(&self) -> bool {
         self.file.is_none()
             && self.channel_id.is_some()
             && self.message_id.is_some()
-            && self.attachment_id.as_deref().is_some_and(|id| !id.is_empty())
+            && (self.attachment_id.as_deref().is_some_and(|id| !id.is_empty()) || self.embed_index.is_some())
     }
 
     pub fn can_delete_attachment(&self) -> bool {
@@ -204,6 +229,7 @@ impl MediaViewerItem {
                 self.attachment_id.clone(),
                 self.can_delete,
             )
+            .with_message_embed(self.channel_id, self.message_id, self.embed_index)
             .with_favorited(is_favorited)
     }
 }
@@ -476,6 +502,7 @@ fn from_attachment_with_message(
         channel_id,
         message_id,
         attachment_id: image.id.clone(),
+        embed_index: None,
         can_delete,
         file: None,
     }
@@ -517,6 +544,7 @@ pub fn from_embed_media(media: &MediaView, scale: f32) -> Option<MediaViewerItem
         channel_id: None,
         message_id: None,
         attachment_id: None,
+        embed_index: None,
         can_delete: false,
         file: None,
     })
@@ -537,6 +565,7 @@ pub(super) fn from_file(file: &FileAttachmentRow) -> MediaViewerItem {
         channel_id: None,
         message_id: None,
         attachment_id: Some(file.id.clone().into()),
+        embed_index: None,
         can_delete: false,
         file: Some(file.clone()),
     }
@@ -857,12 +886,14 @@ impl ClientView {
             cx.notify();
             return;
         }
-        // TODO(backlog): supply embed_index for non-GIF media without a message attachment.
-        let (Some(channel_id), Some(message_id), Some(attachment_id)) =
-            (target.channel_id, target.message_id, non_empty_attachment)
-        else {
+        let (Some(channel_id), Some(message_id)) = (target.channel_id, target.message_id) else {
             return;
         };
+        if non_empty_attachment.is_none() && target.embed_index.is_none() {
+            return;
+        }
+        let attachment_id = non_empty_attachment.map(str::to_owned);
+        let embed_index = target.embed_index;
         let name = target
             .default_name
             .as_ref()
@@ -899,7 +930,8 @@ impl ClientView {
         self.overlay = Overlay::SaveMedia(SaveMediaModal {
             channel_id,
             message_id,
-            attachment_id: attachment_id.to_owned(),
+            attachment_id,
+            embed_index,
             url: target.url.to_string(),
             name,
             alt_text,
@@ -915,7 +947,8 @@ impl ClientView {
             return;
         }
         let Some(req) = save_media_request(
-            &modal.attachment_id,
+            modal.attachment_id.as_deref(),
+            modal.embed_index,
             modal.name.read(cx).value().as_ref(),
             modal.alt_text.read(cx).value().as_ref(),
             modal.tags.read(cx).value().as_ref(),
@@ -1817,12 +1850,12 @@ mod tests {
 
     #[test]
     fn save_media_fields_are_trimmed_and_validated() {
-        let request = save_media_request("42", " Cat ", " A cat ", " pets, , gifs ").unwrap();
+        let request = save_media_request(Some("42"), None, " Cat ", " A cat ", " pets, , gifs ").unwrap();
         assert_eq!(request.name, "Cat");
         assert_eq!(request.alt_text.as_deref(), Some("A cat"));
         assert_eq!(request.tags.unwrap(), ["pets", "gifs"]);
-        assert!(save_media_request("42", " ", "", "").is_none());
-        assert!(save_media_request("42", "Cat", "", &"a,".repeat(11)).is_none());
+        assert!(save_media_request(Some("42"), None, " ", "", "").is_none());
+        assert!(save_media_request(Some("42"), None, "Cat", "", &"a,".repeat(11)).is_none());
     }
 
     #[test]
@@ -1886,6 +1919,40 @@ mod tests {
             item.fallback_url.as_deref(),
             Some("https://media.example/external/media.tenor.com/x.png")
         );
+    }
+
+    #[test]
+    fn save_media_request_accepts_embed_index_and_requires_target() {
+        let req = save_media_request(None, Some(0), "sample", "alt", "a, b")
+            .expect("embed_index without attachment_id should succeed");
+        assert_eq!(req.attachment_id, None);
+        assert_eq!(req.embed_index, Some(0));
+        assert_eq!(req.name, "sample");
+        assert_eq!(req.alt_text.as_deref(), Some("alt"));
+        assert_eq!(req.tags.as_deref(), Some(&["a".to_owned(), "b".to_owned()][..]));
+
+        assert!(save_media_request(None, None, "sample", "", "").is_none());
+        assert!(save_media_request(Some(""), None, "sample", "", "").is_none());
+
+        let media = MediaView {
+            kind: MediaKind::Image,
+            source: Some("https://media.example/photo.png".into()),
+            save_url: None,
+            poster: None,
+            open_url: Some("https://example.com/photo.png".into()),
+            width: 320.,
+            height: 240.,
+            label: None,
+            explicit: false,
+        };
+        let item = from_embed_media(&media, 1.)
+            .expect("image viewer item")
+            .with_message_embed(Some(Snowflake(10)), Some(Snowflake(20)), Some(1));
+        assert!(item.can_favorite());
+        let target = item.context_target(false);
+        assert_eq!(target.channel_id, Some(Snowflake(10)));
+        assert_eq!(target.message_id, Some(Snowflake(20)));
+        assert_eq!(target.embed_index, Some(1));
     }
 
     #[test]

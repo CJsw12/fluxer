@@ -38,6 +38,7 @@ pub(super) enum AdvControl {
     Select {
         flx: &'static str,
         options: Vec<SelectOption>,
+        store: Option<super::advanced_modals::ChoiceStore>,
     },
 }
 
@@ -105,24 +106,44 @@ const AUTOMATIC_CODEC: &str = "H.264";
 
 /// Options of the Screen share codec combobox: `auto`, then `av1`, `h265`, `h264`, `vp9`, `vp8`; AV1 and
 /// H.265 stay disabled while their opt-in switches are off.
-fn codec_options() -> Vec<SelectOption> {
-    // The official default (`preferredScreenShareCodec = 'auto'`).
-    let current = "auto";
-    [
+fn codec_options(prefs: &crate::prefs::PrefsStore) -> (Vec<SelectOption>, super::advanced_modals::ChoiceStore) {
+    let av1_opt_in = prefs.data.screen_share_av1_opt_in;
+    let hevc_opt_in = prefs.data.screen_share_hevc_opt_in;
+    let stored = prefs.advanced_choice("voice-video-screen-share-codec", "auto");
+    let current = match stored {
+        "av1" if !av1_opt_in => "auto",
+        "h265" if !hevc_opt_in => "auto",
+        other => other,
+    };
+    let entries = [
         ("auto", format!("Automatic ({AUTOMATIC_CODEC})"), false),
-        ("av1", "AV1 (requires opt-in)".to_owned(), true),
-        ("h265", "H.265 (requires opt-in)".to_owned(), true),
+        (
+            "av1",
+            if av1_opt_in { "AV1".to_owned() } else { "AV1 (requires opt-in)".to_owned() },
+            !av1_opt_in,
+        ),
+        (
+            "h265",
+            if hevc_opt_in { "H.265".to_owned() } else { "H.265 (requires opt-in)".to_owned() },
+            !hevc_opt_in,
+        ),
         ("h264", "H.264".to_owned(), false),
         ("vp9", "VP9".to_owned(), false),
         ("vp8", "VP8".to_owned(), false),
-    ]
-    .into_iter()
-    .map(|(value, label, disabled)| SelectOption {
-        label: l10n::tr(&label),
-        selected: value == current,
-        disabled,
-    })
-    .collect()
+    ];
+    let values = entries.iter().map(|(v, _, _)| *v).collect();
+    let options = entries
+        .into_iter()
+        .map(|(value, label, disabled)| SelectOption {
+            label: l10n::tr(&label),
+            selected: value == current,
+            disabled,
+        })
+        .collect();
+    (
+        options,
+        super::advanced_modals::ChoiceStore { values, default: "auto" },
+    )
 }
 
 /// The nine official sections in render order. `view` supplies the few values that already exist in `prefs`.
@@ -606,8 +627,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-media",
             title: "Media",
             rows: vec![
-                // TODO(backlog): Stored locally only; the screen-share path picks its codec in the voice worker, so
-                // there is no codec selection for the opt-ins to gate yet.
+                // Opt-ins gate the screen share codec selector below; voice worker wiring remains backlog.
                 AdvRow::switch(
                     "voice-video-screen-share-av1-opt-in",
                     "Allow AV1 for screen sharing",
@@ -615,6 +635,11 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     prefs.screen_share_av1_opt_in,
                     |view, checked, _, cx| {
                         view.prefs.set_screen_share_av1_opt_in(checked);
+                        if !checked
+                            && view.prefs.advanced_choice("voice-video-screen-share-codec", "auto") == "av1"
+                        {
+                            view.prefs.set_advanced_choice("voice-video-screen-share-codec", "auto", "auto");
+                        }
                         cx.notify();
                     },
                 ),
@@ -625,21 +650,29 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
                     prefs.screen_share_hevc_opt_in,
                     |view, checked, _, cx| {
                         view.prefs.set_screen_share_hevc_opt_in(checked);
+                        if !checked
+                            && view.prefs.advanced_choice("voice-video-screen-share-codec", "auto") == "h265"
+                        {
+                            view.prefs.set_advanced_choice("voice-video-screen-share-codec", "auto", "auto");
+                        }
                         cx.notify();
                     },
                 ),
-                // TODO(backlog): `prefs.video_codec` is the camera codec, so this control shows the official default
-                // (Automatic) and picking an option only closes the popup until a screen-share-specific preference
-                // (`VoiceSettings.preferredScreenShareCodec`) exists. Opt-ins are off by default, as in the official app.
-                AdvRow::new(
-                    "voice-video-screen-share-codec",
-                    "Screen share codec",
-                    "Video codec for screen sharing",
-                    AdvControl::Select {
-                        flx: "user.advanced-settings-tab.select.preferred-screen-share-codec",
-                        options: codec_options(),
-                    },
-                ),
+                // Persisted in `Prefs::advanced_choices["voice-video-screen-share-codec"]` (default `"auto"`).
+                // AV1 and H.265 are enabled only when their opt-in switches are on.
+                {
+                    let (options, store) = codec_options(&view.prefs);
+                    AdvRow::new(
+                        "voice-video-screen-share-codec",
+                        "Screen share codec",
+                        "Video codec for screen sharing",
+                        AdvControl::Select {
+                            flx: "user.advanced-settings-tab.select.preferred-screen-share-codec",
+                            options,
+                            store: Some(store),
+                        },
+                    )
+                },
                 // TODO(backlog): The encoder modal is display-only until the `VoiceSettings.screenShare*` keys exist.
                 AdvRow::configure(
                     "voice-video-screen-share-encoder-controls",

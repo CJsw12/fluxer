@@ -234,6 +234,7 @@ pub(super) struct PopupOption {
 ///
 /// Callers without a store (`combobox_with_popup`) only close the popup on pick; the caret does not flip
 /// because the icon set has no caret-up glyph.
+#[allow(dead_code)]
 pub(super) fn combobox_with_popup(
     id: &'static str,
     trigger: gpui_kit::Stateful<gpui_kit::Div>,
@@ -282,6 +283,7 @@ pub(super) fn combobox_with_choice(
             let fg = if selected { theme.on_fill } else { theme.foreground };
             div()
                 .id((id, ix))
+                .debug_selector(move || format!("{id}-opt-{ix}"))
                 .w_full()
                 .min_h(px(form_combobox_css::POPUP_COMPACT_ITEM_MIN_HEIGHT))
                 .px(px(form_combobox_css::POPUP_COMPACT_ITEM_PADDING_LEFT))

@@ -4229,3 +4229,83 @@ fn advanced_provider_modals_persist_switches_and_filter_translate_submenu(cx: &m
 
     drop(rt);
 }
+
+#[gpui_kit::test]
+fn screen_share_codec_persists_and_resets_when_opt_in_disabled(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, px, size};
+
+    let rt = runtime();
+    let (backend, events) = backend_with_fixture(&rt);
+    let (view, cx) = open_client(cx, backend, events);
+    cx.simulate_resize(size(px(1280.0), px(800.0)));
+
+    let open_codec_popup = |cx: &mut gpui_kit::VisualTestContext| {
+        let codec = scroll_advanced_row_into_view(&view, cx, "voice-video-screen-share-codec");
+        cx.simulate_click(codec.center(), Modifiers::default());
+        cx.run_until_parked();
+        draw(cx);
+    };
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_settings(window, cx);
+        v.select_settings_tab(SettingsTab::Advanced, cx);
+    });
+    cx.run_until_parked();
+    draw(cx);
+
+    let current_codec = |cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |v, _| v.prefs.advanced_choice("voice-video-screen-share-codec", "auto").to_owned())
+    };
+
+    // Selecting VP9 persists "vp9".
+    open_codec_popup(cx);
+    let vp9 = cx
+        .debug_bounds("voice-video-screen-share-codec-opt-4")
+        .expect("vp9 option bounds")
+        .center();
+    cx.simulate_click(vp9, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(current_codec(cx), "vp9");
+
+    // AV1 is disabled until opted in.
+    open_codec_popup(cx);
+    let av1_btn = cx.debug_bounds("voice-video-screen-share-codec-opt-1").expect("av1 option bounds").center();
+    cx.simulate_click(av1_btn, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(current_codec(cx), "vp9");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    draw(cx);
+
+    // Enable AV1 opt-in -> selecting AV1 persists "av1".
+    let av1_sw = scroll_advanced_row_into_view(&view, cx, "voice-video-screen-share-av1-opt-in");
+    cx.simulate_click(gpui_kit::point(av1_sw.right() - px(22.0), av1_sw.center().y), Modifiers::default());
+    cx.run_until_parked();
+    open_codec_popup(cx);
+    let av1_btn = cx.debug_bounds("voice-video-screen-share-codec-opt-1").unwrap().center();
+    cx.simulate_click(av1_btn, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(current_codec(cx), "av1");
+
+    // Disabling AV1 opt-in resets stored codec back to "auto".
+    let av1_sw = scroll_advanced_row_into_view(&view, cx, "voice-video-screen-share-av1-opt-in");
+    cx.simulate_click(gpui_kit::point(av1_sw.right() - px(22.0), av1_sw.center().y), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(current_codec(cx), "auto");
+
+    // Enable H.265 opt-in -> selecting H.265 persists "h265" -> disabling resets to "auto".
+    let hevc_sw = scroll_advanced_row_into_view(&view, cx, "voice-video-screen-share-hevc-opt-in");
+    cx.simulate_click(gpui_kit::point(hevc_sw.right() - px(22.0), hevc_sw.center().y), Modifiers::default());
+    cx.run_until_parked();
+    open_codec_popup(cx);
+    let hevc_btn = cx.debug_bounds("voice-video-screen-share-codec-opt-2").unwrap().center();
+    cx.simulate_click(hevc_btn, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(current_codec(cx), "h265");
+    let hevc_sw = scroll_advanced_row_into_view(&view, cx, "voice-video-screen-share-hevc-opt-in");
+    cx.simulate_click(gpui_kit::point(hevc_sw.right() - px(22.0), hevc_sw.center().y), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(current_codec(cx), "auto");
+
+    drop(rt);
+}

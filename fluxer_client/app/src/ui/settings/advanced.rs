@@ -1,4 +1,4 @@
-use super::advanced_modals::{PopupOption, combobox_trigger, combobox_with_popup};
+use super::advanced_modals::{PopupOption, combobox_trigger, combobox_with_choice};
 use super::advanced_rows::{AdvControl, AdvRow, AdvSection, GroupItem, SelectOption, advanced_sections};
 use super::*;
 use crate::css_generated::advanced_settings_tab as advanced_css;
@@ -190,7 +190,7 @@ fn setting_row(
             .justify_end()
             .flx("user.advanced-settings-tab.setting-action")
             .child(configure_button(id, flx, kind, theme, cx)),
-        AdvControl::Select { flx, options } => {
+        AdvControl::Select { flx, options, store } => {
             // The closed trigger shows the label of the selected option (the popup list and the trigger agree).
             let value = options
                 .iter()
@@ -217,12 +217,13 @@ fn setting_row(
                         .flex_col()
                         .gap(px(4.))
                         .flx(flx)
-                        .child(combobox_with_popup(
+                        .child(combobox_with_choice(
                             id,
                             combobox_trigger(id, value, Some(WIDTH), true, false, theme),
                             WIDTH,
                             options,
                             open,
+                            store,
                             theme,
                             cx,
                         )),

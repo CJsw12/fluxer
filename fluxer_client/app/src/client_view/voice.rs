@@ -944,7 +944,7 @@ impl ClientView {
             &self.prefs.data.streaming_mode,
             &self.prefs.data.video_resolution,
             self.prefs.data.video_fps,
-            &self.prefs.data.video_codec,
+            self.prefs.effective_screen_share_codec(),
         );
         modal.include_audio = self.prefs.data.share_app_audio;
         modal.include_preview = !self.prefs.data.disable_stream_previews;

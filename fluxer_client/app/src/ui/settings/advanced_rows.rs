@@ -109,12 +109,7 @@ const AUTOMATIC_CODEC: &str = "H.264";
 fn codec_options(prefs: &crate::prefs::PrefsStore) -> (Vec<SelectOption>, super::advanced_modals::ChoiceStore) {
     let av1_opt_in = prefs.data.screen_share_av1_opt_in;
     let hevc_opt_in = prefs.data.screen_share_hevc_opt_in;
-    let stored = prefs.advanced_choice("voice-video-screen-share-codec", "auto");
-    let current = match stored {
-        "av1" if !av1_opt_in => "auto",
-        "h265" if !hevc_opt_in => "auto",
-        other => other,
-    };
+    let current = prefs.effective_screen_share_codec();
     let entries = [
         ("auto", format!("Automatic ({AUTOMATIC_CODEC})"), false),
         (

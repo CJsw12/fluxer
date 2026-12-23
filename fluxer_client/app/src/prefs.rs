@@ -1319,6 +1319,15 @@ impl PrefsStore {
         self.data.advanced_choices.get(id).map_or(default, String::as_str)
     }
 
+    /// Resolves `voice-video-screen-share-codec` while enforcing the AV1 and H.265 opt-in flags.
+    pub fn effective_screen_share_codec(&self) -> &str {
+        match self.advanced_choice("voice-video-screen-share-codec", "auto") {
+            "av1" if !self.data.screen_share_av1_opt_in => "auto",
+            "h265" if !self.data.screen_share_hevc_opt_in => "auto",
+            other => other,
+        }
+    }
+
     pub fn set_advanced_choice(&mut self, id: &str, value: &str, default: &str) {
         if value == default {
             self.data.advanced_choices.remove(id);
@@ -2671,6 +2680,29 @@ mod tests {
         store.set_show_new_device_alerts(true);
         let reloaded = PrefsStore::open(path);
         assert!(reloaded.data.show_new_device_alerts);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn effective_screen_share_codec_respects_opt_ins() {
+        let dir = temp_dir("screen-share-codec-opt-ins");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join(FILE_NAME);
+        let mut store = PrefsStore::open(path);
+        assert_eq!(store.effective_screen_share_codec(), "auto");
+
+        store.set_advanced_choice("voice-video-screen-share-codec", "vp9", "auto");
+        assert_eq!(store.effective_screen_share_codec(), "vp9");
+
+        store.set_advanced_choice("voice-video-screen-share-codec", "av1", "auto");
+        assert_eq!(store.effective_screen_share_codec(), "auto");
+        store.set_screen_share_av1_opt_in(true);
+        assert_eq!(store.effective_screen_share_codec(), "av1");
+
+        store.set_advanced_choice("voice-video-screen-share-codec", "h265", "auto");
+        assert_eq!(store.effective_screen_share_codec(), "auto");
+        store.set_screen_share_hevc_opt_in(true);
+        assert_eq!(store.effective_screen_share_codec(), "h265");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

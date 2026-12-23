@@ -35,6 +35,7 @@ impl ClientState {
         let has_invite_splash_feature = props.has_feature("INVITE_SPLASH");
         let detached_banner = props.has_feature("DETACHED_BANNER");
         let clone_emoji_allowed = props.has_feature("CLONE_EMOJI_ENABLED");
+        let clone_sticker_allowed = props.has_feature("CLONE_STICKER_ENABLED");
         let unlimited_emoji = props.has_feature("UNLIMITED_EMOJI");
         let max_voice_bitrate = props.max_voice_bitrate();
         let voice_e2ee = props.has_feature("VOICE_E2EE");
@@ -51,6 +52,7 @@ impl ClientState {
             has_invite_splash_feature,
             detached_banner,
             clone_emoji_allowed,
+            clone_sticker_allowed,
             unlimited_emoji,
             system_channel_id: props.system_channel_id,
             system_channel_flags: props.system_channel_flags,
@@ -285,6 +287,7 @@ impl ClientState {
         guild.has_invite_splash_feature = props.has_feature("INVITE_SPLASH");
         guild.detached_banner = props.has_feature("DETACHED_BANNER");
         guild.clone_emoji_allowed = props.has_feature("CLONE_EMOJI_ENABLED");
+        guild.clone_sticker_allowed = props.has_feature("CLONE_STICKER_ENABLED");
         guild.unlimited_emoji = props.has_feature("UNLIMITED_EMOJI");
         guild.system_channel_id = props.system_channel_id;
         guild.system_channel_flags = props.system_channel_flags;

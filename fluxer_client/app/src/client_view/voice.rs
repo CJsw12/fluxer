@@ -2014,6 +2014,7 @@ mod default_focus_tests {
                 has_invite_splash_feature: false,
                 detached_banner: false,
                 clone_emoji_allowed: false,
+                clone_sticker_allowed: false,
                 unlimited_emoji: false,
                 system_channel_id: None,
                 system_channel_flags: 0,

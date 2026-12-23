@@ -775,6 +775,47 @@ fn saved_messages_threads_and_manual_ack() {
 }
 
 #[test]
+fn toggleable_features_preserve_all_user_toggleable_flags() {
+    let mut state = loaded_state();
+    state.apply(&dispatch(
+        "GUILD_UPDATE",
+        json!({
+            "id": GUILD.to_string(),
+            "name": "Dev Guild",
+            "owner_id": OWNER.to_string(),
+            "features": [
+                "INVITES_DISABLED",
+                "TEXT_CHANNEL_FLEXIBLE_NAMES",
+                "HIDE_OWNER_CROWN",
+                "DETACHED_BANNER",
+                "CLONE_EMOJI_ENABLED",
+                "CLONE_STICKER_ENABLED",
+                "MEMBER_DMS_DISABLED",
+                "VISITS_ENABLED",
+                "BANNER"
+            ]
+        }),
+    ));
+    let g = &state.guilds[&sf(GUILD)];
+    assert!(g.clone_emoji_allowed);
+    assert!(g.clone_sticker_allowed);
+    let mut toggleable = g.toggleable_features();
+    toggleable.sort();
+    let mut expected = vec![
+        "CLONE_EMOJI_ENABLED",
+        "CLONE_STICKER_ENABLED",
+        "DETACHED_BANNER",
+        "HIDE_OWNER_CROWN",
+        "INVITES_DISABLED",
+        "MEMBER_DMS_DISABLED",
+        "TEXT_CHANNEL_FLEXIBLE_NAMES",
+        "VISITS_ENABLED",
+    ];
+    expected.sort();
+    assert_eq!(toggleable, expected);
+}
+
+#[test]
 fn guild_features_privacy_settings_and_member_profile_parse() {
     let mut state = loaded_state();
     state.apply(&dispatch(

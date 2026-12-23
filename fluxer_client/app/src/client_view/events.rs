@@ -966,6 +966,9 @@ impl ClientView {
                         }
                     }
                 }
+                UiEvent::GuildCloneAllowedUpdated { seq, guild_id, sticker, allowed, error } => {
+                    self.guild_clone_allowed_updated(seq, guild_id, sticker, allowed, error, cx);
+                }
                 UiEvent::GuildUpdated { seq, guild_id, error } => {
                     if matches!(&self.overlay, Overlay::MessageHistory(m) if m.guild_id == guild_id) {
                         self.message_history_saved(seq, error, cx);

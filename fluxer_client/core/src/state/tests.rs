@@ -175,6 +175,7 @@ fn guild(owner: Option<u64>, roles: &[(u64, u64)]) -> Guild {
         has_invite_splash_feature: false,
         detached_banner: false,
         clone_emoji_allowed: false,
+        clone_sticker_allowed: false,
         unlimited_emoji: false,
         system_channel_id: None,
         system_channel_flags: 0,

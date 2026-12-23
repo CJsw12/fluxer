@@ -167,6 +167,9 @@ pub struct Guild {
     /// `CLONE_EMOJI_ENABLED` in `features` (`Guild.cloneEmojiAllowed`): others may clone this guild's emoji.
     #[serde(default)]
     pub clone_emoji_allowed: bool,
+    /// `CLONE_STICKER_ENABLED` in `features` (`Guild.cloneStickerAllowed`): others may clone this guild's stickers.
+    #[serde(default)]
+    pub clone_sticker_allowed: bool,
     /// `UNLIMITED_EMOJI` in `features` (`Guild.maxEmojis` is unbounded).
     #[serde(default)]
     pub unlimited_emoji: bool,
@@ -223,6 +226,18 @@ impl Guild {
         }
         if self.detached_banner {
             features.push("DETACHED_BANNER".to_owned());
+        }
+        if self.clone_emoji_allowed {
+            features.push("CLONE_EMOJI_ENABLED".to_owned());
+        }
+        if self.clone_sticker_allowed {
+            features.push("CLONE_STICKER_ENABLED".to_owned());
+        }
+        if self.member_dms_disabled {
+            features.push("MEMBER_DMS_DISABLED".to_owned());
+        }
+        if self.features.iter().any(|f| f == "VISITS_ENABLED") {
+            features.push("VISITS_ENABLED".to_owned());
         }
         features
     }

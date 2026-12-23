@@ -339,6 +339,8 @@ pub enum UiEvent {
     GuildInviteDeleted { seq: u64, guild_id: Snowflake, code: String, error: Option<String> },
     /// `PATCH /guilds/{g}` toggling `INVITES_DISABLED` finished.
     GuildInvitesPausedUpdated { seq: u64, guild_id: Snowflake, disabled: bool, error: Option<String> },
+    /// `PATCH /guilds/{g}` toggling `CLONE_EMOJI_ENABLED` or `CLONE_STICKER_ENABLED` finished.
+    GuildCloneAllowedUpdated { seq: u64, guild_id: Snowflake, sticker: bool, allowed: bool, error: Option<String> },
     /// `PATCH /guilds/{g}` community overview save finished.
     GuildUpdated { seq: u64, guild_id: Snowflake, error: Option<String> },
     /// `POST /guilds/{g}/members-search` for owner transfer candidates finished.

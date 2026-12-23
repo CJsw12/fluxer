@@ -2,7 +2,7 @@
 //! search field and slot counter, emoji upload through the bulk endpoint, rename, and delete behind a
 //! confirmation modal. Both tabs share this one modal (the Stickers page lists, renames and deletes only).
 //!
-//! TODO(backlog): sticker upload (name/description/tags modal), drag and drop, and the clone-allowed toggle
+//! TODO(backlog): sticker upload (name/description/tags modal) and drag and drop
 //! are not built.
 
 use std::path::PathBuf;
@@ -12,6 +12,7 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use fluxer_client_core::state::{Snowflake, bits};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, WindowExt as _};
 use gpui_kit::{
     AnyElement, Context, Entity, Focusable as _, FontWeight, ObjectFit, PathPromptOptions, SharedString, StyledImage as _,
@@ -93,6 +94,8 @@ pub struct GuildExpressionsModal {
     pub rename_input: Entity<InputState>,
     pub renaming: Option<Snowflake>,
     pub grid_layout: bool,
+    pub clone_saving: bool,
+    pub clone_seq: u64,
     _subscription: Subscription,
 }
 
@@ -107,6 +110,10 @@ fn can_manage(view: &ClientView, guild_id: Snowflake) -> bool {
 
 fn can_create(view: &ClientView, guild_id: Snowflake) -> bool {
     view.backend.state().guild_permissions(guild_id) & bits::CREATE_EXPRESSIONS != 0
+}
+
+fn can_manage_guild(view: &ClientView, guild_id: Snowflake) -> bool {
+    view.backend.state().guild_permissions(guild_id) & bits::MANAGE_GUILD != 0
 }
 
 impl ClientView {
@@ -141,6 +148,8 @@ impl ClientView {
             rename_input,
             renaming: None,
             grid_layout: false,
+            clone_saving: false,
+            clone_seq: 0,
             _subscription: subscription,
         });
         let seq = self.next_invite_seq();
@@ -177,6 +186,45 @@ impl ClientView {
             }
             Err(err) => modal.error = Some(err),
         }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_guild_clone_allowed(&mut self, next_allowed: bool, cx: &mut Context<Self>) {
+        let (guild_id, sticker) = {
+            let Overlay::GuildExpressions(modal) = &self.overlay else { return };
+            if modal.clone_saving {
+                return;
+            }
+            (modal.guild_id, modal.sticker)
+        };
+        if !can_manage_guild(self, guild_id) {
+            return;
+        }
+        let seq = self.next_invite_seq();
+        if let Overlay::GuildExpressions(modal) = &mut self.overlay {
+            modal.clone_saving = true;
+            modal.clone_seq = seq;
+            modal.error = None;
+        }
+        self.backend.set_guild_clone_allowed(seq, guild_id, sticker, next_allowed);
+        cx.notify();
+    }
+
+    pub(crate) fn guild_clone_allowed_updated(
+        &mut self,
+        seq: u64,
+        guild_id: Snowflake,
+        sticker: bool,
+        _allowed: bool,
+        error: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Overlay::GuildExpressions(modal) = &mut self.overlay else { return };
+        if modal.guild_id != guild_id || modal.sticker != sticker || modal.clone_seq != seq {
+            return;
+        }
+        modal.clone_saving = false;
+        modal.error = error;
         cx.notify();
     }
 
@@ -485,6 +533,14 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
     let sticker = modal.sticker;
     let manage = can_manage(view, guild_id);
     let create = can_create(view, guild_id);
+    let manage_guild = can_manage_guild(view, guild_id);
+    let clone_allowed = view.backend.state().guilds.get(&guild_id).map(|g| {
+        if sticker {
+            g.clone_sticker_allowed
+        } else {
+            g.clone_emoji_allowed
+        }
+    });
     let media = view.backend.media().map(str::to_owned);
     let query = modal.search_input.read(cx).value().trim().to_lowercase();
     let me = view.backend.state().current_user_id();
@@ -637,6 +693,71 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
             ),
         );
 
+    let clone_card = clone_allowed.map(|allowed| {
+        let (label, description) = if sticker {
+            (
+                l10n::tr("Let others clone your stickers"),
+                l10n::tr("This is off until you turn it on. While it is on, members of other communities can use the in-app one-click \"Clone\" shortcut on your custom stickers. Turning it off does not prevent anyone from saving the image and uploading it themselves."),
+            )
+        } else {
+            (
+                l10n::tr("Let others clone your emojis"),
+                l10n::tr("This is off until you turn it on. While it is on, members of other communities can use the in-app one-click \"Clone\" shortcut on your custom emojis. Turning it off does not prevent anyone from saving the image and uploading it themselves."),
+            )
+        };
+        div()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background_secondary)
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .flx("guild.guild-tabs.clone-allowed-toggle.container")
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(label))
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(description)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .debug_selector(|| "guild-clone-allowed-switch".to_owned())
+                            .flx("guild.guild-tabs.clone-allowed-toggle.switch.change")
+                            .child(
+                                Switch::new("guild-clone-allowed-switch")
+                                    .checked(allowed)
+                                    .disabled(!manage_guild || modal.clone_saving)
+                                    .on_change(cx.listener(move |this, next: &bool, _, cx| {
+                                        this.toggle_guild_clone_allowed(*next, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .when(!manage_guild, |d| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .flx("guild.guild-tabs.clone-allowed-toggle.permission-hint")
+                        .child(l10n::tr("Only members with the \"Manage Community\" permission can change this.")),
+                )
+            })
+    });
+
     let body = div()
         .id("guild-expressions-modal")
         .debug_selector(|| "guild-expressions-modal".to_owned())
@@ -659,6 +780,7 @@ pub fn render(view: &ClientView, modal: &GuildExpressionsModal, theme: &Theme, c
                 .child(layout_toggle),
         )
         .child(slots)
+        .children(clone_card)
         .when_some(modal.error.clone(), |d, err| {
             d.child(div().text_xs().text_color(theme.danger).child(err))
         })
@@ -882,5 +1004,83 @@ mod tests {
         assert!(data_url_within_limit("image/gif", &vec![0; EMOJI_MAX_BYTES + 1]).is_err());
         let ok = data_url_within_limit("image/gif", &[1, 2, 3]).expect("small file");
         assert!(ok.starts_with("data:image/gif;base64,"));
+    }
+
+    #[gpui_kit::test]
+    fn clone_allowed_toggle_checks_manage_guild_and_preserves_features(cx: &mut gpui_kit::TestAppContext) {
+        use crate::backend::Backend;
+        use crate::tests::{offline_rest, open_client, runtime};
+        use fluxer_client_core::Dispatch;
+        use serde_json::json;
+
+        let guild_id = Snowflake(10);
+        let owner_id = Snowflake(1);
+        let member_id = Snowflake(2);
+        let guild_json = |owner: Snowflake| {
+            json!({
+                "id": guild_id.to_string(),
+                "name": "Clone Guild",
+                "owner_id": owner.to_string(),
+                "features": ["INVITES_DISABLED", "MEMBER_DMS_DISABLED"],
+                "roles": [{
+                    "id": guild_id.to_string(),
+                    "name": "@everyone",
+                    "permissions": (bits::MANAGE_EXPRESSIONS).to_string()
+                }],
+            })
+        };
+
+        let rt = runtime();
+        let (backend, events) = Backend::new(rt.handle().clone(), offline_rest(), None);
+        backend.state().apply(&Dispatch {
+            t: "READY".to_owned(),
+            s: 1,
+            d: json!({
+                "session_id": "clone-test",
+                "user": { "id": member_id.to_string(), "username": "member" },
+                "guilds": [guild_json(owner_id)],
+            }),
+        });
+        let (view, vcx) = open_client(cx, backend, events);
+
+        // Without MANAGE_GUILD (not owner), toggling is a no-op.
+        view.update_in(vcx, |v, window, cx| {
+            v.open_guild_expressions(guild_id, false, window, cx);
+            v.toggle_guild_clone_allowed(true, cx);
+            assert!(v.backend.sent_guild_patches.lock().unwrap().is_empty());
+        });
+
+        // With MANAGE_GUILD (owner), Emoji tab sends CLONE_EMOJI_ENABLED and preserves other toggleable features.
+        view.update_in(vcx, |v, window, cx| {
+            v.backend.state().apply(&Dispatch {
+                t: "GUILD_UPDATE".to_owned(),
+                s: 2,
+                d: guild_json(member_id),
+            });
+            v.open_guild_expressions(guild_id, false, window, cx);
+            v.toggle_guild_clone_allowed(true, cx);
+            let patches = v.backend.sent_guild_patches.lock().unwrap();
+            assert_eq!(patches.len(), 1);
+            let mut features = patches[0].1.features.clone().unwrap();
+            features.sort();
+            assert_eq!(
+                features,
+                vec!["CLONE_EMOJI_ENABLED", "INVITES_DISABLED", "MEMBER_DMS_DISABLED"]
+            );
+        });
+
+        // Stickers tab sends CLONE_STICKER_ENABLED and preserves other toggleable features.
+        view.update_in(vcx, |v, window, cx| {
+            v.open_guild_expressions(guild_id, true, window, cx);
+            v.toggle_guild_clone_allowed(true, cx);
+            let patches = v.backend.sent_guild_patches.lock().unwrap();
+            assert_eq!(patches.len(), 2);
+            let mut features = patches[1].1.features.clone().unwrap();
+            features.sort();
+            assert_eq!(
+                features,
+                vec!["CLONE_STICKER_ENABLED", "INVITES_DISABLED", "MEMBER_DMS_DISABLED"]
+            );
+        });
     }
 }

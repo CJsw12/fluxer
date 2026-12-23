@@ -846,6 +846,53 @@ impl Backend {
         });
     }
 
+    /// Toggles `CLONE_EMOJI_ENABLED` or `CLONE_STICKER_ENABLED` (`PATCH /guilds/{g}` with `features`).
+    pub fn set_guild_clone_allowed(&self, seq: u64, guild_id: Snowflake, sticker: bool, allowed: bool) {
+        let feature = if sticker { "CLONE_STICKER_ENABLED" } else { "CLONE_EMOJI_ENABLED" };
+        let mut features: Vec<String> = lock(&self.state)
+            .guilds
+            .get(&guild_id)
+            .map(|g| g.toggleable_features())
+            .unwrap_or_default();
+        features.retain(|f| f != feature);
+        if allowed {
+            features.push(feature.to_owned());
+        }
+        let patch = fluxer_client_core::rest::GuildPatch {
+            features: Some(features),
+            ..Default::default()
+        };
+        #[cfg(test)]
+        super::lock_sent(&self.sent_guild_patches).push((guild_id, patch.clone()));
+        let rest = self.rest.clone();
+        let state = self.state.clone();
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            match rest.update_guild(&guild_id.to_string(), &patch).await {
+                Ok(val) => {
+                    lock(&state).apply(&Dispatch { t: "GUILD_UPDATE".to_owned(), s: 0, d: val });
+                    let _ = events.send(UiEvent::StateChanged);
+                    let _ = events.send(UiEvent::GuildCloneAllowedUpdated {
+                        seq,
+                        guild_id,
+                        sticker,
+                        allowed,
+                        error: None,
+                    });
+                }
+                Err(err) => {
+                    let _ = events.send(UiEvent::GuildCloneAllowedUpdated {
+                        seq,
+                        guild_id,
+                        sticker,
+                        allowed,
+                        error: Some(err.to_string()),
+                    });
+                }
+            }
+        });
+    }
+
     /// Requests deletion of all current user messages in `guild_id`, echoing `seq`.
     pub fn bulk_delete_my_guild_messages(&self, seq: u64, guild_id: Snowflake, password: Option<String>) {
         #[cfg(test)]

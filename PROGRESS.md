@@ -3,45 +3,32 @@
 > 새 세션 시작 명령: `python -I tools/client/dev.py status` (상세 로드맵: `docs/UI_PARITY_ROADMAP.md`, 비공개 운영: `Logs/handoff/OPERATIONS.md`)  
 > 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
-## Baseline (2026-12-22)
-- `desktop-rs` · 릴리스 `v0.1.6` · 순수 Rust GPUI + gpui-kit을 유지한다.
+## Baseline (2026-12-23)
+- `desktop-rs` · 릴리스 `v0.1.7` · 순수 Rust GPUI + gpui-kit을 유지한다.
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 - 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다.
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
 
 ## Done (최근 핵심)
-- Wave 9 완료(`536f7b6c2`, `0d5e49678`, `5545ec0fb`): `ReactionsModal` 이미지 역검색 및 반응 0건/삭제 시 자동 닫기, 입력창 선택 텍스트 웹 검색·번역 컨텍스트 메뉴 액션, `GuildExpressionsModal` List/Grid 레이아웃 전환 토글.
-- 검증: `dev.py check` PASS, `reactions_modal` 3건·`message_actions`·`tests_menus` 6건·`guild_emoji` 3건 통과, `parity actions` `empty=9`.
-- Wave 10B 완료(`70ed5eb1a`): `Ctrl+Shift+G`로 GIF 검색 활성 여부와 관계없이 저장 미디어 탭을 열고 닫는다. `dev.py check` 및 `tests_emoji_picker` 14건 통과.
-- Wave 10A 완료(`3c744da06`, `8d60b12f8`): 서버 탈퇴 성공 뒤 요청 전 메시지만 정리하고, 데스크톱은 전용 sudo 경로와 부분 실패 안내 및 재가입 세대 가드를 사용한다. API 14건·앱 3건·REST 1건, API 타입 검사·OpenAPI 검증·`dev.py check` 통과.
-- Wave 10C–10E 완료(`aefe0d650`, `c9c6b54a0`, `cac81ce0e`): `voice-video-screen-share-codec` 저장 및 AV1/H.265 opt-in 연동·자동 복귀, `CustomStatusModal` 캐시/조회 프로필 bio·pronouns 미리보기, `keybinds-sync-across-devices` 로컬 저장.
-- Wave 11 완료(`b6ce3dacd`, `1218332d2`, `e60956f3e`): `PrefsStore::effective_screen_share_codec()` → `ScreenSharePickerModal` 연동, 중복 `#[inline(never)]`·미사용 import·오래된 인코더 TODO 정리, `Tab`(`FocusTextarea`) 키보드 내비게이션 모드 진입(`tests_keyboard` 23건 통과).
-- Wave 12 완료(`f8c08c86f`): 비-GIF 임베드 미디어 저장(`embed_index`) 연동(`MediaContextMenuTarget`/`MediaViewerItem`/`SaveMediaModal` 확장, `embed::render`에 `channel_id`·`allow_suppress` 전달). `dev.py check` PASS, `media_viewer` 15건·`tests_media_display` 5건·`tests_media_menu` 8건 통과.
-- Wave 13 완료(`5782ed63c`): `Guild::toggleable_features()`에서 사용자 토글 가능 기능 8종 보존·`CLONE_STICKER_ENABLED` 파싱, `GuildExpressionsModal`에 `CloneAllowedToggle` 연동(`MANAGE_GUILD` 가드). `dev.py check` PASS, `toggleable_features` 1건·`guild_emoji` 4건 통과.
-- Wave 14 완료(`5f4c3e3f2`): `POST /guilds/{g}/stickers/bulk` 스티커 업로드(320px 리사이즈·`sanitize_sticker_name`) 및 DM/그룹 DM 통화 E2EE 표시기(`dm_voice`, `VoiceE2EEIndicator` `call` variant). `dev.py check` PASS, `dm_call_e2ee`(core/app)·`bulk_create_stickers`·`guild_emoji` 통과.
-- Wave 15 완료(`bf8261db8`): 이모지/스티커 모달 `ExternalPaths` 드래그 앤 드롭 업로드(`upload_expression_paths`), `misc_help` 단축키(`https://help.fluxer.app` 외부 링크 경고 연동), `advanced_modals.rs` 오래된 TODO 정리. `dev.py check` PASS, `guild_emoji` 5건·`tests_keyboard` 23건 통과.
-- Wave 16 완료(`33e5cdc6f`): `GET/PATCH /guilds/{g}/vanity-url` API 및 `GuildInvitesModal` Vanity URL 카드(`validate_vanity_code`, Copy/Remove), `sidebar_menus` `Vanity URL` 메뉴 연동. `dev.py check` PASS, `vanity_url`(core/app) 통과.
-- Wave 17 완료(`079098e83`): `GET /guilds/{g}/audit-logs` API(37개 `AuditLogActionType` 라벨·페이지네이션), `GuildAuditLogModal`(`VIEW_AUDIT_LOG` 가드·검색·더 보기), `sidebar_menus` `Activity log` 연동. `dev.py check` PASS, `audit_log`(core/app) 통과.
-- Wave 18 완료(`5260ff52d`): `GET/POST/PATCH` 웹훅 API(`GuildWebhook`), `GuildWebhooksModal`(`MANAGE_WEBHOOKS` 가드·생성·URL 복사·채널 전환), `sidebar_menus` `Webhooks` 연동. `dev.py check` PASS, `webhook_rest`·`webhooks_modal` 통과.
-- Wave 19 완료(`0ea708248`): 웹훅 인라인 이름 변경(`PATCH /webhooks/{w}`), 길드 모더레이션 설정(`verification_level` 0..=4, `explicit_content_filter` 0..=2) 및 `sidebar_menus` `Moderation` 연동. `dev.py check` PASS, `guild_patch`·`webhooks_modal` 통과.
-- Wave 20 완료(`b9a940949`): `fluxer_client_core` 미사용 re-export 경고 제거(0 warnings), `GuildAuditLogModal`/`GuildWebhooksModal` 사이드바 교차 이동 탭 추가. `dev.py check` PASS, core 399건 및 app 회귀 5종 통과.
-- Wave 21 완료(`1aa10d338`): `ReactionsModal` 유니코드 이모지 Twemoji URL(`static_cdn/emoji/{codepoints}.svg?v=2`, 복사/열기/역검색) 연동. `dev.py check` PASS, `reactions_modal` 4건 및 `audit.py --run-headless`(19개 계약, Broken 0 / Diverged 0) PASS.
-- 실기 스모크 복구 및 통과: `tools/parity_lab/rust_probe.py`의 삭제된 `visual_parity_diff` 참조를 자립형 `_capture_hwnd_to_png`/`_find_window_for_pid`로 복구 후 `dev.py smoke` **3 PASS, 0 FAIL, 0 SKIP**(`voice` 7.7s, `message` 1.3s, `screen-share` 12.3s).
-- 최신 릴리스 실기 검증 완료(2026-12-23): `fluxer_client.exe` release 빌드 배포 후 음성·화면 공유 5종(`voice`, `voice-audio`, `audio-device`, `screen-share`, `voice-picker`) **5/5 PASS**, P0/P1 11종(`message`, `reaction`(재실행), `mention`, `attach`, `dm-open`, `invite-create`, `roles-view`, `search`, `emoji-picker`, `profile-popout`, `presence`) **11/11 PASS**.
-- 실기 `parity layout` 및 스크린샷 점검: 공식 `DOM_DUMP`(1280×800, 648요소) 대 Rust `probe_inspect` 공통 유일 FLX 116개 중 상위 25개 측정(`equal=6`, `shift=19`; 사이드바 `-5px`, `hover-affordance` `-29px`). 스크린샷에서 임베드 `×` 버튼이 카드 바깥 우상단에 표시되는 소소한 배치 차이 발견.
+- Waves 9–21 완료: 리액션 역검색/Twemoji URL, 저장 미디어 단축키, 서버 탈퇴 sudo/세대 가드, AV1/H.265 코덱 설정, 임베드 저장, 길드 기능 토글/스티커 벌크/드래그 업로드, DM 통화 E2EE 표시, Vanity URL, 감사 로그, 웹훅 CRUD/이름 변경, 모더레이션 설정, `fluxer_client_core` 경고 0건.
+- 실기 스모크·미디어 검증(2026-12-23): `rust_probe.py` 캡처 복구(`1ab0ddc38`), `fluxer_client_app` 경고 17건 정리 및 임베드 `×` 버튼 호버·배치 정렬(`4fee4bcc6`), `share_check.py` `probe IPC`·`undefined--4` 선택자·연결 대기 수정(`a635155aa`).
+- 최신 릴리스 실기 전수 검증 완료(`fluxer_client.exe` + `fluxer_voice_worker.exe` 재빌드):
+  - `dev.py smoke` **3/3 PASS**(`voice`, `message`, `screen-share`).
+  - `share_check.py`: `rust_to_official`(1920×1080, 120프레임/2초)·송출 중지·`voice_audio` **PASS**.
+  - Batch A(7/7)·Batch B(11/11)·Batch C(12/12, 2 expected SKIP)·`ptt-gate`(1/1) **PASS, 0 FAIL**.
+- `parity layout` 원인 확인: 사이드바 `-5px`는 실행 프로필 너비(기본값 320px), `hover-affordance` `-29px`는 시험 계정 권한 차이(설정 버튼 20px+간격 4px)로 인한 정상 차이.
 
 ## Decisions
-- `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).
-- 발신 URL 정규화는 원본 `UrlSanitizationUtils.ts` URL 경계를 유지하며 후행 ASCII·CJK 문장부호만 제거한다.
-- MP4 GIFv 임베드는 인라인 포스터 렌더를 위해 `source: None`을 유지하되, 저장/즐겨찾기용으로 `MediaView::save_url`을 별도 전달한다.
-- `parity actions`/`layout`은 `python -I tools/client/dev.py`로 실행하며 `--json`을 지원한다.
-- 캐시(`state.channels`) 누락만으로 즐겨찾기를 일괄 삭제하는 기능은 게이트웨이가 보관 스레드를 캐시에서 제외해 오삭제 위험이 있으므로 보류한다(개별 `Remove from favorites` 유지).
+- `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로 `PATCH` 대기 중 동일 `prior` 값 원격 복귀는 지연 에코와 구분 불가(원본과 동일 제약).
+- MP4 GIFv 임베드는 인라인 포스터 렌더를 위해 `source: None`을 유지하되, 저장/즐겨찾기용 `MediaView::save_url`을 별도 전달한다.
+- 캐시 누락만으로 즐겨찾기를 일괄 삭제하는 기능은 보관 스레드 오삭제 위험이 있어 보류한다.
+- `parity actions`/`layout`은 `python -I tools/client/dev.py`로 실행한다.
 
 ## Blockers / WIP
 - 서버 측 Cassandra CAS 원자성(`fluxer_api`)은 클라이언트 범위 밖이다.
-- 재시작 후 `FavoriteMeme` API 응답에 원본 페이지 URL이 없어 서버 복사본 CDN URL과 원본 임베드 URL 매칭은 상위 API 제약이다.
-- `share_check.py`의 `ensure_rust_mic_muted()`가 없는 외부 `orca computer get-app-state` CLI를 호출해 실패함(`probe IPC` 대체 가능).
-- 임베드 `Suppress embeds` `×` 버튼의 카드 내부 우상단 정렬 및 `parity layout` 사이드바 `-5px`·`hover-affordance` `-29px` 미세 조정 필요.
+- `FavoriteMeme` API 응답에 원본 페이지 URL이 없어 서버 복사본 CDN URL과 원본 임베드 URL 매칭은 상위 API 제약이다.
+- `share_check.py` `official_to_rust` 방향은 공식 앱 `2026.1221` 화면 공유 모달 DOM 선택자 불일치(`picked: false`)로 미검증 상태다.
+- `danger-confirm`의 길드 소유자 탈퇴와 `group-dm` 구 시나리오는 시험 조건상 SKIP(`group-dm-create`는 PASS).
 
 ## Next Steps
-1. 시험 터널 복구 후 2계정 미디어 실기 검증과 골든 `parity layout` 실측 수행.
+1. `v0.1.7` 릴리스 배포 후 필요 시 `official_to_rust` 모달 선택자 갱신 및 T3 선택 기능(웹훅 삭제·즐겨찾기 순서·`PrivacySetupModal`) 검토.

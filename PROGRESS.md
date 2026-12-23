@@ -10,7 +10,6 @@
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
 
 ## Done (최근 핵심)
-- Wave 5 완료(`5649224ec`, `91930a4c4`, `d66576ccf`, `b90158d99`): 알 수 없는 protobuf 그룹(wire type 3/4) 보존·`with_spellcheck` 가드(Codex T3 PASS), `saturation_factor`·`screen_reader_announce_new_messages`·`skip_p2p_join_confirm` + FIFO `synced_preferences_queue_tail` + `synced_preferences_in_flight` RAII 가드 + `visual_content` Acquire 읽기 순서(Codex T3 PASS), `accessibility-video-seek-thumbnails` 로컬 저장(`parity actions` `empty=10`), `DiscoveryGuildContextMenu`(`Report community`/`Copy community ID`).
 - Wave 6A/6B 완료(`7ccff18f9`, `a900b802d`): `MediaButtons` 첨부 호버 툴바·GIF 배지·만료 표시줄 연동, `desktop-source-maps` 로컬 저장(`parity actions` `empty=9`).
 - Wave 7 완료(`34c53e2c4`, `f05db0201`, `d5e238bb9`, `69320cde3`): `MessageActionBar` Shift-to-expand, 임베드 인라인 `Suppress embeds` 버튼, `ExpressionAutocomplete` 스티커·저장 미디어 소스(`advanced_modals.rs` 스위치 전체 연결 완료), 초대 미리보기 `ALIGNMENT_MIN_WIDTH`(1600px) 가드, 메시지 컨텍스트 메뉴 단축키 배지(`show_context_menu_shortcuts`).
 - Wave 8 완료(`6c156bca6`, `6ccb8fc81`, `6e0075d14`, `792fdd6b2`): `accessibility-smooth-scrolling` → `smooth_wheel` 4곳 연동, `DebugMessageModal` `"Message AST"` 탭(파싱 시간 포함), 검색·번역·이미지 역검색 프로바이더 설정 대화형 전환 및 번역 서브메뉴 필터링, `MediaContextMenu` 이미지 역검색 항목 추가, `ReactionsModal` `:name:` 툴팁.
@@ -29,6 +28,7 @@
 - Wave 18 완료(`5260ff52d`): `GET/POST/PATCH` 웹훅 API(`GuildWebhook`), `GuildWebhooksModal`(`MANAGE_WEBHOOKS` 가드·생성·URL 복사·채널 전환), `sidebar_menus` `Webhooks` 연동. `dev.py check` PASS, `webhook_rest`·`webhooks_modal` 통과.
 - Wave 19 완료(`0ea708248`): 웹훅 인라인 이름 변경(`PATCH /webhooks/{w}`), 길드 모더레이션 설정(`verification_level` 0..=4, `explicit_content_filter` 0..=2) 및 `sidebar_menus` `Moderation` 연동. `dev.py check` PASS, `guild_patch`·`webhooks_modal` 통과.
 - Wave 20 완료(`b9a940949`): `fluxer_client_core` 미사용 re-export 경고 제거(0 warnings), `GuildAuditLogModal`/`GuildWebhooksModal` 사이드바 교차 이동 탭 추가. `dev.py check` PASS, core 399건 및 app 회귀 5종 통과.
+- Wave 21 완료(`1aa10d338`): `ReactionsModal` 유니코드 이모지 Twemoji URL(`static_cdn/emoji/{codepoints}.svg?v=2`, 복사/열기/역검색) 연동. `dev.py check` PASS, `reactions_modal` 4건 및 `audit.py --run-headless`(19개 계약, Broken 0 / Diverged 0) PASS.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).

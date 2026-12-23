@@ -449,6 +449,7 @@ pub fn on_actions(root: Div, cx: &mut Context<ClientView>) -> Div {
         }))
         .on_action(cx.listener(|v, _: &FocusTextarea, window, cx| {
             if v.should_run_builtin_shortcut("chat_focus_textarea") && !v.overlay.is_open() {
+                v.keyboard_nav_active = true;
                 v.focus_composer(window, cx);
             } else {
                 cx.propagate();
@@ -559,7 +560,6 @@ pub fn on_actions(root: Div, cx: &mut Context<ClientView>) -> Div {
                 v.decline_incoming_call(cx);
             } else if v.keyboard_message.is_some() && v.should_run_builtin_shortcut("message_focus_textarea") {
                 // Official `escapeExitsKeyboardMode`: outside the composer, Esc also leaves keyboard mode only when the flag is on.
-                // TODO(backlog): Tab-key entry into keyboard mode (`KeyboardModeListener`) and its full focus rings are not ported.
                 if fluxer_client_core::rest::UserSettingsPatch::escape_exits_keyboard_mode(&v.backend.state().user_settings.raw) {
                     v.keyboard_nav_active = false;
                 }

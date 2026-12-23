@@ -599,7 +599,7 @@ fn keyboard_content(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             false,
             theme,
             |view, checked, _, cx| {
-                // Esc in the message list also leaves keyboard mode when set (`shortcuts.rs`). TODO(backlog): Tab entry into keyboard mode is not ported.
+                // Esc in the message list also leaves keyboard mode when set (`shortcuts.rs`).
                 patch_synced_flag(view, *checked, fluxer_client_core::rest::UserSettingsPatch::with_escape_exits_keyboard_mode, cx);
             },
             cx,

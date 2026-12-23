@@ -1478,5 +1478,29 @@ fn core49_composer_rules_and_message_interactions(cx: &mut TestAppContext) {
     keys(cx, "down");
     assert!(!view.read_with(cx, |v, _| v.keyboard_nav_active), "Down past bottom exits keyboard nav");
 
+    // Tab outside the composer activates keyboard nav mode.
+    view.update_in(cx, |v, window, cx| v.focus_root(window, cx));
+    cx.run_until_parked();
+    keys(cx, "tab");
+    assert!(view.read_with(cx, |v, _| v.keyboard_nav_active), "Tab outside composer activates keyboard nav");
+
+    // Escape exits keyboard nav when `escapeExitsKeyboardMode` is enabled.
+    let esc_patch = fluxer_client_core::rest::UserSettingsPatch::with_escape_exits_keyboard_mode(
+        &backend.state().user_settings.raw,
+        true,
+    )
+    .unwrap();
+    backend.state().apply(&fluxer_client_core::Dispatch {
+        t: "USER_SETTINGS_UPDATE".to_owned(),
+        s: 99,
+        d: serde_json::json!({ "synced_preferences": esc_patch.synced_preferences.unwrap() }),
+    });
+    view.update(cx, |v, cx| v.enter_keyboard_message_nav(cx));
+    assert!(view.read_with(cx, |v, _| v.keyboard_nav_active && v.keyboard_message.is_some()));
+    view.update_in(cx, |v, window, cx| v.focus_root(window, cx));
+    cx.run_until_parked();
+    keys(cx, "escape");
+    assert!(!view.read_with(cx, |v, _| v.keyboard_nav_active), "Escape exits keyboard nav when flag is enabled");
+
     drop(rt);
 }

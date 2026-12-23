@@ -9,7 +9,7 @@
 //! `CLONE_EMOJI_ENABLED`, targets with Manage Expressions), Copy emoji URL and Open emoji in browser. A unicode
 //! emoji without Manage Messages still gets Favorite.
 //!
-//! TODO(backlog): the clone metadata lookup for emoji of guilds the user is not in, and URLs of unicode emoji.
+//! TODO(backlog): the clone metadata lookup for emoji of guilds the user is not in.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -99,6 +99,8 @@ pub struct FilterMenuContext {
     pub favorite: Option<bool>,
     /// The clone item is shown (switch on, source clonable, at least one target guild).
     pub clone: bool,
+    /// True when a shareable URL can be resolved (custom emoji or unicode emoji with `static_cdn`).
+    pub has_url: bool,
 }
 
 pub fn filter_menu_items(emoji: &PartialEmoji, ctx: FilterMenuContext) -> Vec<FilterMenuItem> {
@@ -111,6 +113,8 @@ pub fn filter_menu_items(emoji: &PartialEmoji, ctx: FilterMenuContext) -> Vec<Fi
         if ctx.clone {
             items.push(FilterMenuItem::CloneEmoji);
         }
+    }
+    if emoji.id.is_some() || ctx.has_url {
         items.push(FilterMenuItem::CopyEmojiUrl);
         items.push(FilterMenuItem::OpenEmojiInBrowser);
         items.push(FilterMenuItem::ReverseImageSearch);
@@ -291,6 +295,7 @@ impl ClientView {
             can_manage: state.channel_permissions(channel_id) & bits::MANAGE_MESSAGES != 0,
             favorite,
             clone: !clone_targets(&state, emoji, self.prefs.data.expression_clone_shortcuts).is_empty(),
+            has_url: resolve_emoji_url(self.backend.media(), self.backend.static_cdn.as_deref(), emoji).is_some(),
         }
     }
 
@@ -338,18 +343,18 @@ impl ClientView {
                 }
             }
             FilterMenuItem::CopyEmojiUrl => {
-                if let Some(url) = self.backend.media().and_then(|media| emoji_full_url(media, &emoji)) {
+                if let Some(url) = resolve_emoji_url(self.backend.media(), self.backend.static_cdn.as_deref(), &emoji) {
                     cx.write_to_clipboard(ClipboardItem::new_string(url));
                     self.show_toast(l10n::tr("Link copied to clipboard"), cx);
                 }
             }
             FilterMenuItem::OpenEmojiInBrowser => {
-                if let Some(url) = self.backend.media().and_then(|media| emoji_full_url(media, &emoji)) {
+                if let Some(url) = resolve_emoji_url(self.backend.media(), self.backend.static_cdn.as_deref(), &emoji) {
                     cx.open_url(&url);
                 }
             }
             FilterMenuItem::ReverseImageSearch => {
-                if let Some(image_url) = self.backend.media().and_then(|media| emoji_full_url(media, &emoji)) {
+                if let Some(image_url) = resolve_emoji_url(self.backend.media(), self.backend.static_cdn.as_deref(), &emoji) {
                     let provider = crate::ui::settings::advanced_modals::active_reverse_image_provider_id(&self.prefs);
                     if let Some(url) = crate::ui::message_actions::build_reverse_image_search_url(provider, &image_url) {
                         self.open_external_url(&url, window, cx);
@@ -388,6 +393,32 @@ impl ClientView {
             self.backend.remove_user_reaction(channel_id, message_id, emoji, user_id);
         }
         cx.notify();
+    }
+}
+
+/// Converts a unicode emoji string to hyphen-separated hex codepoints (`EmojiCodepointUtils.ts`).
+pub fn unicode_emoji_codepoints(emoji: &str) -> String {
+    const EYE_IN_SPEECH_BUBBLE: &str = "\u{1F441}\u{200D}\u{1F5E8}";
+    let without_fe0f: String = emoji.chars().filter(|&c| c != '\u{FE0F}').collect();
+    let keeps_fe0f = emoji.contains('\u{200D}') && without_fe0f != EYE_IN_SPEECH_BUBBLE;
+    let processed = if keeps_fe0f { emoji } else { without_fe0f.as_str() };
+    processed.chars().map(|c| format!("{:x}", c as u32)).collect::<Vec<_>>().join("-")
+}
+
+/// Official Twemoji SVG URL on the instance `static_cdn` (`EmojiUtils.ts`).
+pub fn unicode_emoji_url(static_cdn: &str, unicode: &str) -> Option<String> {
+    let cp = unicode_emoji_codepoints(unicode);
+    if cp.is_empty() {
+        return None;
+    }
+    Some(format!("{}/emoji/{cp}.svg?v=2", static_cdn.trim_end_matches('/')))
+}
+
+fn resolve_emoji_url(media: Option<&str>, static_cdn: Option<&str>, emoji: &PartialEmoji) -> Option<String> {
+    if emoji.id.is_some() {
+        media.and_then(|m| emoji_full_url(m, emoji))
+    } else {
+        static_cdn.and_then(|cdn| unicode_emoji_url(cdn, &emoji.name))
     }
 }
 
@@ -788,7 +819,7 @@ mod tests {
 
     #[test]
     fn menu_items_follow_the_official_expression_menu_order() {
-        let ctx = FilterMenuContext { can_manage: true, favorite: Some(false), clone: true };
+        let ctx = FilterMenuContext { can_manage: true, favorite: Some(false), clone: true, has_url: true };
         assert_eq!(
             filter_menu_items(&custom(), ctx),
             [
@@ -801,7 +832,7 @@ mod tests {
                 FilterMenuItem::RemoveReaction,
             ]
         );
-        let no_guild = FilterMenuContext { can_manage: false, favorite: None, clone: false };
+        let no_guild = FilterMenuContext { can_manage: false, favorite: None, clone: false, has_url: true };
         assert_eq!(
             filter_menu_items(&custom(), no_guild),
             [
@@ -815,9 +846,31 @@ mod tests {
 
     #[test]
     fn unicode_emoji_gets_favorite_without_manage_messages_and_nothing_without_both() {
-        let favorite = FilterMenuContext { can_manage: false, favorite: Some(true), clone: true };
+        let favorite = FilterMenuContext { can_manage: false, favorite: Some(true), clone: true, has_url: false };
         assert_eq!(filter_menu_items(&unicode(), favorite), [FilterMenuItem::ToggleFavorite(true)]);
         assert!(filter_menu_items(&unicode(), FilterMenuContext::default()).is_empty());
+    }
+
+    #[test]
+    fn unicode_emoji_codepoints_and_url_match_official() {
+        assert_eq!(unicode_emoji_codepoints("❤️"), "2764");
+        assert_eq!(unicode_emoji_codepoints("\u{1F441}\u{FE0F}\u{200D}\u{1F5E8}\u{FE0F}"), "1f441-200d-1f5e8");
+        assert_eq!(unicode_emoji_codepoints("👩\u{200D}\u{2764}\u{FE0F}\u{200D}👩"), "1f469-200d-2764-fe0f-200d-1f469");
+        assert_eq!(
+            unicode_emoji_url("https://static.example/", "❤️").as_deref(),
+            Some("https://static.example/emoji/2764.svg?v=2")
+        );
+        assert_eq!(unicode_emoji_url("https://static.example", ""), None);
+        let ctx = FilterMenuContext { can_manage: false, favorite: Some(false), clone: false, has_url: true };
+        assert_eq!(
+            filter_menu_items(&unicode(), ctx),
+            [
+                FilterMenuItem::ToggleFavorite(false),
+                FilterMenuItem::CopyEmojiUrl,
+                FilterMenuItem::OpenEmojiInBrowser,
+                FilterMenuItem::ReverseImageSearch,
+            ]
+        );
     }
 
     #[test]

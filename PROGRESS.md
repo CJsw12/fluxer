@@ -10,7 +10,6 @@
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
 
 ## Done (최근 핵심)
-- 화면 공유 `h265` 코덱 복원(`94d6c0039`): `ScreenSharePickerModal`·`Prefs`에서 `h265` 복원 및 테스트 통과.
 - `chat-settings-convert-emoticons` 동기화(`b3699ecc2`): `synced_preferences` `ChatInputSettings`(필드 `112`)로 계정별 격리 저장하고 `emoticons.rs`를 발신·편집 경로에 연결.
 - `17bb8b6cf` Codex T3 검토 후속 수정(`919040748`): `synced_preferences` `409 Conflict` refetch/재시도 루프(`synced_preferences_gw_rev` 경합 가드 포함), `superseded` 다중 에코 카운팅, `tracking_url.rs` `form_decode`·후행 CJK 문장부호 정리, `MediaView::save_url` MP4 GIFv URL 보존 및 저장 미디어 ID 중복 검사, `RESUMED` 시 pending 유지.
 - Phase B 1~4차(`b1f834e72`..`f3add0792`): `weblate` 링크, `stayInteractiveWhenUnfocused`, `confirm_before_starting_calls`·`animate_gif_picker`(Codex T3 PASS), `advanced-automatic-updates`, `tts_rate`·샘플, `hdr_display_mode`, Favorites 관리·`AddFavoriteChannelModal`, `show_active_now`.
@@ -29,6 +28,7 @@
 - Wave 14 완료(`5f4c3e3f2`): `POST /guilds/{g}/stickers/bulk` 스티커 업로드(320px 리사이즈·`sanitize_sticker_name`) 및 DM/그룹 DM 통화 E2EE 표시기(`dm_voice`, `VoiceE2EEIndicator` `call` variant). `dev.py check` PASS, `dm_call_e2ee`(core/app)·`bulk_create_stickers`·`guild_emoji` 통과.
 - Wave 15 완료(`bf8261db8`): 이모지/스티커 모달 `ExternalPaths` 드래그 앤 드롭 업로드(`upload_expression_paths`), `misc_help` 단축키(`https://help.fluxer.app` 외부 링크 경고 연동), `advanced_modals.rs` 오래된 TODO 정리. `dev.py check` PASS, `guild_emoji` 5건·`tests_keyboard` 23건 통과.
 - Wave 16 완료(`33e5cdc6f`): `GET/PATCH /guilds/{g}/vanity-url` API 및 `GuildInvitesModal` Vanity URL 카드(`validate_vanity_code`, Copy/Remove), `sidebar_menus` `Vanity URL` 메뉴 연동. `dev.py check` PASS, `vanity_url`(core/app) 통과.
+- Wave 17 완료(`079098e83`): `GET /guilds/{g}/audit-logs` API(37개 `AuditLogActionType` 라벨·페이지네이션), `GuildAuditLogModal`(`VIEW_AUDIT_LOG` 가드·검색·더 보기), `sidebar_menus` `Activity log` 연동. `dev.py check` PASS, `audit_log`(core/app) 통과.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로, `PATCH` 대기 중 동일 `prior` 값으로의 원격 복귀는 지연 에코와 구분 불가(원본 `trusted_domains`와 동일한 프로토콜 제약으로 주석 명시).

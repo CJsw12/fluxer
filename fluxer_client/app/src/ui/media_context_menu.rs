@@ -418,6 +418,19 @@ pub fn apply_copy_result(result: Result<Vec<u8>>, cx: &mut App) -> bool {
 /// File copies are larger than stills (GIF, video, audio).
 const MAX_COPY_FILE_BYTES: usize = 100 * 1024 * 1024;
 
+/// Returns true for Unicode BiDi override/isolate and zero-width characters
+/// that can spoof file extensions (e.g. RLO `U+202E`).
+fn is_spoofing_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 /// A name that is safe as one path component; falls back to the URL's last
 /// segment and then to `media`.
 pub fn clipboard_file_name(default_name: Option<&str>, url: &str) -> String {
@@ -425,10 +438,19 @@ pub fn clipboard_file_name(default_name: Option<&str>, url: &str) -> String {
     let raw = default_name.filter(|n| !n.trim().is_empty()).unwrap_or(from_url);
     let clean: String = raw
         .chars()
+        .filter(|c| !is_spoofing_char(*c))
         .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
         .collect();
     let clean = clean.trim().trim_matches('.').chars().take(120).collect::<String>();
-    if clean.is_empty() { "media".to_owned() } else { clean }
+    if clean.is_empty() {
+        return "media".to_owned();
+    }
+    let stem = clean.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.ends_with(|c: char| c.is_ascii_digit()));
+    if reserved { format!("_{clean}") } else { clean }
 }
 
 /// Downloads the first reachable URL into a per-copy temp directory and

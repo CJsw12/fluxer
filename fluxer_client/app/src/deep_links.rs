@@ -130,7 +130,7 @@ fn has_unsafe_segment(segments: &[&str]) -> bool {
     })
 }
 
-fn parse_route_segments(segments: &[&str], allow_non_channel: bool) -> Option<DeepLink> {
+fn parse_route_segments(segments: &[&str], allow_non_channel: bool, allow_scene: bool) -> Option<DeepLink> {
     if has_unsafe_segment(segments) {
         return None;
     }
@@ -166,15 +166,25 @@ fn parse_route_segments(segments: &[&str], allow_non_channel: bool) -> Option<De
             extract_invite_code(code).map(|code| DeepLink::Invite { code })
         }
         ["settings", ..] if allow_non_channel => Some(DeepLink::Settings),
-        ["scene", rest @ ..] if allow_non_channel && !rest.is_empty() => {
+        ["scene", rest @ ..] if allow_non_channel && allow_scene && !rest.is_empty() => {
             Some(DeepLink::Scene(rest.join("/")))
         }
         _ => None,
     }
 }
 
+/// True only in tests or when `FLUXER_PARITY_PROBE=1` is explicitly enabled.
+pub fn scene_deep_links_enabled() -> bool {
+    cfg!(test) || crate::parity_probe::enabled()
+}
+
 /// Parses and validates a `fluxer://` deep link against foreground-account security rules.
 pub fn parse_protocol_deep_link(raw: &str) -> Option<DeepLink> {
+    parse_protocol_deep_link_with_scene(raw, scene_deep_links_enabled())
+}
+
+/// Parses and validates a `fluxer://` deep link, allowing `fluxer://scene/...` only when `allow_scene` is true.
+pub fn parse_protocol_deep_link_with_scene(raw: &str, allow_scene: bool) -> Option<DeepLink> {
     if has_blocked_chars(raw) {
         return None;
     }
@@ -206,7 +216,7 @@ pub fn parse_protocol_deep_link(raw: &str) -> Option<DeepLink> {
         _ => parsed.path().to_owned(),
     };
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    parse_route_segments(&segments, true)
+    parse_route_segments(&segments, true, allow_scene)
 }
 
 fn is_loopback_host(host: &str) -> bool {
@@ -249,7 +259,7 @@ pub fn parse_internal_http_deep_link(raw: &str, instance_hosts: &[String]) -> Op
         return None;
     }
     let segments: Vec<&str> = parsed.path().split('/').filter(|s| !s.is_empty()).collect();
-    parse_route_segments(&segments, false)
+    parse_route_segments(&segments, false, false)
 }
 
 #[cfg(test)]

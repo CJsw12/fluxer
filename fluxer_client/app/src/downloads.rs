@@ -193,8 +193,66 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
+/// Extensions that execute code or trigger Windows shell execution when opened directly.
+pub fn is_dangerous_executable_extension(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "exe"
+            | "msi"
+            | "msp"
+            | "bat"
+            | "cmd"
+            | "com"
+            | "scr"
+            | "pif"
+            | "vbs"
+            | "vbe"
+            | "js"
+            | "jse"
+            | "wsf"
+            | "wsh"
+            | "ps1"
+            | "psm1"
+            | "hta"
+            | "lnk"
+            | "cpl"
+            | "msc"
+            | "reg"
+            | "jar"
+            | "dll"
+            | "ocx"
+            | "sys"
+            | "appref-ms"
+            | "url"
+    )
+}
+
+/// Tags a downloaded file with Windows Mark-of-the-Web (`ZoneId=3`, Internet zone).
+pub(crate) fn write_mark_of_the_web(path: &Path) -> io::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut ads = path.as_os_str().to_os_string();
+        ads.push(":Zone.Identifier");
+        std::fs::write(PathBuf::from(ads), b"[ZoneTransfer]\r\nZoneId=3\r\n")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
 /// Opens a downloaded file with the OS default handler (`shell.openPath`).
+/// Dangerous executable types are revealed in Explorer instead of launched directly.
 pub fn open_downloaded_file(path: &Path) {
+    if is_dangerous_executable_extension(path) {
+        tracing::info!(path = %path.display(), "revealing executable download instead of opening directly");
+        crate::platform::reveal_in_folder(path);
+        return;
+    }
     #[cfg(all(target_os = "windows", not(test)))]
     {
         if let Err(err) = std::process::Command::new("explorer.exe").arg(path).spawn() {
@@ -324,6 +382,9 @@ impl ClientView {
                 .await;
                 match res {
                     Ok(path) => {
+                        if let Err(err) = write_mark_of_the_web(&path) {
+                            tracing::warn!(path = %path.display(), %err, "could not write Zone.Identifier");
+                        }
                         saved = Some(path);
                         break;
                     }
@@ -442,5 +503,47 @@ mod tests {
         assert!(store.has_clearable());
         store.clear_completed();
         assert!(store.is_empty());
+    }
+
+    #[test]
+    fn dangerous_executable_extensions_are_detected() {
+        for name in [
+            "setup.exe",
+            "install.MSI",
+            "script.ps1",
+            "dropper.bat",
+            "shortcut.lnk",
+            "macro.vbs",
+            "link.url",
+            "app.appref-ms",
+        ] {
+            assert!(is_dangerous_executable_extension(Path::new(name)), "expected dangerous: {name}");
+        }
+        for name in ["photo.png", "clip.mp4", "report.pdf", "archive.zip", "README"] {
+            assert!(!is_dangerous_executable_extension(Path::new(name)), "expected safe: {name}");
+        }
+    }
+
+    #[test]
+    fn download_names_strip_bidi_and_guard_reserved_words() {
+        assert_eq!(download_file_name(Some("invoice\u{202E}fdp.exe"), "https://cdn.example/a"), "invoicefdp.exe");
+        assert_eq!(download_file_name(Some("com1.png"), "https://cdn.example/a"), "_com1.png");
+        assert_eq!(download_file_name(Some("lpt0.txt"), "https://cdn.example/a"), "_lpt0.txt");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn mark_of_the_web_writes_internet_zone_stream() {
+        let dir = std::env::temp_dir().join(format!("fluxer_motw_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let file = dir.join("payload.bin");
+        std::fs::write(&file, b"hello").expect("write temp file");
+        write_mark_of_the_web(&file).expect("write Zone.Identifier");
+        let mut ads = file.as_os_str().to_os_string();
+        ads.push(":Zone.Identifier");
+        let content = std::fs::read_to_string(PathBuf::from(ads)).expect("read Zone.Identifier");
+        assert_eq!(content, "[ZoneTransfer]\r\nZoneId=3\r\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -350,7 +350,7 @@ impl ClientView {
             }
             FilterMenuItem::OpenEmojiInBrowser => {
                 if let Some(url) = resolve_emoji_url(self.backend.media(), self.backend.static_cdn.as_deref(), &emoji) {
-                    cx.open_url(&url);
+                    self.open_external_url(&url, window, cx);
                 }
             }
             FilterMenuItem::ReverseImageSearch => {

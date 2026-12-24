@@ -398,3 +398,15 @@ fn scene_theme_deep_links_switch_theme_without_mutating_prefs_or_profile(cx: &mu
 
     drop(rt);
 }
+
+#[test]
+fn scene_deep_links_require_explicit_enable_flag() {
+    assert_eq!(
+        crate::deep_links::parse_protocol_deep_link_with_scene("fluxer://scene/voice/10/20", false),
+        None
+    );
+    assert_eq!(
+        crate::deep_links::parse_protocol_deep_link_with_scene("fluxer://scene/voice/10/20", true),
+        Some(crate::deep_links::DeepLink::Scene("voice/10/20".to_owned()))
+    );
+}

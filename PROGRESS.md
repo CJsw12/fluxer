@@ -16,6 +16,10 @@
 - 음성·비디오 설정 원본 정렬 및 자동 검증(`a5e77bf6d`):
   - `voice_video.rs`: 카메라 화질·화면 공유 화질·FPS·비트레이트·Release delay·Noise suppression을 `CompactComboboxRow` 드롭다운으로 교체하고, `Push to talk` 스위치 단일화, 카메라 미리보기 기본 숨김, `Open advanced media settings` 이동 버튼 추가.
   - `check_settings_parity.py`를 `dev.py check`에 연결해 원본 TSX `CompactComboboxRow` **16/16 일치**를 자동 검사한다(`tests_settings` 47/47 PASS).
+- 보안 하드닝 및 원본 업데이트 대응 강화(2026-12-24):
+  - `fluxer://scene/...` 프로덕션 게이트, 다운로드 MotW(`:Zone.Identifier`)·위험 실행파일 차단·BiDi/예약어 방어, `reveal_in_folder` 경로 검증, `reactions_modal` URL 가드 수정.
+  - `upstream_diff.py --incoming/--json`, `check_protocol_parity.py` 추가 및 `dev.py check` 연결(3/3 일치, `API_CODE_VERSION=1`).
+  - 전체 테스트 통과(`app` 858, `core` 399, `i18n` 10, `markdown` 38, `theme` 14, `update` 36, `e2e` 3, `voice_worker` 64 PASS) 및 `voice_worker` 내장 Windows 릴리스 포터블 빌드 검증 완료.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로 `PATCH` 대기 중 동일 `prior` 값 원격 복귀는 지연 에코와 구분 불가(원본과 동일 제약).
@@ -29,4 +33,4 @@
 - `share_check.py` `official_to_rust` 방향은 공식 앱 `2026.1221` 화면 공유 모달 DOM 선택자 불일치(`picked: false`)로 미검증 상태다.
 
 ## Next Steps
-1. `v0.1.8` 릴리스 배포 후 필요 시 `official_to_rust` 모달 선택자 갱신 및 T3 선택 기능(웹훅 삭제·즐겨찾기 순서·`PrivacySetupModal`) 검토.
+1. 필요 시 `v0.1.8` 서명 배포(`publish_github_release.ps1`), `official_to_rust` 모달 선택자 갱신 및 T3 선택 기능(웹훅 삭제·즐겨찾기 순서·`PrivacySetupModal`) 검토.

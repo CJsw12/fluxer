@@ -128,6 +128,9 @@ fn clipboard_file_names_are_single_safe_path_components() {
     assert_eq!(clipboard_file_name(None, "https://cdn.example/x/y.mp4?size=1#t"), "y.mp4");
     assert_eq!(clipboard_file_name(Some("../a:b*.mp3"), "https://cdn.example/z"), "_a_b_.mp3");
     assert_eq!(clipboard_file_name(None, "https://cdn.example/"), "media");
+    assert_eq!(clipboard_file_name(Some("invoice\u{202E}fdp.exe"), "https://cdn.example/z"), "invoicefdp.exe");
+    assert_eq!(clipboard_file_name(Some("CON.txt"), "https://cdn.example/z"), "_CON.txt");
+    assert_eq!(clipboard_file_name(Some("com1.png"), "https://cdn.example/z"), "_com1.png");
 }
 
 #[cfg(windows)]

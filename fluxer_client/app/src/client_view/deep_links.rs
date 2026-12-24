@@ -121,7 +121,13 @@ impl ClientView {
                 }
                 true
             }
-            DeepLink::Scene(route) => self.apply_scene_deep_link(route, window, cx),
+            DeepLink::Scene(route) => {
+                if !crate::deep_links::scene_deep_links_enabled() {
+                    tracing::warn!(route = %route, "ignoring disabled scene deep link");
+                    return false;
+                }
+                self.apply_scene_deep_link(route, window, cx)
+            }
         }
     }
 

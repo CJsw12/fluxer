@@ -1529,7 +1529,7 @@ mod tests {
             let key = (format!("{:?}", b.keystrokes()), b.predicate().map(|p| p.to_string()));
             assert!(seen.insert(key.clone()), "{key:?} bound twice");
         }
-        assert_eq!(seen.len(), 1475);
+        assert_eq!(seen.len(), 1549);
     }
 
     #[test]

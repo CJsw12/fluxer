@@ -163,13 +163,30 @@ pub fn downloads_dir() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(home).join("Downloads"))
 }
 
+/// Formats and validates the `/select,"<path>"` argument passed to `explorer.exe`.
+/// Rejects relative paths, non-UTF-8 paths, quotes, NULs, and control characters.
+pub(crate) fn format_reveal_in_folder_arg(path: &std::path::Path) -> Option<String> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let raw = path.to_str()?;
+    if raw.chars().any(|c| c == '"' || c == '\0' || c.is_control()) {
+        return None;
+    }
+    Some(format!("/select,\"{raw}\""))
+}
+
 /// Opens the file manager with `path` selected (official `shell.showItemInFolder`).
 pub fn reveal_in_folder(path: &std::path::Path) {
+    let Some(arg) = format_reveal_in_folder_arg(path) else {
+        tracing::warn!(path = %path.display(), "refusing unsafe reveal_in_folder path");
+        return;
+    };
     #[cfg(all(target_os = "windows", not(test)))]
     {
         use std::os::windows::process::CommandExt as _;
         let spawned = std::process::Command::new("explorer.exe")
-            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .raw_arg(arg)
             .spawn();
         if let Err(err) = spawned {
             tracing::warn!("could not open the downloads folder: {err}");
@@ -177,7 +194,7 @@ pub fn reveal_in_folder(path: &std::path::Path) {
     }
     #[cfg(not(all(target_os = "windows", not(test))))]
     {
-        let _ = path;
+        let _ = arg;
     }
 }
 
@@ -689,5 +706,18 @@ mod tests {
         assert!(contents.contains("INFO"), "expected INFO level in {contents:?}");
         assert!(contents.contains("file logger smoke line"), "expected message in {contents:?}");
         assert!(contents.contains("role=\"tester\""), "expected field in {contents:?}");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn reveal_in_folder_arg_validates_paths() {
+        assert_eq!(
+            format_reveal_in_folder_arg(Path::new(r"C:\Users\Test\Downloads\file.png")).as_deref(),
+            Some(r#"/select,"C:\Users\Test\Downloads\file.png""#)
+        );
+        assert_eq!(format_reveal_in_folder_arg(Path::new(r"relative\file.png")), None);
+        assert_eq!(format_reveal_in_folder_arg(Path::new(r#"C:\Users\Test\"evil.png"#)), None);
+        assert_eq!(format_reveal_in_folder_arg(Path::new("C:\\Users\\Test\\line\nbreak.png")), None);
+        assert_eq!(format_reveal_in_folder_arg(Path::new("C:\\Users\\Test\\nul\0.png")), None);
     }
 }

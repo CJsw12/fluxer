@@ -552,6 +552,8 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                         s.scope != default_scope
                     });
                     header_css::apply_message_search_focus_wrapper(div(), theme)
+                        .w(px(theme.sizes.search_bar_width))
+                        .h(px(38.))
                         .flx("channel.channel-header.message-search-focus-wrapper")
                         .child(
                             div()

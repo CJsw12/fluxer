@@ -465,7 +465,7 @@ impl Lowerer<'_, '_> {
                 } else {
                     content.clone()
                 };
-                push_text(out, text, style);
+                push_text_with_emojis(out, &text, style);
             }
             Node::Strong { children, .. } => {
                 let style = SpanStyle { bold: true, ..style.clone() };
@@ -523,7 +523,7 @@ impl Lowerer<'_, '_> {
             // inline spoiler): keep its text.
             block => {
                 let text = render_ast_to_plaintext(std::slice::from_ref(block), &PlaintextOptions::default());
-                push_text(out, text, style);
+                push_text_with_emojis(out, &text, style);
             }
         }
     }
@@ -628,6 +628,118 @@ impl Lowerer<'_, '_> {
 
 /// Default CDN base used for official Twemoji SVGs.
 pub const DEFAULT_STATIC_CDN: &str = "https://fluxerstatic.com";
+
+fn is_emoji_base(c: char) -> bool {
+    let cp = c as u32;
+    matches!(
+        cp,
+        0x1F300..=0x1FAFF
+            | 0x2600..=0x27BF
+            | 0x2300..=0x23FF
+            | 0x2B50
+            | 0x2B55
+            | 0x203C
+            | 0x2049
+            | 0x2122
+            | 0x2139
+            | 0x2194..=0x21AA
+            | 0x25AA..=0x25FE
+            | 0x2934..=0x2935
+            | 0x3030
+            | 0x303D
+            | 0x3297
+            | 0x3299
+    )
+}
+
+fn is_regional_indicator(c: char) -> bool {
+    matches!(c as u32, 0x1F1E6..=0x1F1FF)
+}
+
+fn is_skin_tone(c: char) -> bool {
+    matches!(c as u32, 0x1F3FB..=0x1F3FF)
+}
+
+/// Scans one Unicode emoji cluster starting at byte index `start` in `text`,
+/// returning its end byte index when matched.
+fn scan_emoji_cluster(text: &str, start: usize) -> Option<usize> {
+    let mut it = text[start..].char_indices().peekable();
+    let (_, first) = it.next()?;
+    if matches!(first, '0'..='9' | '#' | '*') {
+        if let Some(&(_, next)) = it.peek() {
+            if next == '\u{FE0F}' {
+                it.next();
+            }
+        }
+        if let Some(&(idx, '\u{20E3}')) = it.peek() {
+            return Some(start + idx + '\u{20E3}'.len_utf8());
+        }
+        return None;
+    }
+    if is_regional_indicator(first) {
+        if let Some(&(idx, second)) = it.peek()
+            && is_regional_indicator(second)
+        {
+            return Some(start + idx + second.len_utf8());
+        }
+        return None;
+    }
+    if !is_emoji_base(first) {
+        return None;
+    }
+    let mut end = start + first.len_utf8();
+    while let Some(&(rel_idx, c)) = it.peek() {
+        if c == '\u{FE0F}' || is_skin_tone(c) {
+            it.next();
+            end = start + rel_idx + c.len_utf8();
+        } else if c == '\u{200D}' {
+            it.next();
+            if let Some(&(j_rel, joined)) = it.peek()
+                && (is_emoji_base(joined) || joined == '\u{2640}' || joined == '\u{2642}' || joined == '\u{2695}')
+            {
+                it.next();
+                end = start + j_rel + joined.len_utf8();
+                continue;
+            }
+            break;
+        } else {
+            break;
+        }
+    }
+    Some(end)
+}
+
+/// Splits raw `Node::Text` into plain text and Twemoji `SpanContent::Emoji` spans.
+fn push_text_with_emojis(out: &mut Vec<Span>, text: &str, style: &SpanStyle) {
+    let mut last = 0;
+    let mut i = 0;
+    while i < text.len() {
+        if let Some(end) = scan_emoji_cluster(text, i) {
+            if i > last {
+                push_text(out, text[last..i].to_owned(), style);
+            }
+            let cluster = text[i..end].to_owned();
+            let url = twemoji_svg_url(&cluster, DEFAULT_STATIC_CDN);
+            out.push(Span {
+                content: SpanContent::Emoji(Emoji {
+                    name: cluster.clone(),
+                    id: None,
+                    url,
+                    text: cluster.clone(),
+                    copy_text: cluster,
+                }),
+                style: style.clone(),
+            });
+            last = end;
+            i = end;
+        } else {
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    if last < text.len() {
+        push_text(out, text[last..].to_owned(), style);
+    }
+}
 
 /// Converts a Unicode emoji string to hyphen-separated hex codepoints (`EmojiCodepointUtils.ts`).
 pub fn unicode_emoji_codepoints(emoji: &str) -> String {

@@ -708,7 +708,7 @@ impl Prefs {
             voice_noise_suppression_backend: value
                 .get("voice_noise_suppression_backend")
                 .and_then(Value::as_str)
-                .filter(|s| matches!(*s, "off" | "standard" | "deepfilternet"))
+                .and_then(normalize_noise_suppression_backend)
                 .map(str::to_owned)
                 .unwrap_or(default.voice_noise_suppression_backend),
             voice_auto_gain_control: value
@@ -1118,6 +1118,20 @@ pub struct PrefsStore {
     path: Option<PathBuf>,
 }
 
+/// Normalizes a persisted or UI noise-suppression backend id to one of the 7 official values.
+pub(crate) fn normalize_noise_suppression_backend(backend: &str) -> Option<&'static str> {
+    match backend {
+        "none" | "off" => Some("none"),
+        "standard" => Some("standard"),
+        "gate" => Some("gate"),
+        "speex" => Some("speex"),
+        "rnnoise" => Some("rnnoise"),
+        "gtcrn" => Some("gtcrn"),
+        "deep_filter" | "deepfilternet" => Some("deep_filter"),
+        _ => None,
+    }
+}
+
 impl PrefsStore {
     /// App data directory containing `prefs.json`, if file-backed.
     pub fn dir(&self) -> Option<&Path> {
@@ -1477,9 +1491,9 @@ impl PrefsStore {
     }
 
     pub fn set_voice_noise_suppression_backend(&mut self, backend: &str) {
-        if matches!(backend, "off" | "standard" | "deepfilternet") {
-            self.data.voice_noise_suppression_backend = backend.to_owned();
-            self.data.voice_noise_suppression = backend != "off";
+        if let Some(normalized) = normalize_noise_suppression_backend(backend) {
+            self.data.voice_noise_suppression_backend = normalized.to_owned();
+            self.data.voice_noise_suppression = normalized != "none";
             self.persist();
         }
     }
@@ -2013,7 +2027,7 @@ mod tests {
                 },
                 voice_echo_cancellation: theme != ThemeKind::Darker,
                 voice_noise_suppression_backend: if theme == ThemeKind::Black {
-                    "deepfilternet".to_owned()
+                    "deep_filter".to_owned()
                 } else {
                     "standard".to_owned()
                 },

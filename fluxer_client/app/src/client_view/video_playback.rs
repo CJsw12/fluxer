@@ -34,6 +34,8 @@ pub(crate) struct VideoPlayback {
     loading: bool,
     error: Option<SharedString>,
     player: Option<VideoPlayer>,
+    /// Pending fallback download info when direct URL streaming fails before becoming ready.
+    stream_fallback: Option<(String, String, String, u64)>,
     /// Frame currently handed to the UI (kept so superseded frames can be released from the atlas).
     shown: Option<Arc<RenderImage>>,
     last_pos_ms: u64,
@@ -68,6 +70,7 @@ impl Default for VideoPlayback {
             loading: false,
             error: None,
             player: None,
+            stream_fallback: None,
             shown: None,
             last_pos_ms: 0,
             last_playing: false,
@@ -136,6 +139,7 @@ impl VideoPlayback {
         self.loading = false;
         self.error = None;
         self.player = None;
+        self.stream_fallback = None;
         self.last_pos_ms = 0;
         self.last_playing = false;
         self._download_task = None;
@@ -228,6 +232,24 @@ impl ClientView {
             cx.notify();
             return;
         }
+        // Try instant progressive streaming for HTTP(S) URLs first; fall back to local download on error.
+        if url.starts_with("https://") || url.starts_with("http://") {
+            let player = VideoPlayer::open_url(url.clone(), self.video_playback.effective_volume());
+            player.play();
+            self.video_playback.player = Some(player);
+            self.video_playback.stream_fallback = Some((key, url, filename, size_bytes));
+            self.video_playback.loading = false;
+            self.arm_video_tick(cx);
+            cx.notify();
+            return;
+        }
+        self.start_video_download(key, url, filename, cx);
+    }
+
+    fn start_video_download(&mut self, key: String, url: String, filename: String, cx: &mut Context<Self>) {
+        self.video_playback.player = None;
+        self.video_playback.stream_fallback = None;
+        self.video_playback.error = None;
         self.video_playback.loading = true;
         let ext = filename.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).filter(|e| e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or_else(|| "mp4".to_owned());
         let key_bg = key.clone();
@@ -310,6 +332,14 @@ impl ClientView {
                     .update(cx, |v, cx| {
                         let Some(player) = &v.video_playback.player else { return false };
                         let snap = player.snapshot();
+                        if snap.ready {
+                            v.video_playback.stream_fallback = None;
+                        } else if snap.error.is_some()
+                            && let Some((key, url, filename, _)) = v.video_playback.stream_fallback.take()
+                        {
+                            v.start_video_download(key, url, filename, cx);
+                            return true;
+                        }
                         let mut changed = false;
                         if let Some(frame) = snap.frame
                             && !v.video_playback.shown.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, &frame))

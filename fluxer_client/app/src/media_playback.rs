@@ -70,7 +70,21 @@ impl PlaybackClock {
 
 /// Converts an MF RGB32 (BGRX) buffer into tightly packed BGRA with opaque alpha, flipping
 /// bottom-up buffers. Returns `None` when the buffer is smaller than the described image.
+#[allow(dead_code)]
 pub(crate) fn bgrx_to_bgra(data: &[u8], stride: usize, width: usize, height: usize, bottom_up: bool) -> Option<Vec<u8>> {
+    bgrx_to_bgra_rotated(data, stride, width, height, bottom_up, 0).map(|(buf, _, _)| buf)
+}
+
+/// Converts an MF RGB32 (BGRX) buffer into tightly packed BGRA with opaque alpha in a single
+/// allocation, handling bottom-up orientation and `MF_MT_VIDEO_ROTATION` (`0 | 90 | 180 | 270` CW).
+pub(crate) fn bgrx_to_bgra_rotated(
+    data: &[u8],
+    stride: usize,
+    width: usize,
+    height: usize,
+    bottom_up: bool,
+    rotation_deg: u32,
+) -> Option<(Vec<u8>, u32, u32)> {
     let row_bytes = width.checked_mul(4)?;
     if width == 0 || height == 0 || stride < row_bytes {
         return None;
@@ -79,16 +93,49 @@ pub(crate) fn bgrx_to_bgra(data: &[u8], stride: usize, width: usize, height: usi
     if data.len() < needed {
         return None;
     }
-    let mut out = Vec::with_capacity(row_bytes * height);
+    let rot = match rotation_deg % 360 {
+        90 => 90,
+        180 => 180,
+        270 => 270,
+        _ => 0,
+    };
+    if rot == 0 {
+        let mut out = Vec::with_capacity(row_bytes * height);
+        for y in 0..height {
+            let src_y = if bottom_up { height - 1 - y } else { y };
+            let start = src_y * stride;
+            out.extend_from_slice(&data[start..start + row_bytes]);
+        }
+        for px in out.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        return Some((out, width as u32, height as u32));
+    }
+    let (out_w, out_h) = if rot == 90 || rot == 270 {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let mut out = vec![0u8; out_w.checked_mul(out_h)?.checked_mul(4)?];
     for y in 0..height {
         let src_y = if bottom_up { height - 1 - y } else { y };
-        let start = src_y * stride;
-        out.extend_from_slice(&data[start..start + row_bytes]);
+        let row = &data[src_y * stride..src_y * stride + row_bytes];
+        for x in 0..width {
+            let (dx, dy) = match rot {
+                90 => (height - 1 - y, x),
+                180 => (width - 1 - x, height - 1 - y),
+                270 => (y, width - 1 - x),
+                _ => (x, y),
+            };
+            let s = x * 4;
+            let d = (dy * out_w + dx) * 4;
+            out[d] = row[s];
+            out[d + 1] = row[s + 1];
+            out[d + 2] = row[s + 2];
+            out[d + 3] = 255;
+        }
     }
-    for px in out.chunks_exact_mut(4) {
-        px[3] = 255;
-    }
-    Some(out)
+    Some((out, out_w as u32, out_h as u32))
 }
 
 #[derive(Default)]
@@ -141,8 +188,28 @@ impl VideoPlayer {
         let spawned = std::thread::Builder::new()
             .name("fluxer-video-player".to_owned())
             .spawn(move || {
-                run(&path, &rx, &thread_state, volume);
+                if let Some(url) = path.to_str() {
+                    run_url(url, &rx, &thread_state, volume);
+                } else if let Ok(mut s) = thread_state.lock() {
+                    s.error = Some("invalid temp path".to_owned());
+                }
                 let _ = std::fs::remove_file(&path);
+            });
+        if let Err(err) = spawned && let Ok(mut s) = state.lock() {
+            s.error = Some(format!("Could not start the video player: {err}"));
+        }
+        Self { tx, state }
+    }
+
+    /// Streams `url` directly via Media Foundation without pre-downloading the entire file.
+    pub(crate) fn open_url(url: String, volume: f32) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let state = Arc::new(Mutex::new(State::default()));
+        let thread_state = state.clone();
+        let spawned = std::thread::Builder::new()
+            .name("fluxer-video-player".to_owned())
+            .spawn(move || {
+                run_url(&url, &rx, &thread_state, volume);
             });
         if let Err(err) = spawned && let Ok(mut s) = state.lock() {
             s.error = Some(format!("Could not start the video player: {err}"));
@@ -190,21 +257,20 @@ impl Drop for VideoPlayer {
 }
 
 #[cfg(not(windows))]
-fn run(_path: &std::path::Path, _rx: &mpsc::Receiver<Cmd>, state: &Mutex<State>, _volume: f32) {
+fn run_url(_url: &str, _rx: &mpsc::Receiver<Cmd>, state: &Mutex<State>, _volume: f32) {
     if let Ok(mut s) = state.lock() {
         s.error = Some("Video playback is only available on Windows.".to_owned());
     }
 }
 
 #[cfg(windows)]
-fn run(path: &std::path::Path, rx: &mpsc::Receiver<Cmd>, state: &Mutex<State>, volume: f32) {
-    mf::run(path, rx, state, volume);
+fn run_url(url: &str, rx: &mpsc::Receiver<Cmd>, state: &Mutex<State>, volume: f32) {
+    mf::run_url(url, rx, state, volume);
 }
 
 #[cfg(windows)]
 mod mf {
-    use super::{Cmd, PlaybackClock, State, bgrx_to_bgra};
-    use std::path::Path;
+    use super::{Cmd, PlaybackClock, State, bgrx_to_bgra_rotated};
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::{Duration, Instant};
 
@@ -213,11 +279,12 @@ mod mf {
     use rodio::{DeviceSinkBuilder, Player};
     use windows::Win32::Media::MediaFoundation::{
         IMFMediaType, IMFSourceReader, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_DEFAULT_STRIDE,
-        MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
-        MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE,
-        MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_VERSION, MFAudioFormat_Float, MFCreateAttributes,
-        MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Audio, MFMediaType_Video, MFShutdown, MFStartup,
-        MFSTARTUP_LITE, MFVideoFormat_RGB32,
+        MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_MT_VIDEO_ROTATION, MF_PD_DURATION,
+        MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+        MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_ENDOFSTREAM,
+        MF_SOURCE_READERF_ERROR, MF_VERSION, MFAudioFormat_Float, MFCreateAttributes, MFCreateMediaType,
+        MFCreateSourceReaderFromURL, MFMediaType_Audio, MFMediaType_Video, MFShutdown, MFStartup, MFSTARTUP_LITE,
+        MFVideoFormat_RGB32,
     };
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
@@ -271,6 +338,7 @@ mod mf {
         height: u32,
         stride: usize,
         bottom_up: bool,
+        rotation_deg: u32,
         audio: Option<(u16, u32)>,
         duration_ms: u64,
     }
@@ -286,8 +354,8 @@ mod mf {
         }
     }
 
-    fn open(path: &Path) -> Result<Decoder, String> {
-        let url = HSTRING::from(path.to_str().ok_or("invalid temp path")?);
+    fn open(source_url: &str) -> Result<Decoder, String> {
+        let url = HSTRING::from(source_url);
         // SAFETY: COM calls creating and configuring a source reader owned by the player thread.
         unsafe {
             let mut attrs = None;
@@ -296,8 +364,18 @@ mod mf {
             attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1).map_err(|e| e.to_string())?;
             let reader = MFCreateSourceReaderFromURL(&url, &attrs).map_err(|e| format!("Unsupported video: {e}"))?;
 
+            let rotation_deg = reader
+                .GetNativeMediaType(VIDEO, 0)
+                .ok()
+                .and_then(|nt| nt.GetUINT32(&MF_MT_VIDEO_ROTATION).ok())
+                .unwrap_or(0);
             let vt = set_type(&reader, VIDEO, &MFMediaType_Video, &MFVideoFormat_RGB32)
                 .map_err(|e| format!("No playable video stream: {e}"))?;
+            let rotation_deg = if rotation_deg != 0 {
+                rotation_deg
+            } else {
+                vt.GetUINT32(&MF_MT_VIDEO_ROTATION).unwrap_or(0)
+            };
             let packed = vt.GetUINT64(&MF_MT_FRAME_SIZE).map_err(|e| e.to_string())?;
             let (width, height) = ((packed >> 32) as u32, (packed & 0xffff_ffff) as u32);
             if width < 2 || height < 2 {
@@ -323,7 +401,7 @@ mod mf {
                 .ok()
                 .and_then(|pv| u64::try_from(&pv).ok())
                 .map_or(0, |ticks| ticks / 10_000);
-            Ok(Decoder { reader, width, height, stride, bottom_up, audio, duration_ms })
+            Ok(Decoder { reader, width, height, stride, bottom_up, rotation_deg, audio, duration_ms })
         }
     }
 
@@ -369,8 +447,15 @@ mod mf {
     }
 
     fn make_image(dec: &Decoder, data: &[u8]) -> Option<Arc<RenderImage>> {
-        let bgra = bgrx_to_bgra(data, dec.stride, dec.width as usize, dec.height as usize, dec.bottom_up)?;
-        let buf = image::RgbaImage::from_raw(dec.width, dec.height, bgra)?;
+        let (bgra, w, h) = bgrx_to_bgra_rotated(
+            data,
+            dec.stride,
+            dec.width as usize,
+            dec.height as usize,
+            dec.bottom_up,
+            dec.rotation_deg,
+        )?;
+        let buf = image::RgbaImage::from_raw(w, h, bgra)?;
         Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
     }
 
@@ -553,9 +638,9 @@ mod mf {
         }
     }
 
-    pub(super) fn run(path: &Path, rx: &mpsc::Receiver<Cmd>, state: &Mutex<State>, volume: f32) {
+    pub(super) fn run_url(source_url: &str, rx: &mpsc::Receiver<Cmd>, state: &Mutex<State>, volume: f32) {
         let Ok(_guard) = ComMfGuard::init().map_err(|e| set_state(state, |s| s.error = Some(e))) else { return };
-        let dec = match open(path) {
+        let dec = match open(source_url) {
             Ok(d) => d,
             Err(e) => {
                 set_state(state, |s| s.error = Some(e));
@@ -581,7 +666,12 @@ mod mf {
             audio_eof: false,
             volume,
         };
-        let (w, h, d) = (engine.dec.width, engine.dec.height, engine.dec.duration_ms);
+        let (w, h) = if engine.dec.rotation_deg % 180 == 90 {
+            (engine.dec.height, engine.dec.width)
+        } else {
+            (engine.dec.width, engine.dec.height)
+        };
+        let d = engine.dec.duration_ms;
         set_state(state, |s| {
             s.width = w;
             s.height = h;
@@ -690,5 +780,19 @@ mod tests {
         assert!(is_playable_video(None, "CLIP.MOV"));
         assert!(!is_playable_video(Some("video/webm"), "clip.webm"));
         assert!(!is_playable_video(Some("audio/mpeg"), "song.mp3"));
+    }
+
+    #[test]
+    fn bgrx_rotation_handles_all_angles() {
+        // 2x1 image: [1, 2]
+        let data = [1u8, 1, 1, 0, 2, 2, 2, 0];
+        let (r0, w0, h0) = bgrx_to_bgra_rotated(&data, 8, 2, 1, false, 0).unwrap();
+        assert_eq!((w0, h0, r0[0], r0[4], r0[3]), (2, 1, 1, 2, 255));
+        let (r90, w90, h90) = bgrx_to_bgra_rotated(&data, 8, 2, 1, false, 90).unwrap();
+        assert_eq!((w90, h90, r90[0], r90[4]), (1, 2, 1, 2));
+        let (r180, w180, h180) = bgrx_to_bgra_rotated(&data, 8, 2, 1, false, 180).unwrap();
+        assert_eq!((w180, h180, r180[0], r180[4]), (2, 1, 2, 1));
+        let (r270, w270, h270) = bgrx_to_bgra_rotated(&data, 8, 2, 1, false, 270).unwrap();
+        assert_eq!((w270, h270, r270[0], r270[4]), (1, 2, 2, 1));
     }
 }

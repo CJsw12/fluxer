@@ -31,7 +31,7 @@ use crate::view_model::Place;
 pub const CONTEXT: &str = "ProfilePopout";
 
 /// Most recently used profiles kept for the popout (official keeps a bounded profile store).
-pub const PROFILE_CACHE_CAP: usize = 500;
+pub const PROFILE_CACHE_CAP: usize = 128;
 
 type ProfileKey = (Snowflake, Option<Snowflake>);
 

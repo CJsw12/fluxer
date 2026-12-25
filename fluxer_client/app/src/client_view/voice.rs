@@ -1918,7 +1918,7 @@ impl ClientView {
             .and_then(|gid| state.members.get(&gid)?.get(&user_id).map(|m| &m.user))
             .or_else(|| state.users.get(&user_id))
             .or_else(|| state.current_user.as_ref().filter(|u| u.id == user_id))?;
-        crate::view_model::avatar_url(media, user).map(Into::into)
+        crate::view_model::member_avatar_url(media, &state, guild_id, user).map(Into::into)
     }
 }
 

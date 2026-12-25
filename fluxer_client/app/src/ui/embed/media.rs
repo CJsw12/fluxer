@@ -30,16 +30,16 @@ use crate::ui::media_viewer::{self, MediaViewerItem};
 
 /// Decoded embed images kept beyond this are dropped, least recently drawn
 /// first (frames x width x height x 4 bytes).
-const BUDGET_BYTES: usize = 160 * 1024 * 1024;
+const BUDGET_BYTES: usize = 64 * 1024 * 1024;
 /// An image drawn this recently is never dropped (it is on screen).
 const KEEP_DRAWN: Duration = Duration::from_secs(2);
 /// Over this many entries, failed and still-loading entries not drawn
 /// recently are dropped (they hold no pixels, so the byte budget never
 /// removes them).
-pub(super) const MAX_ENTRIES: usize = 2048;
+pub(super) const MAX_ENTRIES: usize = 1024;
 /// Decoded images kept beyond this are dropped, least recently drawn first,
 /// even under the byte budget (official `ImageCacheUtils.ts` keeps 1000).
-pub(super) const MAX_PIXEL_ENTRIES: usize = 1000;
+pub(super) const MAX_PIXEL_ENTRIES: usize = 400;
 
 struct CacheEntry {
     item: ImageCacheItem,

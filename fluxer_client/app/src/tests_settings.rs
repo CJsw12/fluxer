@@ -857,8 +857,8 @@ fn m7_guild_rail_hover_indicator_and_full_video_voice_settings_work(cx: &mut Tes
     vcx.run_until_parked();
     draw(vcx);
     let ns_opt_pt = vcx
-        .debug_bounds("settings-ns-backend-deepfilternet")
-        .expect("settings-ns-backend-deepfilternet")
+        .debug_bounds("settings-ns-backend-deep_filter")
+        .expect("settings-ns-backend-deep_filter")
         .center();
     vcx.simulate_click(ns_opt_pt, gpui_kit::Modifiers::default());
     vcx.run_until_parked();
@@ -913,7 +913,7 @@ fn m7_guild_rail_hover_indicator_and_full_video_voice_settings_work(cx: &mut Tes
 
     view.read_with(vcx, |v, _| {
         assert_eq!(v.prefs.data.voice_processing_mode, "custom");
-        assert_eq!(v.prefs.data.voice_noise_suppression_backend, "deepfilternet");
+        assert_eq!(v.prefs.data.voice_noise_suppression_backend, "deep_filter");
         assert_eq!(v.prefs.data.voice_ptt_release_delay_ms, 500);
         assert!(v.mic_test_active);
         assert_eq!(v.prefs.data.camera_resolution, "1080p");

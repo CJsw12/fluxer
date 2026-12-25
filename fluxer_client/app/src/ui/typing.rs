@@ -97,7 +97,9 @@ pub fn channel_typers(
             Some(ChannelTyper {
                 user_id,
                 name: member_name(state, guild_id, user).into(),
-                avatar_url: media.and_then(|m| crate::view_model::avatar_url(m, user)).map(Into::into),
+                avatar_url: media
+                    .and_then(|m| crate::view_model::member_avatar_url(m, state, guild_id, user))
+                    .map(Into::into),
             })
         })
         .collect()

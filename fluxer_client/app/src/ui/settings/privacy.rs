@@ -410,11 +410,12 @@ pub(super) fn render_privacy_tab(
                 !default_guilds_restricted,
                 false,
                 theme,
-                |this, checked: &bool, window, cx| {
+                move |this, checked: &bool, window, cx| {
                     this.apply_settings_effect(SettingsEffect::AllowGuildDmsChanged(*checked), window, cx);
                     this.settings_update_privacy_patch(
                         UserSettingsPatch {
                             default_guilds_restricted: Some(!*checked),
+                            privacy_setup_version: privacy_review_pending.then_some(1),
                             ..Default::default()
                         },
                         cx,
@@ -431,10 +432,11 @@ pub(super) fn render_privacy_tab(
                 !bot_default_guilds_restricted,
                 false,
                 theme,
-                |this, checked: &bool, _, cx| {
+                move |this, checked: &bool, _, cx| {
                     this.settings_update_privacy_patch(
                         UserSettingsPatch {
                             bot_default_guilds_restricted: Some(!*checked),
+                            privacy_setup_version: privacy_review_pending.then_some(1),
                             ..Default::default()
                         },
                         cx,

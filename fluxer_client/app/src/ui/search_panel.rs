@@ -34,7 +34,7 @@ use crate::ui::l10n;
 use crate::ui::media_viewer::{self, MediaViewerItem};
 use crate::ui::message_row::{markdown_style, spoiler_state};
 use crate::ui::reply::{excerpt, member_name};
-use crate::view_model::{ImagePreview, StateMentions, avatar_url, channel_name, opens_message_pane, render_embeds};
+use crate::view_model::{ImagePreview, StateMentions, channel_name, opens_message_pane, render_embeds};
 
 pub const CONTEXT: &str = "SearchPanel";
 const MAX_HAS_TOKENS: usize = 20;
@@ -421,7 +421,9 @@ fn build_hits(state: &ClientState, media: Option<&str>, page: &MessageSearchPage
             let author_str = member_name(state, guild_id, &msg.author);
             let author_initials = initials(&author_str);
             let user_id = msg.author.id;
-            let avatar = media.and_then(|m| avatar_url(m, &msg.author)).map(Into::into);
+            let avatar = media
+                .and_then(|m| crate::view_model::member_avatar_url(m, state, guild_id, &msg.author))
+                .map(Into::into);
             let default_avatar = default_avatar_index(user_id);
             let time = message_time(msg, &Local).map(|at| format_message_time(&at, &now)).unwrap_or_default().into();
             let images = build_search_images(msg);

@@ -24,7 +24,7 @@ use crate::view_model::FileAttachmentRow;
 const INLINE_MAX: f32 = 400.0;
 const INLINE_MIN_HEIGHT: f32 = 112.0;
 const SEEK_SEGMENTS: usize = 40;
-const VOLUME_STEPS: usize = 5;
+const VOLUME_STEPS: usize = 10;
 
 /// Inline video box size: original ratio within 400×400, at least 112 px high, 16:9 when unknown.
 pub(crate) fn inline_video_size(width: Option<u32>, height: Option<u32>) -> (f32, f32) {
@@ -94,11 +94,22 @@ fn progress_bar(id: &str, tag: &'static str, fraction: f32, theme: &Theme, on_se
         .items_center()
         .child(
             div()
+                .relative()
                 .w_full()
                 .h(px(4.))
                 .rounded(px(2.))
                 .bg(theme.text_tertiary)
-                .child(div().h_full().rounded(px(2.)).bg(theme.brand).w(gpui_kit::relative(fraction))),
+                .child(div().h_full().rounded(px(2.)).bg(theme.brand).w(gpui_kit::relative(fraction)))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(-3.))
+                        .left(gpui_kit::relative(fraction))
+                        .ml(px(-5.))
+                        .size(px(10.))
+                        .rounded_full()
+                        .bg(theme.on_fill),
+                ),
         )
         .child(
             div().absolute().top_0().left_0().size_full().flex().flex_row().children((0..SEEK_SEGMENTS).map(|i| {
@@ -146,7 +157,7 @@ fn volume_control(
                 .on_click(move |_, _, cx| on_mute(cx))
                 .child(Icon::new(icon).size(px(16.)).text_color(icon_color)),
         )
-        .child(div().w(px(44.)).h(px(16.)).flex().flex_row().items_center().gap(px(2.)).children((1..=VOLUME_STEPS).map(
+        .child(div().w(px(56.)).h(px(16.)).flex().flex_row().items_center().gap(px(1.)).children((1..=VOLUME_STEPS).map(
             |step| {
                 let level = step as f32 / VOLUME_STEPS as f32;
                 let on_volume = on_volume.clone();
@@ -436,8 +447,9 @@ pub(crate) fn video_card(
                 .bottom_0()
                 .left_0()
                 .w_full()
-                .px_2()
-                .py_1()
+                .px_2p5()
+                .py_1p5()
+                .rounded_b(px(8.))
                 .flex()
                 .flex_row()
                 .items_center()

@@ -698,9 +698,13 @@ pub(super) fn render_voice_tab(
         ("custom", "settings-voice-profile-custom", "Custom"),
     ];
     let ns_backends: &[(&str, &str)] = &[
-        ("off", "Off"),
-        ("standard", "Standard (WebRTC)"),
-        ("deepfilternet", "DeepFilterNet"),
+        ("none", "None"),
+        ("standard", "WebRTC"),
+        ("gate", "Noise gate"),
+        ("speex", "Speex"),
+        ("rnnoise", "RNNoise"),
+        ("gtcrn", "GTCRN"),
+        ("deep_filter", "DeepFilterNet"),
     ];
     let video_resolutions: &[(&str, &str)] = &[
         ("480p", "480p"),
@@ -1042,7 +1046,7 @@ pub(super) fn render_voice_tab(
                     .iter()
                     .map(|&(val, label)| {
                         let val_owned = val.to_owned();
-                        let enabled = val != "off";
+                        let enabled = val != "none" && val != "off";
                         PickOption {
                             label: l10n::tr(label),
                             selected: ns_backend == val,

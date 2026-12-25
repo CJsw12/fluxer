@@ -205,6 +205,27 @@ fn standard_emoji_get_twemoji_svg_urls() {
 }
 
 #[test]
+fn raw_unicode_emoji_in_text_become_twemoji_spans() {
+    let d = doc("hi 😀🔥");
+    let spans = paragraph(&d);
+    assert_eq!(spans[0].content, SpanContent::Text("hi ".to_owned()));
+    match &spans[1].content {
+        SpanContent::Emoji(e) => {
+            assert_eq!(e.text, "😀");
+            assert_eq!(e.url.as_deref(), Some("https://fluxerstatic.com/emoji/1f600.svg?v=2"));
+        }
+        other => panic!("expected emoji 1, got {other:?}"),
+    }
+    match &spans[2].content {
+        SpanContent::Emoji(e) => {
+            assert_eq!(e.text, "🔥");
+            assert_eq!(e.url.as_deref(), Some("https://fluxerstatic.com/emoji/1f525.svg?v=2"));
+        }
+        other => panic!("expected emoji 2, got {other:?}"),
+    }
+}
+
+#[test]
 fn emoji_only_messages_are_jumbo() {
     assert!(doc("<:a:1> <:b:2>").jumbo);
     assert!(doc(" <:a:1>\n").jumbo);

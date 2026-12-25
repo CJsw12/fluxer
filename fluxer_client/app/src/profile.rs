@@ -9,7 +9,7 @@
 //! keeps `a_` and adds `?animated=true`).
 
 use fluxer_client_core::rest::{
-    GuildMemberSummary, PROFILE_FLAG_AVATAR_UNSET, PROFILE_FLAG_BANNER_UNSET, ProfileBadge, ProfileUser,
+    PROFILE_FLAG_AVATAR_UNSET, PROFILE_FLAG_BANNER_UNSET, ProfileBadge, ProfileUser,
     UserConnection, UserProfileFull,
 };
 use fluxer_client_core::state::{ClientState, RelationshipKind, Snowflake, Status, User, parse_timestamp_ms};
@@ -189,12 +189,6 @@ fn guild_banner_url(media: &str, guild_id: Snowflake, user_id: Snowflake, hash: 
     ))
 }
 
-/// `isAvatarUnset`/`isBannerUnset` from the fetched guild member. The state
-/// `Member` does not carry `profile_flags`.
-fn flags(fetched_member: Option<&GuildMemberSummary>) -> u32 {
-    fetched_member.map(|member| member.profile_flags).unwrap_or(0)
-}
-
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.is_empty())
 }
@@ -247,7 +241,10 @@ pub fn build_profile_card(
     let state_member = guild_id.and_then(|guild_id| state.members.get(&guild_id)?.get(&user_id));
     let base = base_user(state, fetched, user_id, guild_id);
 
-    let profile_flags = flags(fetched_member);
+    let profile_flags = fetched_member
+        .map(|member| member.profile_flags)
+        .or_else(|| state_member.map(|member| member.profile_flags))
+        .unwrap_or(0);
     let avatar_unset = profile_flags & PROFILE_FLAG_AVATAR_UNSET != 0;
     let banner_unset = profile_flags & PROFILE_FLAG_BANNER_UNSET != 0;
 
@@ -267,7 +264,9 @@ pub fn build_profile_card(
     let username = base.as_ref().map(|user| user.username).unwrap_or_default();
     let username_tag = format_username_tag(username, base.as_ref().and_then(|user| user.discriminator));
 
-    let member_avatar = fetched_member.and_then(|member| non_empty(member.avatar.as_deref()));
+    let member_avatar = fetched_member
+        .and_then(|member| non_empty(member.avatar.as_deref()))
+        .or_else(|| state_member.and_then(|member| non_empty(member.avatar.as_deref())));
     let avatar_url = if avatar_unset {
         None
     } else {
@@ -281,7 +280,8 @@ pub fn build_profile_card(
     };
 
     let guild_banner = guild_profile
-        .and_then(|profile| non_empty(profile.banner.as_deref()));
+        .and_then(|profile| non_empty(profile.banner.as_deref()))
+        .or_else(|| state_member.and_then(|member| non_empty(member.banner.as_deref())));
     let user_banner = user_profile
         .and_then(|profile| non_empty(profile.banner.as_deref()))
         .or_else(|| base.as_ref().and_then(|user| non_empty(user.banner)));
@@ -303,6 +303,7 @@ pub fn build_profile_card(
     };
     let effective_accent_color = guild_profile
         .and_then(|profile| profile.accent_color)
+        .or_else(|| state_member.and_then(|member| member.accent_color))
         .or_else(|| user_profile.and_then(|profile| profile.accent_color));
     let banner_color = effective_accent_color
         .and_then(color_hex)
@@ -313,10 +314,12 @@ pub fn build_profile_card(
 
     let bio = guild_profile
         .and_then(|profile| profile.bio.as_deref())
+        .or_else(|| state_member.and_then(|member| member.bio.as_deref()))
         .or_else(|| user_profile.and_then(|profile| profile.bio.as_deref()))
         .map(str::to_owned);
     let pronouns = guild_profile
         .and_then(|profile| profile.pronouns.as_deref())
+        .or_else(|| state_member.and_then(|member| member.pronouns.as_deref()))
         .or_else(|| user_profile.and_then(|profile| profile.pronouns.as_deref()))
         .map(str::to_owned);
 
@@ -550,6 +553,10 @@ mod tests {
             communication_disabled_until: None,
             bio: None,
             pronouns: None,
+            avatar: None,
+            banner: None,
+            profile_flags: 0,
+            accent_color: None,
         }
     }
 

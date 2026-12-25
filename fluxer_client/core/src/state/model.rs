@@ -521,6 +521,18 @@ pub struct Member {
     pub bio: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pronouns: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub profile_flags: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<i64>,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 impl Member {

@@ -31,7 +31,6 @@ use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::l10n;
-use crate::view_model::avatar_url;
 
 /// Panel width (`globals.css`: `--layout-member-list-width: 16.5rem` = 264px).
 #[cfg(test)]
@@ -222,7 +221,9 @@ pub fn member_panel(state: &ClientState, guild_id: Snowflake, channel_id: Snowfl
                         color,
                         status,
                         initials: initials(name).into(),
-                        avatar_url: media.and_then(|m| avatar_url(m, user)).map(Into::into),
+                        avatar_url: media
+                            .and_then(|m| crate::view_model::member_avatar_url(m, state, Some(guild_id), user))
+                            .map(Into::into),
                         default_avatar: default_avatar_index(user.id),
                         is_owner,
                         custom_status,
@@ -393,6 +394,7 @@ fn render_row(
             base.child(
                 div()
                     .css(member_list_item::apply_button, theme)
+                    .w_full()
                     .h(px(40.))
                     .flex()
                     .flex_row()
@@ -407,6 +409,7 @@ fn render_row(
                         div()
                             .css(member_list_item::apply_content, theme)
                             .flex_1()
+                            .min_w_0()
                             .h(px(member_list_item::GRID_MIN_HEIGHT))
                             .flex_row()
                             .flx("channel.member-list-item.content")
@@ -414,8 +417,13 @@ fn render_row(
                             .child(
                         div()
                             .css(member_list_item::apply_user_info_container, theme)
+                            .flex_1()
+                            .min_w_0()
+                            .w_full()
                             .child(div()
                             .css(member_list_item::apply_name_container, theme)
+                            .w_full()
+                            .min_w_0()
                             .flex_row()
                             .gap_1()
                             .flx("channel.member-list-item.name-container")
@@ -430,6 +438,7 @@ fn render_row(
                                         .id(("member-name", user_id.0))
                                         .css(member_list_item::apply_name, theme)
                                         .min_w_0()
+                                        .max_w_full()
                                         .truncate()
                                         .text_size(px(16.))
                                         .font_weight(FontWeight::MEDIUM)

@@ -82,6 +82,7 @@ fn render_control_icon_button(
         .role(Role::Button)
         .aria_label(label)
         .debug_selector(move || id.to_owned())
+        .relative()
         .when_some(flx, |d, f| d.flx(f))
         .css(user_area::apply_control_button, theme)
         .when(active_danger, |d| d.bg(danger_bg))
@@ -121,7 +122,7 @@ fn render_control_icon_button(
         .when(hovered, |d| {
             let tt = rail_tooltip::above(tip_text, tooltip_keys, theme);
             match tooltip_flx {
-                Some(tf) => d.child(div().flx(tf).child(tt)),
+                Some(tf) => d.child(div().absolute().inset_0().flx(tf).child(tt)),
                 None => d.child(tt),
             }
         });

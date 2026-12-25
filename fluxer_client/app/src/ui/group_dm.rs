@@ -18,7 +18,8 @@ use super::friends::{FriendRow, FriendsTab, build_friend_rows, nickname_dialog};
 use super::avatar::{AvatarSpec, render_avatar};
 use super::overlay;
 use crate::client_view::ClientView;
-use crate::css_generated::modal as modal_css;
+use crate::css_generated::{member_list_item, modal as modal_css};
+use fluxer_client_theme::CssStyleExt as _;
 use crate::format::{default_avatar_index, initials};
 use crate::theme::Theme;
 use crate::ui::l10n;
@@ -639,7 +640,7 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
     }
 
     let mut member_list = div().id("group-dm-members").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p_3().gap_1();
-    let render_row = |m: &GroupDmMemberRow, cx: &mut Context<ClientView>| {
+    let render_row = |m: &GroupDmMemberRow, offline: bool, cx: &mut Context<ClientView>| {
         let uid = m.user_id;
         let can_remove = snap.is_owner && !m.is_self;
         let remove_sel = format!("gdm-remove-{}", uid.0);
@@ -648,7 +649,7 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
                 user_id: m.user_id,
                 avatar_url: m.avatar_url.clone(),
                 display_name: m.name.clone(),
-                size: AVATAR_SIZE,
+                size: 32.,
                 status: Some(m.status),
                 status_border_bg: Some(theme.background_secondary),
             },
@@ -657,39 +658,80 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
 
         div()
             .id(("gdm-member", uid.0))
+            .css(member_list_item::apply_button, theme)
+            .w_full()
+            .h(px(40.))
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
-            .py_1()
+            .gap(px(member_list_item::CONTENT_GAP))
+            .pl(px(member_list_item::GRID_PADDING_INLINE_START))
+            .pr(px(12.))
+            .cursor_pointer()
+            .hover(|s| s.bg(theme.hover_bg).text_color(theme.foreground).opacity(1.))
+            .when(offline, |d| d.css(member_list_item::apply_button_offline, theme))
+            .on_click(cx.listener(move |view, ev: &gpui_kit::ClickEvent, window, cx| {
+                view.open_profile(uid, None, ev.position(), window, cx);
+            }))
             .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
                 cx.stop_propagation();
                 view.close_overlay(window, cx);
                 open_context_menu(SidebarMenuKind::GroupDmMember(channel_id, uid), view, event, cx);
             }))
-            .child(picture)
             .child(
                 div()
+                    .css(member_list_item::apply_content, theme)
                     .flex_1()
                     .min_w_0()
-                    .flex()
+                    .h(px(member_list_item::GRID_MIN_HEIGHT))
                     .flex_row()
-                    .items_center()
-                    .gap_1()
-                    .child(div().truncate().text_sm().font_weight(FontWeight::MEDIUM).child(m.name.clone()))
-                    .when(m.is_owner, |d| {
-                        d.child(div().text_xs().text_color(theme.brand).child("★"))
-                    }),
+                    .child(picture)
+                    .child(
+                        div()
+                            .css(member_list_item::apply_user_info_container, theme)
+                            .flex_1()
+                            .min_w_0()
+                            .w_full()
+                            .child(
+                                div()
+                                    .css(member_list_item::apply_name_container, theme)
+                                    .w_full()
+                                    .min_w_0()
+                                    .flex_row()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .css(member_list_item::apply_name, theme)
+                                            .min_w_0()
+                                            .max_w_full()
+                                            .truncate()
+                                            .text_size(px(16.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme.text_chat)
+                                            .child(m.name.clone()),
+                                    )
+                                    .when(m.is_owner, |d| {
+                                        d.child(div().text_xs().text_color(theme.brand).child("★"))
+                                    }),
+                            ),
+                    ),
             )
             .when(can_remove, |d| {
                 d.child(
-                    div().debug_selector(move || remove_sel.clone()).child(
-                        Button::new(("gdm-remove", uid.0))
-                            .ghost()
-                            .small()
-                            .label(l10n::tr("Remove"))
-                            .on_click(cx.listener(move |v, _, _, cx| v.group_dm_remove_member(uid, cx))),
-                    ),
+                    div()
+                        .flex_none()
+                        .debug_selector(move || remove_sel.clone())
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(
+                            Button::new(("gdm-remove", uid.0))
+                                .ghost()
+                                .small()
+                                .label(l10n::tr("Remove"))
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    cx.stop_propagation();
+                                    v.group_dm_remove_member(uid, cx);
+                                })),
+                        ),
                 )
             })
     };
@@ -707,7 +749,7 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
                 .child(format!("{} — {}", l10n::tr("Online"), online_members.len())),
         );
         for m in online_members {
-            member_list = member_list.child(render_row(m, cx));
+            member_list = member_list.child(render_row(m, false, cx));
         }
     }
     if !offline_members.is_empty() {
@@ -723,7 +765,7 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
                 .child(format!("{} — {}", l10n::tr("Offline"), offline_members.len())),
         );
         for m in offline_members {
-            member_list = member_list.child(render_row(m, cx));
+            member_list = member_list.child(render_row(m, true, cx));
         }
     }
 

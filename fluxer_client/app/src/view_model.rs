@@ -963,7 +963,14 @@ impl RowContext<'_> {
             author: author.into(),
             avatar_url: self
                 .media
-                .and_then(|media| avatar_url(media, self.state.users.get(&m.author.id).unwrap_or(&m.author)))
+                .and_then(|media| {
+                    member_avatar_url(
+                        media,
+                        self.state,
+                        self.guild_id,
+                        self.state.users.get(&m.author.id).unwrap_or(&m.author),
+                    )
+                })
                 .map(Into::into),
             default_avatar: default_avatar_index(m.author.id),
             time: time.into(),
@@ -1150,6 +1157,32 @@ pub fn avatar_url(media: &str, user: &User) -> Option<String> {
     Some(format!("{}/avatars/{}/{hash}.webp?size=80", media.trim_end_matches('/'), user.id))
 }
 
+/// Guild-aware avatar URL: uses the member's server-specific avatar when present,
+/// respects `PROFILE_FLAG_AVATAR_UNSET`, and falls back to the global `avatar_url`.
+pub fn member_avatar_url(
+    media: &str,
+    state: &ClientState,
+    guild_id: Option<Snowflake>,
+    user: &User,
+) -> Option<String> {
+    if let Some(gid) = guild_id
+        && let Some(member) = state.members.get(&gid).and_then(|m| m.get(&user.id))
+    {
+        if member.profile_flags & fluxer_client_core::rest::PROFILE_FLAG_AVATAR_UNSET != 0 {
+            return None;
+        }
+        if let Some(hash) = member.avatar.as_deref().filter(|h| !h.is_empty()) {
+            let hash = hash.strip_prefix("a_").unwrap_or(hash);
+            return Some(format!(
+                "{}/guilds/{gid}/users/{}/avatars/{hash}.webp?size=80",
+                media.trim_end_matches('/'),
+                user.id
+            ));
+        }
+    }
+    avatar_url(media, user)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1198,6 +1231,32 @@ mod tests {
         );
         assert_eq!(avatar_url("https://m", &user(Some("abc"))).as_deref(), Some("https://m/avatars/42/abc.webp?size=80"));
         assert_eq!(avatar_url("https://m", &user(None)), None);
+    }
+
+    #[test]
+    fn member_avatar_url_prefers_guild_avatar_and_respects_unset() {
+        let mut state = ClientState::new();
+        let gid = Snowflake(10);
+        let u = user(Some("global"));
+        let mut guild_member: fluxer_client_core::state::Member = serde_json::from_value(json!({
+            "user": { "id": "42", "username": "u", "avatar": "global" },
+            "roles": [],
+            "avatar": "a_guildhash",
+            "profile_flags": 0
+        }))
+        .unwrap();
+        state.members.entry(gid).or_default().insert(u.id, guild_member.clone());
+        assert_eq!(
+            member_avatar_url("https://m/", &state, Some(gid), &u).as_deref(),
+            Some("https://m/guilds/10/users/42/avatars/guildhash.webp?size=80")
+        );
+        assert_eq!(
+            member_avatar_url("https://m/", &state, None, &u).as_deref(),
+            Some("https://m/avatars/42/global.webp?size=80")
+        );
+        guild_member.profile_flags = fluxer_client_core::rest::PROFILE_FLAG_AVATAR_UNSET;
+        state.members.entry(gid).or_default().insert(u.id, guild_member);
+        assert_eq!(member_avatar_url("https://m/", &state, Some(gid), &u), None);
     }
 
     #[test]

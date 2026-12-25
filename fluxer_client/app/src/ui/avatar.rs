@@ -6,13 +6,14 @@
 use std::sync::{Arc, OnceLock};
 
 use fluxer_client_core::state::{Snowflake, Status};
-use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, tooltip::Tooltip};
 use gpui_kit::{
     AnyElement, FontWeight, Hsla, Image, ImageFormat, ObjectFit, SharedString, StyledImage as _, div, img,
     prelude::*, px, rgb,
 };
 
 use crate::format::{DEFAULT_AVATAR_COLORS, default_avatar_index, initials};
+use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::Theme;
 use crate::ui::{l10n, member_list::status_label};
@@ -62,27 +63,40 @@ fn render_avatar_inner(
     let text_color = theme.on_fill;
     let font_px = (size * 0.4).clamp(10., 28.);
 
+    let icon_size = (size * 0.55).round();
     let circle = move || {
-        div()
+        let mut base = div()
             .size(px(size))
             .rounded_full()
             .flex()
             .items_center()
             .justify_center()
             .bg(color)
-            .text_color(text_color)
-            .text_size(px(font_px))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(user_initials.clone())
-            .into_any_element()
+            .text_color(text_color);
+        if group_dm {
+            base = base
+                .debug_selector(|| "group-dm-default-icon".to_owned())
+                .child(Icon::new(AppIcon::UsersThreeFill).size(px(icon_size)).text_color(text_color));
+        } else {
+            base = base
+                .text_size(px(font_px))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(user_initials.clone());
+        }
+        base.into_any_element()
     };
 
     let default_image = default_avatar(default_index);
     let fallback = {
         let circle = circle.clone();
-        move || match default_image.clone() {
-            Some(image) => img(image).size(px(size)).rounded_full().object_fit(ObjectFit::Cover).into_any_element(),
-            None => circle(),
+        move || {
+            if group_dm {
+                return circle();
+            }
+            match default_image.clone() {
+                Some(image) => img(image).size(px(size)).rounded_full().object_fit(ObjectFit::Cover).into_any_element(),
+                None => circle(),
+            }
         }
     };
 
@@ -303,6 +317,42 @@ mod tests {
         assert!(vcx2.debug_bounds("avatar-default").is_some(), "missing url renders default fallback");
         assert!(vcx2.debug_bounds("avatar-image").is_none());
         assert!(vcx2.debug_bounds("avatar-status-dot").is_none());
+    }
+
+    #[gpui_kit::test]
+    fn group_dm_avatar_renders_group_icon_when_no_custom_icon(cx: &mut TestAppContext) {
+        struct GroupHost;
+        impl Render for GroupHost {
+            fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let theme = Theme::current(cx);
+                render_group_dm_avatar(
+                    AvatarSpec {
+                        user_id: Snowflake(77),
+                        avatar_url: None,
+                        display_name: "Friends".into(),
+                        size: 32.,
+                        status: None,
+                        status_border_bg: None,
+                    },
+                    &theme,
+                )
+            }
+        }
+        cx.update(gpui_kit::init);
+        let (_, vcx) = cx.add_window_view(|window, cx| {
+            let host = cx.new(|_| GroupHost);
+            gpui_kit::base::Root::new(host, window, cx)
+        });
+        draw(vcx);
+        assert!(vcx.debug_bounds("group-dm-default-icon").is_some());
+        assert_eq!(
+            crate::view_model::channel_icon_url("https://media.example", Snowflake(99), Some("abc")),
+            Some("https://media.example/channel-icons/99/abc.webp?size=80".to_owned())
+        );
+        assert_eq!(
+            crate::view_model::channel_icon_url("https://media.example", Snowflake(99), None),
+            None
+        );
     }
 
     #[gpui_kit::test]

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::Icon;
 use gpui_kit::{
-    AnyElement, App, Corners, FontWeight, ObjectFit, SharedString, WeakEntity, canvas, div, prelude::*, px,
+    AnyElement, App, Corners, FontWeight, ObjectFit, SharedString, WeakEntity, canvas, div, img, prelude::*, px,
 };
 
 use crate::client_view::ClientView;
@@ -48,9 +48,26 @@ pub(crate) fn viewer_video_size(width: Option<u32>, height: Option<u32>, max_w: 
 
 type SeekFn = Rc<dyn Fn(f32, &mut App)>;
 
-fn play_glyph(playing: bool, loading: bool, theme: &Theme, size: f32) -> AnyElement {
+/// Builds a still proxy poster URL for a video attachment (`proxy_url` preferred, else `url`).
+pub(crate) fn video_poster_url(file: &FileAttachmentRow, width: f32, height: f32) -> Option<String> {
+    let src = file
+        .proxy_url
+        .as_deref()
+        .filter(|u| !u.is_empty())
+        .or_else(|| (!file.url.is_empty()).then_some(file.url.as_str()))?;
+    let w = width.round().max(1.0) as u32;
+    let h = height.round().max(1.0) as u32;
+    Some(fluxer_client_core::state::static_proxy_url(src, w, h))
+}
+
+fn play_glyph(playing: bool, loading: bool, ended: bool, theme: &Theme, size: f32) -> AnyElement {
     if loading {
         div().text_xs().font_weight(FontWeight::BOLD).text_color(theme.on_fill).child("…").into_any_element()
+    } else if ended && !playing {
+        Icon::new(AppIcon::ArrowCounterClockwiseBold)
+            .size(px(size))
+            .text_color(theme.on_fill)
+            .into_any_element()
     } else if playing {
         div()
             .flex()
@@ -192,7 +209,7 @@ pub(crate) fn audio_card(
                 let (id, url) = (id.clone(), url.clone());
                 let _ = view.update(cx, |v, cx| v.toggle_voice_message_play(id, url, fallback, cx));
             })
-            .child(play_glyph(playing, loading, theme, 12.0))
+            .child(play_glyph(playing, loading, false, theme, 12.0))
     };
     let seek: SeekFn = {
         let (view, id, url) = (view.clone(), player_id.clone(), url.clone());
@@ -264,6 +281,7 @@ pub(crate) fn video_card(
     state: &VideoView,
     (width, height): (f32, f32),
     expand: bool,
+    cx: &mut App,
 ) -> AnyElement {
     let key = video_key(&file.id);
     let duration = state.duration_secs;
@@ -309,12 +327,37 @@ pub(crate) fn video_card(
             )
             .size_full(),
         );
+    } else if let Some(poster) = video_poster_url(file, width, height) {
+        let cache = super::embed::image_cache(cx);
+        stage = stage.child(
+            div()
+                .debug_selector(|| "video-poster".to_owned())
+                .absolute()
+                .inset_0()
+                .child(
+                    img(SharedString::from(poster))
+                        .image_cache(&cache)
+                        .id(SharedString::from(format!("{key}-poster")))
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                ),
+        );
     }
     let centre = |child: AnyElement| {
         div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(child)
     };
     if state.loading {
-        stage = stage.child(centre(div().text_sm().text_color(theme.muted_foreground).child(l10n::tr("Loading…")).into_any_element()));
+        stage = stage.child(centre(
+            div()
+                .px_3()
+                .py_1()
+                .rounded(px(16.))
+                .bg(theme.modal_backdrop)
+                .text_sm()
+                .text_color(theme.on_fill)
+                .child(l10n::tr("Loading…"))
+                .into_any_element(),
+        ));
     } else if let Some(error) = state.error.clone() {
         stage = stage.child(centre(div().p_3().text_sm().text_color(theme.danger).child(error).into_any_element()));
     } else if !state.playing {
@@ -326,7 +369,8 @@ pub(crate) fn video_card(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(play_glyph(false, false, theme, 18.0))
+                .when(state.ended, |d| d.debug_selector(|| "video-replay-button".to_owned()))
+                .child(play_glyph(false, false, state.ended, theme, if state.ended { 24.0 } else { 18.0 }))
                 .into_any_element(),
         ));
     }
@@ -384,7 +428,7 @@ pub(crate) fn video_card(
                     cx.stop_propagation();
                     toggle(cx)
                 })
-                .child(play_glyph(state.playing, false, theme, 12.0))
+                .child(play_glyph(state.playing, false, state.ended, theme, 12.0))
         };
         stage = stage.child(
             div()
@@ -428,5 +472,30 @@ mod tests {
         let (w, h) = viewer_video_size(Some(1280), Some(720), 800.0, 400.0);
         assert!(w <= 800.0 && h <= 400.0);
         assert!(((w / h) - 16.0 / 9.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn video_poster_url_prefers_proxy_url_and_handles_missing() {
+        let mut row = FileAttachmentRow {
+            id: "1".into(),
+            filename: "clip.mp4".into(),
+            size_label: "1 MB".into(),
+            size_bytes: 1024,
+            content_type: Some("video/mp4".into()),
+            url: "https://cdn.example/clip.mp4".into(),
+            proxy_url: Some("https://media.example/clip.mp4".into()),
+            width: Some(640),
+            height: Some(360),
+            duration: Some(10),
+            spoiler: false,
+            expiry: None,
+        };
+        let url = video_poster_url(&row, 400.0, 225.0).expect("poster url");
+        assert!(url.starts_with("https://media.example/clip.mp4"), "{url}");
+        row.proxy_url = None;
+        let fallback = video_poster_url(&row, 400.0, 225.0).expect("fallback poster url");
+        assert!(fallback.starts_with("https://cdn.example/clip.mp4"), "{fallback}");
+        row.url.clear();
+        assert!(video_poster_url(&row, 400.0, 225.0).is_none());
     }
 }

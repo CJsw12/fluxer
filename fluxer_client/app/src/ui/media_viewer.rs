@@ -346,6 +346,18 @@ pub fn rotated_stage_base_size(width: f32, height: f32, rotation_deg: i32) -> (f
     ((rw * fit).max(1.0), (rh * fit).max(1.0))
 }
 
+pub(crate) fn stage_dimensions_for_scale(
+    base_w: f32,
+    base_h: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+    scale: f32,
+) -> (f32, f32) {
+    let max_w = (viewport_w - 48.0).max(base_w);
+    let max_h = (viewport_h - 120.0).max(base_h);
+    ((base_w * scale).min(max_w), (base_h * scale).min(max_h))
+}
+
 pub fn clamp_pan_for_scale(
     pan_x: f32,
     pan_y: f32,
@@ -1288,11 +1300,19 @@ pub fn render(
     };
 
     let (base_w, base_h) = rotated_stage_base_size(item.width, item.height, modal.rotation_deg);
+    let viewport = window.viewport_size();
+    let (stage_w, stage_h) = stage_dimensions_for_scale(
+        base_w,
+        base_h,
+        f32::from(viewport.width),
+        f32::from(viewport.height),
+        modal.scale,
+    );
     let scaled_w = base_w * modal.scale;
     let scaled_h = base_h * modal.scale;
-    let (pan_x, pan_y) = clamp_pan_for_scale(modal.pan_x, modal.pan_y, base_w, base_h, base_w, base_h, modal.scale);
-    let img_left = (base_w - scaled_w) * 0.5 + pan_x;
-    let img_top = (base_h - scaled_h) * 0.5 + pan_y;
+    let (pan_x, pan_y) = clamp_pan_for_scale(modal.pan_x, modal.pan_y, stage_w, stage_h, base_w, base_h, modal.scale);
+    let img_left = (stage_w - scaled_w) * 0.5 + pan_x;
+    let img_top = (stage_h - scaled_h) * 0.5 + pan_y;
     let (width, height) = (px(scaled_w), px(scaled_h));
 
     let paint_image_el = |image: Arc<RenderImage>| -> AnyElement {
@@ -1343,7 +1363,7 @@ pub fn render(
         } else {
             size
         };
-        super::media_player::video_card(file, &cx.weak_entity(), theme, &state, size, false)
+        super::media_player::video_card(file, &cx.weak_entity(), theme, &state, size, false, cx)
     } else if let Some(file) = &item.file
         && super::message_row::file_menu_kind(file.content_type.as_deref()) == MediaMenuKind::Audio
     {
@@ -1649,8 +1669,8 @@ pub fn render(
     } else {
         let stage_inner = div()
             .relative()
-            .w(px(base_w))
-            .h(px(base_h))
+            .w(px(stage_w))
+            .h(px(stage_h))
             .overflow_hidden()
             .child(
                 div()
@@ -2018,5 +2038,12 @@ mod tests {
         // (0,0) -> (0,0) = R; (1,0) -> (0,1) = G
         assert_eq!(&out[0..4], &[255, 0, 0, 255]);
         assert_eq!(&out[4..8], &[0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn stage_dimensions_expand_with_zoom_up_to_viewport_margin() {
+        assert_eq!(stage_dimensions_for_scale(400.0, 300.0, 1200.0, 800.0, 1.0), (400.0, 300.0));
+        assert_eq!(stage_dimensions_for_scale(400.0, 300.0, 1200.0, 800.0, 2.0), (800.0, 600.0));
+        assert_eq!(stage_dimensions_for_scale(400.0, 300.0, 1000.0, 700.0, 3.0), (952.0, 580.0));
     }
 }

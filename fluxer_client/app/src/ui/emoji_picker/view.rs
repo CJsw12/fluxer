@@ -69,7 +69,12 @@ fn render_emoji_cell(
     } else if choice.custom_id.is_some() {
         div().text_xs().truncate().child(format!(":{}:", choice.name)).into_any_element()
     } else {
-        div().text_size(px(22.)).child(toned.glyph.clone()).into_any_element()
+        crate::ui::reactions_modal::render_unicode_emoji(
+            SharedString::from(format!("picker-unicode-emoji-{ix}")),
+            toned.glyph.as_ref(),
+            None,
+            26.,
+        )
     };
 
     let hover_choice = choice.clone();

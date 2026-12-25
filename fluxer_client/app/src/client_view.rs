@@ -1545,15 +1545,25 @@ impl Render for ClientView {
                     .border_color(theme.user_area_divider)
                     .flx("app.outline-frame.frame"),
             )
-            // Keep the bottom-left user card and its popout above the outline frame's 1px left border.
+            // Keep the bottom-left user card and its popout above the outline frame's 1px left border,
+            // and occlude the surrounding gap so server/channel rows never bleed through or receive clicks.
             .child(
                 div()
+                    .id("user-area-floating-dock")
+                    .debug_selector(|| "user-area-floating-dock".to_owned())
                     .absolute()
-                    .left(px(6.))
-                    .bottom(px(7.))
+                    .left(px(0.))
+                    .bottom(px(0.))
                     .when(call_fs, |d| d.hidden())
                     // Height is content-sized so the popout grows upward.
-                    .w(px(theme.sizes.rail_width + 1. + sidebar_w - 12.))
+                    .w(px(theme.sizes.rail_width + 1. + sidebar_w))
+                    .px(px(6.))
+                    .pb(px(7.))
+                    .pt(px(2.))
+                    .bg(theme.background_secondary)
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .child(ui::user_panel::render(self, &theme, cx)),
             )
             .when(self.user_area_popout_open || self.guild_header_popout_open || self.downloads_panel_open, |d| {

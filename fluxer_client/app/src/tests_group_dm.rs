@@ -260,19 +260,21 @@ fn group_dm_panel_owner_vs_non_owner_rename_add_remove_and_gateway_sync(cx: &mut
     assert!(cx.debug_bounds("group-dm-panel").is_some());
     assert!(view.read_with(cx, |v, _| v.group_dm_panel_open && v.member_list_open));
 
+    // Right panel omits inline Add friends / Save / Leave group controls that are absent in official UI.
+    assert!(cx.debug_bounds("gdm-add-toggle").is_none());
+    assert!(cx.debug_bounds("gdm-rename-save").is_none());
+    assert!(cx.debug_bounds("gdm-leave-btn").is_none());
+    assert!(cx.debug_bounds("gdm-section-offline").is_some());
+
     // Unchanged save is a no-op; renaming sends one request and gateway CHANNEL_UPDATE syncs the input
-    let save_btn = cx.debug_bounds("gdm-rename-save").expect("save button drawn").center();
-    cx.simulate_click(save_btn, Modifiers::default());
+    view.update(cx, |v, cx| v.group_dm_save_name(cx));
     cx.run_until_parked();
     assert!(lock_sent(&backend.sent_group_dm).is_empty());
 
     view.update_in(cx, |v, window, cx| {
         v.group_dm_rename.update(cx, |s, cx| s.set_value("New Crew", window, cx));
+        v.group_dm_save_name(cx);
     });
-    cx.run_until_parked();
-    draw(cx);
-    let save_btn = cx.debug_bounds("gdm-rename-save").expect("save button drawn").center();
-    cx.simulate_click(save_btn, Modifiers::default());
     cx.run_until_parked();
     assert_eq!(
         *lock_sent(&backend.sent_group_dm),
@@ -299,14 +301,8 @@ fn group_dm_panel_owner_vs_non_owner_rename_add_remove_and_gateway_sync(cx: &mut
         "Server Renamed"
     );
 
-    // Add friend inline picker shows Bob & Carol (not Alice/Me)
-    let add_toggle = cx.debug_bounds("gdm-add-toggle").expect("add friends toggle drawn").center();
-    cx.simulate_click(add_toggle, Modifiers::default());
-    cx.run_until_parked();
-    draw(cx);
-    assert!(cx.debug_bounds("gdm-add-201").is_none(), "Alice already in group");
-    let add_bob = cx.debug_bounds("gdm-add-202").expect("Bob addable").center();
-    cx.simulate_click(add_bob, Modifiers::default());
+    // Add friend action sends AddRecipient for Bob
+    view.update(cx, |v, cx| v.group_dm_add_member(BOB, cx));
     cx.run_until_parked();
     assert_eq!(
         lock_sent(&backend.sent_group_dm).last(),
@@ -372,8 +368,8 @@ fn leave_group_dm_modal_cancel_and_confirm(cx: &mut TestAppContext) {
     draw(cx);
     focus_composer(&view, cx);
 
-    let leave_btn = cx.debug_bounds("gdm-leave-btn").expect("leave button drawn").center();
-    cx.simulate_click(leave_btn, Modifiers::default());
+    assert!(cx.debug_bounds("gdm-leave-btn").is_none());
+    view.update_in(cx, |v, window, cx| v.open_leave_group_dm(GROUP_OTHER_ID, window, cx));
     cx.run_until_parked();
     draw(cx);
     assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::LeaveGroupDm(_))));
@@ -387,8 +383,7 @@ fn leave_group_dm_modal_cancel_and_confirm(cx: &mut TestAppContext) {
     assert!(lock_sent(&backend.sent_group_dm).is_empty());
 
     // Confirm triggers Leave and UiEvent::GroupDmLeft clears channel back to Home Friends
-    let leave_btn = cx.debug_bounds("gdm-leave-btn").expect("leave button drawn").center();
-    cx.simulate_click(leave_btn, Modifiers::default());
+    view.update_in(cx, |v, window, cx| v.open_leave_group_dm(GROUP_OTHER_ID, window, cx));
     cx.run_until_parked();
     draw(cx);
     let confirm = cx.debug_bounds("leave-group-dm-confirm").expect("confirm button drawn").center();

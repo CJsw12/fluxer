@@ -628,8 +628,17 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
         return div().into_any_element();
     };
     let channel_id = snap.channel_id;
-    let mut member_list = div().id("group-dm-members").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p_3().gap_2();
+    let mut online_members = Vec::new();
+    let mut offline_members = Vec::new();
     for m in &snap.members {
+        match m.status {
+            Status::Offline | Status::Invisible => offline_members.push(m),
+            _ => online_members.push(m),
+        }
+    }
+
+    let mut member_list = div().id("group-dm-members").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p_3().gap_1();
+    let render_row = |m: &GroupDmMemberRow, cx: &mut Context<ClientView>| {
         let uid = m.user_id;
         let can_remove = snap.is_owner && !m.is_self;
         let remove_sel = format!("gdm-remove-{}", uid.0);
@@ -645,90 +654,77 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
             theme,
         );
 
+        div()
+            .id(("gdm-member", uid.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .py_1()
+            .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
+                cx.stop_propagation();
+                view.close_overlay(window, cx);
+                open_context_menu(SidebarMenuKind::GroupDmMember(channel_id, uid), view, event, cx);
+            }))
+            .child(picture)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(div().truncate().text_sm().font_weight(FontWeight::MEDIUM).child(m.name.clone()))
+                    .when(m.is_owner, |d| {
+                        d.child(div().text_xs().text_color(theme.brand).child("★"))
+                    }),
+            )
+            .when(can_remove, |d| {
+                d.child(
+                    div().debug_selector(move || remove_sel.clone()).child(
+                        Button::new(("gdm-remove", uid.0))
+                            .ghost()
+                            .small()
+                            .label(l10n::tr("Remove"))
+                            .on_click(cx.listener(move |v, _, _, cx| v.group_dm_remove_member(uid, cx))),
+                    ),
+                )
+            })
+    };
+
+    if !online_members.is_empty() {
         member_list = member_list.child(
             div()
-                .id(("gdm-member", uid.0))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .py_1()
-                .on_mouse_down(MouseButton::Right, cx.listener(move |view, event, window, cx| {
-                    cx.stop_propagation();
-                    view.close_overlay(window, cx);
-                    open_context_menu(SidebarMenuKind::GroupDmMember(channel_id, uid), view, event, cx);
-                }))
-                .child(picture)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(div().truncate().text_sm().font_weight(FontWeight::MEDIUM).child(m.name.clone()))
-                        .when(m.is_owner, |d| {
-                            d.child(div().text_xs().text_color(theme.brand).child("★"))
-                        }),
-                )
-                .when(can_remove, |d| {
-                    d.child(
-                        div().debug_selector(move || remove_sel.clone()).child(
-                            Button::new(("gdm-remove", uid.0))
-                                .ghost()
-                                .small()
-                                .label(l10n::tr("Remove"))
-                                .on_click(cx.listener(move |v, _, _, cx| v.group_dm_remove_member(uid, cx))),
-                        ),
-                    )
-                }),
+                .debug_selector(|| "gdm-section-online".to_owned())
+                .px_1()
+                .pt_1()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(format!("{} — {}", l10n::tr("Online"), online_members.len())),
         );
-    }
-
-    let add_section = if view.group_dm_adding {
-        let mut picker = div()
-            .id("group-dm-add-picker")
-            .flex()
-            .flex_col()
-            .max_h(px(180.))
-            .overflow_y_scroll()
-            .gap_1()
-            .p_2()
-            .rounded(px(6.))
-            .bg(theme.background)
-            .border_1()
-            .border_color(theme.border);
-        if snap.addable_friends.is_empty() {
-            picker = picker.child(div().text_xs().text_color(theme.muted_foreground).child(l10n::tr("No results")));
-        } else {
-            for f in &snap.addable_friends {
-                let uid = f.user_id;
-                let add_sel = format!("gdm-add-{}", uid.0);
-                picker = picker.child(
-                    div()
-                        .id(("gdm-add-row", uid.0))
-                        .debug_selector(move || add_sel.clone())
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_2()
-                        .py_1()
-                        .rounded(px(4.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme.muted))
-                        .on_click(cx.listener(move |v, _, _, cx| v.group_dm_add_member(uid, cx)))
-                        .child(div().flex_1().min_w_0().truncate().text_xs().child(f.display_name.clone()))
-                        .child(div().text_xs().text_color(theme.brand).child("+")),
-                );
-            }
+        for m in online_members {
+            member_list = member_list.child(render_row(m, cx));
         }
-        Some(picker)
-    } else {
-        None
-    };
+    }
+    if !offline_members.is_empty() {
+        member_list = member_list.child(
+            div()
+                .debug_selector(|| "gdm-section-offline".to_owned())
+                .px_1()
+                .pt_3()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(format!("{} — {}", l10n::tr("Offline"), offline_members.len())),
+        );
+        for m in offline_members {
+            member_list = member_list.child(render_row(m, cx));
+        }
+    }
 
     div()
         .id("group-dm-panel")
@@ -741,72 +737,7 @@ pub fn render_panel(view: &ClientView, theme: &Theme, cx: &mut Context<ClientVie
         .border_l_1()
         .border_color(theme.border)
         .bg(theme.background_secondary)
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .px_3()
-                .py_2()
-                .border_b_1()
-                .border_color(theme.border)
-                .child(div().text_sm().font_weight(FontWeight::BOLD).child(format!("{} — {}", l10n::tr("Members"), snap.members.len())))
-                .when(!snap.at_member_cap, |d| {
-                    d.child(
-                        div().debug_selector(|| "gdm-add-toggle".to_owned()).child(
-                            Button::new("gdm-add-toggle")
-                                .ghost()
-                                .small()
-                                .label(l10n::tr("Add friends"))
-                                .on_click(cx.listener(|v, _, _, cx| v.group_dm_toggle_add(cx))),
-                        ),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .border_b_1()
-                .border_color(theme.border)
-                .when(snap.can_rename, |d| d.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(div().flex_1().min_w_0().child(Input::new(&view.group_dm_rename).small()))
-                        .child(
-                            div().debug_selector(|| "gdm-rename-save".to_owned()).child(
-                                Button::new("gdm-rename-save")
-                                    .ghost()
-                                    .small()
-                                    .label(l10n::tr("Save"))
-                                    .on_click(cx.listener(|v, _, _, cx| v.group_dm_save_name(cx))),
-                            ),
-                        ),
-                ))
-                .children(add_section),
-        )
         .child(member_list)
-        .child(
-            div()
-                .p_3()
-                .border_t_1()
-                .border_color(theme.border)
-                .child(
-                    div().debug_selector(|| "gdm-leave-btn".to_owned()).child(
-                        Button::new("gdm-leave-btn")
-                            .danger()
-                            .small()
-                            .label(l10n::tr("Leave group"))
-                            .on_click(cx.listener(move |v, _, window, cx| v.open_leave_group_dm(channel_id, window, cx))),
-                    ),
-                ),
-        )
         .into_any_element()
 }
 

@@ -1450,6 +1450,7 @@ pub fn render(
                 && (matches!(ext.as_str(), "TXT" | "CSV" | "JSON" | "MD" | "LOG")
                     || file.content_type.as_deref().is_some_and(|t| t.starts_with("text/")));
             let preview_body = preview.map(|p| p.content.clone().unwrap_or_else(|| l10n::tr("Loading…").into()));
+            let preview_open = preview_body.is_some();
             let card_id = SharedString::from(format!("file-attachment-{}-{ix}", row.id.0));
             let debug_id = card_id.clone();
             let url = file.url.clone();
@@ -1493,7 +1494,7 @@ pub fn render(
                         file.width.or((state.width > 0).then_some(state.width)),
                         file.height.or((state.height > 0).then_some(state.height)),
                     );
-                    media_player::video_card(file, &view.downgrade(), theme, &state, size, true)
+                    media_player::video_card(file, &view.downgrade(), theme, &state, size, true, cx)
                 })
             } else {
                 None
@@ -1506,7 +1507,7 @@ pub fn render(
             let preview_button = Button::new(SharedString::from(format!("file-preview-{}-{ix}", row.id.0)))
                 .ghost()
                 .small()
-                .label(if preview.is_some() { l10n::tr("Hide preview") } else { l10n::tr("Preview") })
+                .label(if preview_open { l10n::tr("Hide preview") } else { l10n::tr("Preview") })
                 .on_click(move |_, _, cx| {
                     let _ = view_preview.update(cx, |v, cx| v.toggle_text_attachment_preview(preview_url.clone(), cx));
                 });

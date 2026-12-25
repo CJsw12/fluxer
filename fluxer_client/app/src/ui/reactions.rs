@@ -109,15 +109,12 @@ pub fn reaction_bar(
                     .with_fallback(move || div().text_xs().child(alt.clone()).into_any_element())
                     .into_any_element()
             }
-            None => div()
-                .size(px(EMOJI_SIZE))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(16.))
-                .line_height(px(20.))
-                .child(pill.label.clone())
-                .into_any_element(),
+            None => super::reactions_modal::render_unicode_emoji(
+                SharedString::from(format!("emoji-unicode-{message_key}-{ix}")),
+                pill.label.as_ref(),
+                None,
+                EMOJI_SIZE,
+            ),
         };
         let glyph = css::apply_emoji(div(), theme).child(glyph).flx("channel.message-reactions.message-reaction-item.emoji");
         // `.countWrapper`: 1em tall, 0.75rem min width, 0.375rem start margin.

@@ -405,6 +405,9 @@ pub fn unicode_emoji_codepoints(emoji: &str) -> String {
     processed.chars().map(|c| format!("{:x}", c as u32)).collect::<Vec<_>>().join("-")
 }
 
+/// Default CDN base used when an instance omits `static_cdn` (official Twemoji SVGs).
+pub const DEFAULT_STATIC_CDN: &str = "https://fluxerstatic.com";
+
 /// Official Twemoji SVG URL on the instance `static_cdn` (`EmojiUtils.ts`).
 pub fn unicode_emoji_url(static_cdn: &str, unicode: &str) -> Option<String> {
     let cp = unicode_emoji_codepoints(unicode);
@@ -412,6 +415,45 @@ pub fn unicode_emoji_url(static_cdn: &str, unicode: &str) -> Option<String> {
         return None;
     }
     Some(format!("{}/emoji/{cp}.svg?v=2", static_cdn.trim_end_matches('/')))
+}
+
+/// Renders a Unicode emoji via Twemoji SVG (`{static_cdn}/emoji/{cp}.svg?v=2`)
+/// with a plain-text fallback when offline or if the SVG fails to load.
+pub fn render_unicode_emoji(
+    id: impl Into<gpui_kit::ElementId>,
+    unicode: &str,
+    static_cdn: Option<&str>,
+    size: f32,
+) -> AnyElement {
+    let fallback_text: SharedString = unicode.to_owned().into();
+    let cdn = static_cdn.filter(|s| !s.trim().is_empty()).unwrap_or(DEFAULT_STATIC_CDN);
+    if let Some(url) = unicode_emoji_url(cdn, unicode) {
+        let fb_font = (size * 0.85).max(12.0);
+        img(SharedString::from(url))
+            .id(id)
+            .size(px(size))
+            .object_fit(ObjectFit::Contain)
+            .with_fallback(move || {
+                div()
+                    .size(px(size))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(fb_font))
+                    .child(fallback_text.clone())
+                    .into_any_element()
+            })
+            .into_any_element()
+    } else {
+        div()
+            .size(px(size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px((size * 0.85).max(12.0)))
+            .child(fallback_text)
+            .into_any_element()
+    }
 }
 
 fn resolve_emoji_url(media: Option<&str>, static_cdn: Option<&str>, emoji: &PartialEmoji) -> Option<String> {

@@ -204,6 +204,9 @@ impl ClientView {
             if snap.playing {
                 player.pause();
             } else {
+                if snap.ended {
+                    player.seek_secs(0.0);
+                }
                 player.play();
             }
             self.arm_video_tick(cx);

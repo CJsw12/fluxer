@@ -842,20 +842,24 @@ fn parse_video_codec(raw: Option<&str>) -> VideoCodec {
         Some("vp9") => VideoCodec::VP9,
         Some("av1") => VideoCodec::AV1,
         Some("h265" | "hevc") => VideoCodec::H265,
-        _ => VideoCodec::VP8,
+        Some("auto") | None => VideoCodec::H264,
+        _ => VideoCodec::H264,
     }
 }
 
-fn default_bitrate_for_resolution(width: Option<u32>, height: Option<u32>) -> u64 {
+fn default_bitrate_for_resolution(width: Option<u32>, height: Option<u32>, fps: u32) -> u64 {
     let max_h = height.unwrap_or_else(|| {
         width.map_or(1080, |w| if w <= 1280 { 720 } else if w <= 1920 { 1080 } else { 1440 })
     });
+    let high_fps = fps > 60;
     if max_h <= 720 {
-        2_500_000
+        if high_fps { 4_000_000 } else { 3_000_000 }
     } else if max_h <= 1080 {
-        5_000_000
+        if high_fps { 8_000_000 } else { 6_000_000 }
+    } else if high_fps {
+        12_000_000
     } else {
-        8_000_000
+        10_000_000
     }
 }
 
@@ -869,12 +873,12 @@ fn parse_video_encoder(raw: Option<&str>) -> VideoEncoderBackend {
 }
 
 /// Advanced > Content hint, mapped like the official `resolveScreenShareDegradationPreference`:
-/// text/detail keep resolution, motion keeps the frame rate; anything else keeps the SDK default.
+/// text/detail (and default/auto) keep resolution, motion keeps the frame rate.
 fn parse_content_hint(raw: Option<&str>) -> Option<DegradationPreference> {
     match raw {
-        Some("text" | "detail") => Some(DegradationPreference::MaintainResolution),
         Some("motion") => Some(DegradationPreference::MaintainFramerate),
-        _ => None,
+        Some("text" | "detail" | "auto") | None => Some(DegradationPreference::MaintainResolution),
+        _ => Some(DegradationPreference::MaintainResolution),
     }
 }
 
@@ -884,10 +888,10 @@ fn resolve_screen_share_encoding(
     fps: Option<u32>,
     max_bitrate: Option<u64>,
 ) -> (u32, VideoEncoding) {
-    let fps_clamped = fps.unwrap_or(30).clamp(5, 60);
+    let fps_clamped = fps.unwrap_or(30).clamp(5, 120);
     let bitrate = max_bitrate
         .filter(|&b| b >= 100_000)
-        .unwrap_or_else(|| default_bitrate_for_resolution(width, height));
+        .unwrap_or_else(|| default_bitrate_for_resolution(width, height, fps_clamped));
     (
         fps_clamped,
         VideoEncoding {
@@ -1845,18 +1849,25 @@ async fn run_worker() -> i32 {
                                         "screen_share",
                                         RtcVideoSource::Native(source.clone()),
                                     );
+                                    let resolved_codec = parse_video_codec(codec.as_deref());
+                                    let resolved_encoder = parse_video_encoder(video_encoder.as_deref());
+                                    let resolved_degradation = parse_content_hint(content_hint.as_deref());
                                     let publish_opts = TrackPublishOptions {
                                         source: TrackSource::Screenshare,
-                                        video_encoding: Some(video_encoding),
-                                        video_codec: parse_video_codec(codec.as_deref()),
-                                        video_encoder: parse_video_encoder(video_encoder.as_deref()),
+                                        video_encoding: Some(video_encoding.clone()),
+                                        video_codec: resolved_codec,
+                                        video_encoder: resolved_encoder,
                                         scalability_mode: scalability_mode.clone().filter(|m| !m.is_empty()),
-                                        degradation_preference: parse_content_hint(content_hint.as_deref()),
+                                        degradation_preference: resolved_degradation,
                                         // The official app never simulcasts a screen share. LiveKit's extra
                                         // layer is half size at 3 fps and viewers were handed that layer.
                                         simulcast: false,
                                         ..Default::default()
                                     };
+                                    eprintln!(
+                                        "publishing screen share track: codec={resolved_codec:?} encoder={resolved_encoder:?} degradation={resolved_degradation:?} fps={fps_clamped} max_bitrate={} width={target_w:?} height={target_h:?}",
+                                        video_encoding.max_bitrate
+                                    );
                                     let pub_handle = match room
                                         .local_participant()
                                         .publish_track(LocalTrack::Video(track), publish_opts)
@@ -3097,16 +3108,24 @@ mod tests {
     #[test]
     fn parse_video_codec_and_encoding_defaults() {
         assert_eq!(parse_video_codec(Some("H264")), VideoCodec::H264);
+        assert_eq!(parse_video_codec(Some("vp8")), VideoCodec::VP8);
         assert_eq!(parse_video_codec(Some("vp9")), VideoCodec::VP9);
         assert_eq!(parse_video_codec(Some("av1")), VideoCodec::AV1);
         assert_eq!(parse_video_codec(Some("h265")), VideoCodec::H265);
-        assert_eq!(parse_video_codec(Some("auto")), VideoCodec::VP8);
-        assert_eq!(parse_video_codec(None), VideoCodec::VP8);
+        assert_eq!(parse_video_codec(Some("auto")), VideoCodec::H264);
+        assert_eq!(parse_video_codec(None), VideoCodec::H264);
+        assert_eq!(parse_content_hint(None), Some(DegradationPreference::MaintainResolution));
+        assert_eq!(parse_content_hint(Some("motion")), Some(DegradationPreference::MaintainFramerate));
 
         let (fps, enc) = resolve_screen_share_encoding(Some(1920), Some(1080), Some(60), None);
         assert_eq!(fps, 60);
-        assert_eq!(enc.max_bitrate, 5_000_000);
+        assert_eq!(enc.max_bitrate, 6_000_000);
         assert_eq!(enc.max_framerate, 60.0);
+
+        let (fps120, enc120) = resolve_screen_share_encoding(Some(1920), Some(1080), Some(120), None);
+        assert_eq!(fps120, 120);
+        assert_eq!(enc120.max_bitrate, 8_000_000);
+        assert_eq!(enc120.max_framerate, 120.0);
     }
 
     #[test]

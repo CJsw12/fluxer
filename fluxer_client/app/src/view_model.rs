@@ -344,6 +344,16 @@ pub struct MessagePane {
     pub ready: bool,
 }
 
+/// `getChannelIconURL` (static webp, size 80); `None` when the group DM has no custom icon.
+pub fn channel_icon_url(media: &str, channel_id: Snowflake, icon: Option<&str>) -> Option<String> {
+    let hash = icon.filter(|h| !h.is_empty())?;
+    let hash = hash.strip_prefix("a_").unwrap_or(hash);
+    Some(format!(
+        "{}/channel-icons/{channel_id}/{hash}.webp?size=80",
+        media.trim_end_matches('/')
+    ))
+}
+
 /// `getGuildIconURL` (static webp, size 96); `None` when the guild has no custom icon.
 pub fn guild_icon_url(media: &str, guild_id: Snowflake, icon: Option<&str>) -> Option<String> {
     let hash = icon.filter(|h| !h.is_empty())?;
@@ -513,9 +523,14 @@ pub(crate) fn channel_item(
         _ => None,
     };
     let dm_user_id = dm_recipient.map(|u| u.id);
-    let dm_avatar_url = dm_recipient
-        .and_then(|u| media.and_then(|m| avatar_url(m, u)))
-        .map(Into::into);
+    let dm_avatar_url = match channel.kind {
+        // `Channel` model does not currently store group DM `icon` hash; leave `None` so
+        // `render_group_dm_avatar` renders the dedicated group icon instead of one member's avatar.
+        ChannelKind::GroupDm => None,
+        _ => dm_recipient
+            .and_then(|u| media.and_then(|m| avatar_url(m, u)))
+            .map(Into::into),
+    };
     let dm_status = match channel.kind {
         ChannelKind::Dm => dm_recipient.map(|u| state.presence_status(u.id)),
         ChannelKind::GroupDm => group_dm_status(

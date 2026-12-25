@@ -412,6 +412,7 @@ impl ClientView {
         });
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn group_dm_add_member(&mut self, user_id: Snowflake, cx: &mut Context<Self>) {
         let Some(snap) = &self.group_dm else { return };
         if snap.at_member_cap {

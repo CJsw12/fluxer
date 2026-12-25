@@ -120,6 +120,7 @@ impl Backend {
     }
 
     /// `PUT /channels/{id}/recipients/{user_id}`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn add_group_dm_recipient(&self, channel_id: Snowflake, user_id: Snowflake) {
         #[cfg(test)]
         lock_sent(&self.sent_group_dm).push(GroupDmCall::AddRecipient { channel_id, user_id });

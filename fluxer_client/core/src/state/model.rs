@@ -420,6 +420,8 @@ pub struct Channel {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
     pub topic: Option<String>,
     #[serde(rename = "type", default)]
     pub kind: ChannelKind,

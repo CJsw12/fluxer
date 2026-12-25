@@ -709,7 +709,7 @@ pub(super) fn render_voice_tab(
         ("1440p", "1440p"),
         ("source", "Source"),
     ];
-    let video_fps_options: &[(u8, &str)] = &[(15, "15 FPS"), (30, "30 FPS"), (60, "60 FPS")];
+    let video_fps_options: &[(u8, &str)] = &[(15, "15 FPS"), (30, "30 FPS"), (60, "60 FPS"), (120, "120 FPS")];
     let bitrate_options: &[(u16, &str)] = &[
         (0, "Automatic"),
         (2000, "2 Mbps"),

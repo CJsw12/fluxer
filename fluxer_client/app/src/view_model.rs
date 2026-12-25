@@ -524,9 +524,9 @@ pub(crate) fn channel_item(
     };
     let dm_user_id = dm_recipient.map(|u| u.id);
     let dm_avatar_url = match channel.kind {
-        // `Channel` model does not currently store group DM `icon` hash; leave `None` so
-        // `render_group_dm_avatar` renders the dedicated group icon instead of one member's avatar.
-        ChannelKind::GroupDm => None,
+        ChannelKind::GroupDm => media
+            .and_then(|m| channel_icon_url(m, channel.id, channel.icon.as_deref()))
+            .map(Into::into),
         _ => dm_recipient
             .and_then(|u| media.and_then(|m| avatar_url(m, u)))
             .map(Into::into),

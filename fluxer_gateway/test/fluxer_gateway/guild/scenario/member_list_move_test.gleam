@@ -25,6 +25,7 @@ import support/guild_api
 import support/guild_fixture as fixture
 import support/guild_session as fake
 import support/isolation
+import support/wait
 
 type Sink {
   Sink(pid: Pid, seen: Subject(move.Command))
@@ -35,22 +36,12 @@ fn start_sink() -> Sink {
   let ready = process.new_subject()
   let pid =
     process.spawn_unlinked(fn() {
-      claim_engine_name()
+      wait.register_self(move.engine_name())
       process.send(ready, Nil)
       sink_loop(process.named_subject(move.engine_name()), seen)
     })
   let assert Ok(Nil) = process.receive(ready, 1000)
   Sink(pid:, seen:)
-}
-
-fn claim_engine_name() -> Nil {
-  case process.register(process.self(), move.engine_name()) {
-    Ok(Nil) -> Nil
-    Error(Nil) -> {
-      process.sleep(5)
-      claim_engine_name()
-    }
-  }
 }
 
 fn sink_loop(inbox: Subject(move.Command), seen: Subject(move.Command)) -> Nil {
@@ -136,7 +127,7 @@ fn stage(found: fixture.Guild, serial: Int) -> Nil {
   let entity = Key(key.guild, found.id)
   let move = move_id(serial)
   let reply = process.new_subject()
-  let assert Ok(bulk) = guild_adapter.snapshot(entity, move, 3)
+  let assert Ok(bulk) = guild_adapter.snapshot(entity, move, 4)
   process.send(
     process.named_subject(precopy.receiver_name()),
     precopy.Bulk(move:, entity:, blob: bulk, reply:),
@@ -163,7 +154,7 @@ fn move_guild(
   let entity = Key(key.guild, found.id)
   let sink = start_sink()
   let assert Ok(frozen) =
-    guild_adapter.freeze(entity, move_id(serial), 3, at(5))
+    guild_adapter.freeze(entity, move_id(serial), 4, at(5))
   let assert Ok(arrival) =
     guild_adapter.install(entity, move_id(serial).source, at(6), frozen.tail)
   let assert Ok(target) = handoff_codec.term_of(arrival.target_ref)

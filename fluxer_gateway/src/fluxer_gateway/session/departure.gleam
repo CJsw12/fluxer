@@ -13,11 +13,15 @@ import fluxer_gateway/presence/client
 import fluxer_gateway/session/control.{type Control}
 import fluxer_gateway/session/links
 import fluxer_gateway/session/state.{type State, Attached, Detached, PresenceUp}
-import gleam/bool
-import gleam/erlang/process.{type Monitor, type Pid}
+import fluxer_gateway/voice/stream/lanes.{type Lanes}
+import fluxer_gateway/voice/stream/request.{type Request}
+import fluxer_gateway/voice/stream/worker as stream_worker
+import fluxer_gateway/voice/stream_key
+import gleam/erlang/process.{type Monitor}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/set.{type Set}
 
 fn socket_wait_ms() -> Int {
@@ -42,13 +46,13 @@ type SocketWait {
 type Departure {
   Departure(
     target: SessionRef,
-    speaks_moves: Bool,
     watch: Monitor,
     seq: Int,
     pending: Set(Int),
     rebound: List(GuildId),
     presence: PresenceWait,
     socket: SocketWait,
+    streams: Lanes(Request),
     deadline: Int,
   )
 }
@@ -59,14 +63,14 @@ type Incoming {
   Down(Monitor)
 }
 
-pub fn run(state: State, target: SessionRef, speaks_moves: Bool) -> Nil {
+pub fn run(state: State, target: SessionRef) -> Nil {
   let now = clock.monotonic_ms()
-  let rebinding = speaks_moves && option.is_none(state.ready)
+  let rebinding = option.is_none(state.ready)
   let guilds = case rebinding {
     True ->
       links.linked(state.links)
       |> list.filter(fn(guild_ref) {
-        speaks(process.subject_owner(guild_ref.inbox))
+        result.is_ok(process.subject_owner(guild_ref.inbox))
       })
     False -> []
   }
@@ -75,7 +79,7 @@ pub fn run(state: State, target: SessionRef, speaks_moves: Bool) -> Nil {
   })
   let presence = case rebinding, state.presence {
     True, PresenceUp(link, _) ->
-      case speaks(client.link_pid(link)) {
+      case result.is_ok(client.link_pid(link)) {
         True -> {
           client.repoint(link, target, state.me)
           AwaitingPresence
@@ -101,7 +105,6 @@ pub fn run(state: State, target: SessionRef, speaks_moves: Bool) -> Nil {
   let departure =
     Departure(
       target:,
-      speaks_moves:,
       watch:,
       seq: state.seq,
       pending: guilds
@@ -110,17 +113,11 @@ pub fn run(state: State, target: SessionRef, speaks_moves: Bool) -> Nil {
       rebound: [],
       presence:,
       socket:,
+      streams: state.stream_lanes,
       deadline: now + relay_ms(),
     )
   wait(state, departure)
   process.demonitor_process(watch)
-}
-
-fn speaks(owner: Result(Pid, Nil)) -> Bool {
-  case owner {
-    Ok(pid) -> wire.pid_speaks(pid, wire.move_forms_epoch)
-    Error(Nil) -> False
-  }
 }
 
 fn selector(state: State) -> process.Selector(Incoming) {
@@ -139,6 +136,7 @@ fn settled(departure: Departure) -> Bool {
   set.is_empty(departure.pending)
   && departure.presence != AwaitingPresence
   && departure.socket == NoSocket
+  && lanes.idle(departure.streams)
 }
 
 fn wait(state: State, departure: Departure) -> Nil {
@@ -199,7 +197,14 @@ fn pass(state: State, departure: Departure, incoming: Incoming) -> Departure {
             ..departure,
             pending: set.delete(departure.pending, id.guild_id_to_int(guild)),
           )
-        None -> departure
+        None ->
+          case lanes.handed(departure.streams, monitor) {
+            Some(#(streams, queued)) -> {
+              list.each(queued, hand_stream(departure, _))
+              Departure(..departure, streams:)
+            }
+            None -> departure
+          }
       }
     Inbox(SocketDown(_)) -> departure
     Inbox(GuildRebound(guild, kept)) -> {
@@ -222,10 +227,18 @@ fn pass(state: State, departure: Departure, incoming: Incoming) -> Departure {
         AwaitingPresence -> Departure(..departure, presence: PresenceDone(kept))
         _ -> departure
       }
+    Inbox(session.GuildLost(guild, retry_after_ms)) -> {
+      case process.subject_owner(departure.target.inbox) {
+        Ok(_) -> relay(departure, session.GuildLost(guild, retry_after_ms))
+        Error(Nil) ->
+          relay_control(departure, control.GuildUnavailable(guild, False))
+      }
+      departure
+    }
     Inbox(message) -> {
-      case departure.speaks_moves {
-        True -> control.send(departure.target, control.Relayed(message))
-        False -> session.send(departure.target, message)
+      case peer_takes(departure, message) {
+        True -> relay(departure, message)
+        False -> Nil
       }
       departure
     }
@@ -234,18 +247,46 @@ fn pass(state: State, departure: Departure, incoming: Incoming) -> Departure {
       departure
     }
     Ctl(message) -> {
-      case departure.speaks_moves {
-        True -> control.send(departure.target, control.RelayedControl(message))
-        False -> control.send(departure.target, message)
-      }
+      relay_control(departure, message)
       departure
     }
   }
 }
 
+fn peer_takes(departure: Departure, message: SessionInbox) -> Bool {
+  case message, process.subject_owner(departure.target.inbox) {
+    session.SocketOp(op), Ok(pid) ->
+      wire.pid_speaks(pid, wire.client_op_epoch(op))
+    _, _ -> True
+  }
+}
+
+fn relay(departure: Departure, message: SessionInbox) -> Nil {
+  control.send(departure.target, control.Relayed(message))
+}
+
+fn relay_control(departure: Departure, message: Control) -> Nil {
+  control.send(departure.target, control.RelayedControl(message))
+}
+
+fn hand_stream(departure: Departure, found: Request) -> Nil {
+  case process.subject_owner(departure.target.inbox) {
+    Ok(pid) ->
+      case wire.pid_speaks(pid, wire.stream_epoch) {
+        True -> relay(departure, request.message(found))
+        False ->
+          stream_worker.outage(
+            departure.target,
+            stream_key.owned_text(request.key(found)),
+          )
+      }
+    Error(Nil) -> Nil
+  }
+}
+
 fn finish(state: State, departure: Departure) -> Nil {
   let departure = drain(state, selector(state), departure)
-  use <- bool.guard(!departure.speaks_moves, Nil)
+  list.each(lanes.abandon(departure.streams), hand_stream(departure, _))
   control.send(
     departure.target,
     control.MoveDone(

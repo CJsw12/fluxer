@@ -13,6 +13,7 @@ import fluxer_gateway/cluster/membership
 import fluxer_gateway/cluster/relay
 import fluxer_gateway/config/rollout
 import fluxer_gateway/config/settings.{type Settings}
+import fluxer_gateway/config/stage_channels as stage_channels_config
 import fluxer_gateway/core/node
 import fluxer_gateway/gateway/start_gate
 import fluxer_gateway/guild/counts_cache
@@ -40,6 +41,7 @@ import fluxer_gateway/voice/call/handoff/codec as call_codec
 import fluxer_gateway/voice/call/manager as call_manager
 import fluxer_gateway/voice/counts as voice_counts
 import fluxer_gateway/voice/permission_sync
+import fluxer_gateway/voice/server_health
 import gleam/list
 import gleam/option
 import gleam/otp/actor
@@ -54,6 +56,8 @@ pub type Child {
   StartGate
   RolloutChanges
   Rollout
+  StageChannelsConfig
+  VoiceServerHealth
   VoicePermissionSync
   ClusterDiscovery
   ClusterMembership
@@ -106,6 +110,8 @@ pub fn plan(settings: Settings) -> List(Child) {
       NatsPool,
       RolloutChanges,
       Rollout,
+      StageChannelsConfig,
+      VoiceServerHealth,
       StartGate,
       VoicePermissionSync,
     ],
@@ -150,6 +156,8 @@ fn spec(child: Child, settings: Settings) -> ChildSpecification(Nil) {
     StartGate -> start_gate.supervised(settings)
     RolloutChanges -> rollout.supervised_changes(settings)
     Rollout -> rollout.supervised(settings)
+    StageChannelsConfig -> stage_channels_config.supervised(settings)
+    VoiceServerHealth -> server_health.supervised(settings)
     VoicePermissionSync -> permission_sync.supervised(settings)
     ClusterDiscovery -> discovery.supervised(settings)
     ClusterMembership -> membership.supervised(settings)

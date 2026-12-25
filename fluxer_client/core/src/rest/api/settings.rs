@@ -89,6 +89,9 @@ pub struct UserSettingsPatch {
     /// Profile visibility level: `0` all guilds, `1` small guilds only, `2` friends only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile_privacy: Option<u8>,
+    /// Version of the privacy setup prompt the user has acknowledged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_setup_version: Option<u64>,
     /// Whether newly joined communities restrict non-friend DMs by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_guilds_restricted: Option<bool>,

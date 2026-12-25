@@ -41,11 +41,11 @@ import {Scroller} from '@app/features/ui/components/Scroller';
 import {clamp} from '@app/features/ui/components/slider/SliderMath';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {CaretLeftIcon, CaretRightIcon} from '@app/features/ui/icons/DirectionalIcons';
-import LayerManager from '@app/features/ui/state/LayerManager';
 import MediaViewer from '@app/features/ui/state/MediaViewer';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
 import OverlayStack from '@app/features/ui/state/OverlayStack';
 import {Tooltip} from '@app/features/ui/tooltip/Tooltip';
+import {appZoomPx} from '@app/features/ui/utils/AppZoomUtils';
 import {getModalFocusInsideElements} from '@app/features/ui/utils/ModalUtils';
 import {formatRoundedPercentage} from '@app/features/ui/utils/PercentageFormatting';
 import {getFormattingLocale} from '@app/features/user/utils/LocaleUtils';
@@ -82,6 +82,8 @@ function isSamePanZoomInfo(a: PanZoomInfo, b: PanZoomInfo): boolean {
 		a.canZoomOut === b.canZoomOut
 	);
 }
+
+const BOTTOM_HUD_GAP_PX = 12;
 
 const FITTED_PAN_ZOOM_INFO: PanZoomInfo = {
 	zoomPercent: Math.round(MIN_ZOOM_SCALE * 100),
@@ -152,8 +154,8 @@ export const MediaModal: FC<MediaModalProps> = observer(
 		onMenuOpen,
 	}: MediaModalProps) => {
 		const {enabled: isMobile} = MobileLayout;
-		const modalKey = useRef(Math.random().toString(36).substring(7));
 		const prefersReducedMotion = Accessibility.useReducedMotion;
+		const zoomLevel = Accessibility.zoomLevel;
 		const [zoomState, setZoomState] = useState<ZoomState>('fit');
 		const [rotation, setRotation] = useState(0);
 		const [panZoomInfo, setPanZoomInfo] = useState<PanZoomInfo>(FITTED_PAN_ZOOM_INFO);
@@ -171,6 +173,7 @@ export const MediaModal: FC<MediaModalProps> = observer(
 		const getFocusInsideElements = useCallback(() => getModalFocusInsideElements(document), []);
 		const [topOverlayHeight, setTopOverlayHeight] = useState(0);
 		const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
+		const [isBottomHudStacked, setIsBottomHudStacked] = useState(false);
 		const measureOverlayHeights = useCallback(() => {
 			const nextTopOverlayHeight = Math.ceil(
 				Math.max(
@@ -178,12 +181,22 @@ export const MediaModal: FC<MediaModalProps> = observer(
 					topActionBarRef.current?.getBoundingClientRect().height ?? 0,
 				),
 			);
+			const actionBarRect = bottomActionBarRef.current?.getBoundingClientRect();
+			const infoBarRect = bottomInfoBarRef.current?.getBoundingClientRect();
+			const actionBarHeight = actionBarRect?.height ?? 0;
+			const infoBarHeight = infoBarRect?.height ?? 0;
+			const bottomHudGap = appZoomPx(BOTTOM_HUD_GAP_PX);
+			const nextIsBottomHudStacked =
+				actionBarRect != null &&
+				infoBarRect != null &&
+				infoBarRect.width > 0 &&
+				actionBarRect.right + bottomHudGap > infoBarRect.left;
 			const nextBottomOverlayHeight = Math.ceil(
-				Math.max(
-					bottomActionBarRef.current?.getBoundingClientRect().height ?? 0,
-					bottomInfoBarRef.current?.getBoundingClientRect().height ?? 0,
-				),
+				nextIsBottomHudStacked
+					? actionBarHeight + bottomHudGap + infoBarHeight
+					: Math.max(actionBarHeight, infoBarHeight),
 			);
+			setIsBottomHudStacked(nextIsBottomHudStacked);
 			setTopOverlayHeight((previousHeight) =>
 				previousHeight === nextTopOverlayHeight ? previousHeight : nextTopOverlayHeight,
 			);
@@ -230,12 +243,6 @@ export const MediaModal: FC<MediaModalProps> = observer(
 				setRotation(0);
 			}
 		}, [currentIndex]);
-		useEffect(() => {
-			LayerManager.addLayer('modal', modalKey.current, handleClose);
-			return () => {
-				LayerManager.removeLayer('modal', modalKey.current);
-			};
-		}, [handleClose]);
 		useEffect(() => OverlayStack.enableAboveOverlayBase(), []);
 		useEffect(() => {
 			const originalOverflow = document.body.style.overflow;
@@ -251,7 +258,7 @@ export const MediaModal: FC<MediaModalProps> = observer(
 			updateViewportInsets();
 			window.addEventListener('resize', updateViewportInsets);
 			return () => window.removeEventListener('resize', updateViewportInsets);
-		}, []);
+		}, [zoomLevel]);
 		const thumbnailCount = thumbnails?.length ?? 0;
 		const thumbnailButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 		const [rovingThumbnailIndex, setRovingThumbnailIndex] = useState<number>(() => currentIndex ?? 0);
@@ -315,14 +322,14 @@ export const MediaModal: FC<MediaModalProps> = observer(
 			const hudTopOffset = isMobile ? 12 : Math.round(clamp(viewportPadding * 0.22, 10, 16));
 			const hudBottomOffset = isMobile ? 12 : Math.round(clamp(viewportPadding * 0.28, 12, 22));
 			return {
-				'--media-content-padding': `${viewportPadding}px`,
-				'--media-hud-inline-offset': `${hudInlineOffset}px`,
-				'--media-hud-top-offset': `${hudTopOffset}px`,
-				'--media-hud-bottom-offset': `${hudBottomOffset}px`,
-				'--media-top-overlay-height': `${Math.max(topOverlayHeight, minimumTopOverlayHeight)}px`,
-				'--media-bottom-overlay-height': `${Math.max(bottomOverlayHeight, minimumBottomOverlayHeight)}px`,
-				'--media-overlay-gap': isMobile ? '8px' : '12px',
-				'--media-side-overlay-width': `${sideOverlayWidth}px`,
+				'--media-content-padding': remFromPx(viewportPadding),
+				'--media-hud-inline-offset': remFromPx(hudInlineOffset),
+				'--media-hud-top-offset': remFromPx(hudTopOffset),
+				'--media-hud-bottom-offset': remFromPx(hudBottomOffset),
+				'--media-top-overlay-height': `max(${topOverlayHeight}px, ${remFromPx(minimumTopOverlayHeight)})`,
+				'--media-bottom-overlay-height': `max(${bottomOverlayHeight}px, ${remFromPx(minimumBottomOverlayHeight)})`,
+				'--media-overlay-gap': remFromPx(isMobile ? 8 : 12),
+				'--media-side-overlay-width': remFromPx(sideOverlayWidth),
 			} as CSSProperties;
 		}, [
 			viewportPadding,
@@ -351,7 +358,11 @@ export const MediaModal: FC<MediaModalProps> = observer(
 			if (bottomInfoBarRef.current) {
 				observer.observe(bottomInfoBarRef.current);
 			}
-			return () => observer.disconnect();
+			window.addEventListener('resize', measureOverlayHeights);
+			return () => {
+				observer.disconnect();
+				window.removeEventListener('resize', measureOverlayHeights);
+			};
 		}, [measureOverlayHeights, hasThumbnailCarousel, currentIndex, totalAttachments, isMobile, isMobileVideo]);
 		const shouldHideHud = enablePanZoom && !panZoomInfo.isDefault && !isHudHovered;
 		useEffect(() => {
@@ -528,7 +539,13 @@ export const MediaModal: FC<MediaModalProps> = observer(
 		}
 		const modalContent = (
 			<AnimatePresence data-flx="messaging.media-modal.animate-presence">
-				<div className={styles.modalOverlay} data-flx="messaging.media-modal.modal-overlay">
+				<div
+					className={styles.modalOverlay}
+					role="dialog"
+					aria-modal="true"
+					aria-label={title}
+					data-flx="messaging.media-modal.modal-overlay"
+				>
 					<motion.div
 						className={styles.modalBackdrop}
 						initial={{opacity: 0}}
@@ -543,7 +560,6 @@ export const MediaModal: FC<MediaModalProps> = observer(
 						context={context}
 						initialFocus={closeButtonRef}
 						returnFocus={returnFocusRef}
-						outsideElementsInert
 						getInsideElements={getFocusInsideElements}
 						data-flx="messaging.media-modal.floating-focus-manager"
 					>
@@ -554,9 +570,7 @@ export const MediaModal: FC<MediaModalProps> = observer(
 							animate={{opacity: 1}}
 							exit={{opacity: 0}}
 							transition={prefersReducedMotion ? {duration: 0} : {duration: 0.2}}
-							role="dialog"
-							aria-modal="true"
-							aria-label={title}
+							role="group"
 							tabIndex={-1}
 							data-flx="messaging.media-modal.modal-content"
 						>
@@ -565,6 +579,7 @@ export const MediaModal: FC<MediaModalProps> = observer(
 								style={contentSizingStyle}
 								data-zoom-state={zoomState}
 								data-media-hud-hidden={shouldHideHud ? 'true' : undefined}
+								data-media-hud-stacked={isBottomHudStacked ? 'true' : undefined}
 								data-flx="messaging.media-modal.modal-content-inner"
 							>
 								<div className={styles.mediaArea} data-flx="messaging.media-modal.media-area">

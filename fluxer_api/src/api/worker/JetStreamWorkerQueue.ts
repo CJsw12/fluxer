@@ -2,8 +2,10 @@
 
 import {randomUUID} from 'node:crypto';
 import {Logger} from '@app/api/Logger';
+import {parseJsonRecord} from '@app/api/utils/JsonBoundaryUtils';
 import type {WorkerLaneDefinition} from '@app/api/worker/WorkerLaneConfig';
 import {WorkerQueueOverflowError} from '@app/api/worker/WorkerQueueOverflowError';
+import {registerCounter} from '@fluxer/hono/src/middleware/Metrics';
 import {
 	AckPolicy,
 	type ConsumerInfo,
@@ -12,6 +14,8 @@ import {
 	DiscardPolicy,
 	JetStreamApiError,
 	type JetStreamManager,
+	type MsgRequest,
+	type NextMsgRequest,
 	ReplayPolicy,
 	RetentionPolicy,
 	StorageType,
@@ -24,6 +28,7 @@ import type {WorkerJobPayload} from '@pkgs/worker/src/contracts/WorkerTypes';
 const STREAM_NAME = 'JOBS';
 const SUBJECT_PREFIX = 'jobs.';
 export const JOBS_STREAM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const JOBS_STREAM_MAX_AGE_SECONDS = JOBS_STREAM_MAX_AGE_MS / 1000;
 const LEGACY_CONSUMER_NAME = 'workers';
 const DLQ_STREAM_NAME = 'JOBS_DLQ';
 const DLQ_SUBJECT_PREFIX = 'dlq.';
@@ -37,11 +42,22 @@ const DLQ_MIN_BYTES = 8 * 1024 * 1024;
 const DLQ_PUBLISH_TIMEOUT_MS = 5000;
 const DUPLICATE_WINDOW_MS = 2 * 60 * 1000;
 const STREAM_FULL_ERR_CODES = new Set([10023, 10077]);
+const DUPLICATE_IN_FLIGHT_ERR_CODE = 10158;
+const DUPLICATE_IN_FLIGHT_RETRIES = 5;
+const DUPLICATE_IN_FLIGHT_BACKOFF_MS = 20;
 const STREAM_NO_STORAGE_ERR_CODE = 10047;
 const STREAM_NAME_IN_USE_ERR_CODE = 10058;
 const STREAM_NOT_FOUND_ERR_CODE = 10059;
 const CONSUMER_NOT_FOUND_ERR_CODE = 10014;
 const CONSUMER_EXISTS_ERR_CODES = new Set([10013, 10148]);
+const CONSUMER_CREATE_ERR_CODE = 10012;
+const CONSUMER_STORE_FAILED_ERR_CODE = 10104;
+const CONSUMER_STORE_FAILED_DESCRIPTION = 'error creating store for consumer';
+
+const jobsDeadLettered = registerCounter(
+	'fluxer_api_jobs_dead_lettered_total',
+	'Jobs published to the dead-letter stream, by task type',
+);
 
 interface WorkerStreamDefinition {
 	name: string;
@@ -92,6 +108,15 @@ function jsErrorCode(error: unknown): number | null {
 	return error instanceof JetStreamApiError ? error.code : null;
 }
 
+function isConsumerStoreFailure(error: unknown): boolean {
+	if (!(error instanceof JetStreamApiError)) return false;
+	if (error.code === CONSUMER_STORE_FAILED_ERR_CODE) return true;
+	return (
+		error.code === CONSUMER_CREATE_ERR_CODE &&
+		error.apiError().description.startsWith(CONSUMER_STORE_FAILED_DESCRIPTION)
+	);
+}
+
 function describeStreamRejection(error: unknown): string | null {
 	if (!(error instanceof JetStreamApiError) || !STREAM_FULL_ERR_CODES.has(error.code)) {
 		return null;
@@ -109,7 +134,7 @@ export class JetStreamWorkerQueue {
 	private readonly connectionManager: JetStreamConnectionManager;
 	private streamReady = false;
 	private dlqStreamReady = false;
-	private consumersReady = false;
+	private readyLanes: ReadonlyArray<WorkerLaneDefinition> | null = null;
 	private streamSetup: Promise<void> | null = null;
 	private dlqStreamSetup: Promise<void> | null = null;
 	private jobsStreamMaxAgeMs = JOBS_STREAM_MAX_AGE_MS;
@@ -364,15 +389,59 @@ export class JetStreamWorkerQueue {
 		}
 	}
 
-	async ensureConsumers(lanes: ReadonlyArray<WorkerLaneDefinition>): Promise<void> {
-		if (this.consumersReady) {
-			return;
+	async ensureConsumers(lanes: ReadonlyArray<WorkerLaneDefinition>): Promise<ReadonlyArray<WorkerLaneDefinition>> {
+		if (this.readyLanes) {
+			return this.readyLanes;
 		}
 		const jsm = await this.connectionManager.getJetStreamManager();
+		const ready: Array<WorkerLaneDefinition> = [];
 		for (const lane of lanes) {
-			await this.ensureConsumer(jsm, lane);
+			if (await this.ensureLaneConsumer(jsm, lane)) {
+				ready.push(lane);
+			}
 		}
-		this.consumersReady = true;
+		this.readyLanes = ready;
+		return ready;
+	}
+
+	private async ensureLaneConsumer(jsm: JetStreamManager, lane: WorkerLaneDefinition): Promise<boolean> {
+		try {
+			await this.ensureConsumer(jsm, lane);
+			return true;
+		} catch (error) {
+			if (!isConsumerStoreFailure(error)) {
+				throw error;
+			}
+			Logger.warn(
+				{err: error, lane: lane.name, consumer: lane.consumerName},
+				'Consumer store is unreadable, deleting the consumer and creating it again, jobs still in the stream are delivered again',
+			);
+		}
+		try {
+			await this.deleteConsumer(jsm, lane.consumerName);
+			await this.ensureConsumer(jsm, lane);
+			Logger.warn({lane: lane.name, consumer: lane.consumerName}, 'Consumer recreated after its store was unreadable');
+			return true;
+		} catch (error) {
+			if (!isConsumerStoreFailure(error)) {
+				throw error;
+			}
+			Logger.error(
+				{err: error, lane: lane.name, consumer: lane.consumerName},
+				'Consumer store is still unreadable, the lane stays stopped until its consumer directory is removed with NATS stopped',
+			);
+			return false;
+		}
+	}
+
+	private async deleteConsumer(jsm: JetStreamManager, name: string): Promise<void> {
+		try {
+			await jsm.consumers.delete(STREAM_NAME, name);
+		} catch (error) {
+			if (jsErrorCode(error) !== CONSUMER_NOT_FOUND_ERR_CODE) {
+				throw error;
+			}
+		}
 	}
 
 	private async readConsumer(jsm: JetStreamManager, name: string): Promise<ConsumerInfo | null> {
@@ -471,11 +540,11 @@ export class JetStreamWorkerQueue {
 		}
 	}
 
-	async ensureInfrastructure(lanes: ReadonlyArray<WorkerLaneDefinition>): Promise<void> {
+	async ensureInfrastructure(lanes: ReadonlyArray<WorkerLaneDefinition>): Promise<ReadonlyArray<WorkerLaneDefinition>> {
 		await this.ensureStream();
 		await this.ensureDlqStream();
 		await this.migrateLegacyConsumer();
-		await this.ensureConsumers(lanes);
+		return this.ensureConsumers(lanes);
 	}
 
 	async enqueue(
@@ -494,17 +563,23 @@ export class JetStreamWorkerQueue {
 			created_at: new Date().toISOString(),
 		});
 		const msgID = options?.jobKey ? `${taskType}:${options.jobKey}` : randomUUID();
-		try {
-			const ack = await js.publish(subject, body, {
-				msgID,
-			});
-			return {seq: `${ack.seq}`, duplicate: ack.duplicate === true};
-		} catch (error) {
-			const rejection = describeStreamRejection(error);
-			if (rejection === null) {
-				throw error;
+		for (let attempt = 0; ; attempt++) {
+			try {
+				const ack = await js.publish(subject, body, {
+					msgID,
+				});
+				return {seq: `${ack.seq}`, duplicate: ack.duplicate === true};
+			} catch (error) {
+				if (jsErrorCode(error) === DUPLICATE_IN_FLIGHT_ERR_CODE && attempt < DUPLICATE_IN_FLIGHT_RETRIES) {
+					await new Promise((resolve) => setTimeout(resolve, DUPLICATE_IN_FLIGHT_BACKOFF_MS * 2 ** attempt));
+					continue;
+				}
+				const rejection = describeStreamRejection(error);
+				if (rejection === null) {
+					throw error;
+				}
+				throw new WorkerQueueOverflowError(taskType, rejection);
 			}
-			throw new WorkerQueueOverflowError(taskType, rejection);
 		}
 	}
 
@@ -529,6 +604,35 @@ export class JetStreamWorkerQueue {
 			msgID: meta.messageId,
 			timeout: DLQ_PUBLISH_TIMEOUT_MS,
 		});
+		jobsDeadLettered.inc(`task_type="${taskType}"`);
+	}
+
+	async eraseMessage(seq: number): Promise<void> {
+		const jsm = await this.connectionManager.getJetStreamManager();
+		await jsm.streams.deleteMessage(STREAM_NAME, seq, true);
+	}
+
+	async sampleBacklog(
+		consumerName: string,
+		taskType: string,
+		limit: number,
+	): Promise<{pending: number; payloads: Array<Record<string, unknown>>}> {
+		const jsm = await this.connectionManager.getJetStreamManager();
+		const consumer = await jsm.consumers.info(STREAM_NAME, consumerName);
+		const payloads: Array<Record<string, unknown>> = [];
+		let seq = 0;
+		while (payloads.length < limit) {
+			const query: NextMsgRequest = {seq, next_by_subj: `${SUBJECT_PREFIX}${taskType}`};
+			const stored = await jsm.streams.getMessage(STREAM_NAME, query as unknown as MsgRequest);
+			if (!stored) break;
+			const envelope = parseJsonRecord(new TextDecoder().decode(stored.data));
+			const payload = envelope?.payload;
+			if (payload !== null && typeof payload === 'object' && !Array.isArray(payload)) {
+				payloads.push(payload as Record<string, unknown>);
+			}
+			seq = stored.seq + 1;
+		}
+		return {pending: consumer.num_pending + consumer.num_ack_pending, payloads};
 	}
 
 	getStreamName(): string {

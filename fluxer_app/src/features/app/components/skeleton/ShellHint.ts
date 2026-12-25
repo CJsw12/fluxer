@@ -248,7 +248,7 @@ export function writeShellHint(): void {
 			return;
 		}
 		const mobileBrowser = Platform.isMobileBrowser;
-		const viewportWidth = Window.windowSize.width;
+		const viewportWidth = Window.designSize.width;
 		const mobile = mobileBrowser || viewportWidth < MOBILE_ENABLE_BREAKPOINT_PX;
 		const rail = resolveSkeletonRailProjection(getRememberedSkeletonGuildRailLayout());
 		const dmSidebar = shell.sidebar === SkeletonSidebarVariant.DM ? resolveDMSidebarLayout(mobile) : null;
@@ -296,6 +296,7 @@ export function writeShellHint(): void {
 			gn: measuredWidth(guildPresentation?.headerNameWidthPx ?? 0),
 			gd: flag(guildPresentation?.badgeVisible === true),
 			gm: flag(guildChannelList?.membersRowVisible === true),
+			gr: flag(guildChannelList?.rolesRowVisible === true),
 			sr: clampRounded(dmSidebar?.channelRowCount ?? 0, 0, MAX_DM_SIDEBAR_ROWS),
 			sam: shell.sidebar === SkeletonSidebarVariant.DM ? resolveDMActionMask(dmSidebar, mobile) : 0,
 			ss: flag(dmSidebar?.sectionVisible ?? true),

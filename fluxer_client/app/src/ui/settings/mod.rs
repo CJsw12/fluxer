@@ -646,6 +646,9 @@ impl ClientView {
         if tab == SettingsTab::Devices {
             self.settings_load_devices();
         }
+        if tab == SettingsTab::VoiceVideo {
+            self.backend.request_camera_devices();
+        }
         if let Overlay::Settings(modal) = &mut self.overlay {
             match tab {
                 SettingsTab::Account if modal.passkeys.is_empty() && !modal.passkey_loading => {
@@ -746,7 +749,11 @@ impl ClientView {
                     }
                 })
                 .cloned();
-            if let Some(anchor) = anchor {
+            // `render_voice_tab` already moves the active Audio/Video section to the top,
+            // so scrolling to `section_anchors[1]` would scroll away from Video.
+            if tab == SettingsTab::VoiceVideo {
+                modal.content_scroll.set_offset(point(px(0.), px(0.)));
+            } else if let Some(anchor) = anchor {
                 if tab_changed {
                     // The new tab has not been painted yet: wait one frame so its headings have recorded their origin.
                     window.on_next_frame(move |window, cx| anchor.scroll_to(window, cx));

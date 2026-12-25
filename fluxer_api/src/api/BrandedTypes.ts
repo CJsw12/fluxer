@@ -25,10 +25,13 @@ export type EmojiID = Brand<bigint, 'EmojiID'>;
 export type WebhookID = Brand<bigint, 'WebhookID'>;
 export type AttachmentID = Brand<bigint, 'AttachmentID'>;
 export type StickerID = Brand<bigint, 'StickerID'>;
+export type SoundboardSoundID = Brand<bigint, 'SoundboardSoundID'>;
 export type ReportID = Brand<bigint, 'ReportID'>;
 export type MemeID = Brand<bigint, 'MemeID'>;
+export type FavoriteItemID = Brand<bigint, 'FavoriteItemID'>;
+export type SavedMessageItemID = Brand<bigint, 'SavedMessageItemID'>;
 export type ApplicationID = Brand<bigint, 'ApplicationID'>;
-export type EntranceSoundID = Brand<bigint, 'EntranceSoundID'>;
+export type LegacySoundID = Brand<bigint, 'LegacySoundID'>;
 export type InviteCode = Brand<string, 'InviteCode'>;
 export type VanityURLCode = Brand<string, 'VanityURLCode'>;
 export type EmailVerificationToken = Brand<string, 'EmailVerificationToken'>;
@@ -76,6 +79,10 @@ export function createStickerID<T extends bigint>(id: T extends BrandedValue ? n
 	return brand<T, 'StickerID'>(id);
 }
 
+export function createSoundboardSoundID<T extends bigint>(id: T extends BrandedValue ? never : T): SoundboardSoundID {
+	return brand<T, 'SoundboardSoundID'>(id);
+}
+
 export function createReportID<T extends bigint>(id: T extends BrandedValue ? never : T): ReportID {
 	return brand<T, 'ReportID'>(id);
 }
@@ -84,12 +91,20 @@ export function createMemeID<T extends bigint>(id: T extends BrandedValue ? neve
 	return brand<T, 'MemeID'>(id);
 }
 
+export function createFavoriteItemID<T extends bigint>(id: T extends BrandedValue ? never : T): FavoriteItemID {
+	return brand<T, 'FavoriteItemID'>(id);
+}
+
+export function createSavedMessageItemID<T extends bigint>(id: T extends BrandedValue ? never : T): SavedMessageItemID {
+	return brand<T, 'SavedMessageItemID'>(id);
+}
+
 export function createApplicationID<T extends bigint>(id: T extends BrandedValue ? never : T): ApplicationID {
 	return brand<T, 'ApplicationID'>(id);
 }
 
-export function createEntranceSoundID<T extends bigint>(id: T extends BrandedValue ? never : T): EntranceSoundID {
-	return brand<T, 'EntranceSoundID'>(id);
+export function createLegacySoundID<T extends bigint>(id: T extends BrandedValue ? never : T): LegacySoundID {
+	return brand<T, 'LegacySoundID'>(id);
 }
 
 export function createInviteCode<T extends string>(code: T extends BrandedValue ? never : T): InviteCode {

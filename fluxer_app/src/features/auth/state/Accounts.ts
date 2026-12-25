@@ -15,6 +15,7 @@ import AccountAccess, {
 import type {UserData} from '@app/features/auth/state/AccountStorageContract';
 import {getAccountKey, parseAccountStorageKey, supersededAccountKeys} from '@app/features/auth/state/AccountStorageKey';
 import ExperimentAssignments from '@app/features/experiment/state/ExperimentAssignments';
+import {clearFavoritesCache} from '@app/features/favorites/state/FavoritesCache';
 import {ForegroundGatewayConnectionRecoverableError} from '@app/features/gateway/transport/ForegroundGatewayConnectionFailure';
 import GatewaySessions from '@app/features/gateway/transport/GatewaySessionPool';
 import Navigation from '@app/features/navigation/state/Navigation';
@@ -335,8 +336,10 @@ class Accounts {
 	} = {}): Promise<void> {
 		await this.runAccountReplacementExclusive(async () => {
 			const currentAccountKey = this.currentAccountKey;
+			const currentUserId = SessionManager.userId;
 			await this.leaveActiveVoiceChannel(VoiceAccountExitReason.LOGOUT);
 			await SessionManager.logout(options);
+			if (currentUserId !== null) void clearFavoritesCache(currentUserId);
 			ResettableStates.prepareForAccountTransition('logout');
 			ExperimentAssignments.reset();
 			if (currentAccountKey !== null) {

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
+import {setTimeout as sleep} from 'node:timers/promises';
 import type {ApiContext} from '@app/api/ApiContext';
+import {SNOWFLAKE_REGEX} from '@app/api/attachment/AttachmentPublicUrl';
 import * as AuthSession from '@app/api/auth/AuthSession';
 import {visibleWebAuthnCredentials} from '@app/api/auth/services/PasskeyRelyingParty';
 import type {ChannelID, GuildID, UserID} from '@app/api/BrandedTypes';
@@ -13,6 +15,7 @@ import {
 	userIdToChannelId,
 	vanityCodeToInviteCode,
 } from '@app/api/BrandedTypes';
+import {isIpBlockExemptUser} from '@app/api/ban/IpBlockExemptEmails';
 import {Config} from '@app/api/Config';
 import {mapChannelToResponse} from '@app/api/channel/ChannelMappers';
 import type {ChannelRepository} from '@app/api/channel/ChannelRepository';
@@ -28,17 +31,21 @@ import {
 	loadThreadCollectionRpcData,
 	resolveThreadGateRpcData,
 } from '@app/api/channel/services/thread/ThreadRpcData';
+import {createNetworkBlockError, type NetworkBlock} from '@app/api/enforcement/NetworkBlockError';
 import {getChannelThreadsConfig, isTainted, type ThreadViewer} from '@app/api/experiment/ChannelThreadsGate';
-import {mapFavoriteMemeToResponse} from '@app/api/favorite_meme/FavoriteMemeModel';
-import type {FavoriteMemeRepository} from '@app/api/favorite_meme/FavoriteMemeRepository';
+import {hasExtensionUserData, withExtensionUserData} from '@app/api/extension/ExtensionUserData';
+import {mapFavoriteItemToFavoriteMeme} from '@app/api/favorites/FavoriteItem';
+import {getFavorites} from '@app/api/favorites/FavoritesModule';
 import {
 	mapGuildEmojiToResponse,
 	mapGuildMemberToResponse,
 	mapGuildRoleToResponse,
+	mapGuildSoundboardSoundsToGatewayResponse,
 	mapGuildStickerToResponse,
 	mapGuildToGuildResponse,
 } from '@app/api/guild/GuildModel';
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
+import {resolveGuildSoundboardSlots} from '@app/api/guild/services/content/ExpressionHelpers';
 import {GuildMemberSearchIndexService} from '@app/api/guild/services/member/GuildMemberSearchIndexService';
 import {enqueueEndGuildVisitsForCode} from '@app/api/guild/visits/GuildVisitLifecycle';
 import {resolveSessionGuildVisits} from '@app/api/guild/visits/GuildVisitSession';
@@ -56,10 +63,9 @@ import type {LimitConfigService} from '@app/api/limits/LimitConfigService';
 import {resolveLimitSafe} from '@app/api/limits/LimitConfigUtils';
 import {createLimitMatchContext} from '@app/api/limits/LimitMatchContextBuilder';
 import type {RequestCache} from '@app/api/middleware/RequestCacheMiddleware';
-import {getOperatorPassEntitlementService} from '@app/api/middleware/ServiceSingletons';
+import {getVoiceIdentityService} from '@app/api/middleware/ServiceSingletons';
 import type {AuthSession as AuthSessionModel} from '@app/api/models/AuthSession';
 import type {Channel} from '@app/api/models/Channel';
-import type {FavoriteMeme} from '@app/api/models/FavoriteMeme';
 import type {Guild} from '@app/api/models/Guild';
 import type {GuildMember} from '@app/api/models/GuildMember';
 import type {GuildSticker} from '@app/api/models/GuildSticker';
@@ -71,7 +77,6 @@ import type {UserGuildSettings} from '@app/api/models/UserGuildSettings';
 import {UserSettings} from '@app/api/models/UserSettings';
 import type {WebAuthnCredential} from '@app/api/models/WebAuthnCredential';
 import type {BotAuthService} from '@app/api/oauth/BotAuthService';
-import {operatorPassPrivateFields} from '@app/api/operator_pass/OperatorPassEntitlementService';
 import {mapReadStateResponse} from '@app/api/read_state/ReadStateResponseMapper';
 import type {ReadStateService} from '@app/api/read_state/ReadStateService';
 import {visibleReadStates} from '@app/api/read_state/ReadStateVisibility';
@@ -84,8 +89,11 @@ import {
 	timeRpcStep,
 	timeRpcStepSync,
 } from '@app/api/rpc/RpcTimings';
+import type {StageService} from '@app/api/stage/StageService';
 import {getAccountTier} from '@app/api/user/AccountTier';
 import {isDateOfBirthEnforced} from '@app/api/user/DateOfBirth';
+import {dedupePushDevices} from '@app/api/user/PushDeviceIdentity';
+import {passBadgeSettingFields} from '@app/api/user/profile_badges/PremiumBadgeMasking';
 import type {UserRepository} from '@app/api/user/repositories/UserRepository';
 import {CustomStatusValidator} from '@app/api/user/services/CustomStatusValidator';
 import {
@@ -105,11 +113,15 @@ import {deriveDominantAvatarColor} from '@app/api/utils/AvatarColorUtils';
 import {allSettledWithConcurrency} from '@app/api/utils/ConcurrencyUtils';
 import {calculateDistance, parseCoordinate} from '@app/api/utils/GeoUtils';
 import {lookupGeoip} from '@app/api/utils/IpUtils';
+import {fluxerVoiceEnabledNow} from '@app/api/voice/FluxerVoiceActivation';
+import {recordVoiceOpsTokenRpcTiming, voiceOpsReplaceResult} from '@app/api/voice/ops/VoiceOpsHooks';
+import {isSoundboardEnabled} from '@app/api/voice/soundboard/SoundboardSwitch';
 import {
 	isRegionPickable,
 	type VoiceAccessContext,
 	type VoiceAvailabilityService,
 } from '@app/api/voice/VoiceAvailabilityService';
+import type {VoiceEngineFacts} from '@app/api/voice/VoiceEngineDecision';
 import type {VoiceService} from '@app/api/voice/VoiceService';
 import type {WebhookRepository} from '@app/api/webhook/WebhookRepository';
 import {ensureGuildThreadPermissionsSeeded} from '@app/api/worker/tasks/SeedThreadPermissions';
@@ -117,6 +129,7 @@ import type {WorkerTaskName} from '@app/api/worker/WorkerLaneConfig';
 import {AUTOMATIC_VOICE_REGION_ID, ChannelTypes, MessageTypes} from '@fluxer/constants/src/ChannelConstants';
 import type {LimitKey} from '@fluxer/constants/src/LimitConfigMetadata';
 import {MAX_PRIVATE_CHANNELS_PER_USER} from '@fluxer/constants/src/LimitConstants';
+import {Locales} from '@fluxer/constants/src/Locales';
 import {THREAD_ONLY_CHANNEL_TYPES} from '@fluxer/constants/src/ThreadConstants';
 import {
 	GroupDmAddPermissionFlags,
@@ -130,9 +143,12 @@ import {UnknownGuildError} from '@fluxer/errors/src/domains/guild/UnknownGuildEr
 import {UnknownUserError} from '@fluxer/errors/src/domains/user/UnknownUserError';
 import {getSameIpDecisionKey} from '@fluxer/ip_utils/src/IpAddress';
 import type {ChannelResponse} from '@fluxer/schema/src/domains/channel/ChannelSchemas';
+import type {FavoritesStateResponse} from '@fluxer/schema/src/domains/favorites/FavoritesSchemas';
 import type {VoiceStateResponse} from '@fluxer/schema/src/domains/gateway/GatewaySchemas';
 import type {GuildMemberResponse} from '@fluxer/schema/src/domains/guild/GuildMemberSchemas';
+import type {FavoriteMemeResponse} from '@fluxer/schema/src/domains/meme/MemeSchemas';
 import type {
+	PersistedVoiceState,
 	RpcGuildCollectionType,
 	RpcRequest,
 	RpcResponse,
@@ -150,6 +166,7 @@ import {uint8ArrayToBase64} from 'uint8array-extras';
 interface HandleRpcRequestParams {
 	request: RpcRequest;
 	requestCache: RequestCache;
+	networkBlock?: NetworkBlock | null;
 }
 
 interface HandleSessionRequestParams {
@@ -161,6 +178,8 @@ interface HandleSessionRequestParams {
 	longitude?: string;
 	threadChannelsCapable?: boolean;
 	guildVisitsCapable?: boolean;
+	favoritesCapable?: boolean;
+	networkBlock?: NetworkBlock | null;
 }
 
 interface HandleGuildCollectionRequestParams {
@@ -174,6 +193,7 @@ interface HandleGuildCollectionRequestParams {
 interface GetUserDataParams {
 	userId: UserID;
 	includePrivateChannels?: boolean;
+	favoritesCapable?: boolean;
 	timingSteps?: RpcTimingSteps;
 }
 
@@ -186,7 +206,8 @@ interface UserData {
 	guildIds: Array<GuildID>;
 	privateChannels: Array<Channel>;
 	relationships: Array<Relationship>;
-	favoriteMemes: Array<FavoriteMeme>;
+	favoriteMemes: Array<FavoriteMemeResponse> | null;
+	favorites: FavoritesStateResponse | null;
 	pinnedDMs: Array<ChannelID>;
 	webAuthnCredentials: Array<WebAuthnCredential>;
 }
@@ -196,6 +217,12 @@ const GUILD_COLLECTION_MAX_LIMIT = 1000;
 const RPC_RESPONSE_MAP_CONCURRENCY = 32;
 const IOS_APP_PUSH_PLATFORMS: ReadonlySet<string> = new Set(['ios_apns', 'ios_apns_voip']);
 const VOICE_STATE_KV_KEY_PREFIX = 'voice:guild:states:';
+const VOICE_STATE_TOMBSTONE_KEY_PREFIX = 'voice:guild:state_tombstone:';
+const VOICE_STATE_LOCK_KEY_PREFIX = 'voice:guild:state_lock:';
+const VOICE_STATE_TOMBSTONE_TTL_SECONDS = 600;
+const VOICE_STATE_LOCK_TTL_SECONDS = 5;
+const VOICE_STATE_LOCK_ATTEMPTS = 40;
+const VOICE_STATE_LOCK_RETRY_MS = 25;
 const PREMIUM_RECONCILE_ENQUEUE_COOLDOWN_SECONDS = 10 * 60;
 const PREMIUM_RECONCILE_ENQUEUE_COOLDOWN_KEY_PREFIX = 'rpc:premium:reconcile:enqueue:';
 const PAYMENT_RECONCILE_ENQUEUE_COOLDOWN_SECONDS = 30 * 60;
@@ -206,6 +233,26 @@ function serializeCoordinate(value: number | null | undefined): string | undefin
 		return undefined;
 	}
 	return value.toString();
+}
+
+function voiceEngineFacts(request: Extract<RpcRequest, {type: 'voice_get_token'}>): VoiceEngineFacts | null {
+	const {
+		fluxer_voice_capable: capable,
+		voice_room_engine: roomEngine,
+		voice_room_users: roomUsers,
+		voice_room_connections: roomConnections,
+		voice_joiner_user_present: joinerUserPresent,
+	} = request;
+	if (
+		capable === undefined ||
+		roomEngine === undefined ||
+		roomUsers === undefined ||
+		roomConnections === undefined ||
+		joinerUserPresent === undefined
+	) {
+		return null;
+	}
+	return {capable, roomEngine, roomUsers, roomConnections, joinerUserPresent};
 }
 
 const THREAD_MEMBERS_RPC_DEFAULT_LIMIT = 1000;
@@ -223,7 +270,6 @@ export class RpcService {
 		private apiContext: ApiContext,
 		private gatewayService: IGatewayService,
 		private discriminatorService: DiscriminatorService,
-		private favoriteMemeRepository: FavoriteMemeRepository,
 		private botAuthService: BotAuthService,
 		private inviteRepository: InviteRepository,
 		private webhookRepository: WebhookRepository,
@@ -237,6 +283,7 @@ export class RpcService {
 		private readonly instanceConfigRepository: InstanceConfigRepository,
 		private voiceService: VoiceService | null,
 		private voiceAvailabilityService: VoiceAvailabilityService | null,
+		private stageService: StageService | null = null,
 	) {
 		this.customStatusValidator = new CustomStatusValidator(
 			this.userRepository,
@@ -252,16 +299,11 @@ export class RpcService {
 		});
 	}
 
-	private async loadOperatorPassFields(user: User): Promise<ReturnType<typeof operatorPassPrivateFields> | null> {
-		if (Config.instance.selfHosted || user.isBot) {
+	private loadPassBadgeFields(user: User): Record<string, unknown> | null {
+		if (user.isBot || !hasExtensionUserData()) {
 			return null;
 		}
-		try {
-			return operatorPassPrivateFields(user, await getOperatorPassEntitlementService().getHolder(user));
-		} catch (error) {
-			Logger.warn({userId: user.id, error}, 'Failed to load Operator Pass holder for session start');
-			return null;
-		}
+		return passBadgeSettingFields(user);
 	}
 
 	private async ensurePersonalNotesChannel(user: User): Promise<void> {
@@ -312,7 +354,14 @@ export class RpcService {
 		return this.voiceService;
 	}
 
-	async handleRpcRequest({request, requestCache}: HandleRpcRequestParams): Promise<RpcResponse> {
+	private requireStageService(): StageService {
+		if (this.stageService === null) {
+			throw new Error('Stage channels are not wired into this RPC service');
+		}
+		return this.stageService;
+	}
+
+	async handleRpcRequest({request, requestCache, networkBlock = null}: HandleRpcRequestParams): Promise<RpcResponse> {
 		switch (request.type) {
 			case 'session':
 				return {
@@ -326,6 +375,8 @@ export class RpcService {
 						longitude: request.longitude,
 						threadChannelsCapable: request.thread_channels_capable === true,
 						guildVisitsCapable: request.guild_visits_capable === true,
+						favoritesCapable: request.favorites_capable === true,
+						networkBlock,
 					}),
 				};
 			case 'guild_collection':
@@ -339,10 +390,22 @@ export class RpcService {
 						limit: request.limit,
 					}),
 				};
+			case 'guild_member':
+				return {
+					type: 'guild_member',
+					data: {
+						member: await this.findRpcGuildMember({
+							guildId: createGuildID(request.guild_id),
+							userId: createUserID(request.user_id),
+							requestCache,
+						}),
+					},
+				};
 			case 'voice_state_upsert':
 				await this.persistGuildVoiceState({
 					guildId: createGuildID(request.guild_id),
 					voiceState: request.voice_state,
+					order: persistOrderOf(request),
 				});
 				return {
 					type: 'voice_state_upsert',
@@ -352,10 +415,25 @@ export class RpcService {
 				await this.removeGuildVoiceState({
 					guildId: createGuildID(request.guild_id),
 					connectionId: request.connection_id,
+					order: persistOrderOf(request),
 				});
 				return {
 					type: 'voice_state_remove',
 					data: {success: true},
+				};
+			case 'voice_participants_present':
+				return {
+					type: 'voice_participants_present',
+					data: {
+						present: await this.requireVoiceService().connectionsHeld({
+							guildId: createGuildID(request.guild_id),
+							connections: request.connections.map((connection) => ({
+								channelId: createChannelID(connection.channel_id),
+								userId: createUserID(connection.user_id),
+								connectionId: connection.connection_id,
+							})),
+						}),
+					},
 				};
 			case 'get_user_guild_settings': {
 				const result = await this.getUserGuildSettings({
@@ -417,26 +495,145 @@ export class RpcService {
 					{type: 'voice_get_token', guildId: request.guild_id, channelId: request.channel_id, userId: request.user_id},
 					'RPC voice_get_token received',
 				);
-				const result = await this.requireVoiceService().getVoiceToken({
+				const startedAt = performance.now();
+				let minted = false;
+				try {
+					const result = await this.requireVoiceService().getVoiceToken({
+						guildId: request.guild_id !== undefined ? createGuildID(request.guild_id) : undefined,
+						channelId: createChannelID(request.channel_id),
+						userId: createUserID(request.user_id),
+						connectionId: request.connection_id,
+						region: request.rtc_region,
+						latitude: request.latitude,
+						longitude: request.longitude,
+						canSpeak: request.can_speak,
+						canStream: request.can_stream,
+						canVideo: request.can_video,
+						tokenNonce: request.token_nonce,
+						p2p: request.p2p,
+						p2pInitiator: request.p2p_initiator,
+						p2pParticipantCount: request.p2p_participant_count,
+						countryCode: request.country_code,
+						...(request.stage_role ? {stageRole: request.stage_role} : {}),
+						engineFacts: voiceEngineFacts(request),
+						clientOs: request.voice_client_os ?? 'other',
+					});
+					minted = 'fluxerVoice' in result && result.fluxerVoice === true;
+					return {
+						type: 'voice_get_token',
+						data: result,
+					};
+				} finally {
+					void recordVoiceOpsTokenRpcTiming(performance.now() - startedAt, minted);
+				}
+			}
+			case 'voice_get_stream_token': {
+				const data = await this.requireVoiceService().getStreamToken({
+					streamKey: request.stream_key,
+					rtcServerId: request.rtc_server_id.toString(),
 					guildId: request.guild_id !== undefined ? createGuildID(request.guild_id) : undefined,
 					channelId: createChannelID(request.channel_id),
 					userId: createUserID(request.user_id),
 					connectionId: request.connection_id,
-					region: request.rtc_region,
-					latitude: request.latitude,
-					longitude: request.longitude,
-					canSpeak: request.can_speak,
-					canStream: request.can_stream,
-					canVideo: request.can_video,
-					tokenNonce: request.token_nonce,
-					p2p: request.p2p,
-					p2pInitiator: request.p2p_initiator,
-					p2pParticipantCount: request.p2p_participant_count,
-					countryCode: request.country_code,
+					role: request.role,
+					regionId: request.region_id,
+					...(request.server_id !== undefined && {serverId: request.server_id}),
+					...(request.authorized_us !== undefined && {authorizedUs: request.authorized_us}),
+				});
+				return {type: 'voice_get_stream_token', data};
+			}
+			case 'voice_get_tokens': {
+				const results = await this.requireVoiceService().getStageListenerTokens({
+					guildId: createGuildID(request.guild_id),
+					channelId: createChannelID(request.channel_id),
+					requests: request.requests.map((item) => ({
+						userId: createUserID(item.user_id),
+						connectionId: item.connection_id,
+						sessionId: item.session_id,
+						region: item.region,
+						shard: item.shard,
+						latitude: item.latitude,
+						longitude: item.longitude,
+						countryCode: item.country_code,
+						nonce: item.nonce,
+						deaf: item.deaf,
+						...(item.fluxer_voice_capable !== undefined && {fluxerVoiceCapable: item.fluxer_voice_capable}),
+						...(item.voice_client_os !== undefined && {clientOs: item.voice_client_os}),
+						...(item.held_region_id != null &&
+							item.held_server_id != null && {
+								heldServer: {regionId: item.held_region_id, serverId: item.held_server_id},
+							}),
+					})),
+					...(request.voice_room_engine !== undefined && {roomEngine: request.voice_room_engine}),
+				});
+				return {type: 'voice_get_tokens', data: {results}};
+			}
+			case 'voice_state_bulk':
+				await this.persistGuildVoiceStatesBulk({
+					guildId: createGuildID(request.guild_id),
+					upserts: request.upserts,
+					removes: request.removes.map((remove) => remove.connection_id),
+				});
+				return {type: 'voice_state_bulk', data: {ok: true}};
+			case 'stage_instance_auto_close': {
+				const deleted = await this.requireStageService().autoClose({
+					guildId: createGuildID(request.guild_id),
+					channelId: createChannelID(request.channel_id),
+					instanceId: request.instance_id,
+				});
+				return {type: 'stage_instance_auto_close', data: {deleted}};
+			}
+			case 'stage_instance_check': {
+				const stale = await this.requireStageService().staleInstances({
+					guildId: createGuildID(request.guild_id),
+					instances: request.instances.map((item) => ({
+						channelId: createChannelID(item.channel_id),
+						instanceId: item.instance_id,
+					})),
+				});
+				return {type: 'stage_instance_check', data: {stale: stale.map((channelId) => channelId.toString())}};
+			}
+			case 'stage_rooms_close':
+				await this.requireStageService().closeRooms({
+					guildId: createGuildID(request.guild_id),
+					channelId: createChannelID(request.channel_id),
+					since: request.since ?? null,
+				});
+				return {type: 'stage_rooms_close', data: {ok: true}};
+			case 'stage_listeners_remove':
+				await this.requireVoiceService().removeStageListeners({
+					guildId: createGuildID(request.guild_id),
+					channelId: createChannelID(request.channel_id),
+					listeners: request.listeners.map((listener) => ({
+						userId: createUserID(listener.user_id),
+						connectionId: listener.connection_id,
+						room: listener.room ?? null,
+						regionId: listener.region_id ?? null,
+						serverId: listener.server_id ?? null,
+						...(listener.token_nonce !== undefined && {tokenNonce: listener.token_nonce}),
+					})),
+					...(request.reason !== undefined && {reason: request.reason}),
+				});
+				return {type: 'stage_listeners_remove', data: {ok: true}};
+			case 'get_stage_channels_config': {
+				const config = await this.instanceConfigRepository.getStageChannelsConfig();
+				return {type: 'get_stage_channels_config', data: {config}};
+			}
+			case 'voice_close_stream': {
+				await this.requireVoiceService().closeStreamConnection({
+					streamKey: request.stream_key,
+					rtcServerId: request.rtc_server_id.toString(),
+					guildId: request.guild_id !== undefined ? createGuildID(request.guild_id) : undefined,
+					channelId: createChannelID(request.channel_id),
+					userId: createUserID(request.user_id),
+					connectionId: request.connection_id,
+					regionId: request.region_id,
+					...(request.server_id !== undefined && {serverId: request.server_id}),
+					...(request.decided_us !== undefined && {decidedUs: request.decided_us}),
 				});
 				return {
-					type: 'voice_get_token',
-					data: result,
+					type: 'voice_close_stream',
+					data: {success: true},
 				};
 			}
 			case 'voice_force_disconnect_participant': {
@@ -445,9 +642,24 @@ export class RpcService {
 					channelId: createChannelID(request.channel_id),
 					userId: createUserID(request.user_id),
 					connectionId: request.connection_id,
+					tokenNonce: request.token_nonce,
+					...(request.reason !== undefined && {reason: request.reason}),
 				});
 				return {
 					type: 'voice_force_disconnect_participant',
+					data: {success: true},
+				};
+			}
+			case 'voice_replace_result': {
+				await voiceOpsReplaceResult({
+					connectionId: request.connection_id,
+					moveId: request.move_id ?? null,
+					epoch: request.replace_epoch,
+					outcome: request.outcome,
+					serverId: request.server_id ?? null,
+				});
+				return {
+					type: 'voice_replace_result',
 					data: {success: true},
 				};
 			}
@@ -461,6 +673,9 @@ export class RpcService {
 					canSpeak: request.can_speak,
 					canStream: request.can_stream,
 					canVideo: request.can_video,
+					hidden: request.hidden,
+					canPublishData: request.can_publish_data,
+					...(request.stage_role !== undefined && {stageRole: request.stage_role}),
 				});
 				return {
 					type: 'voice_update_participant',
@@ -477,10 +692,33 @@ export class RpcService {
 					canSpeak: request.can_speak,
 					canStream: request.can_stream,
 					canVideo: request.can_video,
+					hidden: request.hidden,
+					canPublishData: request.can_publish_data,
+					mute: request.mute,
+					room: request.room ?? null,
+					regionId: request.region_id ?? null,
+					serverId: request.server_id ?? null,
+					...(request.stage_role !== undefined && {stageRole: request.stage_role}),
 				});
 				return {
 					type: 'voice_update_participant_permissions',
 					data: {success: true},
+				};
+			}
+			case 'prune_missing_guild_member': {
+				const pruned = await this.guildRepository.deleteMemberOfMissingGuild(
+					createGuildID(request.guild_id),
+					createUserID(request.user_id),
+				);
+				if (pruned) {
+					Logger.info(
+						{guildId: request.guild_id, userId: request.user_id},
+						'Removed a membership of a guild that no longer exists',
+					);
+				}
+				return {
+					type: 'prune_missing_guild_member',
+					data: {pruned},
 				};
 			}
 			case 'kick_temporary_member': {
@@ -549,7 +787,7 @@ export class RpcService {
 				};
 			}
 			case 'get_gateway_rollout_config': {
-				const rolloutConfig = await this.instanceConfigRepository.getGatewayRolloutConfig();
+				const rolloutConfig = await this.instanceConfigRepository.getGatewayRolloutWire();
 				return {
 					type: 'get_gateway_rollout_config',
 					data: {config: rolloutConfig},
@@ -559,13 +797,6 @@ export class RpcService {
 				const config = await this.instanceConfigRepository.getLegacyPushServiceDeliveryWire();
 				return {
 					type: 'get_push_service_delivery_config',
-					data: {config},
-				};
-			}
-			case 'get_channel_threads_config': {
-				const config = await this.instanceConfigRepository.getChannelThreadsConfig();
-				return {
-					type: 'get_channel_threads_config',
 					data: {config},
 				};
 			}
@@ -629,6 +860,11 @@ export class RpcService {
 			}
 		}
 		return 'unknown';
+	}
+
+	private parseBotTokenApplicationIdField(token: string): {applicationId?: string} {
+		const applicationId = token.slice(0, token.indexOf('.'));
+		return SNOWFLAKE_REGEX.test(applicationId) ? {applicationId} : {};
 	}
 
 	private normalizeSessionToken(token: string): string {
@@ -846,6 +1082,8 @@ export class RpcService {
 		longitude,
 		threadChannelsCapable = false,
 		guildVisitsCapable = false,
+		favoritesCapable = false,
+		networkBlock = null,
 	}: HandleSessionRequestParams): Promise<RpcResponseSessionData> {
 		const timings = new RpcTimingRecorder();
 		const normalizedToken = timings.timeSync('normalize_session_token', () => this.normalizeSessionToken(token));
@@ -854,6 +1092,7 @@ export class RpcService {
 		);
 		const tokenType = timings.timeSync('parse_token_type', () => this.parseTokenType(normalizedToken));
 		const tokenHashPrefix = timings.timeSync('compute_token_hash_prefix', () => tokenHash.slice(0, 12));
+		const applicationIdField = tokenType === 'bot' ? this.parseBotTokenApplicationIdField(normalizedToken) : {};
 		timings.timeSync('log_session_handling_started', () => {
 			Logger.debug(
 				{
@@ -878,18 +1117,27 @@ export class RpcService {
 				windowMs: ms('1 minute'),
 			}),
 		);
+		const refusalKey = `${bucketKey}:refused`;
 		if (!rateLimitResult.allowed) {
+			const refused = await timings.time(
+				'check_session_refusal',
+				async () => (await this.kvClient.exists(refusalKey)) > 0,
+			);
 			Logger.warn(
 				{
 					tokenType,
 					tokenHashPrefix,
-					ip,
+					...applicationIdField,
+					refused,
 					retryAfter: rateLimitResult.retryAfter,
 					limit: rateLimitResult.limit,
 					resetTime: rateLimitResult.resetTime,
 				},
 				'RPC session request rate limited',
 			);
+			if (refused) {
+				throw new UnauthorizedError();
+			}
 			throw new RateLimitError({
 				retryAfter: rateLimitResult.retryAfter!,
 				limit: rateLimitResult.limit,
@@ -898,6 +1146,7 @@ export class RpcService {
 		}
 		let userId: UserID | null = null;
 		let authSession: AuthSessionModel | null = null;
+		let rejectionReason: string | undefined;
 		if (tokenType === 'user') {
 			authSession = await timings.time('validate_user_session_token', async () =>
 				AuthSession.getAuthSessionByToken(this.apiContext, normalizedToken),
@@ -906,24 +1155,36 @@ export class RpcService {
 				userId = authSession.userId;
 			}
 		} else if (tokenType === 'bot') {
-			userId = await timings.time('validate_bot_token', async () =>
-				this.botAuthService.validateBotToken(normalizedToken),
+			const botTokenCheck = await timings.time('validate_bot_token', async () =>
+				this.botAuthService.checkBotToken(normalizedToken),
 			);
+			if (botTokenCheck.ok) {
+				userId = botTokenCheck.userId;
+			} else {
+				rejectionReason = botTokenCheck.reason;
+			}
 		}
 		if (!userId) {
 			Logger.warn(
 				{
 					tokenType,
 					tokenHashPrefix,
-					ip,
+					...applicationIdField,
+					...(rejectionReason !== undefined ? {rejectionReason} : {}),
 				},
 				'RPC session token validation failed',
 			);
+			await this.kvClient.setex(refusalKey, 60, '1');
 			throw new UnauthorizedError();
 		}
 		const loadUserDataSteps: RpcTimingSteps = {};
 		const loadUserDataStartedAtNs = startRpcTiming();
-		const userData = await this.getUserData({userId, includePrivateChannels: true, timingSteps: loadUserDataSteps});
+		const userData = await this.getUserData({
+			userId,
+			includePrivateChannels: true,
+			favoritesCapable,
+			timingSteps: loadUserDataSteps,
+		});
 		timings.record('load_user_data', loadUserDataStartedAtNs, loadUserDataSteps);
 		if (!userData?.user) {
 			Logger.warn(
@@ -939,6 +1200,17 @@ export class RpcService {
 		if (tokenType === 'user' && isSignInRefused(userData.user)) {
 			Logger.warn({tokenType, tokenHashPrefix, userId: userId.toString()}, 'RPC session rejected by account standing');
 			throw new UnauthorizedError();
+		}
+		if (networkBlock && !(tokenType === 'user' && isIpBlockExemptUser(userData.user))) {
+			throw createNetworkBlockError(networkBlock, userData.user.locale ?? Locales.EN_US);
+		}
+		if (authSession && fluxerVoiceEnabledNow()) {
+			const voiceIdentityUserId = userId;
+			void getVoiceIdentityService()
+				.refreshLastUsed(voiceIdentityUserId, authSession.sessionIdHash, new Date())
+				.catch((error: unknown) => {
+					Logger.error({error, userId: voiceIdentityUserId.toString()}, 'Failed to refresh the voice identity key');
+				});
 		}
 		let user = userData.user;
 		if (user.avatarHash && user.avatarColor == null) {
@@ -1020,8 +1292,8 @@ export class RpcService {
 		const sessionStartResult = await this.sessionStartService.processSessionStart({
 			userData,
 			requestCache,
-			geoipCountryIso,
 			clientIp: ip ?? null,
+			authSession,
 		});
 		timings.record('process_session_start', sessionStartStartedAtNs, sessionStartResult.timings.steps);
 		user = sessionStartResult.user;
@@ -1059,7 +1331,7 @@ export class RpcService {
 			preloadUserPartialsStartedAtNs,
 			preloadUserPartialsSteps,
 		);
-		const [privateChannels, relationships, guilds, operatorPassFields] = await Promise.all([
+		const [privateChannels, relationships, guilds, operatorPassFields, extensionUserFields] = await Promise.all([
 			timeRpcStep(readyPayloadSteps, 'map_private_channels', async () =>
 				this.mapRpcSessionPrivateChannels({
 					channels: userData.privateChannels,
@@ -1077,7 +1349,8 @@ export class RpcService {
 			timeRpcStepSync(readyPayloadSteps, 'map_guild_ids', () =>
 				userData.guildIds.map((guildId) => ({id: guildId.toString()})),
 			),
-			timeRpcStep(readyPayloadSteps, 'load_operator_pass', async () => this.loadOperatorPassFields(user)),
+			timeRpcStepSync(readyPayloadSteps, 'load_operator_pass', () => this.loadPassBadgeFields(user)),
+			timeRpcStep(readyPayloadSteps, 'load_extension_user_data', async () => withExtensionUserData(user.id, {})),
 		]);
 		timings.record('map_ready_payloads', readyPayloadStartedAtNs, readyPayloadSteps);
 		const rtcRegions = timings.timeSync('build_rtc_regions', () => {
@@ -1149,6 +1422,8 @@ export class RpcService {
 			),
 			user: timeRpcStepSync(responseBuildSteps, 'map_user', () => ({
 				...mapUserToPrivateResponse(user),
+				...(operatorPassFields ? {operator_pass_since: null} : {}),
+				...extensionUserFields,
 				...operatorPassFields,
 			})),
 			user_settings: timeRpcStepSync(responseBuildSteps, 'map_user_settings', () =>
@@ -1168,9 +1443,8 @@ export class RpcService {
 			guilds,
 			private_channels: privateChannels,
 			relationships,
-			favorite_memes: timeRpcStepSync(responseBuildSteps, 'map_favorite_memes', () =>
-				userData.favoriteMemes.map(mapFavoriteMemeToResponse),
-			),
+			...(userData.favoriteMemes !== null && {favorite_memes: userData.favoriteMemes}),
+			...(userData.favorites !== null && {favorites: userData.favorites}),
 			pinned_dms: timeRpcStepSync(responseBuildSteps, 'map_pinned_dms', () => userData.pinnedDMs?.map(String) ?? []),
 			country_code: countryCode,
 			geoip_country_code: geoipCountryIso,
@@ -1201,6 +1475,26 @@ export class RpcService {
 		};
 	}
 
+	private async findRpcGuildMember({
+		guildId,
+		userId,
+		requestCache,
+	}: {
+		guildId: GuildID;
+		userId: UserID;
+		requestCache: RequestCache;
+	}): Promise<GuildMemberResponse | null> {
+		const member = await this.guildRepository.getMember(guildId, userId);
+		if (!member) return null;
+		const [ban, metadata] = await Promise.all([
+			this.guildRepository.getBan(guildId, userId),
+			this.guildRepository.getMembershipMetadata(guildId, userId),
+		]);
+		if (ban) return null;
+		if (metadata?.last_left_at && metadata.last_left_at.getTime() > member.joinedAt.getTime()) return null;
+		return await mapGuildMemberToResponse(member, this.userCacheService, requestCache);
+	}
+
 	private async handleGuildCollectionRequest({
 		guildId,
 		collection,
@@ -1219,10 +1513,17 @@ export class RpcService {
 				return await this.handleGuildCollectionEmojisRequest({guildId});
 			case 'stickers':
 				return await this.handleGuildCollectionStickersRequest({guildId});
+			case 'soundboard_sounds':
+				return await this.handleGuildCollectionSoundboardSoundsRequest({guildId});
 			case 'members':
 				return await this.handleGuildCollectionMembersRequest({guildId, requestCache, afterUserId, limit});
 			case 'voice_states':
 				return await this.handleGuildCollectionVoiceStatesRequest({guildId});
+			case 'stage_instances':
+				return {
+					...this.createGuildCollectionResponse('stage_instances'),
+					stage_instances: this.stageService ? await this.stageService.listGuildInstances(guildId) : [],
+				};
 			default: {
 				const exhaustiveCheck: never = collection;
 				throw new Error(`Unknown guild collection: ${String(exhaustiveCheck)}`);
@@ -1238,6 +1539,7 @@ export class RpcService {
 			channels: undefined,
 			emojis: undefined,
 			stickers: undefined,
+			soundboard_sounds: undefined,
 			members: undefined,
 			voice_states: undefined,
 			has_more: false,
@@ -1437,6 +1739,25 @@ export class RpcService {
 		};
 	}
 
+	private async handleGuildCollectionSoundboardSoundsRequest({
+		guildId,
+	}: {
+		guildId: GuildID;
+	}): Promise<RpcResponseGuildCollectionData> {
+		if (!(await isSoundboardEnabled())) {
+			return {...this.createGuildCollectionResponse('soundboard_sounds'), soundboard_sounds: []};
+		}
+		const guild = await this.getGuildOrThrow(guildId);
+		const sounds = await this.guildRepository.listSoundboardSounds(guildId);
+		return {
+			...this.createGuildCollectionResponse('soundboard_sounds'),
+			soundboard_sounds: mapGuildSoundboardSoundsToGatewayResponse(
+				sounds,
+				resolveGuildSoundboardSlots(this.limitConfigService, guild.features),
+			),
+		};
+	}
+
 	private async handleGuildCollectionMembersRequest({
 		guildId,
 		requestCache,
@@ -1490,7 +1811,7 @@ export class RpcService {
 		return `${VOICE_STATE_KV_KEY_PREFIX}${guildId.toString()}`;
 	}
 
-	private isPersistedVoiceState(value: unknown): value is VoiceStateResponse {
+	private isPersistedVoiceState(value: unknown): value is PersistedVoiceState {
 		if (typeof value !== 'object' || value === null || Array.isArray(value)) {
 			return false;
 		}
@@ -1511,8 +1832,8 @@ export class RpcService {
 	private parsePersistedGuildVoiceStates(
 		guildId: GuildID,
 		persistedVoiceStates: Record<string, string>,
-	): Array<VoiceStateResponse> {
-		const voiceStates: Array<VoiceStateResponse> = [];
+	): Array<PersistedVoiceState> {
+		const voiceStates: Array<PersistedVoiceState> = [];
 		for (const [connectionId, serializedVoiceState] of Object.entries(persistedVoiceStates)) {
 			try {
 				const parsed = JSON.parse(serializedVoiceState);
@@ -1523,8 +1844,9 @@ export class RpcService {
 					);
 					continue;
 				}
+				const {persist_order: _persistOrder, ...voiceState} = parsed as PersistedVoiceState & {persist_order?: unknown};
 				voiceStates.push({
-					...parsed,
+					...voiceState,
 					connection_id:
 						typeof parsed.connection_id === 'string' && parsed.connection_id.length > 0
 							? parsed.connection_id
@@ -1541,23 +1863,113 @@ export class RpcService {
 		return voiceStates;
 	}
 
-	private async persistGuildVoiceState(params: {guildId: GuildID; voiceState: VoiceStateResponse}): Promise<void> {
-		const {guildId, voiceState} = params;
+	private async persistGuildVoiceState(params: {
+		guildId: GuildID;
+		voiceState: PersistedVoiceState;
+		order: PersistOrder | null;
+	}): Promise<void> {
+		const {guildId, voiceState, order} = params;
 		const connectionId = voiceState.connection_id;
 		if (!connectionId || connectionId.length === 0) {
 			return;
 		}
-		const normalizedVoiceState: VoiceStateResponse = {
+		const key = this.guildVoiceStatesKey(guildId);
+		const normalizedVoiceState: PersistedVoiceState = {
 			...voiceState,
 			guild_id: guildId.toString(),
 			connection_id: connectionId,
 		};
-		await this.kvClient.hset(this.guildVoiceStatesKey(guildId), connectionId, JSON.stringify(normalizedVoiceState));
+		if (order === null) {
+			await this.kvClient.hset(key, connectionId, JSON.stringify(normalizedVoiceState));
+			return;
+		}
+		await this.withGuildVoiceStateLock(guildId, connectionId, async () => {
+			if (await this.isStaleGuildVoiceStateWrite(guildId, connectionId, order)) return;
+			await this.kvClient.hset(key, connectionId, JSON.stringify({...normalizedVoiceState, persist_order: order}));
+		});
 	}
 
-	private async removeGuildVoiceState(params: {guildId: GuildID; connectionId: string}): Promise<void> {
-		const {guildId, connectionId} = params;
-		await this.kvClient.hdel(this.guildVoiceStatesKey(guildId), connectionId);
+	private async isStaleGuildVoiceStateWrite(
+		guildId: GuildID,
+		connectionId: string,
+		order: PersistOrder,
+	): Promise<boolean> {
+		const [[row], tombstone] = await Promise.all([
+			this.kvClient.hmget(this.guildVoiceStatesKey(guildId), connectionId),
+			this.kvClient.get(this.guildVoiceStateTombstoneKey(guildId, connectionId)),
+		]);
+		const stored = [persistOrderOfRow(row ?? null), persistOrderOfJson(tombstone)];
+		return stored.some((found) => found !== null && isLaterOrder(found, order));
+	}
+
+	private async withGuildVoiceStateLock(guildId: GuildID, connectionId: string, write: () => Promise<void>) {
+		const lockKey = `${VOICE_STATE_LOCK_KEY_PREFIX}${guildId.toString()}:${connectionId}`;
+		const token = randomUUID();
+		for (let attempt = 0; !(await this.kvClient.acquireLock(lockKey, token, VOICE_STATE_LOCK_TTL_SECONDS)); attempt++) {
+			if (attempt + 1 >= VOICE_STATE_LOCK_ATTEMPTS) {
+				throw new Error('Guild voice state write lock is busy');
+			}
+			await sleep(VOICE_STATE_LOCK_RETRY_MS);
+		}
+		try {
+			await write();
+		} finally {
+			await this.kvClient.releaseLock(lockKey, token);
+		}
+	}
+
+	private guildVoiceStateTombstoneKey(guildId: GuildID, connectionId: string): string {
+		return `${VOICE_STATE_TOMBSTONE_KEY_PREFIX}${guildId.toString()}:${connectionId}`;
+	}
+
+	private async persistGuildVoiceStatesBulk(params: {
+		guildId: GuildID;
+		upserts: ReadonlyArray<VoiceStateResponse>;
+		removes: ReadonlyArray<string>;
+	}): Promise<void> {
+		const key = this.guildVoiceStatesKey(params.guildId);
+		const pipeline = this.kvClient.pipeline();
+		let commands = 0;
+		for (const voiceState of params.upserts) {
+			const connectionId = voiceState.connection_id;
+			if (!connectionId) continue;
+			pipeline.hset(
+				key,
+				connectionId,
+				JSON.stringify({...voiceState, guild_id: params.guildId.toString(), connection_id: connectionId}),
+			);
+			commands += 1;
+		}
+		if (params.removes.length > 0) {
+			pipeline.hdel(key, ...params.removes);
+			commands += 1;
+		}
+		if (commands === 0) return;
+		const results = await pipeline.exec();
+		const failed = results.find(([error]) => error !== null);
+		if (failed?.[0]) throw failed[0];
+	}
+
+	private async removeGuildVoiceState(params: {
+		guildId: GuildID;
+		connectionId: string;
+		order: PersistOrder | null;
+	}): Promise<void> {
+		const {guildId, connectionId, order} = params;
+		const key = this.guildVoiceStatesKey(guildId);
+		if (order === null) {
+			await this.kvClient.hdel(key, connectionId);
+			return;
+		}
+		await this.withGuildVoiceStateLock(guildId, connectionId, async () => {
+			if (await this.isStaleGuildVoiceStateWrite(guildId, connectionId, order)) return;
+			await this.kvClient.setex(
+				this.guildVoiceStateTombstoneKey(guildId, connectionId),
+				VOICE_STATE_TOMBSTONE_TTL_SECONDS,
+				JSON.stringify(order),
+			);
+			await this.kvClient.hdel(key, connectionId);
+		});
 	}
 
 	private async migrateGuildStickersForRpc(
@@ -1579,6 +1991,7 @@ export class RpcService {
 	private async getUserData({
 		userId,
 		includePrivateChannels = true,
+		favoritesCapable = false,
 		timingSteps,
 	}: GetUserDataParams): Promise<UserData | null> {
 		const timeUserDataStep = <T>(name: string, operation: () => Promise<T>): Promise<T> =>
@@ -1599,6 +2012,7 @@ export class RpcService {
 				privateChannels: [],
 				relationships: [],
 				favoriteMemes: [],
+				favorites: null,
 				pinnedDMs: [],
 				webAuthnCredentials: [],
 			};
@@ -1620,7 +2034,7 @@ export class RpcService {
 			timeUserDataStep('get_read_states', async () => this.readStateService.getReadStates(userId)),
 			timeUserDataStep('get_user_guild_ids', async () => this.userRepository.getUserGuildIds(userId)),
 			timeUserDataStep('list_relationships', async () => this.userRepository.listRelationships(userId)),
-			timeUserDataStep('list_favorite_memes', async () => this.favoriteMemeRepository.findByUserId(userId)),
+			timeUserDataStep('list_favorite_memes', async () => this.loadSavedMedia(user, favoritesCapable)),
 			timeUserDataStep('get_pinned_dms', async () => this.userRepository.getPinnedDms(userId)),
 			timeUserDataStep('list_webauthn_credentials', async () => this.userRepository.listWebAuthnCredentials(userId)),
 			timeUserDataStep('find_all_guild_settings', async () => this.userRepository.findAllGuildSettings(userId)),
@@ -1636,6 +2050,7 @@ export class RpcService {
 				const isAdult = canUserAccessNsfwContent({
 					isBot: false,
 					dateOfBirth: user.dateOfBirth,
+					traits: user.traits,
 				});
 				const baseRow = settings.toRow();
 				const updatedRow = {
@@ -1660,10 +2075,31 @@ export class RpcService {
 			guildIds: isDateOfBirthEnforced(user) ? [] : guildIds,
 			privateChannels,
 			relationships,
-			favoriteMemes,
+			favoriteMemes: favoriteMemes.memes,
+			favorites: favoriteMemes.favorites,
 			pinnedDMs,
 			webAuthnCredentials,
 		};
+	}
+
+	private async loadSavedMedia(
+		user: User,
+		favoritesCapable: boolean,
+	): Promise<{memes: Array<FavoriteMemeResponse> | null; favorites: FavoritesStateResponse | null}> {
+		try {
+			const favorites = getFavorites();
+			if (favoritesCapable) {
+				return {memes: [], favorites: await favorites.service.getState(user)};
+			}
+			const rows = await favorites.legacy.memesView(user.id);
+			return {memes: rows.map(mapFavoriteItemToFavoriteMeme), favorites: null};
+		} catch (error) {
+			Logger.error(
+				{userId: user.id.toString(), favoritesCapable, error},
+				'Failed to load favorites for session, sending ready without them',
+			);
+			return {memes: favoritesCapable ? [] : null, favorites: null};
+		}
 	}
 
 	private async ensurePrivateChannelsWithinLimit(params: {
@@ -1774,9 +2210,10 @@ export class RpcService {
 			}>
 		> = {};
 		for (const [userId, allSubscriptions] of subscriptionsMap.entries()) {
+			const devices = dedupePushDevices(allSubscriptions);
 			const subscriptions = iosLocked.has(userId)
-				? allSubscriptions.filter((sub) => !IOS_APP_PUSH_PLATFORMS.has(sub.platform))
-				: allSubscriptions;
+				? devices.filter((sub) => !IOS_APP_PUSH_PLATFORMS.has(sub.platform))
+				: devices;
 			result[userId.toString()] = subscriptions.map((sub) => ({
 				subscription_id: sub.subscriptionId,
 				endpoint: sub.endpoint,
@@ -2025,7 +2462,7 @@ export class RpcService {
 						]);
 						if (member?.isTemporary && guild) {
 							await this.guildRepository.deleteMember(guildId, userId);
-							await new GuildMemberSearchIndexService().deleteMember(guildId, userId);
+							new GuildMemberSearchIndexService().deleteMember(guildId, userId);
 							await this.guildRepository.syncMemberCount(guildId);
 							await this.gatewayService.dispatchGuild({
 								guildId,
@@ -2155,5 +2592,43 @@ export class RpcService {
 			}
 			throw error;
 		}
+	}
+}
+
+interface PersistOrder {
+	epoch: number;
+	seq: number;
+}
+
+function persistOrderOf(request: {epoch?: number; seq?: number}): PersistOrder | null {
+	return request.seq === undefined ? null : {epoch: request.epoch ?? 0, seq: request.seq};
+}
+
+function isLaterOrder(stored: PersistOrder, incoming: PersistOrder): boolean {
+	return stored.epoch > incoming.epoch || (stored.epoch === incoming.epoch && stored.seq > incoming.seq);
+}
+
+function persistOrderOfRow(row: string | null): PersistOrder | null {
+	const parsed = parseJsonObject(row);
+	return parsed === null ? null : persistOrderOfValue(parsed.persist_order);
+}
+
+function persistOrderOfJson(text: string | null): PersistOrder | null {
+	return persistOrderOfValue(parseJsonObject(text));
+}
+
+function persistOrderOfValue(value: unknown): PersistOrder | null {
+	if (typeof value !== 'object' || value === null) return null;
+	const {epoch, seq} = value as {epoch?: unknown; seq?: unknown};
+	return typeof epoch === 'number' && typeof seq === 'number' ? {epoch, seq} : null;
+}
+
+function parseJsonObject(text: string | null): Record<string, unknown> | null {
+	if (text === null) return null;
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+	} catch {
+		return null;
 	}
 }

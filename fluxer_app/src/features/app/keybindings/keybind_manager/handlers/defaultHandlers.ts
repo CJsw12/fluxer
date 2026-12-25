@@ -2,8 +2,11 @@
 
 import {Routes} from '@app/app/Routes';
 import Accessibility from '@app/features/accessibility/state/Accessibility';
+import {isAtJumpSectionEdge, moveToAdjacentJumpSection} from '@app/features/accessibility/utils/JumpSections';
+import {openContextMenuForFocusedElement} from '@app/features/accessibility/utils/KeyboardContextMenu';
 import {ConfirmModal} from '@app/features/app/components/dialogs/ConfirmModal';
 import {registerAccountKeybindHandlers} from '@app/features/app/keybindings/keybind_manager/handlers/accountHandlers';
+import {registerDesktopTabsKeybindHandlers} from '@app/features/app/keybindings/keybind_manager/handlers/desktopTabsHandlers';
 import type {HandlerHost} from '@app/features/app/keybindings/keybind_manager/handlers/types';
 import {
 	PUSH_TO_TALK_WHILE_DEAFENED_DESCRIPTION_DESCRIPTOR,
@@ -19,7 +22,11 @@ import {
 } from '@app/features/channel/components/channel_header_components/CallButtonBlock';
 import {CreateDMModal} from '@app/features/channel/components/modals/CreateDMModal';
 import Channels from '@app/features/channel/state/Channels';
+import {isGlobalStripActive, isLocationTabsActive} from '@app/features/desktop_tabs/state/DesktopTabsMode';
+import {sendGlobalTabCommand} from '@app/features/desktop_tabs/state/GlobalTabsClient';
+import LocationTabs from '@app/features/desktop_tabs/state/LocationTabs';
 import * as VoiceStateCommands from '@app/features/devtools/commands/VoiceStateCommands';
+import Bookmarks from '@app/features/favorites/state/Bookmarks';
 import {AddGuildModal} from '@app/features/guild/components/modals/AddGuildModal';
 import {CANCEL_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
 import * as InboxCommands from '@app/features/inbox/commands/InboxCommands';
@@ -27,11 +34,12 @@ import Inbox from '@app/features/inbox/state/Inbox';
 import {KeyboardShortcutsCheatsheetModal} from '@app/features/input/components/modals/KeyboardShortcutsCheatsheetModal';
 import Keybind, {type KeybindCommand} from '@app/features/input/state/InputKeybind';
 import MessageEdit from '@app/features/messaging/state/MessageEdit';
-import SavedMessages from '@app/features/messaging/state/SavedMessages';
 import {focusChannelTextareaFromKeybind} from '@app/features/messaging/utils/ChannelTextareaFocusUtils';
 import {openExternalUrlWithWarning} from '@app/features/messaging/utils/ExternalLinkUtils';
 import {buildChannelLink} from '@app/features/messaging/utils/MessageLinkUtils';
 import {goToMessage} from '@app/features/messaging/utils/MessageNavigator';
+import {focusEnclosingMessage} from '@app/features/messaging/utils/MessageNodeSelectors';
+import LocationSplit from '@app/features/navigation/state/LocationSplit';
 import Navigation from '@app/features/navigation/state/Navigation';
 import SelectedChannel from '@app/features/navigation/state/SelectedChannel';
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
@@ -59,7 +67,7 @@ import {
 	VOICE_MUTED_BY_MODERATORS_DESCRIPTOR,
 	VOICE_UNDEAFEN_SELF_DESCRIPTOR,
 } from '@app/features/voice/utils/VoiceMessageDescriptors';
-import {ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {isGuildVoiceLikeChannelType, Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {JumpTypes} from '@fluxer/constants/src/JumpConstants';
 import type {I18n} from '@lingui/core';
 import React from 'react';
@@ -128,6 +136,7 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 		);
 	});
 	registerAccountKeybindHandlers(host, i18n);
+	registerDesktopTabsKeybindHandlers(host);
 	host.register('misc_help', ({type}) => {
 		if (type !== 'press') return;
 		const helpUrl = Routes.help();
@@ -264,7 +273,7 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 		if (!channelId) return;
 		const channel = Channels.getChannel(channelId);
 		if (!channel) return;
-		if (channel.type !== ChannelTypes.GUILD_VOICE) {
+		if (!isGuildVoiceLikeChannelType(channel.type)) {
 			return;
 		}
 		void VoiceRuntime.withEngine('join', (engine) =>
@@ -298,6 +307,7 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 	});
 	host.register('message_focus_textarea', ({type}) => {
 		if (type !== 'press') return;
+		if (focusEnclosingMessage()) return;
 		const channelId = host.currentChannelId;
 		if (!channelId) return;
 		ComponentBus.dispatch('FOCUS_TEXTAREA', {channelId});
@@ -312,7 +322,7 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 	});
 	host.register('chat_jump_oldest_unread', ({type}) => {
 		if (type !== 'press') return;
-		const channelId = host.currentChannelId;
+		const channelId = LocationSplit.focusedChannelId;
 		if (!channelId) return;
 		const targetId = ReadStates.getOldestUnreadJumpTargetId(channelId);
 		if (!targetId) return;
@@ -320,7 +330,7 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 	});
 	host.register('chat_mark_channel_read', ({type}) => {
 		if (type !== 'press') return;
-		const channelId = host.currentChannelId;
+		const channelId = LocationSplit.focusedChannelId;
 		if (!channelId) return;
 		if (requestChannelComposerAffordanceDismissal(channelId)) return;
 		if (ReadStates.hasUnread(channelId)) {
@@ -351,12 +361,9 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 				ReadStateCommands.ack(unreadChannelId, true, true);
 			}
 		} else if (inboxTab === 'bookmarks') {
-			const savedMessages = SavedMessages.savedMessages;
-			const unreadBookmark = savedMessages.find((message) => {
-				return ReadStates.hasUnread(message.channelId);
-			});
+			const unreadBookmark = Bookmarks.visible.find((item) => ReadStates.hasUnread(item.source.channel_id));
 			if (unreadBookmark) {
-				ReadStateCommands.ack(unreadBookmark.channelId, true, true);
+				ReadStateCommands.ack(unreadBookmark.source.channel_id, true, true);
 			}
 		} else {
 			const mentions = MentionFeed.recentMentions;
@@ -370,12 +377,28 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 	});
 	host.register('nav_history_back', ({type}) => {
 		if (type !== 'press') return;
+		if (isGlobalStripActive()) {
+			sendGlobalTabCommand({name: 'tabs_back'});
+			return;
+		}
+		if (isLocationTabsActive()) {
+			LocationTabs.goBack();
+			return;
+		}
 		if (SelectedChannel.navigateViewedChannelHistory(-1)) return;
 		const history = RouterUtils.getHistory();
 		if (history?.canGo(-1)) history.go(-1);
 	});
 	host.register('nav_history_forward', ({type}) => {
 		if (type !== 'press') return;
+		if (isGlobalStripActive()) {
+			sendGlobalTabCommand({name: 'tabs_forward'});
+			return;
+		}
+		if (isLocationTabsActive()) {
+			LocationTabs.goForward();
+			return;
+		}
 		if (SelectedChannel.navigateViewedChannelHistory(1)) return;
 		const history = RouterUtils.getHistory();
 		if (history?.canGo(1)) history.go(1);
@@ -428,6 +451,20 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 		if (type !== 'press') return;
 		host.cycleChannelInCurrentContext(-1);
 	});
+	const moveSection = (direction: 1 | -1) => {
+		if (isGlobalStripActive() && isAtJumpSectionEdge(direction)) sendGlobalTabCommand({name: 'tabs_focus_strip'});
+		else moveToAdjacentJumpSection(direction);
+	};
+	host.register('nav_section_next', ({type}) => {
+		if (type === 'press') moveSection(1);
+	});
+	host.register('nav_section_prev', ({type}) => {
+		if (type === 'press') moveSection(-1);
+	});
+	host.register('misc_open_context_menu', ({type}) => {
+		if (type !== 'press') return;
+		openContextMenuForFocusedElement();
+	});
 	host.register('nav_guild_next', ({type}) => {
 		if (type !== 'press') return;
 		host.cycleGuildLikeSlot(1);
@@ -464,7 +501,12 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 			openAccountGateFlow(i18n, callBlock.gate);
 			return;
 		}
-		void CallUtils.requestStartCall(i18n, channelId, CallUtils.getCallStartRequestOptions({shiftKey}, {kind: 'voice'}));
+		const silent = Boolean(shiftKey) && !Keybind.getByAction('voice_start_dm_call').combo.shift;
+		void CallUtils.requestStartCall(
+			i18n,
+			channelId,
+			CallUtils.getCallStartRequestOptions({shiftKey: silent}, {kind: 'voice'}),
+		);
 	});
 	host.register('chat_toggle_pins', ({type}) => {
 		if (type !== 'press') return;
@@ -509,7 +551,7 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 	});
 	host.register('chat_send_voice_message', ({type}) => {
 		if (type !== 'press') return;
-		const channelId = host.currentChannelId ?? Navigation.channelId;
+		const channelId = LocationSplit.focusedChannelId ?? Navigation.channelId;
 		if (!channelId) return;
 		const textareaResult = ComponentBus.dispatchToFirstResult(
 			'TEXTAREA_SEND_VOICE_MESSAGE',
@@ -540,7 +582,7 @@ export function registerDefaultKeybindHandlers(host: HandlerHost, i18n: I18n): v
 	});
 	host.register('chat_upload', ({type}) => {
 		if (type !== 'press') return;
-		const channelId = host.currentChannelId;
+		const channelId = LocationSplit.focusedChannelId;
 		if (!channelId) return;
 		ComponentBus.dispatch('TEXTAREA_UPLOAD_FILE', {channelId});
 	});

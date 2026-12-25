@@ -25,6 +25,12 @@ const flag_channel_threads = 0x4
 
 const flag_guild_visits = 0x8
 
+const flag_stage_channels = 0x10
+
+const flag_favorites = 0x20
+
+const flag_stage_voice_states = 0x40
+
 pub type IdentifyError {
   InvalidPayload
   InvalidToken
@@ -109,6 +115,7 @@ fn fields() -> Decoder(Result(Identify, IdentifyError)) {
       mobile: option.unwrap(presence_mobile, properties.mobile),
       latitude: properties.latitude,
       longitude: properties.longitude,
+      fluxer_voice_capable: False,
     ))
   })
 }
@@ -221,6 +228,9 @@ fn flags_from_int(flags: Int) -> IdentifyFlags {
     debounce_message_reactions: has_flag(flags, flag_debounce_message_reactions),
     channel_threads: has_flag(flags, flag_channel_threads),
     guild_visits: has_flag(flags, flag_guild_visits),
+    stage_channels: has_flag(flags, flag_stage_channels),
+    favorites: has_flag(flags, flag_favorites),
+    stage_voice_states: has_flag(flags, flag_stage_voice_states),
   )
 }
 

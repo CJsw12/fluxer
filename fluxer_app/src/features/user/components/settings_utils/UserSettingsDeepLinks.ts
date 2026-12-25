@@ -32,6 +32,7 @@ const USER_SETTINGS_TAB_TYPES = new Set<UserSettingsTabType>([
 	'themes',
 	'accessibility',
 	'chat_settings',
+	'favorites',
 	'voice_video',
 	'notifications',
 	'desktop_settings',

@@ -122,7 +122,7 @@ impl OsToaster {
     fn show_inner(&self, title: String, body: String, click: ToastClick) {
         let taken = self
             .in_flight
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_TOASTS_IN_FLIGHT).then_some(n + 1));
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_TOASTS_IN_FLIGHT).then_some(n + 1));
         if taken.is_err() {
             tracing::debug!("too many notifications on screen; toast skipped");
             return;

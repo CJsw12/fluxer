@@ -212,6 +212,7 @@ pub struct OgMetadata {
     pub images: Vec<String>,
     pub image_alt: Option<String>,
     pub video_primary: Option<String>,
+    pub video_type: Option<String>,
     pub audio: Option<String>,
     pub site_name: Option<String>,
     pub og_type: Option<String>,
@@ -281,6 +282,7 @@ pub struct PageMetadata {
     pub canonical_url: Option<String>,
     pub apple_touch_icon: Option<String>,
     pub oembed_endpoints: Vec<crate::oembed::OEmbedEndpoint>,
+    pub icon: Option<String>,
 }
 
 pub fn parse_page(html: &str, base_url: &url::Url) -> PageMetadata {
@@ -293,8 +295,9 @@ pub fn parse_page(html: &str, base_url: &url::Url) -> PageMetadata {
             activity_pub_link: activity_pub_link(doc),
             has_fediverse_profile_username: has_fediverse_profile_username(&meta),
             canonical_url: canonical_url(doc, base_url),
-            apple_touch_icon: apple_touch_icon(doc, base_url),
+            apple_touch_icon: link_icon(doc, base_url, "apple-touch-icon", "180x180"),
             oembed_endpoints: crate::oembed::discover_oembed_endpoints(doc),
+            icon: link_icon(doc, base_url, "icon", "64x64"),
         }
     })
 }
@@ -324,6 +327,7 @@ fn opengraph(doc: &Html, meta: &MetaTags) -> OgMetadata {
             .or_else(|| meta.first("twitter:image:alt"))
             .or_else(|| meta.first("og:image:description")),
         video_primary,
+        video_type: meta.first("og:video:type"),
         audio: meta
             .first("og:audio")
             .or_else(|| meta.first("og:audio:url")),
@@ -462,12 +466,12 @@ fn canonical_url(doc: &Html, base_url: &url::Url) -> Option<String> {
     base_url.join(href).ok().map(|u| u.to_string())
 }
 
-fn apple_touch_icon(doc: &Html, base_url: &url::Url) -> Option<String> {
+fn link_icon(doc: &Html, base_url: &url::Url, rel: &str, sizes: &str) -> Option<String> {
     for selector in [
-        r#"link[rel="apple-touch-icon"][sizes="180x180"]"#,
-        r#"link[rel="apple-touch-icon"]"#,
+        format!(r#"link[rel="{rel}"][sizes="{sizes}"]"#),
+        format!(r#"link[rel="{rel}"]"#),
     ] {
-        let sel = Selector::parse(selector).ok()?;
+        let sel = Selector::parse(&selector).ok()?;
         if let Some(el) = doc.select(&sel).next()
             && let Some(href) = el.value().attr("href")
             && !href.is_empty()
@@ -480,27 +484,48 @@ fn apple_touch_icon(doc: &Html, base_url: &url::Url) -> Option<String> {
 }
 
 fn extract_image_urls(meta: &MetaTags) -> Vec<String> {
-    let properties = [
-        "og:image",
-        "og:image:secure_url",
-        "twitter:image",
-        "twitter:image:src",
-        "image",
-    ];
+    let open_graph = open_graph_image_urls(meta);
+    let candidates: Vec<&str> = if open_graph.is_empty() {
+        ["twitter:image", "twitter:image:src", "image"]
+            .into_iter()
+            .flat_map(|prop| meta.all(prop))
+            .collect()
+    } else {
+        open_graph
+    };
     let mut seen = std::collections::HashSet::new();
     let mut values = Vec::new();
-
-    for prop in properties {
-        for val in meta.all(prop) {
-            let Some(normalized) = normalize_image_reference_key(val) else {
-                continue;
-            };
-            if seen.insert(normalized) {
-                values.push(val.trim().to_owned());
-            }
+    for val in candidates {
+        let Some(normalized) = normalize_image_reference_key(val) else {
+            continue;
+        };
+        if seen.insert(normalized) {
+            values.push(val.trim().to_owned());
         }
     }
     values
+}
+
+fn open_graph_image_urls(meta: &MetaTags) -> Vec<&str> {
+    let mut groups: Vec<(Option<&str>, Option<&str>)> = Vec::new();
+    for (key, value) in &meta.entries {
+        match key.as_str() {
+            "og:image" | "og:image:url" => groups.push((Some(value), None)),
+            "og:image:secure_url" => match groups.last_mut() {
+                Some((_, secure @ None)) => *secure = Some(value),
+                _ => groups.push((None, Some(value))),
+            },
+            _ => {}
+        }
+    }
+    groups
+        .into_iter()
+        .filter_map(|(url, secure)| {
+            secure
+                .filter(|secure| normalize_image_reference_key(secure).is_some())
+                .or(url)
+        })
+        .collect()
 }
 
 fn normalize_image_reference_key(value: &str) -> Option<String> {

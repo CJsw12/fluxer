@@ -1805,7 +1805,12 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                             .id(("voice-channel-avatar", uid.0))
                                             .on_mouse_down(MouseButton::Right, open_context_menu(VoiceMenuKind::ParticipantAvatar(uid), cx))
                                             .rounded_full()
-                                            .when(speaking, |b| b.border_2().border_color(theme.status_online))
+                                            .border_2()
+                                            .border_color(if speaking {
+                                                theme.status_online
+                                            } else {
+                                                gpui_kit::transparent_black()
+                                            })
                                             .flx("voice.voice-participant-avatar-list.render-avatar.stack-avatar")
                                             .child(render_avatar(
                                                 AvatarSpec {

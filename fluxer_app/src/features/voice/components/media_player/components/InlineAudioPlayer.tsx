@@ -3,10 +3,12 @@
 import Accessibility from '@app/features/accessibility/state/Accessibility';
 import {
 	ADD_TO_FAVORITES_DESCRIPTOR,
+	REMOVE_FROM_FAVORITES_DESCRIPTOR,
+} from '@app/features/favorites/components/FavoritesMessages';
+import {
 	DOWNLOAD_DESCRIPTOR,
 	PAUSE_DESCRIPTOR,
 	PLAY_DESCRIPTOR,
-	REMOVE_FROM_FAVORITES_DESCRIPTOR,
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
 import {resolveDesktopCrossOriginMediaURL} from '@app/features/messaging/utils/DesktopResourceUrl';
 import {formatFileSize} from '@app/features/messaging/utils/FileUtils';
@@ -440,7 +442,7 @@ export function InlineAudioPlayer({
 								>
 									<StarIcon
 										size={remFromPx(18)}
-										weight={isFavorited ? 'fill' : 'regular'}
+										weight={isFavorited ? 'fill' : 'bold'}
 										data-flx="voice.media-player.inline-audio-player.star-icon"
 									/>
 								</button>

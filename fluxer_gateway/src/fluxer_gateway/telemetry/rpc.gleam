@@ -7,18 +7,23 @@ import fluxer_gateway/core/error.{type RpcError}
 import fluxer_gateway/core/id
 import fluxer_gateway/core/node.{type Node}
 import fluxer_gateway/core/raw_json.{type RawJson}
+import fluxer_gateway/core/voice_key
+import fluxer_gateway/guild/manager as guild_manager
+import fluxer_gateway/guild/manager/shard as guild_shard
 import fluxer_gateway/telemetry/memory_stats.{type GuildMemory, GuildMemory}
 import fluxer_gateway/telemetry/metrics.{type Sample}
 import fluxer_gateway/telemetry/multicall
 import fluxer_gateway/telemetry/prometheus
 import fluxer_gateway/telemetry/vm
 import fluxer_gateway/util/decode as id_decode
+import fluxer_gateway/voice/count_table
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/atom
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{type Option}
 import gleam/order
 import gleam/result
 import gleam/string
@@ -82,6 +87,17 @@ pub type VoiceCounts {
   )
 }
 
+pub type FluxerVoiceConnection {
+  FluxerVoiceConnection(
+    connection_id: String,
+    user_id: String,
+    channel_id: String,
+    guild_id: Option(String),
+    region_id: Option(String),
+    server_id: Option(String),
+  )
+}
+
 type PeerReply(a) =
   #(Node, Result(a, Nil))
 
@@ -93,6 +109,11 @@ pub fn handle(method: String, params: RawJson) -> Result(Json, RpcError) {
     }
     "process.node_stats" -> Ok(node_stats())
     "process.voice_state_counts" -> Ok(voice_state_counts())
+    "process.fluxer_voice_connections" -> Ok(fluxer_voice_connections())
+    "process.reconcile_unowned" -> {
+      use dry_run <- result.try(bool_param(params, "dry_run"))
+      Ok(reconcile_unowned(dry_run))
+    }
     _ -> Error(error.UnknownMethod(method))
   }
 }
@@ -109,6 +130,100 @@ fn memory_stats_limit(params: RawJson) -> Result(Int, RpcError) {
           |> result.replace_error(error.InvalidParams)
       }
   }
+}
+
+fn bool_param(params: RawJson, name: String) -> Result(Bool, RpcError) {
+  case raw_json.fields(params) {
+    Error(Nil) -> Error(error.InvalidParams)
+    Ok(fields) ->
+      case list.key_find(list.reverse(fields), name) {
+        Error(Nil) -> Error(error.InvalidParams)
+        Ok(value) ->
+          raw_json.read(value, decode.bool)
+          |> result.replace_error(error.InvalidParams)
+      }
+  }
+}
+
+fn reconcile_unowned(dry_run: Bool) -> Json {
+  let flag = case dry_run {
+    True -> 1
+    False -> 0
+  }
+  let reports =
+    gather(
+      sorted_nodes(router.nodes_with(node.Guilds)),
+      "local_reconcile_unowned_json",
+      [flag],
+      node_rpc_timeout_ms(),
+      sweep_decoder(),
+      fn() { local_sweep(flag) },
+    )
+  json.object([
+    #("dry_run", json.bool(dry_run)),
+    #(
+      "nodes",
+      json.array(reports, fn(reply) {
+        case reply.1 {
+          Ok(found) -> sweep_to_json(found)
+          Error(Nil) ->
+            json.object([
+              #("node", json.string(node.to_string(reply.0))),
+              #("error", json.string("unreachable")),
+            ])
+        }
+      }),
+    ),
+  ])
+}
+
+pub fn local_reconcile_unowned_json(flag: Int) -> String {
+  local_sweep(flag) |> sweep_to_json |> json.to_string
+}
+
+fn local_sweep(flag: Int) -> #(String, guild_manager.LocalSweep) {
+  #(
+    local_node_id(),
+    guild_manager.sweep_ownership_local(True, flag == 1, local_sweep_ms()),
+  )
+}
+
+fn local_sweep_ms() -> Int {
+  int.max(node_rpc_timeout_ms() - sweep_margin_ms, node_rpc_timeout_ms() / 2)
+}
+
+const sweep_margin_ms = 3000
+
+fn sweep_to_json(found: #(String, guild_manager.LocalSweep)) -> Json {
+  let #(id, swept) = found
+  json.object([
+    #("node", json.string(id)),
+    #("running", json.int(swept.report.running)),
+    #("unowned", json.int(swept.report.unowned)),
+    #("disowned", json.int(swept.report.disowned)),
+    #("lapsed", json.int(swept.report.lapsed)),
+    #("shards", json.int(swept.shards)),
+    #("shards_replied", json.int(swept.replied)),
+    #("partial", json.bool(swept.replied < swept.shards)),
+  ])
+}
+
+fn sweep_decoder() -> Decoder(#(String, guild_manager.LocalSweep)) {
+  use id <- decode.field("node", decode.string)
+  use running <- decode.field("running", decode.int)
+  use unowned <- decode.field("unowned", decode.int)
+  use disowned <- decode.field("disowned", decode.int)
+  use lapsed <- decode.field("lapsed", decode.int)
+  use shards <- decode.field("shards", decode.int)
+  use replied <- decode.field("shards_replied", decode.int)
+  decode.success(#(
+    id,
+    guild_manager.LocalSweep(
+      report: guild_shard.SweepReport(running:, unowned:, disowned:, lapsed:),
+      shards:,
+      replied:,
+    ),
+  ))
 }
 
 fn target_nodes() -> List(Node) {
@@ -690,4 +805,77 @@ fn entry_decoder(id_key: String) -> Decoder(#(String, Int)) {
   use id <- decode.field(id_key, decode.string)
   use count <- decode.field("voice_state_count", decode.int)
   decode.success(#(id, count))
+}
+
+fn fluxer_voice_connections() -> Json {
+  let replies =
+    voice_count_nodes()
+    |> gather(
+      "local_fluxer_voice_connections_json",
+      [],
+      node_rpc_timeout_ms(),
+      decode.list(fluxer_voice_connection_decoder()),
+      local_fluxer_voice_connections,
+    )
+  json.object([
+    #(
+      "complete",
+      json.bool(list.all(replies, fn(reply) { result.is_ok(reply.1) })),
+    ),
+    #(
+      "connections",
+      replies
+        |> list.flat_map(fn(reply) { result.unwrap(reply.1, []) })
+        |> json.array(fluxer_voice_connection_json),
+    ),
+  ])
+}
+
+pub fn local_fluxer_voice_connections() -> List(FluxerVoiceConnection) {
+  count_table.rows()
+  |> list.filter(fn(row) { row.fluxer_voice })
+  |> list.map(fn(row) {
+    FluxerVoiceConnection(
+      connection_id: voice_key.connection_text(voice_key.connection(row.key)),
+      user_id: id.user_id_to_string(voice_key.user(row.key)),
+      channel_id: id.channel_id_to_string(voice_key.channel(row.key)),
+      guild_id: option.map(row.guild, id.guild_id_to_string),
+      region_id: row.region,
+      server_id: row.server,
+    )
+  })
+}
+
+pub fn local_fluxer_voice_connections_json() -> String {
+  local_fluxer_voice_connections()
+  |> json.array(fluxer_voice_connection_json)
+  |> json.to_string
+}
+
+fn fluxer_voice_connection_json(connection: FluxerVoiceConnection) -> Json {
+  json.object([
+    #("connection_id", json.string(connection.connection_id)),
+    #("user_id", json.string(connection.user_id)),
+    #("channel_id", json.string(connection.channel_id)),
+    #("guild_id", json.nullable(connection.guild_id, json.string)),
+    #("region_id", json.nullable(connection.region_id, json.string)),
+    #("server_id", json.nullable(connection.server_id, json.string)),
+  ])
+}
+
+fn fluxer_voice_connection_decoder() -> Decoder(FluxerVoiceConnection) {
+  use connection_id <- decode.field("connection_id", decode.string)
+  use user_id <- decode.field("user_id", decode.string)
+  use channel_id <- decode.field("channel_id", decode.string)
+  use guild_id <- decode.field("guild_id", decode.optional(decode.string))
+  use region_id <- decode.field("region_id", decode.optional(decode.string))
+  use server_id <- decode.field("server_id", decode.optional(decode.string))
+  decode.success(FluxerVoiceConnection(
+    connection_id:,
+    user_id:,
+    channel_id:,
+    guild_id:,
+    region_id:,
+    server_id:,
+  ))
 }

@@ -828,42 +828,67 @@ impl VoiceManager {
             return false;
         };
         let key = (update.guild_id, update.user_id);
-        match update.channel_id {
-            Some(channel_id) => {
-                if update.viewer_stream_keys.is_empty() {
-                    self.viewer_stream_keys.remove(&update.user_id);
-                } else {
-                    self.viewer_stream_keys.insert(update.user_id, update.viewer_stream_keys.clone());
-                }
-                self.channel_members.insert(
-                    key,
-                    ChannelVoiceMember {
-                        user_id: update.user_id,
-                        guild_id: update.guild_id,
-                        channel_id,
-                        session_id: update.session_id.clone(),
-                        connection_id: update.connection_id.clone(),
-                        self_mute: update.self_mute,
-                        self_deaf: update.self_deaf,
-                        self_video: update.self_video,
-                        self_stream: update.self_stream,
-                        mute: update.mute,
-                        deaf: update.deaf,
-                        suppress: update.suppress,
-                    },
-                );
-            }
-            None => {
-                self.channel_members.remove(&key);
-                self.viewer_stream_keys.remove(&update.user_id);
-            }
-        }
-
-        if current_user_id == Some(update.user_id) {
-            let session_matches = self
+        let is_self = current_user_id == Some(update.user_id);
+        let session_matches = !is_self
+            || self
                 .gateway_session_id
                 .as_deref()
                 .is_none_or(|sid| sid == update.session_id);
+        match update.channel_id {
+            Some(channel_id) => {
+                // Keep our own active session entry when another device connects in the same guild.
+                let skip_member_overwrite = is_self
+                    && self.guild_id == update.guild_id
+                    && self.channel_id.is_some()
+                    && !session_matches
+                    && self.channel_members.contains_key(&key);
+                if !skip_member_overwrite {
+                    if update.viewer_stream_keys.is_empty() {
+                        self.viewer_stream_keys.remove(&update.user_id);
+                    } else {
+                        self.viewer_stream_keys.insert(update.user_id, update.viewer_stream_keys.clone());
+                    }
+                    self.channel_members.insert(
+                        key,
+                        ChannelVoiceMember {
+                            user_id: update.user_id,
+                            guild_id: update.guild_id,
+                            channel_id,
+                            session_id: update.session_id.clone(),
+                            connection_id: update.connection_id.clone(),
+                            self_mute: update.self_mute,
+                            self_deaf: update.self_deaf,
+                            self_video: update.self_video,
+                            self_stream: update.self_stream,
+                            mute: update.mute,
+                            deaf: update.deaf,
+                            suppress: update.suppress,
+                        },
+                    );
+                }
+            }
+            None => {
+                let remove_member = match self.channel_members.get(&key) {
+                    Some(existing) => {
+                        let same_session = existing.session_id.is_empty()
+                            || update.session_id.is_empty()
+                            || existing.session_id == update.session_id;
+                        let same_conn = match (&existing.connection_id, &update.connection_id) {
+                            (Some(a), Some(b)) => a == b,
+                            _ => true,
+                        };
+                        same_session && same_conn
+                    }
+                    None => false,
+                };
+                if remove_member {
+                    self.channel_members.remove(&key);
+                    self.viewer_stream_keys.remove(&update.user_id);
+                }
+            }
+        }
+
+        if is_self {
             if session_matches {
                 self.server_mute = update.mute;
                 self.server_deaf = update.deaf;

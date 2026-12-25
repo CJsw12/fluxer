@@ -17,13 +17,13 @@ import type {EnforcementNoticeDelivery} from '@app/api/enforcement/EnforcementNo
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import type {DiscriminatorService} from '@app/api/infrastructure/DiscriminatorService';
 import type {EntityAssetService} from '@app/api/infrastructure/EntityAssetService';
+import {emitAdminAction} from '@app/api/infrastructure/events/DomainEvents';
 import type {KVAccountDeletionQueueService} from '@app/api/infrastructure/KVAccountDeletionQueueService';
 import type {KVBulkMessageDeletionQueueService} from '@app/api/infrastructure/KVBulkMessageDeletionQueueService';
 import type {UserCacheService} from '@app/api/infrastructure/UserCacheService';
 import {getBillingRepository} from '@app/api/middleware/ServiceRegistry';
 import {OAuth2TokenRepository} from '@app/api/oauth/repositories/OAuth2TokenRepository';
 import type {ReportService} from '@app/api/report/ReportService';
-import type {StoreEntitlementService} from '@app/api/store_billing/StoreEntitlementService';
 import type {UserRepository} from '@app/api/user/repositories/UserRepository';
 import type {PartialUserChangePropagationDeps} from '@app/api/user/services/PartialUserChangePropagation';
 import type {UserContactChangeLogService} from '@app/api/user/services/UserContactChangeLogService';
@@ -50,7 +50,6 @@ interface AdminUserServiceDeps {
 	bulkMessageDeletionQueue: KVBulkMessageDeletionQueueService;
 	stripe: Stripe | null;
 	reportService: ReportService;
-	storeEntitlementService: StoreEntitlementService;
 	reporterResolutionNotifier: ReporterResolutionNotifier;
 	enforcement: EnforcementDecisionService;
 	delivery: EnforcementNoticeDelivery;
@@ -103,7 +102,6 @@ export class AdminUserService {
 			userUpdateDeps: this.userUpdateDeps,
 			guildRepository: deps.guildRepository,
 			userCacheService: deps.userCacheService,
-			storeEntitlementService: deps.storeEntitlementService,
 		});
 		this.creationService = new AdminUserCreationService({
 			apiContext: deps.apiContext,
@@ -121,7 +119,6 @@ export class AdminUserService {
 			stripe: deps.stripe,
 			billingRepository: getBillingRepository(),
 			oauth2Tokens: new OAuth2TokenRepository(),
-			storeEntitlementService: deps.storeEntitlementService,
 			reporterResolutionNotifier: deps.reporterResolutionNotifier,
 			enforcement: deps.enforcement,
 			delivery: deps.delivery,
@@ -223,7 +220,6 @@ export class AdminUserService {
 					channel_id: summary.channelId.toString(),
 					channel_type: summary.channelType,
 					channel_nsfw: model?.isNsfw ?? null,
-					guild_nsfw_level: null,
 					recipient_ids: recipientIds.map((id) => id.toString()),
 					recipients: recipientIds
 						.map((id) => resolvedUsers.get(id))
@@ -294,6 +290,7 @@ export class AdminUserService {
 			auditLogReason,
 			metadata: new Map(),
 		});
+		emitAdminAction(adminUserId, userId, 'cancel_bulk_message_deletion');
 		return {
 			user: await mapUserToAdminResponse(updatedUser, this.cacheService, acls),
 		};

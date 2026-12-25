@@ -9,7 +9,7 @@ import {
 } from '@app/features/messaging/state/ChannelMessagesLoadStateMachine';
 import MessageReactions from '@app/features/messaging/state/MessageReactions';
 import {mergeAscendingById} from '@app/features/messaging/utils/MessagePaginationUtils';
-import SelectedChannel from '@app/features/navigation/state/SelectedChannel';
+import {isChannelOnScreen} from '@app/features/navigation/state/LocationSplit';
 import type {JumpType} from '@fluxer/constants/src/JumpConstants';
 import {JumpTypes} from '@fluxer/constants/src/JumpConstants';
 import {
@@ -348,10 +348,9 @@ export class ChannelMessages {
 	private static evictIfNeeded(): void {
 		ChannelMessages.sanitizeAccessSequence();
 		while (ChannelMessages.channelCache.size > ChannelMessages.maxChannelsInMemory) {
-			const selectedChannelId = SelectedChannel.currentChannelId;
 			let evictionCandidate: string | null = null;
 			for (const channelId of ChannelMessages.accessSequence) {
-				if (channelId === selectedChannelId) continue;
+				if (isChannelOnScreen(channelId)) continue;
 				if (ChannelMessages.retainedChannelIds.has(channelId)) continue;
 				evictionCandidate = channelId;
 				break;
@@ -363,7 +362,7 @@ export class ChannelMessages {
 			}
 			let didEvict = false;
 			for (const channelId of ChannelMessages.channelCache.keys()) {
-				if (channelId === selectedChannelId) continue;
+				if (isChannelOnScreen(channelId)) continue;
 				if (ChannelMessages.retainedChannelIds.has(channelId)) continue;
 				ChannelMessages.channelCache.delete(channelId);
 				ChannelMessages.accessSequence.delete(channelId);
@@ -562,36 +561,6 @@ export class ChannelMessages {
 	merge(records: Array<Message>, prepend = false, clearBuffer = false, ordered = false): ChannelMessages {
 		return this.cloneAnd((draft) => {
 			draft.mergeInto(records, prepend, clearBuffer, ordered);
-		}, true);
-	}
-
-	patchMatching(predicate: (m: Message) => boolean, updater: (m: Message) => Message): ChannelMessages | null {
-		let firstChangedIndex = -1;
-		let updates: Array<{
-			index: number;
-			previousId: string;
-			record: Message;
-		}> | null = null;
-		for (let i = 0; i < this.messageList.length; i++) {
-			const current = this.messageList[i];
-			if (!predicate(current)) continue;
-			const next = updater(current);
-			if (next === current) continue;
-			if (updates === null) {
-				updates = [];
-				firstChangedIndex = i;
-			}
-			updates.push({index: i, previousId: current.id, record: next});
-		}
-		if (updates === null || firstChangedIndex < 0) return null;
-		return this.cloneAnd((draft) => {
-			for (const {index, previousId, record} of updates!) {
-				draft.messageList[index] = record;
-				if (record.id !== previousId) {
-					delete draft.messageIndex[previousId];
-				}
-				draft.messageIndex[record.id] = record;
-			}
 		}, true);
 	}
 

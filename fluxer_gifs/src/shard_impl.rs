@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::klipy::{KlipyClient, resolve_cache_key};
+use crate::klipy::{self, KlipyClient, resolve_cache_key};
 use crate::media_proxy::MediaProxyUrlBuilder;
 use crate::types::{GifCategoryTag, GifItem, GifMediaFormat, GifRequest, GifServiceResponse};
 use fluxer_common::config::EnvMap;
@@ -825,9 +825,23 @@ impl ShardService for GifsShard {
         self.render_cache_metrics(output, &self.inner.categories);
         self.render_cache_metrics(output, &self.inner.suggestions);
         self.render_cache_metrics(output, &self.inner.resolved);
+        let _ = klipy::EXTERNAL_FETCHES.render(output, "fluxer_gifs_external_fetches_total");
     }
 
     async fn handle(&self, request: GifRequest) -> anyhow::Result<GifServiceResponse> {
+        match self.respond(request).await {
+            Ok(response) => Ok(response),
+            Err(error) => {
+                let message = format!("{error:#}");
+                tracing::warn!(error = %message, "GIF request failed");
+                Ok(GifServiceResponse::Failed { message })
+            }
+        }
+    }
+}
+
+impl GifsShard {
+    async fn respond(&self, request: GifRequest) -> anyhow::Result<GifServiceResponse> {
         let response = match request {
             GifRequest::IsAvailable { api_key } => self.handle_available(api_key).await,
             GifRequest::Search {

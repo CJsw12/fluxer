@@ -6,48 +6,58 @@ import {deleteRecoveryKit} from '@app/api/auth/AuthRecoveryKit';
 import {revokeAllAuthSessions} from '@app/api/auth/AuthSessionRevocation';
 import {SsoIdentityRepository} from '@app/api/auth/services/SsoIdentityRepository';
 import {createMessageID, createUserID, type MessageID, type UserID} from '@app/api/BrandedTypes';
-import {BillingDocumentRepository} from '@app/api/billing_documents/BillingDocumentRepository';
 import {Config} from '@app/api/Config';
 import {mapChannelToResponse} from '@app/api/channel/ChannelMappers';
 import type {ChannelRepository} from '@app/api/channel/ChannelRepository';
 import {UserMessageDeletionService} from '@app/api/channel/services/message/UserMessageDeletionService';
 import type {ConnectionRepository} from '@app/api/connection/ConnectionRepository';
+import {SYSTEM_USER_ID} from '@app/api/constants/Core';
 import {IP_BAN_REFRESH_CHANNEL} from '@app/api/constants/IpBan';
 import {EMPTY_USER_ROW} from '@app/api/database/types/UserTypes';
+import {deleteExtensionUserRows} from '@app/api/extension/ExtensionUserData';
 import type {FavoriteMemeRepository} from '@app/api/favorite_meme/FavoriteMemeRepository';
+import {getFavorites} from '@app/api/favorites/FavoritesModule';
 import {GuildAuditLogService} from '@app/api/guild/GuildAuditLogService';
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
+import type {ManagedBotRoleCleanup} from '@app/api/guild/services/GuildRoleService';
 import {GuildMemberSearchIndexService} from '@app/api/guild/services/member/GuildMemberSearchIndexService';
 import {guildVisitRepository} from '@app/api/guild/visits/GuildVisitorAccess';
-import {emitActivity} from '@app/api/infrastructure/activity/ActivityEvents';
 import type {IPurgeQueue} from '@app/api/infrastructure/CachePurgeQueue';
+import {emitProductEvent} from '@app/api/infrastructure/events/ProductEvents';
 import type {IGatewayService} from '@app/api/infrastructure/IGatewayService';
 import type {ISnowflakeService} from '@app/api/infrastructure/ISnowflakeService';
 import type {IStorageService} from '@app/api/infrastructure/IStorageService';
 import type {UserCacheService} from '@app/api/infrastructure/UserCacheService';
 import {REGISTRATION_PENDING_APPROVAL_TRAIT} from '@app/api/instance/InstanceConfigRepository';
 import {Logger} from '@app/api/Logger';
-import type {OperatorPassServices} from '@app/api/middleware/OperatorPassServiceFactory';
 import {createRequestCache} from '@app/api/middleware/RequestCacheMiddleware';
 import {getBillingRepository} from '@app/api/middleware/ServiceRegistry';
-import {getEnforcementDecisionRepository, getInstanceConfigRepository} from '@app/api/middleware/ServiceSingletons';
+import {
+	getEnforcementDecisionRepository,
+	getInstanceConfigRepository,
+	getVoiceIdentityService,
+} from '@app/api/middleware/ServiceSingletons';
 import type {User} from '@app/api/models/User';
 import type {ApplicationRepository} from '@app/api/oauth/repositories/ApplicationRepository';
 import type {OAuth2TokenRepository} from '@app/api/oauth/repositories/OAuth2TokenRepository';
-import {endOperatorPassesForDeletion} from '@app/api/operator_pass/OperatorPassHoldingService';
-import type {StoreEntitlementService} from '@app/api/store_billing/StoreEntitlementService';
+import {deletePremiumSources} from '@app/api/premium/PremiumSources';
+import {deleteSavedMessageAccountData} from '@app/api/saved_messages/SavedMessageAccount';
 import {isMissingOrCancelledSubscriptionError} from '@app/api/stripe/StripeUtils';
-import {deleteAllAppAttestKeys} from '@app/api/user/AgeRange';
-import {EntranceSoundRepository} from '@app/api/user/entrance_sound/EntranceSoundRepository';
-import {entranceSoundStorageKey} from '@app/api/user/entrance_sound/EntranceSoundService';
+import {
+	LegacySoundRepository,
+	legacySoundSourceKey,
+	legacySoundStorageKey,
+} from '@app/api/user/legacy_sound/LegacySoundRepository';
 import type {UserRepository} from '@app/api/user/repositories/UserRepository';
 import {isPendingDeletionBlocked} from '@app/api/user/services/PendingDeletionCoordinator';
+import {lockUserTag} from '@app/api/user/UniqueUsernames';
 import {
 	deletedUserIdentity,
 	isEnforcementDeletion,
 	isSsoLinkedUser,
 	personalFieldsToClear,
 } from '@app/api/user/UserHelpers';
+import {extensionUserDeletionJobKey} from '@app/api/worker/tasks/DeleteExtensionUserData';
 import type {WorkerTaskName} from '@app/api/worker/WorkerLaneConfig';
 import {ChannelTypes, MessageTypes} from '@fluxer/constants/src/ChannelConstants';
 import {DeletionReasons} from '@fluxer/constants/src/Core';
@@ -60,10 +70,9 @@ import type Stripe from 'stripe';
 
 const CHUNK_SIZE = 100;
 const ssoIdentityRepository = new SsoIdentityRepository();
-const entranceSoundRepository = new EntranceSoundRepository();
+const legacySoundRepository = new LegacySoundRepository();
 
 interface UserDeletionDependencies {
-	operatorPassServices: Pick<OperatorPassServices, 'repository' | 'wallService' | 'holdingService'>;
 	userRepository: UserRepository;
 	guildRepository: GuildRepository;
 	channelRepository: ChannelRepository;
@@ -79,10 +88,10 @@ interface UserDeletionDependencies {
 	applicationRepository: ApplicationRepository;
 	workerService: IWorkerService<WorkerTaskName>;
 	connectionRepository: ConnectionRepository;
-	storeEntitlementService: StoreEntitlementService;
 	adminRepository: AdminRepository;
 	cacheService: ICacheService;
 	emailService: IEmailService;
+	guildService: {readonly roles: ManagedBotRoleCleanup};
 }
 
 async function hasSubscriptionEnded(stripe: Stripe, subscriptionId: string): Promise<boolean> {
@@ -156,7 +165,6 @@ export async function processUserDeletion(
 		applicationRepository,
 		workerService,
 		connectionRepository,
-		storeEntitlementService,
 	} = deps;
 	Logger.debug({userId, deletionReasonCode}, 'Starting user account deletion');
 	const scheduledUser = await userRepository.findUnique(userId);
@@ -249,7 +257,6 @@ export async function processUserDeletion(
 	await removeNetworkBlocksOf(userId, deps);
 	await releaseSsoIdentitiesOf(user, deletionReasonCode);
 	await withdrawPendingRegistrationOf(user);
-	await storeEntitlementService.stopBillingForDeletedUser(userId);
 	await connectionRepository.sealAndDeleteForUser(userId);
 	Logger.debug({userId}, 'Leaving all guilds');
 	const guildIds = await userRepository.getUserGuildIds(userId);
@@ -284,13 +291,16 @@ export async function processUserDeletion(
 					}
 				}
 				await guildRepository.deleteMember(guildId, userId);
-				await new GuildMemberSearchIndexService().deleteMember(guildId, userId);
+				new GuildMemberSearchIndexService().deleteMember(guildId, userId);
 				await guildRepository.syncMemberCount(guildId);
 				await gatewayService.dispatchGuild({
 					guildId,
 					event: 'GUILD_MEMBER_REMOVE',
 					data: {user: {id: userId.toString()}},
 				});
+				if (user.isBot) {
+					await deps.guildService.roles.deleteManagedRolesForBot({guildId, botUserId: userId, actorId: SYSTEM_USER_ID});
+				}
 			}
 		} catch (error) {
 			Logger.error({error, userId, guildId}, 'Failed to remove user from guild membership');
@@ -367,6 +377,7 @@ export async function processUserDeletion(
 				mention_channels: null,
 				attachments: null,
 				embeds: null,
+				poll: null,
 				sticker_items: null,
 				message_reference: null,
 				message_snapshots: null,
@@ -475,19 +486,22 @@ export async function processUserDeletion(
 		}
 	}
 	await favoriteMemeRepository.deleteAllByUserId(userId);
-	const entranceSoundKeys = new Set(
-		(await entranceSoundRepository.listSounds(userId)).map((sound) =>
-			entranceSoundStorageKey(userId, sound.hash, sound.extension),
-		),
+	await getFavorites().service.deleteAccountData(userId);
+	await deleteSavedMessageAccountData(userId);
+	const legacySoundKeys = new Set(
+		(await legacySoundRepository.listSounds(userId)).flatMap((sound) => [
+			legacySoundSourceKey(sound),
+			legacySoundStorageKey(sound),
+		]),
 	);
-	for (const key of entranceSoundKeys) {
+	for (const key of legacySoundKeys) {
 		try {
 			await storageService.deleteObject(Config.s3.buckets.cdn, key);
 		} catch (error) {
-			Logger.error({error, userId}, 'Failed to delete entrance sound');
+			Logger.error({error, userId}, 'Failed to delete legacy sound');
 		}
 	}
-	await entranceSoundRepository.deleteAllForUser(userId);
+	await legacySoundRepository.deleteAllForUser(userId);
 	Logger.debug({userId}, 'Deleting OAuth tokens');
 	await Promise.all([
 		oauth2TokenRepository.deleteAllAccessTokensForUser(userId),
@@ -506,7 +520,6 @@ export async function processUserDeletion(
 		Logger.error({error, userId}, 'Failed to schedule application deletions');
 	}
 	Logger.debug({userId}, 'Deleting user data');
-	const operatorPassRepository = deps.operatorPassServices.repository;
 	await Promise.all([
 		guildRepository.deleteAllBansForUser(userId),
 		guildVisitRepository().deleteAllForUser(userId),
@@ -515,32 +528,36 @@ export async function processUserDeletion(
 		userRepository.deleteAllRelationships(userId),
 		userRepository.deleteAllNotes(userId),
 		userRepository.deleteAllReadStates(userId),
-		userRepository.deleteAllSavedMessages(userId),
 		revokeAllAuthSessions({users: userRepository, gateway: gatewayService}, userId),
+		getVoiceIdentityService().deleteAllForUser(userId),
 		userRepository.deleteAllMfaBackupCodes(userId),
 		userRepository.deleteAllWebAuthnCredentials(userId),
-		deleteAllAppAttestKeys(userId),
+		workerService.addJob(
+			'deleteExtensionUserData',
+			{userId: userId.toString()},
+			{jobKey: extensionUserDeletionJobKey(userId.toString())},
+		),
+		deleteExtensionUserRows(userId),
+		deletePremiumSources(userId),
 		deleteRecoveryKit(userId),
 		userRepository.deleteAllPushSubscriptions(userId),
 		userRepository.deleteAllRecentMentions(userId),
 		userRepository.deleteAllAuthorizedIps(userId),
 		userRepository.deletePinnedDmsByUserId(userId),
-		endOperatorPassesForDeletion(operatorPassRepository, deps.cacheService, userId).then(async (buyers) => {
-			await operatorPassRepository.deleteOperatorPass(userId);
-			for (const buyer of buyers) {
-				await deps.operatorPassServices.holdingService.syncHolding(buyer);
-			}
-		}),
-		deps.operatorPassServices.wallService.forgetForDeletion(userId),
-		new BillingDocumentRepository().removeUserIndex(userId),
 	]);
-	await userRepository.deleteUserSecondaryIndices(userId);
-	const userForAnonymization = await userRepository.findUniqueAssert(userId);
-	Logger.debug({userId}, 'Anonymizing user record');
-	const anonymisedUser = await userRepository.anonymizeForDeletion(userForAnonymization, {
-		...deletedUserIdentity(),
-		...personalFieldsToClear(userForAnonymization.toRow()),
-	});
+	const unlockUserTag = await lockUserTag(deps.cacheService, userId);
+	let anonymisedUser: User;
+	try {
+		await userRepository.deleteUserSecondaryIndices(userId);
+		const userForAnonymization = await userRepository.findUniqueAssert(userId);
+		Logger.debug({userId}, 'Anonymizing user record');
+		anonymisedUser = await userRepository.anonymizeForDeletion(userForAnonymization, {
+			...deletedUserIdentity(),
+			...personalFieldsToClear(userForAnonymization.toRow()),
+		});
+	} finally {
+		await unlockUserTag();
+	}
 
 	await userCacheService.setUserPartialResponseFromUser(anonymisedUser);
 	await userRepository.completeDeletion(anonymisedUser);
@@ -551,6 +568,6 @@ export async function processUserDeletion(
 				Logger.error({userId, error}, 'Failed to send the account deletion confirmation email');
 			});
 	}
-	await emitActivity('account_deleted', userId.toString(), {user_id: userId.toString()}, null, userId.toString());
+	emitProductEvent('user.deleted', {user_id: userId.toString()}, {naturalId: userId.toString()});
 	Logger.debug({userId, deletionReasonCode}, 'User account anonymization completed successfully');
 }

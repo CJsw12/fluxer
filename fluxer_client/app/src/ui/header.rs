@@ -691,7 +691,10 @@ pub fn render(view: &ClientView, theme: &Theme, cx: &mut Context<ClientView>) ->
                                 .on_hover(cx.listener(|this, h: &bool, _, cx| {
                                     this.set_header_hover(HeaderHoverTarget::Update, *h, cx);
                                 }))
-                                .on_click(cx.listener(|this, _, window, cx| this.on_header_update_click(window, cx)))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.on_header_update_click(window, cx);
+                                }))
                                 .flx("channel.channel-header-components.updater-icon.button.click")
                                 .child(
                                     header_css::apply_update_icon(div(), theme)

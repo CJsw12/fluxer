@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import fluxer_gateway/config/rollout
 import fluxer_gateway/core/guild_create.{
   type GuildCreate, Available, Unavailable,
 } as created
@@ -17,6 +18,8 @@ import fluxer_gateway/session/presence_view
 import fluxer_gateway/session/ready.{Build}
 import fluxer_gateway/session/relations
 import fluxer_gateway/session/state.{type State, Attached, Detached, State} as st
+import fluxer_gateway/session/voice_identity
+import fluxer_gateway/telemetry/metrics
 import fluxer_gateway/telemetry/timings
 import gleam/dict
 import gleam/int
@@ -85,6 +88,40 @@ pub fn check(state: State) -> Outcome {
   }
 }
 
+pub fn at_deadline(state: State) -> Outcome {
+  case state.ready, state.bot {
+    Some(_), False -> count_unresolved(state)
+    _, _ -> Nil
+  }
+  send_ready(state)
+}
+
+fn count_unresolved(state: State) -> Nil {
+  let in_flight = links.in_flight_count(state.links)
+  let waiting = links.waiting_count(state.links)
+  let reasons =
+    [
+      #("presence", !presence_link.is_linked(state)),
+      #("guild_in_flight", in_flight > 0),
+      #("guild_retry", waiting > in_flight),
+    ]
+    |> list.filter_map(fn(pair) {
+      case pair.1 {
+        True -> Ok(pair.0)
+        False -> Error(Nil)
+      }
+    })
+  case reasons {
+    [] -> ["none"]
+    _ -> reasons
+  }
+  |> list.each(fn(reason) {
+    metrics.counter(ready_deadline_total, [#("waiting", reason)], 1)
+  })
+}
+
+pub const ready_deadline_total = "fluxer_gateway_session_ready_deadline_total"
+
 pub fn send_ready(state: State) -> Outcome {
   case state.ready, state.socket {
     None, _ -> Continue(state)
@@ -114,18 +151,24 @@ fn deliver_ready(state: State, data: ready.ReadyData) -> State {
     False -> None
   }
   let built =
-    ready.assemble(Build(
-      data: ready.ReadyData(..data, sessions: presence_link.sessions(state)),
-      session_id: st.session_id_text(state),
-      version: state.version,
-      shard: state.shard,
-      bot: state.bot,
-      staff: state.staff,
-      guilds: links.guild_ids(state.links),
-      collected: state.collected,
-      presences:,
-      timings: timing,
-    ))
+    ready.assemble(
+      Build(
+        data: ready.ReadyData(..data, sessions: presence_link.sessions(state)),
+        session_id: st.session_id_text(state),
+        version: state.version,
+        shard: state.shard,
+        bot: state.bot,
+        staff: state.staff,
+        guilds: links.guild_ids(state.links),
+        collected: state.collected,
+        presences:,
+        timings: timing,
+        static_client_session_id: case rollout.fluxer_voice_enabled() {
+          True -> voice_identity.for_ready(state.bot, state.auth_hash)
+          False -> None
+        },
+      ),
+    )
   let state =
     State(
       ..st.deliver_unbuffered(state, "READY", built.payload),

@@ -2179,6 +2179,10 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
         let is_deaf = member.self_deaf || member.deaf;
         let is_streaming = member.self_stream;
         let member_channel = member.channel_id;
+        let is_speaking = view.voice.channel_id == Some(member_channel)
+            && view.voice.is_speaking(uid)
+            && !is_muted
+            && !is_deaf;
         let stream_preview = super::video_viewer::stream_preview_target(view, &member);
         let has_stream_preview = stream_preview.is_some();
         let hover_member = member.clone();
@@ -2230,17 +2234,27 @@ fn render_channel(view: &ClientView, c: &ChannelItem, theme: &Theme, window: &mu
                     MouseButton::Right,
                     super::voice_panel::open_context_menu(super::voice_panel::VoiceMenuKind::ParticipantAvatar(uid), cx),
                 )
-                .child(render_avatar(
-                    AvatarSpec {
-                        user_id: uid,
-                        avatar_url: member_avatar,
-                        display_name: display.clone(),
-                        size: 24.,
-                        status: None,
-                        status_border_bg: None,
-                    },
-                    theme,
-                ))
+                .child(
+                    div()
+                        .rounded_full()
+                        .border_2()
+                        .border_color(if is_speaking {
+                            theme.status_online
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .child(render_avatar(
+                            AvatarSpec {
+                                user_id: uid,
+                                avatar_url: member_avatar,
+                                display_name: display.clone(),
+                                size: 24.,
+                                status: None,
+                                status_border_bg: None,
+                            },
+                            theme,
+                        )),
+                )
                 .child(
                     div()
                         .id(("voice-member-name", uid.0))

@@ -274,7 +274,7 @@ pub fn dm_reissue_held_by_a_frozen_call_is_delivered_after_thaw_test() {
   assert api.await_held(stub, "voice_get_token", 1)
   let assert Ok(_) = call_server.export(call, 2000)
   assert api.release_token(stub)
-  let _ = api.eventually(fn() { False })
+  api.settle()
   assert list.length(server_updates(one)) + list.length(server_updates(two))
     == 2
   call_server.thaw(call)
@@ -293,7 +293,7 @@ pub fn dm_reissue_held_by_a_frozen_call_is_delivered_after_thaw_test() {
 fn confirm_text(channel: Int, conn: String) -> String {
   let assert Ok(reply) =
     rpc.handle(
-      "call.confirm_connection",
+      "voice.confirm_connection",
       raw_json.from_json(
         json.object([
           #("channel_id", json.string(int.to_string(channel))),
@@ -314,7 +314,7 @@ pub fn dm_late_confirm_for_a_removed_connection_is_refused_test() {
   let c2 = joined(two, 5106, g.join(5106), 1)
   let assert Ok(_) =
     rpc.handle(
-      "call.disconnect_user_if_in_channel",
+      "voice.disconnect_user_if_in_channel",
       raw_json.from_json(
         json.object([
           #("channel_id", json.string("5106")),

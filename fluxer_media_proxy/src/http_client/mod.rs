@@ -3,7 +3,6 @@
 mod retry;
 
 use crate::metrics::http_client::HTTPClientMetrics;
-use crate::public_net_policy::PinnedDnsResolver;
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 pub(crate) use retry::is_dropped_connection;
@@ -59,6 +58,11 @@ impl HTTPClientOptions {
         }
     }
 
+    pub fn without_read_timeout(mut self) -> Self {
+        self.read_timeout_ms = None;
+        self
+    }
+
     pub fn external(request_timeout_ms: NonZeroU64) -> Self {
         let mut options = Self::new(
             NonZeroU64::new(EXTERNAL_CONNECT_TIMEOUT_MS)
@@ -99,14 +103,10 @@ impl Default for HTTPClientOptions {
 }
 
 pub fn build_raw(options: HTTPClientOptions) -> Result<reqwest::Client, reqwest::Error> {
-    // System proxy discovery stays on. HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and NO_PROXY are part
-    // of the deployment's egress configuration, so an operator who funnels egress through a
-    // gateway gets storage reads and external fetches routed through it. The healthcheck probe
-    // is the one client that opts out, because it only ever dials this process on loopback.
     let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_millis(options.connect_timeout_ms.get()))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(crate::constants::OUTBOUND_USER_AGENT)
+        .user_agent(fluxer_common::bot_user_agent::bot_user_agent())
         .no_gzip()
         .no_brotli()
         .no_zstd()
@@ -118,7 +118,7 @@ pub fn build_raw(options: HTTPClientOptions) -> Result<reqwest::Client, reqwest:
         builder = builder.read_timeout(Duration::from_millis(read_timeout_ms.get()));
     }
     if options.address_policy == HTTPAddressPolicy::PublicOnly {
-        builder = builder.dns_resolver(Arc::new(PinnedDnsResolver));
+        builder = fluxer_common::public_dns::restrict_to_public(builder, &[]);
     }
     builder.build()
 }

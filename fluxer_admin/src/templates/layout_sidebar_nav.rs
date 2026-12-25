@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::acl;
+use crate::{acl, templates::pages::updates::UPDATES_KEY};
 
 pub struct NavItem {
     pub title: &'static str,
     pub path: &'static str,
     pub active_key: &'static str,
     pub required_acls: &'static [&'static str],
-    pub hosted_only: bool,
+    pub self_hosted_only: bool,
 }
 
 pub const PENDING_REGISTRATIONS_KEY: &str = "pending-registrations";
@@ -19,10 +19,10 @@ pub struct NavSection {
 
 macro_rules! item {
     ($t:expr, $p:expr, $k:expr, [ $($a:expr),+ $(,)? ]) => {
-        NavItem { title: $t, path: $p, active_key: $k, required_acls: &[$($a),+], hosted_only: false }
+        NavItem { title: $t, path: $p, active_key: $k, required_acls: &[$($a),+], self_hosted_only: false }
     };
-    ($t:expr, $p:expr, $k:expr, [ $($a:expr),+ $(,)? ], hosted) => {
-        NavItem { title: $t, path: $p, active_key: $k, required_acls: &[$($a),+], hosted_only: true }
+    ($t:expr, $p:expr, $k:expr, [ $($a:expr),+ $(,)? ], self_hosted) => {
+        NavItem { title: $t, path: $p, active_key: $k, required_acls: &[$($a),+], self_hosted_only: true }
     };
 }
 
@@ -137,6 +137,12 @@ pub const NAV_SECTIONS: &[NavSection] = &[
                     acl::BAN_PHRASE_REMOVE
                 ]
             ),
+            item!(
+                "IP Block Exemptions",
+                "/ip-block-exemptions",
+                "ip-block-exemptions",
+                [acl::BAN_IP_CHECK, acl::BAN_IP_ADD, acl::BAN_IP_REMOVE]
+            ),
         ],
     },
     NavSection {
@@ -229,11 +235,40 @@ pub const NAV_SECTIONS: &[NavSection] = &[
                 "voice-servers",
                 [acl::VOICE_SERVER_LIST]
             ),
+            item!(
+                "Voice quality",
+                "/voice-quality",
+                "voice-quality",
+                [
+                    acl::VOICE_QOS_RULE_LIST,
+                    acl::VOICE_QOS_PROFILE_LIST,
+                    acl::VOICE_QOS_LIVE_LIST,
+                    acl::VOICE_QOS_NODE_LIST
+                ]
+            ),
+            item!(
+                "Voice operations",
+                "/voice-operations",
+                "voice-operations",
+                [
+                    acl::VOICE_OPS_NODE_LIST,
+                    acl::VOICE_OPS_JOB_LIST,
+                    acl::VOICE_OPS_MOVE_RUN,
+                    acl::VOICE_OPS_PIN_LIST
+                ]
+            ),
         ],
     },
     NavSection {
         title: "Configuration",
         items: &[
+            item!(
+                "Updates",
+                "/updates",
+                UPDATES_KEY,
+                [acl::INSTANCE_CONFIG_VIEW],
+                self_hosted
+            ),
             item!(
                 "Instance Config",
                 "/instance-config",
@@ -260,40 +295,11 @@ pub const NAV_SECTIONS: &[NavSection] = &[
     },
     NavSection {
         title: "Premium",
-        items: &[
-            item!(
-                "Gift Codes",
-                "/gift-codes",
-                "gift-codes",
-                [acl::GIFT_CODES_GENERATE]
-            ),
-            item!(
-                "Operators' Wall",
-                "/operator-pass-wall",
-                "operator-pass-wall",
-                [acl::USER_LOOKUP],
-                hosted
-            ),
-            item!(
-                "Operators' Wall Tools",
-                "/operator-pass-wall/tools",
-                "operator-pass-wall-tools",
-                [acl::USER_LOOKUP],
-                hosted
-            ),
-            item!(
-                "Operators Release List",
-                "/operator-pass-releases",
-                "operator-pass-releases",
-                [acl::USER_LOOKUP],
-                hosted
-            ),
-            item!(
-                "Payment Disputes",
-                "/payment-disputes",
-                "payment-disputes",
-                [acl::USER_LOOKUP]
-            ),
-        ],
+        items: &[item!(
+            "Gift Codes",
+            "/gift-codes",
+            "gift-codes",
+            [acl::GIFT_CODES_GENERATE]
+        )],
     },
 ];

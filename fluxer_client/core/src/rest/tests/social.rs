@@ -240,7 +240,10 @@ async fn settings_routes() {
         })
     );
     assert_eq!(reqs[3].json(), json!({ "muted": false }));
-    assert_eq!(reqs[3].header("x-fluxer-features"), Some("view_channel_members_permission,channel_threads"));
+    assert_eq!(
+        reqs[3].header("x-fluxer-features"),
+        Some("view_channel_members_permission,channel_threads,stage_channels,polls")
+    );
 
     let bad = UserSettingsPatch { guild_positions: Some(vec!["nope".into()]), ..UserSettingsPatch::default() };
     assert!(matches!(client.update_user_settings(&bad).await, Err(RestError::InvalidArgument(_))));
@@ -271,7 +274,10 @@ async fn override_patch_uses_the_visible_view_for_edits_and_full_view_for_snapsh
     }
     for req in &requests[2..] {
         assert_eq!(req.target, format!("/api/v1/users/@me/guilds/{GUILD}/settings"));
-        assert_eq!(req.header("x-fluxer-features"), Some("view_channel_members_permission,channel_threads"));
+        assert_eq!(
+            req.header("x-fluxer-features"),
+            Some("view_channel_members_permission,channel_threads,stage_channels,polls")
+        );
     }
     assert_eq!(requests[2].json(), json!({}));
     assert_eq!(requests[3].json(), json!({"channel_overrides": overrides}));

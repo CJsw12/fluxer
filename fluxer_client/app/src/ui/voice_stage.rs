@@ -1232,7 +1232,7 @@ fn render_camera_popout(
                 .w_full()
                 .label(l10n::tr("Video settings"))
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_voice_settings(window, cx);
+                    this.open_voice_video_settings(window, cx);
                 })),
         )
 }

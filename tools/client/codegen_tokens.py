@@ -28,7 +28,7 @@ APP_DIR = REPO / "fluxer_app"
 OUTPUT = REPO / "fluxer_client" / "theme" / "src" / "theme_tokens_generated.rs"
 
 CSS_SOURCES = [
-    REPO / "packages/fonts/css/variables.css",
+    REPO / "fluxer_common/js/fluxer-fonts/css/variables.css",
     APP_DIR / "src/app/globals.css",
     APP_DIR / "src/features/theme/styles/generated/color-system.css",
     APP_DIR / "src/features/theme/styles/generated/message-layout.css",

@@ -45,6 +45,7 @@ const NOOP_SKIPPABLE_ACTIONS: ReadonlySet<AuditLogActionType> = new Set([
 	AuditLogActionType.WEBHOOK_UPDATE,
 	AuditLogActionType.EMOJI_UPDATE,
 	AuditLogActionType.STICKER_UPDATE,
+	AuditLogActionType.SOUNDBOARD_SOUND_UPDATE,
 ]);
 
 const USER_TARGET_ACTIONS: ReadonlySet<AuditLogActionType> = new Set([
@@ -245,6 +246,9 @@ export function collectGuildAuditLogUserIds(log: GuildAuditLog): Array<UserID> {
 	if (CREATOR_CHANGE_ACTIONS.has(log.actionType)) {
 		addUserId(findChange(log.changes, 'creator_id')?.old_value);
 	}
+	if (log.actionType === AuditLogActionType.SOUNDBOARD_SOUND_DELETE) {
+		addUserId(findChange(log.changes, 'user_id')?.old_value);
+	}
 	if (OVERWRITE_ACTIONS.has(log.actionType) && log.options.get('type') === '1') {
 		addUserId(log.targetId);
 	}
@@ -323,6 +327,9 @@ function buildAuditLogOptions(options: Map<string, string>): AuditLogOptions | u
 				break;
 			case 'role_name':
 				mapped.role_name = value;
+				break;
+			case 'self_assignable':
+				mapped.self_assignable = parseBooleanOption(value);
 				break;
 			case 'type':
 				assignNumericOption(mapped, 'type', value);

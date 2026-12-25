@@ -86,6 +86,8 @@ pub struct AdminUser {
     pub email_verified: bool,
     #[serde(default)]
     pub email_bounced: bool,
+    #[serde(default)]
+    pub email_bounce: Option<AdminEmailBounce>,
     pub global_name: Option<String>,
     pub bio: Option<String>,
     pub pronouns: Option<String>,
@@ -110,7 +112,6 @@ pub struct AdminUser {
     pub premium_since: Option<String>,
     pub premium_until: Option<String>,
     pub premium_grace_ends_at: Option<String>,
-    pub premium_lifetime_sequence: Option<i32>,
     #[serde(default)]
     pub profile_badges: Vec<AdminProfileBadge>,
     #[serde(default)]
@@ -128,6 +129,8 @@ pub struct AdminUser {
     pub temp_banned_until: Option<String>,
     pub pending_deletion_at: Option<String>,
     pub pending_bulk_message_deletion_at: Option<String>,
+    #[serde(default)]
+    pub content_hidden_since: Option<String>,
     pub deletion_reason_code: Option<i32>,
     pub deletion_public_reason: Option<String>,
     #[serde(default)]
@@ -142,6 +145,15 @@ pub struct AdminUser {
     pub last_active_ip: Option<String>,
     pub last_active_ip_reverse: Option<String>,
     pub last_active_location: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct AdminEmailBounce {
+    pub bounced_at: Option<String>,
+    pub reason: Option<String>,
+    pub provider: Option<String>,
+    pub details: Option<String>,
+    pub delivered_after_bounce_at: Option<String>,
 }
 
 pub fn account_tier_label(tier: AccountTierSchema) -> &'static str {
@@ -190,6 +202,13 @@ pub struct GuildInfo {
     pub vanity_url_code: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct GuildFluxerVoiceReadiness {
+    pub member_count: u64,
+    pub bot_member_count: u64,
+    pub bot_count_complete: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct GuildDetailInfo {
     pub id: String,
@@ -221,6 +240,9 @@ pub struct GuildDetailInfo {
     pub system_channel_flags: Option<i32>,
     pub rules_channel_id: Option<String>,
     pub disabled_operations: Option<i32>,
+    pub max_stage_video_channel_users: Option<i32>,
+    #[serde(default)]
+    pub stage_instances: Vec<GuildStageInstanceSummary>,
     #[serde(default)]
     pub member_count: u64,
     pub planned_join_waves_until: Option<String>,
@@ -252,6 +274,13 @@ impl From<GuildDetailInfo> for GuildInfo {
             vanity_url_code: d.vanity_url_code,
         }
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct GuildStageInstanceSummary {
+    pub id: String,
+    pub channel_id: String,
+    pub topic: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -318,6 +347,8 @@ pub struct BlocklistEntry {
     pub category: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

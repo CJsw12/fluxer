@@ -542,6 +542,10 @@ pub fn on_actions(root: Div, cx: &mut Context<ClientView>) -> Div {
             }
         }))
         .on_action(cx.listener(|v, _: &MarkChannelRead, window, cx| {
+            if gpui_kit::component::WindowExt::has_active_dialog(window, cx) {
+                cx.propagate();
+                return;
+            }
             if v.is_recording_keybind() {
                 v.settings_cancel_record_keybind(cx);
             } else if matches!(&v.overlay, crate::ui::overlay::Overlay::EditChannel(_)) {

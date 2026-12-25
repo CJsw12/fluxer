@@ -745,6 +745,7 @@ class RuntimeConfig {
 			registration: {
 				mode: config.registration.mode,
 				admin_registration_urls_enabled: config.registration.admin_registration_urls_enabled,
+				pending_approval_message: config.registration.pending_approval_message,
 			},
 			community: {
 				single_community: config.policy.single_community_enabled,
@@ -820,6 +821,10 @@ class RuntimeConfig {
 
 	get discoveryAvailable(): boolean {
 		return isDiscoveryAvailable(this);
+	}
+
+	get discoveryApplicationsPaused(): boolean {
+		return this.features.discovery_applications_paused === true;
 	}
 
 	get accountIdentity(): AccountIdentityMode {
@@ -972,6 +977,11 @@ class RuntimeConfig {
 		const url = new URL(this.giftEndpoint);
 		const path = url.pathname === '/' ? '' : url.pathname;
 		return `${url.host}${path}`;
+	}
+
+	get movedWebAppHosts(): ReadonlyArray<string> {
+		const pairs = this.getSnapshotOrNull()?.domainMigration?.moved_web_origins ?? [];
+		return [...new Set(pairs.flatMap(({source, target}) => [new URL(source).host, new URL(target).host]))];
 	}
 
 	get localInstanceDomain(): string {

@@ -23,9 +23,9 @@ use super::secret::{Secret, SecretToken, redact_json};
 use super::upload::MultipartUpload;
 
 /// `X-Fluxer-Features` sent by the web client.
-const FEATURES: &str = "view_channel_members_permission,channel_threads";
+const FEATURES: &str = "view_channel_members_permission,channel_threads,stage_channels,polls";
 /// `X-Fluxer-Capabilities` sent by the web client.
-const CAPABILITIES: &str = "guild_visits";
+const CAPABILITIES: &str = "guild_visits,gift_links";
 const MAX_REDIRECTS: usize = 5;
 const PACER_WINDOW: Duration = Duration::from_secs(1);
 /// Server-side global limit (`RateLimitMiddleware.ts`): a leaky bucket of

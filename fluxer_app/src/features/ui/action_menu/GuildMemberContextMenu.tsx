@@ -20,13 +20,14 @@ import Permission from '@app/features/permissions/state/Permission';
 import Relationships from '@app/features/relationship/state/Relationships';
 import {getRemovableThread, RemoveFromThreadMenuItem} from '@app/features/threads/components/RemoveFromThreadMenuItem';
 import {BanMemberIcon, KickMemberIcon, TimeoutIcon} from '@app/features/ui/action_menu/ContextMenuIcons';
+import {OpenUserInAdminPanelMenuItem} from '@app/features/ui/action_menu/items/AdminPanelMenuItems';
 import {StartVoiceCallMenuItem} from '@app/features/ui/action_menu/items/CallMenuItems';
 import {CopyUserIdMenuItem} from '@app/features/ui/action_menu/items/CopyMenuItems';
 import {DebugGuildMemberMenuItem, DebugUserMenuItem} from '@app/features/ui/action_menu/items/DebugMenuItems';
 import {ChangeNicknameMenuItem, ManageRolesMenuItem} from '@app/features/ui/action_menu/items/GuildMemberMenuItems';
 import {InviteToCommunityMenuItem} from '@app/features/ui/action_menu/items/InviteMenuItems';
 import {MentionUserMenuItem} from '@app/features/ui/action_menu/items/MentionUserMenuItem';
-import {MessageUserMenuItem} from '@app/features/ui/action_menu/items/MessageUserMenuItem';
+import {MessageUserMenuItem, OpenDMInNewTabMenuItem} from '@app/features/ui/action_menu/items/MessageUserMenuItem';
 import {
 	BlockUserMenuItem,
 	ChangeFriendNicknameMenuItem,
@@ -177,6 +178,13 @@ export const GuildMemberContextMenu: React.FC<GuildMemberContextMenuProps> = obs
 							user={user}
 							onClose={onClose}
 							data-flx="ui.action-menu.guild-member-context-menu.message-user-menu-item"
+						/>
+					)}
+					{!isCurrentUser && (
+						<OpenDMInNewTabMenuItem
+							user={user}
+							onClose={onClose}
+							data-flx="ui.action-menu.guild-member-context-menu.open-dm-in-new-tab-menu-item"
 						/>
 					)}
 					{!isCurrentUser && !isBot && (
@@ -337,6 +345,11 @@ export const GuildMemberContextMenu: React.FC<GuildMemberContextMenuProps> = obs
 						user={user}
 						onClose={onClose}
 						data-flx="ui.action-menu.guild-member-context-menu.copy-user-id-menu-item"
+					/>
+					<OpenUserInAdminPanelMenuItem
+						user={user}
+						onClose={onClose}
+						data-flx="ui.action-menu.guild-member-context-menu.open-user-in-admin-panel-menu-item"
 					/>
 				</MenuGroup>
 			</>

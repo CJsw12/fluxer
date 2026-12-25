@@ -166,6 +166,13 @@ describe('report retention dates', () => {
 		expect(dates.deleteAt).toBe(report.resolvedAt!.getTime() + 365 * day);
 	});
 
+	it('drops the context of a support offered report once the complaint window has passed', () => {
+		const report = storedReport({reporterOutcome: 'support_offered', reportedAt: daysAgo(20)});
+		const dates = reportRetentionDates(report, DEFAULT_POLICY, null);
+		expect(dates.contextExpiresAt).toBe(report.resolvedAt!.getTime() + REPORT_COMPLAINT_WINDOW_DAYS * day);
+		expect(dates.deleteAt).toBe(report.resolvedAt!.getTime() + 365 * day);
+	});
+
 	it('keeps a child safety report and its context for at least a year whatever the configured period', () => {
 		const report = storedReport({category: 'child_safety', reporterOutcome: 'no_violation'});
 		expect(reportRetentionDates(report, {retentionDays: 30}, null)).toEqual({
@@ -483,7 +490,7 @@ describe('report retention', () => {
 			outcome: 'no_violation',
 			attachment: newAttachment(),
 			profile: true,
-			additionalInfo: 'Context for a CyberTip',
+			additionalInfo: 'Context for the reviewer',
 		});
 		const childSafetyAfterYear = await seed({resolvedDaysAgo: 365, category: 'child_safety', profile: true});
 		const ordinary = await seed({resolvedDaysAgo: 40, profile: true});
@@ -491,7 +498,7 @@ describe('report retention', () => {
 		const summary = await run({policy: {retentionDays: 30}});
 
 		await expectKept(childSafety);
-		expect((await repository.getReport(childSafety.reportId))?.additionalInfo).toBe('Context for a CyberTip');
+		expect((await repository.getReport(childSafety.reportId))?.additionalInfo).toBe('Context for the reviewer');
 		await expectGone(childSafetyAfterYear);
 		await expectGone(ordinary);
 		expect(summary).toMatchObject({expired: 2, contextExpired: 0, deleted: 2});
@@ -564,7 +571,7 @@ describe('report retention', () => {
 			category: 'child_safety',
 			attachment: newAttachment(),
 			profile: true,
-			additionalInfo: 'Context for a CyberTip',
+			additionalInfo: 'Context for the reviewer',
 		});
 
 		const summary = await run();

@@ -8,6 +8,7 @@ import {
 } from '@app/features/app/config/TimeWindowPresets';
 import DeveloperMode from '@app/features/devtools/state/DeveloperMode';
 import {ExpressionPickerPopout} from '@app/features/expressions/components/popouts/ExpressionPickerPopout';
+import {remFromPx} from '@app/features/theme/layout/RemFromPx';
 import {Button} from '@app/features/ui/button/Button';
 import {CharacterCountAnnouncer} from '@app/features/ui/character_counter/CharacterCountAnnouncer';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
@@ -229,7 +230,6 @@ export const CustomStatusModal = observer(() => {
 						leftElement={
 							<Popout
 								position="bottom-start"
-								animationType="none"
 								offsetMainAxis={8}
 								offsetCrossAxis={0}
 								onOpen={() => setEmojiPickerOpen(true)}
@@ -268,7 +268,7 @@ export const CustomStatusModal = observer(() => {
 									>
 										{emojiPreview ?? (
 											<SmileyIcon
-												size={22}
+												size={remFromPx(22)}
 												weight="fill"
 												aria-hidden="true"
 												data-flx="user.custom-status-modal.smiley-icon"
@@ -289,7 +289,7 @@ export const CustomStatusModal = observer(() => {
 										aria-label={i18n._(CLEAR_CUSTOM_STATUS_DESCRIPTOR)}
 										data-flx="user.custom-status-modal.clear-button-icon.clear-draft"
 									>
-										<XIcon size={16} weight="bold" data-flx="user.custom-status-modal.x-icon" />
+										<XIcon size={remFromPx(16)} weight="bold" data-flx="user.custom-status-modal.x-icon" />
 									</button>
 								</FocusRing>
 							) : null

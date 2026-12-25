@@ -15,24 +15,24 @@ import {Config} from '@app/api/Config';
 import type {ChannelRepository} from '@app/api/channel/ChannelRepository';
 import type {ChannelService} from '@app/api/channel/services/ChannelService';
 import {createMessageResponseDataService} from '@app/api/channel/services/message/MessageResponseDataService';
-import {
-	carriesThreadArtifact,
-	maskThreadArtifacts,
-	maskThreadArtifactsByChannel,
-} from '@app/api/channel/services/message/ThreadMessageResponses';
+import {maskThreadArtifactsByChannel} from '@app/api/channel/services/message/ThreadMessageResponses';
 import type {PushSubscriptionRow} from '@app/api/database/types/UserTypes';
-import {THREAD_FEATURE_CHANNEL_TYPES, type ThreadViewer, viewerActive} from '@app/api/experiment/ChannelThreadsGate';
+import {
+	THREAD_FEATURE_CHANNEL_TYPES,
+	type ThreadViewer,
+	userViewerActive,
+} from '@app/api/experiment/ChannelThreadsGate';
 import type {IGatewayService} from '@app/api/infrastructure/IGatewayService';
 import type {ISnowflakeService} from '@app/api/infrastructure/ISnowflakeService';
 import type {IStorageService} from '@app/api/infrastructure/IStorageService';
 import type {KVBulkMessageDeletionQueueService} from '@app/api/infrastructure/KVBulkMessageDeletionQueueService';
 import {Logger} from '@app/api/Logger';
-import type {LimitConfigService} from '@app/api/limits/LimitConfigService';
-import {resolveLimitSafe} from '@app/api/limits/LimitConfigUtils';
-import {createLimitMatchContext} from '@app/api/limits/LimitMatchContextBuilder';
 import type {Channel} from '@app/api/models/Channel';
 import type {Message} from '@app/api/models/Message';
 import {PushSubscription} from '@app/api/models/PushSubscription';
+import {getSavedMessages} from '@app/api/saved_messages/SavedMessageModule';
+import {SavedMessageStore} from '@app/api/saved_messages/SavedMessageStore';
+import {pushDeviceIdentity, relayDeviceIdentity} from '@app/api/user/PushDeviceIdentity';
 import type {UserRepository} from '@app/api/user/repositories/UserRepository';
 import {verifyHarvestDownloadToken} from '@app/api/user/services/HarvestDownloadToken';
 import {buildHarvestDownloadUrl} from '@app/api/user/services/HarvestDownloadUrl';
@@ -47,20 +47,17 @@ import {
 	sameUserAgentFamily,
 	type WebPushOriginKind,
 } from '@app/api/user/services/WebPushOriginReplacement';
-import {UserHarvest} from '@app/api/user/UserHarvestModel';
+import {queueUserHarvest} from '@app/api/user/UserHarvestQueue';
 import {UserHarvestRepository} from '@app/api/user/UserHarvestRepository';
 import {dispatchUserUpdate} from '@app/api/user/UserMappers';
 import {serializeSelfMessageFilter} from '@app/api/worker/utils/SelfMessageFilterPayload';
 import type {WorkerTaskName} from '@app/api/worker/WorkerLaneConfig';
-import {MAX_BOOKMARKS_NON_PREMIUM, MAX_PUSH_SUBSCRIPTIONS_PER_USER} from '@fluxer/constants/src/LimitConstants';
-import {THREAD_CHANNEL_TYPES} from '@fluxer/constants/src/ThreadConstants';
+import {MAX_PUSH_SUBSCRIPTIONS_PER_USER} from '@fluxer/constants/src/LimitConstants';
 import {UserFlags} from '@fluxer/constants/src/UserConstants';
 import {ValidationErrorCodes} from '@fluxer/constants/src/ValidationErrorCodes';
 import {UnknownChannelError} from '@fluxer/errors/src/domains/channel/UnknownChannelError';
-import {UnknownMessageError} from '@fluxer/errors/src/domains/channel/UnknownMessageError';
 import {AccessDeniedError} from '@fluxer/errors/src/domains/core/AccessDeniedError';
 import {InputValidationError} from '@fluxer/errors/src/domains/core/InputValidationError';
-import {MaxBookmarksError} from '@fluxer/errors/src/domains/core/MaxBookmarksError';
 import {MissingPermissionsError} from '@fluxer/errors/src/domains/core/MissingPermissionsError';
 import {UnknownGuildError} from '@fluxer/errors/src/domains/guild/UnknownGuildError';
 import {HarvestExpiredError} from '@fluxer/errors/src/domains/moderation/HarvestExpiredError';
@@ -115,17 +112,6 @@ function oldestMessageId(entries: ReadonlyArray<{messageId: MessageID}>): Messag
 		}
 	}
 	return oldest;
-}
-
-function savedMessageCreatePayloads(channel: Channel, data: MessageResponse | undefined): Array<unknown> {
-	const guildId = channel.guildId?.toString();
-	if (!data || !guildId) return [data];
-	const inThread = THREAD_CHANNEL_TYPES.has(channel.type);
-	if (!inThread && !carriesThreadArtifact(data)) return [data];
-	const scoped = {...data, __thread_scoped: guildId};
-	if (inThread) return [scoped];
-	const [masked] = maskThreadArtifacts([data]);
-	return masked ? [scoped, {...masked, __thread_unscoped: guildId}] : [scoped];
 }
 
 function createPushSubscriptionId(parts: Array<string>): string {
@@ -192,6 +178,11 @@ function normalizeProviderEnvironment(
 	return platform === 'ios_apns' || platform === 'ios_apns_voip' ? DEFAULT_APNS_PROVIDER_ENVIRONMENT : null;
 }
 
+async function removeUncopiedIndexRow(userId: UserID, messageId: MessageID): Promise<void> {
+	const observed = await SavedMessageStore.readIndex(userId, messageId);
+	if (observed && observed.row.item_id == null) await SavedMessageStore.deleteIndex(userId, messageId, observed);
+}
+
 const isUnreachableEntityError = (error: unknown): boolean =>
 	error instanceof MissingPermissionsError ||
 	error instanceof UnknownChannelError ||
@@ -212,7 +203,6 @@ export class UserContentService {
 		private readonly channelService: ChannelService,
 		private readonly channelRepository: ChannelRepository,
 		private readonly bulkMessageDeletionQueue: KVBulkMessageDeletionQueueService,
-		private readonly limitConfigService: LimitConfigService,
 	) {
 		const {users, gateway, worker, snowflake, kv} = apiContext.services;
 		this.userRepository = users;
@@ -355,7 +345,7 @@ export class UserContentService {
 	private async collectSavedMessages(
 		userId: UserID,
 		viewer: ThreadViewer,
-		savedMessages: ReadonlyArray<{channelId: ChannelID; messageId: MessageID}>,
+		savedMessages: ReadonlyArray<{channelId: ChannelID; messageId: MessageID; hasCopy: boolean}>,
 		results: Array<SavedMessageEntry>,
 	): Promise<number> {
 		const messagesByChannel = await this.readMessagesByChannel(userId, viewer, savedMessages);
@@ -380,7 +370,7 @@ export class UserContentService {
 			const message = this.pickMessage(messagesByChannel, savedMessage);
 			if (!message) {
 				const stored = await this.channelRepository.messages.getMessage(savedMessage.channelId, savedMessage.messageId);
-				if (!stored) {
+				if (!stored && !savedMessage.hasCopy) {
 					staleMessageIds.push(savedMessage.messageId);
 					continue;
 				}
@@ -399,7 +389,7 @@ export class UserContentService {
 				message,
 			});
 		}
-		await Promise.all(staleMessageIds.map((messageId) => this.userRepository.deleteSavedMessage(userId, messageId)));
+		await Promise.all(staleMessageIds.map((messageId) => removeUncopiedIndexRow(userId, messageId)));
 		return hidden;
 	}
 
@@ -416,8 +406,7 @@ export class UserContentService {
 			channels
 				.filter(
 					(channel) =>
-						THREAD_FEATURE_CHANNEL_TYPES.has(channel.type) &&
-						(channel.guildId === null || !viewerActive(viewer, channel.guildId)),
+						THREAD_FEATURE_CHANNEL_TYPES.has(channel.type) && (channel.guildId === null || !userViewerActive(viewer)),
 				)
 				.map((channel) => channel.id.toString()),
 		);
@@ -435,29 +424,12 @@ export class UserContentService {
 		messageId: MessageID;
 	}): Promise<void> {
 		const user = await this.userRepository.findUniqueAssert(userId);
-		const savedMessageCount = await this.userRepository.countSavedMessages(userId);
-		const ctx = createLimitMatchContext({user});
-		const maxBookmarks = resolveLimitSafe(
-			this.limitConfigService.getConfigSnapshot(),
-			ctx,
-			'max_bookmarks',
-			MAX_BOOKMARKS_NON_PREMIUM,
-		);
-		if (savedMessageCount >= maxBookmarks) {
-			throw new MaxBookmarksError({maxBookmarks});
-		}
-		const {channel} = await this.channelService.channelData.auth.getChannelAuthenticated({userId, channelId, viewer});
-		const message = await this.channelService.messages.retrieval.getMessage({userId, viewer, channelId, messageId});
-		if (!message) {
-			throw new UnknownMessageError();
-		}
-		await this.userRepository.createSavedMessage(userId, channelId, messageId);
-		await this.dispatchSavedMessageCreate({userId, message, channel});
+		await getSavedMessages(this.channelService).save(user, viewer, channelId, messageId);
 	}
 
 	async unsaveMessage({userId, messageId}: {userId: UserID; messageId: MessageID}): Promise<void> {
-		await this.userRepository.deleteSavedMessage(userId, messageId);
-		await this.dispatchSavedMessageDelete({userId, messageId});
+		const removed = await getSavedMessages(this.channelService).unsave(userId, {messageId});
+		if (removed.messageIds.length === 0) await this.dispatchSavedMessageDelete({userId, messageId});
 	}
 
 	async registerPushSubscription(params: {
@@ -638,9 +610,29 @@ export class UserContentService {
 			provider_environment: providerEnvironment,
 			...(threadChannels === true ? {thread_channels: true} : {}),
 		};
+		await this.deleteSameDevicePushSubscriptions(
+			userId,
+			pushDeviceIdentity(device.platform, device.token),
+			subscriptionId,
+		);
 		await this.makeRoomForPushSubscription(data);
 		const subscription = await this.userRepository.createPushSubscription(data);
 		return subscription;
+	}
+
+	private async deleteSameDevicePushSubscriptions(
+		userId: UserID,
+		identity: string,
+		keepSubscriptionId: string,
+	): Promise<void> {
+		const sameDevice = (await this.userRepository.listPushSubscriptions(userId)).filter(
+			(subscription) =>
+				subscription.subscriptionId !== keepSubscriptionId &&
+				pushDeviceIdentity(subscription.platform, subscription.endpoint) === identity,
+		);
+		for (const subscription of sameDevice) {
+			await this.userRepository.deletePushSubscription(userId, subscription.subscriptionId);
+		}
 	}
 
 	private async makeRoomForPushSubscription(data: PushSubscriptionRow): Promise<void> {
@@ -674,6 +666,10 @@ export class UserContentService {
 		const providerEnvironment = normalizeProviderEnvironment(device.platform, device.provider_environment);
 		const deviceId = createPushSubscriptionId([device.platform, appId, providerEnvironment ?? '', device.token]);
 		await this.deleteMobileDevice(userId, deviceId);
+		const relayIdentity = relayDeviceIdentity(device.token);
+		if (relayIdentity) {
+			await this.deleteSameDevicePushSubscriptions(userId, relayIdentity, deviceId);
+		}
 	}
 
 	async requestDataHarvest(userId: UserID): Promise<HarvestCreationResponse> {
@@ -692,44 +688,12 @@ export class UserContentService {
 		filter: HarvestSelfDataRequest | null,
 	): Promise<HarvestCreationResponse> {
 		await this.userRepository.findUniqueAssert(userId);
-		const harvestId = await this.snowflakeService.generate();
-		const harvest = new UserHarvest({
-			user_id: userId,
-			harvest_id: harvestId,
-			requested_at: new Date(),
-			started_at: null,
-			completed_at: null,
-			failed_at: null,
-			storage_key: null,
-			file_size: null,
-			progress_percent: 0,
-			progress_step: 'Queued',
-			error_message: null,
-			download_url_expires_at: null,
+		return queueUserHarvest({
+			userId,
+			filter,
+			snowflakeService: this.snowflakeService,
+			workerService: this.workerService,
 		});
-		const harvestRepository = new UserHarvestRepository();
-		await harvestRepository.create(harvest);
-		try {
-			await this.workerService.addJob('harvestUserData', {
-				userId: userId.toString(),
-				harvestId: harvestId.toString(),
-				...(filter
-					? {
-							filter: serializeSelfMessageFilter(filter),
-						}
-					: {}),
-			});
-		} catch (error) {
-			await harvestRepository
-				.markUnqueuedAsTerminallyFailed(harvest, 'Export job could not be queued')
-				.catch((markError) => Logger.error({err: markError, userId, harvestId}, 'Failed to close unqueued harvest'));
-			throw error;
-		}
-		return {
-			harvest_id: harvest.harvestId.toString(),
-			status: harvest.getStatus(),
-			created_at: harvest.requestedAt.toISOString(),
-		};
 	}
 
 	async getHarvestStatus(userId: UserID, harvestId: bigint): Promise<HarvestStatusResponse> {
@@ -920,46 +884,20 @@ export class UserContentService {
 			});
 	}
 
-	private async dispatchSavedMessageCreate({
-		userId,
-		message,
-		channel,
-	}: {
-		userId: UserID;
-		message: Message;
-		channel: Channel;
-	}): Promise<void> {
-		const data = (await this.buildUnmaskedResponses(userId, [message])).responses[0];
-		if (!data) return;
-		for (const payload of savedMessageCreatePayloads(channel, data)) {
-			await this.gatewayService
-				.dispatchPresence({
-					userId,
-					event: 'SAVED_MESSAGE_CREATE',
-					data: payload,
-				})
-				.catch((error) => {
-					Logger.error(
-						{userId: userId.toString(), messageId: message.id.toString(), error},
-						'Failed to dispatch SAVED_MESSAGE_CREATE',
-					);
-					return null;
-				});
-		}
-	}
-
 	async buildMessageResponsesForUser(
 		userId: UserID,
 		viewer: ThreadViewer,
 		messages: Array<Message>,
+		includeSaved: boolean,
 	): Promise<Array<MessageResponse>> {
-		const {responses, channelById} = await this.buildUnmaskedResponses(userId, messages);
+		const {responses, channelById} = await this.buildUnmaskedResponses(userId, messages, includeSaved);
 		return maskThreadArtifactsByChannel(viewer, channelById, responses);
 	}
 
 	private async buildUnmaskedResponses(
 		userId: UserID,
 		messages: Array<Message>,
+		includeSaved: boolean,
 	): Promise<{responses: Array<MessageResponse>; channelById: Map<string, Channel>}> {
 		if (messages.length === 0) return {responses: [], channelById: new Map()};
 		const channelIds = Array.from(new Set(messages.map((message) => message.channelId.toString())));
@@ -971,6 +909,7 @@ export class UserContentService {
 			userId,
 			messages,
 			channelById,
+			includeSaved,
 		});
 		return {responses, channelById};
 	}

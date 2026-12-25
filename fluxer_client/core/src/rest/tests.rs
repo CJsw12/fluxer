@@ -522,8 +522,8 @@ async fn requests_carry_raw_token_and_fluxer_headers() {
     assert_eq!(req.method, "GET");
     assert_eq!(req.target, "/api/v1/users/@me");
     assert_eq!(req.header("authorization"), Some(FAKE_TOKEN), "raw token, no Bearer prefix");
-    assert_eq!(req.header("x-fluxer-features"), Some("view_channel_members_permission,channel_threads"));
-    assert_eq!(req.header("x-fluxer-capabilities"), Some("guild_visits"));
+    assert_eq!(req.header("x-fluxer-features"), Some("view_channel_members_permission,channel_threads,stage_channels,polls"));
+    assert_eq!(req.header("x-fluxer-capabilities"), Some("guild_visits,gift_links"));
     assert_eq!(req.header("x-fluxer-client-installation-id"), Some(client.installation_id()));
     assert_eq!(req.header("x-fluxer-client-properties"), Some(client_properties_header(&ClientIdentity::default()).as_str()));
     assert_eq!(req.header("accept"), Some("application/json"));

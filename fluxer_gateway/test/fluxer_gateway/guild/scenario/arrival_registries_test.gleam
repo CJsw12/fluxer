@@ -32,22 +32,12 @@ fn start_sink() -> Sink {
   let ready = process.new_subject()
   let pid =
     process.spawn_unlinked(fn() {
-      claim_engine_name()
+      wait.register_self(move.engine_name())
       process.send(ready, Nil)
       sink_loop(process.named_subject(move.engine_name()), seen)
     })
   let assert Ok(Nil) = process.receive(ready, 1000)
   Sink(pid:, seen:)
-}
-
-fn claim_engine_name() -> Nil {
-  case process.register(process.self(), move.engine_name()) {
-    Ok(Nil) -> Nil
-    Error(Nil) -> {
-      process.sleep(5)
-      claim_engine_name()
-    }
-  }
 }
 
 fn sink_loop(inbox: Subject(move.Command), seen: Subject(move.Command)) -> Nil {
@@ -144,7 +134,7 @@ fn move_guild(
   let guild = id.guild_id_to_int(fixture.guild_id(found))
   let sink = start_sink()
   let assert Ok(frozen) =
-    guild_adapter.freeze(Key(key.guild, guild), move_id(guild), 2, at(5))
+    guild_adapter.freeze(Key(key.guild, guild), move_id(guild), 4, at(5))
   let assert Ok(arrival) =
     guild_adapter.install(
       Key(key.guild, guild),

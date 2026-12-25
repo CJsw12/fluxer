@@ -1562,8 +1562,8 @@ pub mod light {
     pub const FLOATING_SURFACE_RING_COLOR_STRONG: &str = "color-mix(in srgb, hsla(220, 10%, 40%, 0.22) 45%, transparent)";
     pub const FLOATING_SURFACE_RING_COLOR_STRONG_RGBA: u32 = 0x5C637019;
 
-    pub const FOCUS_PRIMARY: &str = "#00b0f4";
-    pub const FOCUS_PRIMARY_RGBA: u32 = 0x00B0F4FF;
+    pub const FOCUS_PRIMARY: &str = "#0077c2";
+    pub const FOCUS_PRIMARY_RGBA: u32 = 0x0077C2FF;
 
     pub const FOLDER_RADIUS: &str = "calc(3rem * 0.3)";
 

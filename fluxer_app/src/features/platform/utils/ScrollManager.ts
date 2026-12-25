@@ -9,6 +9,7 @@ import type {ChannelMessages} from '@app/features/messaging/state/ChannelMessage
 import Messages from '@app/features/messaging/state/MessagingMessages';
 import {findMessageElement} from '@app/features/messaging/utils/MessageNodeSelectors';
 import * as NavigationCommands from '@app/features/navigation/commands/NavigationCommands';
+import LocationSplit from '@app/features/navigation/state/LocationSplit';
 import Navigation from '@app/features/navigation/state/Navigation';
 import {evaluateScrollPinning, type ScrollPinResult} from '@app/features/platform/utils/ScrollPosition';
 import {
@@ -18,6 +19,7 @@ import {
 	DEFAULT_SCROLLER_STATE,
 	type DebouncedFunction,
 	InitialScrollIntent,
+	isChannelStartJumpTarget,
 	JumpPreSnap,
 	MESSAGE_REVEAL_PADDING,
 	resolveContainerResizeShift,
@@ -34,6 +36,7 @@ import {
 import {getRemScaleForDocument} from '@app/features/theme/layout/RemFromPx';
 import Dimension from '@app/features/ui/state/Dimension';
 import KeyboardMode from '@app/features/ui/state/KeyboardMode';
+import {appZoomPx} from '@app/features/ui/utils/AppZoomUtils';
 import {JumpTypes} from '@fluxer/constants/src/JumpConstants';
 import {MAX_MESSAGES_PER_CHANNEL, NEW_MESSAGES_BAR_BUFFER} from '@fluxer/constants/src/LimitConstants';
 import debounce from 'lodash/debounce';
@@ -230,7 +233,17 @@ export class ScrollManager {
 	}
 
 	private jumpGetCentrePadding(): number {
-		return this.props.hasPendingUnreads ? this.layoutGetNewMessageBarBuffer() : MESSAGE_REVEAL_PADDING;
+		return this.props.hasPendingUnreads
+			? this.layoutGetNewMessageBarBuffer()
+			: this.layoutZoomPx(MESSAGE_REVEAL_PADDING);
+	}
+
+	private layoutGetRevealPadding(): number {
+		return this.layoutZoomPx(MESSAGE_REVEAL_PADDING + this.props.extraListPadding);
+	}
+
+	private layoutZoomPx(designPx: number): number {
+		return appZoomPx(designPx, this.ref.current?.getViewportElement()?.ownerDocument);
 	}
 
 	private layoutGetNodeAlignedScrollTop(
@@ -245,7 +258,10 @@ export class ScrollManager {
 		const delta = nodeRect.top - containerRect.top;
 		const nodeOffsetTop = state.scrollTop + delta;
 		if (alignment === 'center') {
-			const centered = nodeOffsetTop - (state.offsetHeight - nodeRect.height) / 2 - CENTRE_ALIGNMENT_LIFT;
+			const centered =
+				nodeOffsetTop -
+				(state.offsetHeight - nodeRect.height) / 2 -
+				appZoomPx(CENTRE_ALIGNMENT_LIFT, scrollerNode.ownerDocument);
 			return Math.min(centered, nodeOffsetTop - padding);
 		}
 		return nodeOffsetTop - padding;
@@ -291,7 +307,7 @@ export class ScrollManager {
 	}
 
 	layoutGetNewMessageBarBuffer(): number {
-		return NEW_MESSAGES_BAR_BUFFER;
+		return this.layoutZoomPx(NEW_MESSAGES_BAR_BUFFER);
 	}
 
 	anchorSetAutomatic(anchor: AnchorData | null): void {
@@ -430,7 +446,7 @@ export class ScrollManager {
 			}
 			this.ref.current?.revealElement({
 				node,
-				padding: MESSAGE_REVEAL_PADDING + this.props.extraListPadding,
+				padding: this.layoutGetRevealPadding(),
 				callback: this.scrollHandle,
 			});
 			if (KeyboardMode.keyboardModeEnabled && this.anchorFocus) {
@@ -1066,7 +1082,8 @@ export class ScrollManager {
 			flash: false,
 			jumpType: JumpTypes.INSTANT,
 		};
-		if (Navigation.channelId === returnChannelId && Navigation.messageId === returnToMessageId) {
+		const inSplitPane = Navigation.channelId !== returnChannelId && LocationSplit.visibleChannelId === returnChannelId;
+		if (inSplitPane || (Navigation.channelId === returnChannelId && Navigation.messageId === returnToMessageId)) {
 			MessageCommands.jumpToMessage({
 				channelId: returnChannelId,
 				...dispatch,
@@ -1184,17 +1201,19 @@ export class ScrollManager {
 	scrollAlignToMessage(messageId: string, animate = true, preSnap: JumpPreSnap = JumpPreSnap.NONE): void {
 		const scrollerHandle = this.ref.current;
 		if (!scrollerHandle) return;
-		const {jumpHighlight, jumpTicket, jumpDestinationId} = this.props.messages;
-		const highlightTargetId = jumpHighlight && jumpDestinationId !== this.props.channel.id ? jumpDestinationId : null;
+		const {messages} = this.props;
+		const {jumpHighlight, jumpTicket, jumpDestinationId} = messages;
+		const highlightTargetId =
+			jumpHighlight && !isChannelStartJumpTarget(messages, jumpDestinationId) ? jumpDestinationId : null;
 		this.props.handleJumpHighlight(highlightTargetId, jumpTicket);
-		if (messageId === this.props.channel.id) {
-			this.scrollTo(0);
+		this.pinIsAtBottom = false;
+		const jumpToken = this.jumpBegin(jumpTicket);
+		if (isChannelStartJumpTarget(messages, messageId)) {
+			this.scrollTo(0, false, () => this.jumpComplete(null, jumpToken));
 			return;
 		}
 		const element = this.layoutGetElementFromMessageId(messageId);
 		const scrollerNode = scrollerHandle.getViewportElement();
-		this.pinIsAtBottom = false;
-		const jumpToken = this.jumpBegin(this.props.messages.jumpTicket);
 		const shouldContinue = () => this.jumpIsCurrent(jumpToken);
 		const onComplete = () => this.jumpComplete(element, jumpToken);
 		if (!element || !scrollerNode) {
@@ -1305,7 +1324,7 @@ export class ScrollManager {
 			if (nextProps.messages.jumpTicket === prevMessages.jumpTicket && this.jumpIsActiveNow()) {
 				return;
 			}
-			const animate = shouldAnimateMessageJump(nextProps.messages.jumpType);
+			const animate = this.resizeContainerHeight > 0 && shouldAnimateMessageJump(nextProps.messages.jumpType);
 			this.scrollAlignToMessage(
 				targetId,
 				animate,
@@ -1339,7 +1358,7 @@ export class ScrollManager {
 			if (el) {
 				this.ref.current?.revealElement({
 					node: el,
-					padding: MESSAGE_REVEAL_PADDING + this.props.extraListPadding,
+					padding: this.layoutGetRevealPadding(),
 					callback: this.scrollHandle,
 				});
 				return;

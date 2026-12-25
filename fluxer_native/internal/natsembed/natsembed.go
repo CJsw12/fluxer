@@ -20,11 +20,13 @@ type Options struct {
 	Port           int
 	MaxMemoryStore string
 	MaxFileStore   string
+	Quiet          bool
 }
 
 type Server struct {
 	*server.Server
 	jetstream server.JetStreamConfig
+	consumers *consumerWatch
 }
 
 func Start(o Options) (*Server, error) {
@@ -42,11 +44,14 @@ func Start(o Options) (*Server, error) {
 	opts.JetStream = true
 	opts.StoreDir = o.StoreDir
 	opts.NoSigs = true
+	opts.NoLog = o.Quiet
 	s, err := server.NewServer(opts)
 	if err != nil {
 		return nil, fmt.Errorf("nats: %w", err)
 	}
 	s.ConfigureLogger()
+	consumers := &consumerWatch{logger: s.Logger(), store: o.StoreDir}
+	s.SetLogger(consumers, false, false)
 	s.Start()
 	if !s.ReadyForConnections(readyTimeout) {
 		s.Shutdown()
@@ -60,7 +65,17 @@ func Start(o Options) (*Server, error) {
 	}
 	cfg := *s.JetStreamConfig()
 	cfg.StoreDir = o.StoreDir
-	return &Server{Server: s, jetstream: cfg}, nil
+	srv := &Server{Server: s, jetstream: cfg, consumers: consumers}
+	if err := srv.dropCorruptConsumers(); err != nil {
+		s.Shutdown()
+		s.WaitForShutdown()
+		return nil, fmt.Errorf("nats: %w", err)
+	}
+	return srv, nil
+}
+
+func (s *Server) MaxMemory() int64 {
+	return s.jetstream.MaxMemory
 }
 
 func (s *Server) SetJetStream(on bool) error {
@@ -73,6 +88,9 @@ func (s *Server) SetJetStream(on bool) error {
 	cfg := s.jetstream
 	if err := s.EnableJetStream(&cfg); err != nil {
 		return fmt.Errorf("nats: starting JetStream again: %w", err)
+	}
+	if err := s.dropCorruptConsumers(); err != nil {
+		return fmt.Errorf("nats: %w", err)
 	}
 	return nil
 }

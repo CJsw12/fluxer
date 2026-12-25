@@ -174,7 +174,7 @@ pub fn dm_call_join_confirm_and_end_test() {
   assert c1 != c2
   let assert Ok(reply) =
     rpc.handle(
-      "call.confirm_connection",
+      "voice.confirm_connection",
       raw_json.from_json(
         json.object([
           #("channel_id", json.string("5001")),
@@ -203,8 +203,7 @@ pub fn dm_disconnect_all_with_a_pending_join_leaves_the_call_test() {
   send(one, leave())
   create_call(5002, [1, 2])
   let c2 = joined(two, g.join(5002), 1)
-  let _ = api.eventually(fn() { False })
-  let _ = api.eventually(fn() { False })
+  api.settle()
   assert connection_ids(5002) == [c2]
   send(two, leave())
   assert api.eventually(fn() { call_gone(5002) })
@@ -252,7 +251,7 @@ pub fn dm_api_force_disconnect_frees_the_connection_test() {
   let c2 = joined(two, g.join(5004), 1)
   let assert Ok(_) =
     rpc.handle(
-      "call.disconnect_user_if_in_channel",
+      "voice.disconnect_user_if_in_channel",
       raw_json.from_json(
         json.object([
           #("channel_id", json.string("5004")),
@@ -359,7 +358,7 @@ pub fn dm_rehydration_before_the_old_session_hands_off_keeps_the_call_test() {
   client.session_rehydrated(rebound, [g.channel_id(5016)])
   assert api.eventually(fn() { monitors_call(moved) })
   client.session_handed_off(one.ref)
-  client.session_closed(one.ref)
+  client.session_closed(one.ref, keep_calls: True)
   fake.exit_normally(one)
   assert wait.until(5000, fn() { !process.is_alive(old) })
   let current = dm_server_pid(rebound)
@@ -395,7 +394,7 @@ pub fn dm_region_switch_token_for_a_departed_member_is_dropped_test() {
   assert api.release_token(stub)
   let switched = server_update(two, 2)
   assert g.text_of(switched, "connection_id") == Some(c2)
-  let _ = api.eventually(fn() { False })
+  api.settle()
   assert list.length(fake.dispatched(one, "VOICE_SERVER_UPDATE")) == 1
   send(two, leave())
   assert api.eventually(fn() { call_gone(5006) })

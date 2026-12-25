@@ -8,6 +8,7 @@ import {
 } from '@app/features/channel/components/embeds/attachments/AttachmentGridItem';
 import {isMediaAttachment} from '@app/features/channel/components/MessageAttachmentUtils';
 import type {Channel} from '@app/features/channel/models/Channel';
+import {locationTabLinkProps} from '@app/features/desktop_tabs/utils/OpenInLocationTab';
 import Emoji from '@app/features/emoji/state/Emoji';
 import styles from '@app/features/forum/components/Forum.module.css';
 import {ForumPostMenuSheet, openForumPostContextMenu} from '@app/features/forum/components/ForumPostContextMenu';
@@ -43,12 +44,14 @@ import {
 	openThreadFromEvent,
 	preventShiftSelection,
 	type ThreadOpenEvent,
+	threadRoute,
 } from '@app/features/threads/commands/ThreadNavigation';
 import {lastActivityId} from '@app/features/threads/state/ChannelThreads';
 import ThreadMemberships from '@app/features/threads/state/ThreadMemberships';
 import * as MediaViewerCommands from '@app/features/ui/commands/MediaViewerCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
+import {Tooltip} from '@app/features/ui/tooltip/Tooltip';
 import {formatShortRelativeTime} from '@app/features/ui/utils/ShortRelativeTimeLabels';
 import UserSettings from '@app/features/user/state/UserSettings';
 import Users from '@app/features/user/state/Users';
@@ -253,12 +256,12 @@ export const ForumPostCard = observer(({forum, post, grid}: ForumPostCardProps) 
 				/>
 			) : (
 				<div className={styles.cardMediaPlaceholder} data-flx="forum.forum-post-card.card-media-placeholder">
-					<ChatCircleIcon size={32} data-flx="forum.forum-post-card.chat-circle-icon" />
+					<ChatCircleIcon size={remFromPx(32)} data-flx="forum.forum-post-card.chat-circle-icon" />
 				</div>
 			)}
 			{media?.video && (
 				<span className={styles.cardMediaPlay} data-flx="forum.forum-post-card.card-media-play">
-					<PlayIcon size={20} weight="fill" data-flx="forum.forum-post-card.play-icon" />
+					<PlayIcon size={remFromPx(20)} weight="fill" data-flx="forum.forum-post-card.play-icon" />
 				</span>
 			)}
 		</>
@@ -292,6 +295,7 @@ export const ForumPostCard = observer(({forum, post, grid}: ForumPostCardProps) 
 						aria-current={open ? 'true' : undefined}
 						onMouseDown={preventShiftSelection}
 						onClick={handleOpen}
+						{...locationTabLinkProps(threadRoute(post))}
 						onKeyDown={(event) => {
 							if (event.key === 'Enter' || event.key === ' ') {
 								event.preventDefault();
@@ -312,7 +316,7 @@ export const ForumPostCard = observer(({forum, post, grid}: ForumPostCardProps) 
 									<div className={styles.cardHeader} data-flx="forum.forum-post-card.card-header">
 										{pinned && (
 											<PushPinSimpleIcon
-												size={16}
+												size={remFromPx(16)}
 												weight="fill"
 												aria-label={i18n._(D.PINNED_DESCRIPTOR)}
 												data-flx="forum.forum-post-card.push-pin-simple-icon"
@@ -342,7 +346,7 @@ export const ForumPostCard = observer(({forum, post, grid}: ForumPostCardProps) 
 												<span
 													className={styles.cardAuthor}
 													data-flx="forum.forum-post-card.card-author"
-												>{`${authorName}: `}</span>
+												>{`${i18n._(D.CARD_PREVIEW_AUTHOR_DESCRIPTOR, {authorName})} `}</span>
 											)}
 											<span data-flx="forum.forum-post-card.preview-text">{preview}</span>
 										</div>
@@ -362,7 +366,7 @@ export const ForumPostCard = observer(({forum, post, grid}: ForumPostCardProps) 
 										/>
 										{media?.video && (
 											<span className={styles.cardMediaPlay} data-flx="forum.forum-post-card.card-media-play--2">
-												<PlayIcon size={16} weight="fill" data-flx="forum.forum-post-card.play-icon--2" />
+												<PlayIcon size={remFromPx(16)} weight="fill" data-flx="forum.forum-post-card.play-icon--2" />
 											</span>
 										)}
 									</div>
@@ -395,19 +399,23 @@ export const ForumPostCard = observer(({forum, post, grid}: ForumPostCardProps) 
 										aria-hidden
 										data-flx="forum.forum-post-card.card-footer-anchor"
 									/>
-									<time
-										className={styles.cardTime}
-										dateTime={lastActivity.toISOString()}
-										title={DateUtils.getFormattedDateTime(lastActivity)}
-										data-flx="forum.forum-post-card.card-time"
+									<Tooltip
+										text={DateUtils.getFormattedDateTime(lastActivity)}
+										data-flx="forum.forum-post-card.card-time-tooltip"
 									>
-										<span aria-hidden data-flx="forum.forum-post-card.time-short">
-											{formatShortRelativeTime(i18n, lastActivity)}
-										</span>
-										<span className={styles.srOnly} data-flx="forum.forum-post-card.time-label">
-											{DateUtils.getRelativeDateString(lastActivity, i18n)}
-										</span>
-									</time>
+										<time
+											className={styles.cardTime}
+											dateTime={lastActivity.toISOString()}
+											data-flx="forum.forum-post-card.card-time"
+										>
+											<span aria-hidden data-flx="forum.forum-post-card.time-short">
+												{formatShortRelativeTime(i18n, lastActivity)}
+											</span>
+											<span className={styles.srOnly} data-flx="forum.forum-post-card.time-label">
+												{DateUtils.getRelativeDateString(lastActivity, i18n)}
+											</span>
+										</time>
+									</Tooltip>
 									{unread && (
 										<span className={styles.cardUnreadLabel} data-flx="forum.forum-post-card.card-unread-label">
 											<span aria-hidden data-flx="forum.forum-post-card.unread-short">

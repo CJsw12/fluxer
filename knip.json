@@ -10,26 +10,25 @@
 		"fluxer_app_proxy/src/routes/instance_brand_preboot.js",
 		"fluxer_app_proxy/src/routes/saturation_preboot.js",
 		"fluxer_app/src/features/voice/utils/camera-effects/models/selfie_segmentation_256x256.d.onnx.ts",
-		"fluxer_app/src/media/images/*.d.svg.ts"
+		"fluxer_app/src/media/images/*.d.svg.ts",
+		"fluxer_voice/third-party/**"
 	],
 	"ignoreIssues": {
-		"fluxer_api/src/api/infrastructure/activity/Contract.generated.ts": ["exports", "types"],
 		"fluxer_app/src/features/app/domain_migration/DomainMigrationAppStorage.ts": ["exports"],
 		"fluxer_app/src/features/voice/utils/CodecCapabilityDetector.ts": ["exports"],
 		"fluxer_app/src/index.tsx": ["unlisted"]
 	},
 	"workspaces": {
 		".": {
+			"entry": ["fluxer_voice/desktop/index.{js,d.ts}", "fluxer_voice/desktop/loader-diagnostics.cjs"],
 			"ignoreDependencies": ["vite"]
 		},
 		"fluxer_api": {
 			"ignoreDependencies": [
+				"@messageformat/core",
 				"@messageformat/parser",
-				"@pdf-lib/fontkit",
 				"@vvo/tzdb",
-				"bidi-js",
 				"emoji-regex",
-				"harfbuzzjs",
 				"maxmind",
 				"nodemailer",
 				"pg",
@@ -41,13 +40,14 @@
 		},
 		"fluxer_app": {
 			"entry": [
-				"lingui.config.js",
-				"scripts/build-sw.mjs",
 				"scripts/Generate*.ts",
 				"src/features/account_engine/core/index.ts",
 				"src/features/platform/utils/BrowserAssertStrict.ts",
 				"src/app/desktop/DesktopDeferredComponents.tsx",
-				"src/app/desktop/DesktopDeferredUI.ts"
+				"src/app/desktop/DesktopDeferredUI.ts",
+				"src/rail/index.tsx",
+				"src/shell_overlay/index.tsx",
+				"src/tabstrip/index.tsx"
 			]
 		},
 		"fluxer_desktop": {
@@ -59,6 +59,9 @@
 				"src/main/LaunchEntry.ts",
 				"src/preload/index.ts",
 				"src/preload/LegacyHarvestPreload.ts",
+				"src/preload/rail.ts",
+				"src/preload/strip.ts",
+				"src/preload/overlay.ts",
 				"src/engine/AccountEngineMain.ts",
 				"native/*/index.{js,d.ts}",
 				"native/*/loader-diagnostics.cjs",
@@ -71,19 +74,22 @@
 			"entry": ["scripts/*.ts", "src/**/*.astro"],
 			"project": ["src/**/*.{ts,astro,mdx}", "scripts/**/*.ts"]
 		},
-		"packages/openapi": {
+		"fluxer_common/js/fluxer-openapi": {
 			"project": ["src/**/*.ts"]
 		},
-		"packages/schema": {
+		"fluxer_common/js/fluxer-schema": {
 			"project": ["src/**/*.ts", "!src/gen/**"]
 		},
-		"packages/voice_engine_v2": {
+		"fluxer_common/js/fluxer-voice-engine-v2": {
 			"entry": ["src/**/*.bench.ts"]
 		},
-		"packages/constants": {
+		"fluxer_common/js/fluxer-constants": {
 			"ignoreExportsUsedInFile": false
 		},
-		"packages/config": {
+		"fluxer_common/js/fluxer-markdown-parser": {
+			"project": ["ts/**/*.ts"]
+		},
+		"fluxer_common/js/fluxer-config": {
 			"ignoreExportsUsedInFile": false
 		}
 	}

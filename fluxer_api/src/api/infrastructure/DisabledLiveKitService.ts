@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type {
+	CreatedRoom,
 	GetParticipantResult,
 	ILiveKitService,
 	ListParticipantsResult,
 	ListRoomsResult,
+	UpdateParticipantOutcome,
 } from '@app/api/infrastructure/ILiveKitService';
 import type {VoiceRegionMetadata, VoiceServerRecord} from '@app/api/voice/VoiceModel';
 
@@ -18,6 +20,14 @@ export class DisabledLiveKitService implements ILiveKitService {
 
 	async updateParticipant(): Promise<void> {}
 
+	async updateParticipantOutcome(): Promise<UpdateParticipantOutcome> {
+		return 'not_found';
+	}
+
+	isFluxerVoiceServer(): boolean {
+		return false;
+	}
+
 	async muteMicrophoneTrack(): Promise<void> {}
 
 	async disconnectParticipant(): Promise<void> {}
@@ -30,8 +40,14 @@ export class DisabledLiveKitService implements ILiveKitService {
 
 	async setParticipantPermission(): Promise<void> {}
 
+	async createRoom(): Promise<CreatedRoom | null> {
+		return null;
+	}
+
+	async deleteRoom(): Promise<void> {}
+
 	async listRooms(): Promise<ListRoomsResult> {
-		return {status: 'ok', rooms: []};
+		return {status: 'ok', rooms: [], unlisted: 0};
 	}
 
 	async listParticipants(): Promise<ListParticipantsResult> {
@@ -39,6 +55,10 @@ export class DisabledLiveKitService implements ILiveKitService {
 	}
 
 	listServers(): Array<{regionId: string; serverId: string}> {
+		return [];
+	}
+
+	listLiveKitServers(): Array<{regionId: string; serverId: string}> {
 		return [];
 	}
 

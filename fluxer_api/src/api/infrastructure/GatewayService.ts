@@ -5,12 +5,18 @@ import {createChannelID, createUserID} from '@app/api/BrandedTypes';
 import {SYSTEM_USER_ID} from '@app/api/constants/Core';
 import type {GatewayDispatchEvent} from '@app/api/constants/Gateway';
 import {GatewayRpcClient} from '@app/api/infrastructure/GatewayRpcClient';
-import {GatewayRpcMethodError, GatewayRpcMethodErrorCodes} from '@app/api/infrastructure/GatewayRpcError';
+import {
+	GatewayRpcMethodError,
+	GatewayRpcMethodErrorCodes,
+	GatewayRpcValidationError,
+	isGatewayValidationCode,
+} from '@app/api/infrastructure/GatewayRpcError';
 import {
 	type CallCaller,
 	type CallData,
 	callCallerRpcParams,
 	type GatewayChannelMention,
+	type GatewayFluxerVoiceConnections,
 	type GatewayGuildMemoryStats,
 	type GatewayMentionSourcesPage,
 	type GatewayNodeStats,
@@ -21,6 +27,7 @@ import {
 import {Logger} from '@app/api/Logger';
 import {chunkArray} from '@app/api/utils/ArrayUtils';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
+import type {StageInstanceRemoveReason, StageVoiceTransition} from '@fluxer/constants/src/StageConstants';
 import {CallAlreadyExistsError} from '@fluxer/errors/src/domains/channel/CallAlreadyExistsError';
 import {InvalidChannelTypeForCallError} from '@fluxer/errors/src/domains/channel/InvalidChannelTypeForCallError';
 import {NoActiveCallError} from '@fluxer/errors/src/domains/channel/NoActiveCallError';
@@ -31,6 +38,14 @@ import {GatewayTimeoutError} from '@fluxer/errors/src/domains/core/GatewayTimeou
 import {MissingPermissionsError} from '@fluxer/errors/src/domains/core/MissingPermissionsError';
 import {ServiceUnavailableError} from '@fluxer/errors/src/domains/core/ServiceUnavailableError';
 import {UnknownGuildError} from '@fluxer/errors/src/domains/guild/UnknownGuildError';
+import {ChannelMustBeStageError} from '@fluxer/errors/src/domains/stage/ChannelMustBeStageError';
+import {StageChannelsUnavailableError} from '@fluxer/errors/src/domains/stage/StageChannelsUnavailableError';
+import {StageFullError} from '@fluxer/errors/src/domains/stage/StageFullError';
+import {StageRequestQueueFullError} from '@fluxer/errors/src/domains/stage/StageRequestQueueFullError';
+import {StageSpeakersFullError} from '@fluxer/errors/src/domains/stage/StageSpeakersFullError';
+import {StageUnavailableError} from '@fluxer/errors/src/domains/stage/StageUnavailableError';
+import {UnknownStageInstanceError} from '@fluxer/errors/src/domains/stage/UnknownStageInstanceError';
+import {UserNotInStageError} from '@fluxer/errors/src/domains/stage/UserNotInStageError';
 import {UserNotInVoiceError} from '@fluxer/errors/src/domains/user/UserNotInVoiceError';
 import {FluxerError} from '@fluxer/errors/src/FluxerError';
 import type {ChannelResponse} from '@fluxer/schema/src/domains/channel/ChannelSchemas';
@@ -51,13 +66,79 @@ const GATEWAY_ERROR_TO_DOMAIN_ERROR: Record<string, () => Error> = {
 	[GatewayRpcMethodErrorCodes.CONNECTION_NOT_FOUND]: () => new UserNotInVoiceError(),
 	[GatewayRpcMethodErrorCodes.MODERATOR_MISSING_CONNECT]: () => new MissingPermissionsError(),
 	[GatewayRpcMethodErrorCodes.TARGET_MISSING_CONNECT]: () => new MissingPermissionsError(),
-	[GatewayRpcMethodErrorCodes.INVALID_PARAMS]: () => new BadRequestError({code: APIErrorCodes.INVALID_FORM_BODY}),
 	[GatewayRpcMethodErrorCodes.BATCH_TOO_LARGE]: () => new BadRequestError({code: APIErrorCodes.INVALID_FORM_BODY}),
 	[GatewayRpcMethodErrorCodes.TIMEOUT]: () => new GatewayTimeoutError(),
 	[GatewayRpcMethodErrorCodes.GUILD_OVERLOADED]: () => new ServiceUnavailableError({headers: {'Retry-After': '1'}}),
 	[GatewayRpcMethodErrorCodes.OVERLOADED]: () => new ServiceUnavailableError(),
 	[GatewayRpcMethodErrorCodes.NO_RESPONDERS]: () => new ServiceUnavailableError(),
+	[GatewayRpcMethodErrorCodes.NOT_STAGE]: () => new ChannelMustBeStageError(),
+	[GatewayRpcMethodErrorCodes.NOT_IN_CHANNEL]: () => new UserNotInStageError(),
+	[GatewayRpcMethodErrorCodes.SPEAKERS_FULL]: () => new StageSpeakersFullError(),
+	[GatewayRpcMethodErrorCodes.QUEUE_FULL]: () => new StageRequestQueueFullError(),
+	[GatewayRpcMethodErrorCodes.TIMED_OUT]: () => new MissingPermissionsError(),
+	[GatewayRpcMethodErrorCodes.NOT_LIVE]: () => new UnknownStageInstanceError(),
+	[GatewayRpcMethodErrorCodes.STAGE_FULL]: () => new StageFullError(),
+	[GatewayRpcMethodErrorCodes.STAGE_UNAVAILABLE]: () => new StageUnavailableError(),
+	[GatewayRpcMethodErrorCodes.STAGE_CHANNELS_UNAVAILABLE]: () => new StageChannelsUnavailableError(),
 };
+
+const UNKNOWN_METHOD_PREFIX = 'Unknown method';
+
+function gatewayCodeError(code: string): Error {
+	if (isGatewayValidationCode(code)) return new GatewayRpcValidationError(code);
+	return GATEWAY_ERROR_TO_DOMAIN_ERROR[code]?.() ?? new BadGatewayError();
+}
+
+export interface StageInstanceWire {
+	id: string;
+	guild_id: string;
+	channel_id: string;
+	topic: string;
+	privacy_level: number;
+	discoverable_disabled: boolean;
+	guild_scheduled_event_id: string | null;
+}
+
+export interface VoiceStageUpdateParams {
+	guildId: GuildID;
+	channelId: ChannelID;
+	targetId: UserID;
+	actorId: UserID;
+	suppress?: boolean;
+	requestTimestamp?: string | null;
+	actorCanMute: boolean;
+	actorCanRequest: boolean;
+	actorIsModerator: boolean;
+	targetIsBot: boolean;
+}
+
+export interface VoiceStageUpdateResult {
+	transition: StageVoiceTransition;
+}
+
+export interface StageVoiceIdentity {
+	userId: UserID;
+	connectionId: string;
+	room: string;
+	tokenNonce?: string;
+}
+
+export interface GatewayVoiceStateWire {
+	guild_id: string | null;
+	channel_id: string | null;
+	user_id: string;
+	connection_id?: string | null;
+	session_id?: string;
+	mute: boolean;
+	deaf: boolean;
+	self_mute: boolean;
+	self_deaf: boolean;
+	self_video?: boolean;
+	self_stream?: boolean;
+	suppress?: boolean;
+	request_to_speak_timestamp?: string | null;
+	[key: string]: unknown;
+}
 
 interface DispatchGuildParams {
 	guildId: GuildID;
@@ -140,6 +221,7 @@ interface ResolveAllMentionsParams {
 interface ResolveMentionSourcesPageParams extends ResolveAllMentionsParams {
 	limit: number;
 	cursor?: string;
+	maxJoinedAtMs?: number;
 }
 
 interface ResolveChannelMentionsParams {
@@ -161,6 +243,38 @@ interface UpdateMemberVoiceParams {
 	userId: UserID;
 	mute: boolean;
 	deaf: boolean;
+}
+
+export interface ReplaceVoiceServerParams {
+	guildId?: GuildID;
+	channelId: ChannelID;
+	userId: UserID;
+	connectionId: string;
+	moveId?: string;
+	replaceEpoch: number;
+}
+
+export interface VoiceServerMovedParams {
+	guildId?: GuildID;
+	channelId: ChannelID;
+	userId: UserID;
+	connectionId: string;
+	regionId: string;
+	serverId: string;
+	moveEpoch: number;
+}
+
+export interface UpdateCallRegionOptions {
+	keepFluxerVoice?: boolean;
+}
+
+export interface ClearVoiceStreamsParams {
+	guildId?: GuildID;
+	channelId: ChannelID;
+	userId: UserID;
+	connectionId: string;
+	stream: boolean;
+	video: boolean;
 }
 
 interface MoveMemberParams {
@@ -240,13 +354,20 @@ export class GatewayService {
 		}
 	}
 
+	private async stageCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
+		try {
+			return await this.rpcClient.call<T>(method, params);
+		} catch (error) {
+			if (error instanceof GatewayRpcMethodError && error.code.startsWith(UNKNOWN_METHOD_PREFIX)) {
+				throw new StageUnavailableError();
+			}
+			throw this.transformGatewayError(error);
+		}
+	}
+
 	private transformGatewayError(error: unknown): Error {
 		if (error instanceof GatewayRpcMethodError) {
-			const createError = GATEWAY_ERROR_TO_DOMAIN_ERROR[error.code];
-			if (createError) {
-				return createError();
-			}
-			return new BadGatewayError();
+			return gatewayCodeError(error.code);
 		}
 		if (error instanceof Error && error.name === 'TimeoutError') {
 			return new GatewayTimeoutError();
@@ -733,6 +854,31 @@ export class GatewayService {
 		};
 	}
 
+	async listFluxerVoiceConnections(): Promise<GatewayFluxerVoiceConnections> {
+		const result = await this.call<{
+			complete?: boolean;
+			connections?: Array<{
+				connection_id: string;
+				user_id: string;
+				channel_id: string;
+				guild_id?: string | null;
+				region_id?: string | null;
+				server_id?: string | null;
+			}>;
+		}>('process.fluxer_voice_connections', {});
+		return {
+			complete: result.complete === true,
+			connections: (result.connections ?? []).map((connection) => ({
+				connectionId: connection.connection_id,
+				userId: connection.user_id,
+				channelId: connection.channel_id,
+				guildId: connection.guild_id ?? null,
+				regionId: connection.region_id ?? null,
+				serverId: connection.server_id ?? null,
+			})),
+		};
+	}
+
 	async getUserPermissions({guildId, userId, channelId}: GuildAuthContextParams): Promise<bigint> {
 		const result = await this.call<{
 			permissions: string;
@@ -818,6 +964,15 @@ export class GatewayService {
 		return result.user_ids.map((id: string) => createUserID(BigInt(id)));
 	}
 
+	async getRoleMemberCounts(guildId: GuildID): Promise<Record<string, number>> {
+		const result = await this.call<{
+			counts: Record<string, number>;
+		}>('guild.get_role_member_counts', {
+			guild_id: guildId.toString(),
+		});
+		return result.counts;
+	}
+
 	async checkTargetMember({guildId, userId, targetUserId}: CheckTargetMemberParams): Promise<boolean> {
 		const result = await this.call<{
 			can_manage: boolean;
@@ -849,6 +1004,7 @@ export class GatewayService {
 		userIds,
 		limit,
 		cursor,
+		maxJoinedAtMs,
 	}: ResolveMentionSourcesPageParams): Promise<GatewayMentionSourcesPage> {
 		const result = await this.call<{
 			mentions?: Array<{
@@ -868,6 +1024,7 @@ export class GatewayService {
 			user_ids: userIds.map((id) => id.toString()),
 			limit,
 			...(cursor !== undefined && {cursor}),
+			...(maxJoinedAtMs !== undefined && {max_joined_at: maxJoinedAtMs}),
 		});
 		return {
 			mentions: (result.mentions ?? []).map((entry) => ({
@@ -951,11 +1108,13 @@ export class GatewayService {
 		userId,
 		channelId,
 		connectionId,
+		tokenNonce,
 	}: {
 		guildId?: GuildID;
 		channelId: ChannelID;
 		userId: UserID;
 		connectionId?: string;
+		tokenNonce?: string;
 	}): Promise<{
 		success: boolean;
 		ignored?: boolean;
@@ -970,6 +1129,9 @@ export class GatewayService {
 		if (connectionId) {
 			params['connection_id'] = connectionId;
 		}
+		if (tokenNonce) {
+			params['token_nonce'] = tokenNonce;
+		}
 		const result = await this.call<{
 			success: boolean;
 			ignored?: boolean;
@@ -978,6 +1140,28 @@ export class GatewayService {
 			success: result.success,
 			ignored: result.ignored,
 		};
+	}
+
+	async clearVoiceStreams({
+		guildId,
+		channelId,
+		userId,
+		connectionId,
+		stream,
+		video,
+	}: ClearVoiceStreamsParams): Promise<{success: boolean; cleared: number}> {
+		const params: Record<string, string | boolean> = {
+			channel_id: channelId.toString(),
+			user_id: userId.toString(),
+			connection_id: connectionId,
+			stream,
+			video,
+		};
+		if (guildId !== undefined) {
+			params['guild_id'] = guildId.toString();
+		}
+		const result = await this.call<{success: boolean; cleared?: number}>('voice.clear_streams', params);
+		return {success: result.success, cleared: result.cleared ?? 0};
 	}
 
 	async getVoiceState({guildId, userId}: {guildId: GuildID; userId: UserID}): Promise<{
@@ -1009,6 +1193,141 @@ export class GatewayService {
 			connection_id: connectionId,
 		});
 		return result;
+	}
+
+	async stageInstancePut({
+		guildId,
+		instance,
+		actorId,
+		promoteActor,
+		updateOnly = false,
+	}: {
+		guildId: GuildID;
+		instance: StageInstanceWire;
+		actorId: UserID | null;
+		promoteActor: boolean;
+		updateOnly?: boolean;
+	}): Promise<{actorPromoted: boolean}> {
+		const result = await this.stageCall<{ok: boolean; actor_promoted?: boolean}>('guild.stage_instance_put', {
+			guild_id: guildId.toString(),
+			instance,
+			actor_id: actorId?.toString() ?? null,
+			promote_actor: promoteActor,
+			update_only: updateOnly,
+		});
+		return {actorPromoted: result.actor_promoted === true};
+	}
+
+	async stageInstanceRemove({
+		guildId,
+		channelId,
+		instanceId,
+		reason,
+		disconnectAll,
+	}: {
+		guildId: GuildID;
+		channelId: ChannelID;
+		instanceId: bigint;
+		reason: StageInstanceRemoveReason;
+		disconnectAll: boolean;
+	}): Promise<void> {
+		await this.stageCall('guild.stage_instance_remove', {
+			guild_id: guildId.toString(),
+			channel_id: channelId.toString(),
+			instance_id: instanceId.toString(),
+			reason,
+			disconnect_all: disconnectAll,
+		});
+	}
+
+	async voiceStageUpdate(params: VoiceStageUpdateParams): Promise<VoiceStageUpdateResult> {
+		const body: Record<string, unknown> = {
+			guild_id: params.guildId.toString(),
+			channel_id: params.channelId.toString(),
+			target_id: params.targetId.toString(),
+			actor_id: params.actorId.toString(),
+			actor_can_mute: params.actorCanMute,
+			actor_can_request: params.actorCanRequest,
+			actor_is_moderator: params.actorIsModerator,
+			target_is_bot: params.targetIsBot,
+		};
+		if (params.suppress !== undefined) body['suppress'] = params.suppress;
+		if (params.requestTimestamp !== undefined) {
+			body['request_ts'] = params.requestTimestamp === null ? null : Date.parse(params.requestTimestamp);
+		}
+		const result = await this.stageCall<{
+			success: boolean;
+			transition?: StageVoiceTransition;
+			error?: string;
+		}>('guild.voice_stage_update', body);
+		if (!result.success) {
+			throw gatewayCodeError(result.error ?? '');
+		}
+		return {transition: result.transition ?? 'none'};
+	}
+
+	async voiceStateGet({guildId, userId}: {guildId: GuildID; userId: UserID}): Promise<GatewayVoiceStateWire | null> {
+		const result = await this.call<{voice_state: GatewayVoiceStateWire | null} | null>('guild.get_voice_state', {
+			guild_id: guildId.toString(),
+			user_id: userId.toString(),
+		});
+		return result?.voice_state ?? null;
+	}
+
+	async voiceConfirmJoins({
+		guildId,
+		confirms,
+	}: {
+		guildId: GuildID;
+		confirms: ReadonlyArray<StageVoiceIdentity>;
+	}): Promise<Array<string>> {
+		const result = await this.stageCall<{unknown?: Array<string>}>('guild.voice_confirm_joins', {
+			guild_id: guildId.toString(),
+			confirms: confirms.map((confirm) => ({
+				user_id: confirm.userId.toString(),
+				connection_id: confirm.connectionId,
+				room: confirm.room,
+			})),
+		});
+		return result.unknown ?? [];
+	}
+
+	async voiceLeftBatch({
+		guildId,
+		leaves,
+	}: {
+		guildId: GuildID;
+		leaves: ReadonlyArray<StageVoiceIdentity>;
+	}): Promise<void> {
+		await this.stageCall('guild.voice_left_batch', {
+			guild_id: guildId.toString(),
+			leaves: leaves.map((leave) => ({
+				user_id: leave.userId.toString(),
+				connection_id: leave.connectionId,
+				room: leave.room,
+				...(leave.tokenNonce !== undefined && {token_nonce: leave.tokenNonce}),
+			})),
+		});
+	}
+
+	async voiceStageReissueListeners({
+		guildId,
+		channelId,
+		serverId,
+		limit,
+	}: {
+		guildId: GuildID;
+		channelId: ChannelID;
+		serverId: string;
+		limit: number;
+	}): Promise<number> {
+		const result = await this.stageCall<{reissued?: number}>('guild.voice_stage_reissue', {
+			guild_id: guildId.toString(),
+			channel_id: channelId.toString(),
+			server_id: serverId,
+			limit,
+		});
+		return result.reissued ?? 0;
 	}
 
 	async hasActivePresence(userId: UserID): Promise<boolean> {
@@ -1085,6 +1404,60 @@ export class GatewayService {
 		}
 	}
 
+	async replaceVoiceServer({
+		guildId,
+		channelId,
+		userId,
+		connectionId,
+		moveId,
+		replaceEpoch,
+	}: ReplaceVoiceServerParams): Promise<{accepted: boolean; reason: string | null}> {
+		const params: Record<string, string | number> = {
+			channel_id: channelId.toString(),
+			user_id: userId.toString(),
+			connection_id: connectionId,
+			replace_epoch: replaceEpoch,
+		};
+		if (guildId !== undefined) params['guild_id'] = guildId.toString();
+		if (moveId !== undefined) params['move_id'] = moveId;
+		const result = await this.call<{accepted?: unknown; reason?: unknown}>('voice.replace_server', params);
+		return {
+			accepted: result?.accepted === true,
+			reason: typeof result?.reason === 'string' ? result.reason : null,
+		};
+	}
+
+	async voiceServerMoved({
+		guildId,
+		channelId,
+		userId,
+		connectionId,
+		regionId,
+		serverId,
+		moveEpoch,
+	}: VoiceServerMovedParams): Promise<{accepted: boolean; reason: string | null}> {
+		const params: Record<string, string | number> = {
+			channel_id: channelId.toString(),
+			user_id: userId.toString(),
+			connection_id: connectionId,
+			region_id: regionId,
+			server_id: serverId,
+			move_epoch: moveEpoch,
+		};
+		if (guildId !== undefined) params['guild_id'] = guildId.toString();
+		const result = await this.call<{accepted?: unknown; reason?: unknown}>('voice.server_moved', params);
+		return {
+			accepted: result?.accepted === true,
+			reason: typeof result?.reason === 'string' ? result.reason : null,
+		};
+	}
+
+	async voiceGatewayFeatures(): Promise<Array<string>> {
+		const result = await this.call<{features?: unknown}>('voice.features', {});
+		const features = result?.features;
+		return Array.isArray(features) ? features.filter((feature): feature is string => typeof feature === 'string') : [];
+	}
+
 	async switchVoiceRegion({guildId, channelId}: {guildId: GuildID; channelId: ChannelID}): Promise<void> {
 		await this.call('guild.switch_voice_region', {
 			guild_id: guildId.toString(),
@@ -1126,12 +1499,21 @@ export class GatewayService {
 		};
 	}
 
-	async getVoiceStatesForChannel({guildId, channelId}: {guildId?: GuildID; channelId: ChannelID}): Promise<{
+	async getVoiceStatesForChannel({
+		guildId,
+		channelId,
+		speakersOnly,
+	}: {
+		guildId?: GuildID;
+		channelId: ChannelID;
+		speakersOnly?: boolean;
+	}): Promise<{
 		voiceStates: Array<GatewayVoiceStateEntry>;
 	}> {
 		const params: Record<string, string> = {channel_id: channelId.toString()};
 		if (guildId !== undefined) {
 			params['guild_id'] = guildId.toString();
+			if (speakersOnly) params['speakers_only'] = 'true';
 		}
 		const result = await this.call<{
 			voice_states: Array<{
@@ -1140,6 +1522,12 @@ export class GatewayService {
 				channel_id: string;
 				region_id?: string;
 				server_id?: string;
+				stage_role?: 'speaker' | 'audience';
+				mute: boolean;
+				deaf: boolean;
+				self_mute: boolean;
+				self_deaf: boolean;
+				suppress: boolean;
 			}>;
 		}>('voice.get_voice_states_for_channel', params);
 		return {
@@ -1149,6 +1537,12 @@ export class GatewayService {
 				channelId: vs.channel_id,
 				regionId: vs.region_id,
 				serverId: vs.server_id,
+				stageRole: vs.stage_role,
+				mute: vs.mute,
+				deaf: vs.deaf,
+				selfMute: vs.self_mute,
+				selfDeaf: vs.self_deaf,
+				suppress: vs.suppress,
 			})),
 		};
 	}
@@ -1175,8 +1569,16 @@ export class GatewayService {
 		});
 	}
 
-	async updateCallRegion(channelId: ChannelID, region: string | null): Promise<boolean> {
-		return this.call<boolean>('call.update_region', {channel_id: channelId.toString(), region});
+	async updateCallRegion(
+		channelId: ChannelID,
+		region: string | null,
+		options: UpdateCallRegionOptions = {},
+	): Promise<boolean> {
+		return this.call<boolean>('call.update_region', {
+			channel_id: channelId.toString(),
+			region,
+			...(options.keepFluxerVoice === true && {keep_fluxer_voice: true}),
+		});
 	}
 
 	async ringCallRecipients(channelId: ChannelID, recipients: Array<string>, caller?: CallCaller): Promise<boolean> {

@@ -89,7 +89,9 @@ pub fn shard_killed_mid_load_answers_its_waiters_test() {
   fixture.publish(api, found)
   slow_members(api, found, 600)
   let replies = lookup_in_background(found)
-  process.sleep(150)
+  assert wait.until(2000, fn() {
+    guild_api.collection_calls(api, "members") != []
+  })
   process.kill(shard_pid(found))
   let assert Ok(#(Error(shard.LookupUnavailable(_)), elapsed)) =
     process.receive(replies, 5000)
@@ -172,13 +174,16 @@ pub fn unknown_guild_answers_joins_as_gone_test() {
     let request = fake.request(session, guild.Focused, guild.AsMember)
     let reply = join_in_background(found, session)
     let assert Ok(answer) = process.receive(reply, 3000)
-    assert answer == guild.NotMember(request.attempt)
+    assert answer == guild.UnknownGuild(request.attempt)
   })
   assert registry.lookup(fixture.guild_id(found)) == Error(Nil)
   fixture.stop(found)
 }
 
 pub fn server_error_on_load_stays_unavailable_test() {
+  isolation.set_durations(fn(d) {
+    Durations(..d, guild: GuildDurations(..d.guild, fetch_timeout_ms: 400))
+  })
   use api <- guild_api.with_api
   let found = fixture.new(1) |> fixture.with_text(10)
   fixture.publish(api, found)

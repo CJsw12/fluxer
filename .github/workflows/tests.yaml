@@ -30,9 +30,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Rust toolchain (CI helpers)
-        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: "1.98.1"
+          toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
 
       - name: Set up ci helper
@@ -41,10 +41,10 @@ jobs:
           save: 'true'
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           cache: 'pnpm'
@@ -68,19 +68,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Rust toolchain (CI helpers)
-        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: "1.98.1"
+          toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
 
       - name: Set up ci helper
         uses: ./.github/actions/ci-helper
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           cache: 'pnpm'
@@ -101,17 +101,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: "1.98.1"
+          toolchain: "1.100.1"
           components: clippy, rustfmt
           targets: x86_64-pc-windows-msvc
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           cache: 'pnpm'
@@ -128,7 +128,7 @@ jobs:
             rust-${{ runner.os }}-${{ hashFiles('fluxer_media_proxy/tools/install-native-deps.sh') }}-
 
       - name: Install cargo-deny
-        run: cargo install cargo-deny --version 0.20.2 --locked
+        run: cargo install cargo-deny --version 0.22.3 --locked
 
       - name: Check Rust dependencies
         run: cargo deny --locked check -D warnings
@@ -206,9 +206,146 @@ jobs:
           FLUXER_REQUIRE_MEDIA_FIXTURES: "1"
         run: cargo test --all-features --locked
 
+  voice-changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      voice: ${{ steps.paths.outputs.voice }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+
+      - name: Check for voice crate changes
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          voice=true
+          changed=
+          if [ "$EVENT_NAME" = pull_request ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+          elif [ "$EVENT_NAME" = push ] && [[ ! "$BEFORE" =~ ^0*$ ]] && git fetch --no-tags --depth=1 origin "$BEFORE"; then
+            changed=$(git diff --name-only "$BEFORE" "$AFTER")
+          else
+            echo "voice=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! grep -Eq '^(fluxer_voice/|fluxer_common/rs/fluxer-common/|tools/ci/|\.cargo/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.github/workflows/tests\.yaml$)' <<<"$changed"; then
+            voice=false
+          fi
+          echo "voice=$voice" >> "$GITHUB_OUTPUT"
+
+  voice:
+    needs: voice-changes
+    if: needs.voice-changes.outputs.voice == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: "1.100.1"
+          components: clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: voice-crates-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            voice-crates-${{ runner.os }}-
+
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            clang \
+            cmake \
+            curl \
+            libclang-dev \
+            libssl-dev \
+            perl \
+            pkg-config \
+            xz-utils
+
+      - name: Build the static OpenSSL 3.5 for the voice DAVE crate
+        run: |
+          set -euo pipefail
+          fluxer_voice/desktop/third-party/build-ffmpeg.sh openssl x86_64-unknown-linux-gnu
+          prefix=$(fluxer_voice/desktop/third-party/build-ffmpeg.sh openssl-prefix x86_64-unknown-linux-gnu)
+          echo "FLUXER_VOICE_OPENSSL_CANDIDATES=$prefix" >> "$GITHUB_ENV"
+          echo "FLUXER_VOICE_DAVE_STATIC=1" >> "$GITHUB_ENV"
+
+      - name: Build the voice protocol crate for wasm32
+        run: cargo build -p fluxer-voice-protocol --target wasm32-unknown-unknown --no-default-features --locked
+
+      - name: Clippy (voice crates, warnings as errors)
+        run: tools/ci/check-voice-crates.sh clippy
+
+      - name: Run tests (voice crates)
+        id: voice-tests
+        timeout-minutes: 195
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/voice-crates-test.log"
+          status=0
+          tools/ci/check-voice-crates.sh test 2>&1 | tee "$log" | {
+            grep --line-buffered -E '^ +(Running|Doc-tests) |^test result: |^test .* (FAILED|has been running for over [0-9]+ seconds)$|^error' || true
+          } || status=$?
+          if [ "$status" -ne 0 ]; then
+            awk '/^failures:$/ { show = 1 } show { print } /^test result: FAILED/ { show = 0 }' "$log" | head -n 20000 || true
+            tail -n 200 "$log"
+          fi
+          printf 'Full test output: %s bytes, uploaded as an artifact when this step fails\n' "$(wc -c <"$log")"
+          exit "$status"
+
+      - name: Upload the voice crate test log
+        if: failure() && steps.voice-tests.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: voice-crates-test-log
+          path: ${{ runner.temp }}/voice-crates-test.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Check the voice server has no forbidden dependencies
+        run: |
+          set -euo pipefail
+          tree=$(cargo tree -p fluxer-voice-server -e normal,build --locked)
+          grep -q '^fluxer-voice-server ' <<<"$tree"
+          if grep -E '(^|[^a-z-])(tonic|prost|iroh|fluxer-config|fluxer-service-catalog|fluxer-protocol-rs)( |$)' <<<"$tree"; then
+            exit 1
+          fi
+
+      - name: Write the voice server notices from the locked dependencies
+        run: |
+          set -euo pipefail
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            python3 -I fluxer_voice/server/scripts/third_party_notices.py \
+              --target "$target" \
+              --out "$RUNNER_TEMP/fluxer-voice-notices-$target" \
+              --openssl-license /usr/share/doc/libssl-dev/copyright \
+              --openssl-license /usr/share/common-licenses/Apache-2.0 \
+              --libstdcxx-license /usr/share/doc/libstdc++6/copyright
+          done
+
   gateway:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     env:
       FLUXER_CI_BIN: ${{ github.workspace }}/target/debug/fluxer-ci
     steps:
@@ -216,13 +353,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: "1.98.1"
+          toolchain: "1.100.1"
           components: clippy, rustfmt
 
       - name: Cache cargo (gateway)
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: fluxer_gateway/rust -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -233,7 +370,7 @@ jobs:
       - name: Set up Erlang and Gleam
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
         with:
-          otp-version: '28.5'
+          otp-version: '29.1'
           gleam-version: '1.19.2'
 
       - name: Restore Gleam packages
@@ -245,11 +382,24 @@ jobs:
             fluxer_gateway/build/packages
             fluxer_gateway/bouncer/build/packages
             fluxer_gateway/bouncer_proto/build/packages
+            fluxer_gateway/lint/build/packages
           key: >-
             gleam-${{ runner.os }}-1.19.2-${{ hashFiles('fluxer_gateway/manifest.toml',
-            'fluxer_gateway/bouncer/manifest.toml', 'fluxer_gateway/bouncer_proto/manifest.toml') }}
+            'fluxer_gateway/bouncer/manifest.toml', 'fluxer_gateway/bouncer_proto/manifest.toml',
+            'fluxer_gateway/lint/manifest.toml') }}
           restore-keys: |
             gleam-${{ runner.os }}-1.19.2-
+
+      - name: Restore gateway build
+        id: gateway-build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: fluxer_gateway/build/dev
+          key: >-
+            gateway-build-${{ runner.os }}-1.19.2-${{ hashFiles('fluxer_gateway/manifest.toml') }}-${{
+            hashFiles('fluxer_gateway/src/**', 'fluxer_gateway/test/**') }}
+          restore-keys: |
+            gateway-build-${{ runner.os }}-1.19.2-${{ hashFiles('fluxer_gateway/manifest.toml') }}-
 
       - name: Check formatting
         run: |
@@ -267,13 +417,28 @@ jobs:
         run: |
           "$FLUXER_CI_BIN" ci --step gateway_compile
 
+      - name: Lint Gleam code
+        run: |
+          "$FLUXER_CI_BIN" ci --step gateway_lint
+
       - name: Run Rust tests
         run: |
           "$FLUXER_CI_BIN" ci --step gateway_rust_test
 
       - name: Run gateway tests
+        env:
+          FLUXER_TEST_SHARDS: '4'
+          FLUXER_PROPERTY_SEED: ${{ github.ref == 'refs/heads/main' && github.run_id || '1' }}
         run: |
           "$FLUXER_CI_BIN" ci --step gateway_test
+
+      - name: Upload gateway test output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gateway-test-output
+          path: fluxer_gateway/build/test-output/*.log
+          if-no-files-found: ignore
 
       - name: Run bouncer tests
         run: |
@@ -288,7 +453,15 @@ jobs:
             fluxer_gateway/build/packages
             fluxer_gateway/bouncer/build/packages
             fluxer_gateway/bouncer_proto/build/packages
+            fluxer_gateway/lint/build/packages
           key: ${{ steps.gleam-cache.outputs.cache-primary-key }}
+
+      - name: Save gateway build
+        if: always() && github.ref == 'refs/heads/main' && steps.gateway-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: fluxer_gateway/build/dev
+          key: ${{ steps.gateway-build-cache.outputs.cache-primary-key }}
 
   knip:
     runs-on: ubuntu-24.04
@@ -300,19 +473,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Rust toolchain (CI helpers)
-        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: "1.98.1"
+          toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
 
       - name: Set up ci helper
         uses: ./.github/actions/ci-helper
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           cache: 'pnpm'
@@ -345,10 +518,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           cache: 'pnpm'
@@ -359,14 +532,11 @@ jobs:
       - name: Check formatting and lint
         run: pnpm exec biome ci .
 
-      - name: Lint JSX for browser-translation safety
+      - name: Lint with ESLint
         run: pnpm exec eslint . --max-warnings 0
 
       - name: Check data-flx attributes
         run: pnpm --filter fluxer_app theming:data-flx:check
-
-      - name: Check self-host env forwarding
-        run: pnpm --filter @fluxer/config self-host-env:check
 
   i18n:
     runs-on: ubuntu-24.04
@@ -376,10 +546,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           cache: 'pnpm'
@@ -393,7 +563,7 @@ jobs:
       - name: Check drift of synced catalogs
         run: |
           if ! git diff --exit-code -- \
-            packages/errors/src/i18n/weblate \
+            fluxer_common/js/fluxer-errors/src/i18n/weblate \
             fluxer_api/pkgs/email/src/email_i18n/weblate \
             fluxer_api/pkgs/email/src/email_i18n/EmailI18nTypes.generated.ts \
             fluxer_api/pkgs/email/src/email_html/EmailHtmlLayouts.generated.ts \
@@ -401,6 +571,26 @@ jobs:
             echo "::error::Static catalogs are out of sync with their sources. Run 'pnpm i18n:compile' and commit the result."
             exit 1
           fi
+
+  translations:
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'weblate-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+
+      - name: Check that translations on main are kept
+        run: node fluxer_common/js/fluxer-i18n/scripts/KeepMainTranslations.ts --check
 
   docs:
     runs-on: ubuntu-24.04
@@ -410,13 +600,23 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           cache: 'pnpm'
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+          cache-dependency-path: fluxer_rexctl/go.sum
+
+      - name: Check docs links and anchors
+        working-directory: fluxer_rexctl
+        run: go run ./internal/lint/doclinks ..
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --filter fluxer_docs...
@@ -432,7 +632,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.14"
 

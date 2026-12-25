@@ -10,6 +10,7 @@ import fluxer_gateway/session/manager/leases
 import fluxer_gateway/session/manager/names
 import fluxer_gateway/session/manager/registry
 import fluxer_gateway/session/manager/requests
+import fluxer_gateway/session/session_metrics
 import fluxer_gateway/telemetry/metrics
 import gleam/erlang/process.{type Subject}
 import gleam/option.{Some}
@@ -50,6 +51,7 @@ fn start() -> actor.StartResult(Nil) {
     metrics.register_collector("fluxer_gateway_session_manager", fn() {
       [metrics.Sample("fluxer_gateway_sessions_total", [], registry.owned())]
     })
+    session_metrics.register()
     actor.initialised(Nil)
     |> actor.returning(Nil)
     |> Ok
@@ -62,7 +64,14 @@ fn start() -> actor.StartResult(Nil) {
 fn handle(state: Nil, message: Message) -> actor.Next(Nil, Message) {
   case message {
     RemoteStart(session_id, identify, peer, socket, reply, settled) ->
-      requests.start(session_id, identify, peer, socket, reply, Some(settled))
+      requests.start(
+        session_id,
+        session.identify_from_wire(identify),
+        peer,
+        socket,
+        reply,
+        Some(settled),
+      )
     RemoteResume(session_id, token, seq, socket, reply) ->
       requests.resume(session_id, token, seq, socket, reply)
   }

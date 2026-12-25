@@ -15,16 +15,14 @@ import {CrosspostSourceService} from '@app/api/channel/services/message/Crosspos
 import {MessageRequestService} from '@app/api/channel/services/message/MessageRequestService';
 import {createMessageResponseDataService} from '@app/api/channel/services/message/MessageResponseDataService';
 import {ThreadMessageResponses} from '@app/api/channel/services/message/ThreadMessageResponses';
-import {StreamService} from '@app/api/channel/services/StreamService';
+import {type StreamFluxerVoiceRooms, StreamService} from '@app/api/channel/services/StreamService';
 import {ThreadService} from '@app/api/channel/services/thread/ThreadService';
 import {ConnectionRequestService} from '@app/api/connection/ConnectionRequestService';
 import {ConnectionService} from '@app/api/connection/ConnectionService';
 import {OAuthConnectionService} from '@app/api/connection/OAuthConnectionService';
-import {DonationService} from '@app/api/donation/DonationService';
-import {DonationCheckoutService} from '@app/api/donation/services/DonationCheckoutService';
-import {DonationMagicLinkService} from '@app/api/donation/services/DonationMagicLinkService';
 import {FavoriteMemeRequestService} from '@app/api/favorite_meme/FavoriteMemeRequestService';
 import {FavoriteMemeService} from '@app/api/favorite_meme/FavoriteMemeService';
+import {getFavorites} from '@app/api/favorites/FavoritesModule';
 import {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import {GuildVisitService} from '@app/api/guild/visits/GuildVisitService';
 import {DisabledLiveKitService} from '@app/api/infrastructure/DisabledLiveKitService';
@@ -33,19 +31,20 @@ import type {ILiveKitService} from '@app/api/infrastructure/ILiveKitService';
 import type {IMediaService} from '@app/api/infrastructure/IMediaService';
 import {InMemoryVoiceRoomStore} from '@app/api/infrastructure/InMemoryVoiceRoomStore';
 import type {IVoiceRoomStore} from '@app/api/infrastructure/IVoiceRoomStore';
-import {LiveKitService} from '@app/api/infrastructure/LiveKitService';
 import {LiveKitWebhookService} from '@app/api/infrastructure/LiveKitWebhookService';
+import {isVoiceBackend} from '@app/api/infrastructure/VoiceBackendRouter';
 import {VoiceRoomStore} from '@app/api/infrastructure/VoiceRoomStore';
 import {SingleCommunityService} from '@app/api/instance/SingleCommunityService';
 import {InviteRequestService} from '@app/api/invite/InviteRequestService';
 import {JobLedgerRepository} from '@app/api/jobs/JobLedgerRepository';
 import {createGuildStackServices, type GuildStackServices} from '@app/api/middleware/GuildStackServiceFactory';
 import {installLazyServices, type RequestScopedServices} from '@app/api/middleware/LazyServiceProvider';
-import {createOperatorPassServices, type OperatorPassServices} from '@app/api/middleware/OperatorPassServiceFactory';
 import type {RequestCache} from '@app/api/middleware/RequestCacheMiddleware';
 import {
 	ensureVoiceResourcesInitialized,
 	getBillingRepository,
+	getFluxerVoiceRemovalOutbox,
+	getFluxerVoiceResources,
 	getGatewayService,
 	getKVClient,
 	getLiveKitServiceInstance,
@@ -71,7 +70,6 @@ import {
 	getConnectionRepository,
 	getContactChangeLogService,
 	getDiscriminatorService,
-	getDonationRepository,
 	getEmailChangeRepository,
 	getEmailDnsValidationService,
 	getEmailService,
@@ -93,10 +91,9 @@ import {
 	getKVActivityTracker,
 	getKVBulkMessageDeletionQueue,
 	getKVThreadAutoArchiveQueue,
+	getLegacySoundService,
 	getLimitConfigService,
 	getOAuth2TokenRepository,
-	getOperatorPassEntitlementService,
-	getOperatorPassRepository,
 	getPasswordChangeRepository,
 	getPremiumStateReconciliationQueueService,
 	getPurgeQueue,
@@ -104,8 +101,9 @@ import {
 	getReadStateRequestService,
 	getReadStateService,
 	getReportRepository,
+	getSendGridWebhookService,
+	getSoundboardSendService,
 	getStorageService,
-	getStoreBillingRepository,
 	getStoredSecretVerifier,
 	getStreamPreviewService,
 	getSweegoWebhookService,
@@ -123,15 +121,17 @@ import {ApplicationService} from '@app/api/oauth/ApplicationService';
 import {OAuth2ApplicationsRequestService} from '@app/api/oauth/OAuth2ApplicationsRequestService';
 import {OAuth2RequestService} from '@app/api/oauth/OAuth2RequestService';
 import {OAuth2Service} from '@app/api/oauth/OAuth2Service';
-import {OperatorPassCheckoutService} from '@app/api/operator_pass/OperatorPassCheckoutService';
-import type {OperatorPassEntitlementService} from '@app/api/operator_pass/OperatorPassEntitlementService';
 import {ReportRequestService} from '@app/api/report/ReportRequestService';
 import {ReportService} from '@app/api/report/ReportService';
 import {RpcService} from '@app/api/rpc/RpcService';
 import {getReportSearchService} from '@app/api/SearchFactory';
 import {SearchService} from '@app/api/search/SearchService';
-import type {StoreEntitlementService} from '@app/api/store_billing/StoreEntitlementService';
-import {createStoreEntitlementService} from '@app/api/store_billing/StoreEntitlementServiceFactory';
+import {StageMessageService} from '@app/api/stage/StageMessageService';
+import {scheduleStageRelaySync} from '@app/api/stage/StageRelaySync';
+import type {StageFluxerVoiceRooms} from '@app/api/stage/StageService';
+import {StageService} from '@app/api/stage/StageService';
+import {getStageInstanceRepository, getStageRelayClient, getStageRoomAssigner} from '@app/api/stage/StageSingletons';
+import {StageWebhookBatcher} from '@app/api/stage/StageWebhookBatcher';
 import {StripeService} from '@app/api/stripe/StripeService';
 import type {HonoEnv} from '@app/api/types/HonoEnv';
 import {EmailChangeService} from '@app/api/user/services/EmailChangeService';
@@ -144,6 +144,12 @@ import {UserContentRequestService} from '@app/api/user/services/UserContentReque
 import {UserRelationshipRequestService} from '@app/api/user/services/UserRelationshipRequestService';
 import {UserService} from '@app/api/user/services/UserService';
 import {getRequestClientIp} from '@app/api/utils/RequestClientIp';
+import {FluxerVoiceEventService} from '@app/api/voice/FluxerVoiceEventService';
+import {voiceOpsStageEngine} from '@app/api/voice/FluxerVoiceStageEngine';
+import {FluxerVoiceStageEvents} from '@app/api/voice/FluxerVoiceStageEvents';
+import {voiceOpsEventGateHook} from '@app/api/voice/ops/VoiceOpsHooks';
+import {getVoiceQosService} from '@app/api/voice/qos/VoiceQosRuntime';
+import {createStageFluxerVoiceRooms} from '@app/api/voice/StageFluxerVoiceRooms';
 import {VoiceService} from '@app/api/voice/VoiceService';
 import {ChannelFollowService} from '@app/api/webhook/ChannelFollowService';
 import {WebhookRequestService} from '@app/api/webhook/WebhookRequestService';
@@ -194,22 +200,90 @@ function getLiveKitWebhookService(): LiveKitWebhookService | null {
 		const hasVoiceInfrastructure =
 			Config.voice.enabled &&
 			voiceTopology !== null &&
-			liveKitService instanceof LiveKitService &&
+			isVoiceBackend(liveKitService) &&
 			voiceRoomStore instanceof VoiceRoomStore;
 		if (hasVoiceInfrastructure && voiceTopology) {
+			const gatewayService = getGatewayService();
 			_liveKitWebhookService = new LiveKitWebhookService(
 				voiceRoomStore,
-				getGatewayService(),
+				gatewayService,
 				liveKitService,
 				voiceTopology,
+				new StageWebhookBatcher(gatewayService, liveKitService, getStageRoomAssigner),
+				(guildId, channelId) =>
+					scheduleStageRelaySync({
+						guildId,
+						channelId,
+						gatewayService,
+						assigner: getStageRoomAssigner(),
+						relayClient: getStageRelayClient(),
+					}),
 			);
 		}
 	}
 	return _liveKitWebhookService;
 }
 
+function stageFluxerVoiceRooms(): StageFluxerVoiceRooms | null {
+	const roomStore = getVoiceRoomStoreInstance();
+	if (!Config.voice.enabled || !(roomStore instanceof VoiceRoomStore)) return null;
+	return createStageFluxerVoiceRooms({
+		stage: voiceOpsStageEngine,
+		affinity: roomStore.fluxerVoice,
+		fluxerVoiceEnabled: async () => (await getInstanceConfigRepository().getFluxerVoiceConfig()).enabled,
+		guildFeatures: async (guildId) => (await getGuildRepository().findUnique(guildId))?.features,
+		liveKitServers: () => getVoiceAvailabilityService()?.hasLiveKitServers() ?? true,
+	});
+}
+
+function streamFluxerVoiceRooms(): StreamFluxerVoiceRooms | null {
+	const roomStore = getVoiceRoomStoreInstance();
+	if (!Config.voice.enabled || !(roomStore instanceof VoiceRoomStore)) return null;
+	return {
+		runs: async (guildId, channelId) => (await roomStore.fluxerVoice.get(guildId, channelId)) !== null,
+	};
+}
+
+let _fluxerVoiceEventService: FluxerVoiceEventService | null = null;
+
+function getFluxerVoiceEventService(): FluxerVoiceEventService | null {
+	if (_fluxerVoiceEventService) return _fluxerVoiceEventService;
+	const topology = getVoiceTopology();
+	const liveKitService = getLiveKitServiceInstance();
+	const voiceRoomStore = getVoiceRoomStoreInstance();
+	const removalOutbox = getFluxerVoiceRemovalOutbox();
+	const fluxerVoice = getFluxerVoiceResources();
+	if (
+		!Config.voice.enabled ||
+		topology === null ||
+		liveKitService === null ||
+		!isVoiceBackend(liveKitService) ||
+		!(voiceRoomStore instanceof VoiceRoomStore) ||
+		removalOutbox === null ||
+		fluxerVoice === null
+	) {
+		return null;
+	}
+	_fluxerVoiceEventService = new FluxerVoiceEventService(
+		topology,
+		fluxerVoice.tokens,
+		getKVClient(),
+		voiceRoomStore.fluxerVoice,
+		liveKitService,
+		removalOutbox,
+		getGatewayService(),
+		() => Date.now(),
+		voiceOpsEventGateHook,
+		new FluxerVoiceStageEvents({
+			gatewayService: getGatewayService(),
+			removals: liveKitService,
+			stage: voiceOpsStageEngine,
+		}),
+	);
+	return _fluxerVoiceEventService;
+}
+
 class RequestServices implements RequestScopedServices {
-	private cachedOperatorPassServices: OperatorPassServices | undefined;
 	private cachedGuildVisitService: GuildVisitService | undefined;
 	private cachedGateway: IGatewayService | undefined;
 	private cachedMedia: IMediaService | undefined;
@@ -244,10 +318,8 @@ class RequestServices implements RequestScopedServices {
 	private cachedReportRequestService: ReportRequestService | undefined;
 	private cachedRpcService: RpcService | undefined;
 	private cachedSearchService: SearchService | undefined;
+	private cachedStageService: StageService | undefined;
 	private cachedStripeService: StripeService | undefined;
-	private cachedStoreEntitlementService: StoreEntitlementService | undefined;
-	private cachedDonationService: DonationService | undefined;
-	private cachedOperatorPassCheckoutService: OperatorPassCheckoutService | undefined;
 	private cachedUserService: UserService | undefined;
 	private cachedUserAccountRequestService: UserAccountRequestService | undefined;
 	private cachedUserAuthRequestService: UserAuthRequestService | undefined;
@@ -294,13 +366,14 @@ class RequestServices implements RequestScopedServices {
 			const liveKitService = this.liveKit;
 			const voiceRoomStore = this.voiceRooms;
 			const voiceAvailabilityService = getVoiceAvailabilityService();
+			const fluxerVoice = getFluxerVoiceResources();
 			const hasVoiceInfrastructure =
 				Config.voice.enabled &&
 				getVoiceTopology() !== null &&
-				liveKitService instanceof LiveKitService &&
+				isVoiceBackend(liveKitService) &&
 				voiceRoomStore instanceof VoiceRoomStore;
 			this.cachedVoice =
-				hasVoiceInfrastructure && voiceAvailabilityService !== null
+				hasVoiceInfrastructure && voiceAvailabilityService !== null && fluxerVoice !== null
 					? new VoiceService(
 							liveKitService,
 							getGuildRepository(),
@@ -309,8 +382,29 @@ class RequestServices implements RequestScopedServices {
 							voiceRoomStore,
 							voiceAvailabilityService,
 							getInstanceConfigRepository(),
+							{
+								...fluxerVoice,
+								limits: getLimitConfigService(),
+								permissions: this.gatewayService,
+								get qos() {
+									return getVoiceQosService();
+								},
+								stage: voiceOpsStageEngine,
+							},
+							getStageRoomAssigner(),
 						)
 					: null;
+			if (this.cachedVoice) {
+				const gatewayService = this.gatewayService;
+				this.cachedVoice.onStageSpeakerToken = (guildId, channelId) =>
+					scheduleStageRelaySync({
+						guildId,
+						channelId,
+						gatewayService,
+						assigner: getStageRoomAssigner(),
+						relayClient: getStageRelayClient(),
+					});
+			}
 		}
 		return this.cachedVoice;
 	}
@@ -414,6 +508,14 @@ class RequestServices implements RequestScopedServices {
 		return getEntranceSoundPlayService();
 	}
 
+	get legacySoundService() {
+		return getLegacySoundService();
+	}
+
+	get soundboardSendService() {
+		return getSoundboardSendService();
+	}
+
 	get errorI18nService() {
 		return getErrorI18nService();
 	}
@@ -492,7 +594,7 @@ class RequestServices implements RequestScopedServices {
 		const hasVoiceInfrastructure =
 			Config.voice.enabled &&
 			getVoiceTopology() !== null &&
-			liveKitService instanceof LiveKitService &&
+			isVoiceBackend(liveKitService) &&
 			voiceRoomStore instanceof VoiceRoomStore;
 		if (!hasVoiceInfrastructure) {
 			return undefined;
@@ -521,8 +623,6 @@ class RequestServices implements RequestScopedServices {
 			getApplicationRepository(),
 			this.stripeService.getStripe(),
 			new JobLedgerRepository(),
-			this.storeEntitlementService,
-			this.stripeService.operatorPassFulfilment,
 		);
 		return this.cachedAdminService;
 	}
@@ -535,6 +635,7 @@ class RequestServices implements RequestScopedServices {
 			discriminatorService: getDiscriminatorService(),
 			botAuthService: getBotAuthService(),
 			guildRepository: getGuildRepository(),
+			managedBotRoles: this.guildService.roles,
 		});
 		return this.cachedApplicationService;
 	}
@@ -623,7 +724,7 @@ class RequestServices implements RequestScopedServices {
 				createMessageResponseDataService(),
 				getUserCacheService(),
 			),
-			purgeChannelAttachments: (channel) => this.channelService.attachments.purgeChannelAttachments(channel),
+			purgeChannelAttachments: (channel) => this.channelService.attachments.purgeChannelAttachments(channel.id),
 			readStateService: getReadStateService(),
 			sendForumStarter: (params) => this.messageRequestService.sendForumStarter(params),
 			validateForumStarter: (params) => this.messageRequestService.validateForumStarter(params),
@@ -677,6 +778,7 @@ class RequestServices implements RequestScopedServices {
 			this.channelService,
 			this.gatewayService,
 			getStreamPreviewService(),
+			streamFluxerVoiceRooms(),
 		);
 		return this.cachedStreamService;
 	}
@@ -685,17 +787,16 @@ class RequestServices implements RequestScopedServices {
 		this.cachedFavoriteMemeService ??= new FavoriteMemeService(
 			this.context,
 			getFavoriteMemeRepository(),
-			this.channelService,
 			getStorageService(),
-			getUnfurlerService(),
 			getLimitConfigService(),
-			getGifService(),
 		);
 		return this.cachedFavoriteMemeService;
 	}
 
 	get favoriteMemeRequestService(): FavoriteMemeRequestService {
-		this.cachedFavoriteMemeRequestService ??= new FavoriteMemeRequestService(this.favoriteMemeService);
+		this.cachedFavoriteMemeRequestService ??= new FavoriteMemeRequestService(this.favoriteMemeService, () =>
+			getFavorites(this.channelService),
+		);
 		return this.cachedFavoriteMemeRequestService;
 	}
 
@@ -775,7 +876,6 @@ class RequestServices implements RequestScopedServices {
 			this.context,
 			this.gatewayService,
 			getDiscriminatorService(),
-			getFavoriteMemeRepository(),
 			getBotAuthService(),
 			getInviteRepository(),
 			getWebhookRepository(),
@@ -789,8 +889,34 @@ class RequestServices implements RequestScopedServices {
 			getInstanceConfigRepository(),
 			this.voice,
 			getVoiceAvailabilityService(),
+			this.stageService,
 		);
 		return this.cachedRpcService;
+	}
+
+	get stageService(): StageService {
+		this.cachedStageService ??= new StageService({
+			guildRepository: this.requestGuildRepository,
+			channelRepository: this.channelRepository,
+			userRepository: getUserRepository(),
+			gatewayService: this.gatewayService,
+			guildAuditLogService: getGuildAuditLogService(),
+			snowflakeService: this.context.services.snowflake,
+			repository: getStageInstanceRepository(),
+			messages: new StageMessageService(
+				this.channelService.messages.persistence,
+				this.gatewayService,
+				this.context.services.snowflake,
+				this.context.services.worker,
+				getKVClient(),
+			),
+			kv: getKVClient(),
+			rateLimitService: getRateLimitService(),
+			roomAssigner: getStageRoomAssigner(),
+			relayClient: getStageRelayClient(),
+			fluxerVoice: stageFluxerVoiceRooms(),
+		});
+		return this.cachedStageService;
 	}
 
 	get searchService(): SearchService {
@@ -805,81 +931,15 @@ class RequestServices implements RequestScopedServices {
 		return this.cachedSearchService;
 	}
 
-	private get operatorPassServices(): OperatorPassServices {
-		this.cachedOperatorPassServices ??= createOperatorPassServices({
-			operatorPassRepository: getOperatorPassRepository(),
-			userRepository: getUserRepository(),
-			guildRepository: getGuildRepository(),
-			guildService: this.guildService,
-			channelRepository: getChannelRepository(),
-			channelService: this.channelService,
-			get emailService() {
-				return getEmailService();
-			},
-			gatewayService: this.gatewayService,
-		});
-		return this.cachedOperatorPassServices;
-	}
-
 	get stripeService(): StripeService {
 		this.cachedStripeService ??= new StripeService(
 			getUserRepository(),
 			this.gatewayService,
 			getGuildRepository(),
-			this.guildService,
 			getCacheService(),
 			getBillingRepository(),
-			getStoreBillingRepository(),
-			this.storeEntitlementService,
-			this.operatorPassServices,
 		);
 		return this.cachedStripeService;
-	}
-
-	get storeEntitlementService(): StoreEntitlementService {
-		this.cachedStoreEntitlementService ??= createStoreEntitlementService({
-			userRepository: getUserRepository(),
-			userCacheService: getUserCacheService(),
-			gatewayService: this.gatewayService,
-			kvClient: getKVClient(),
-			snowflakeService: getSnowflakeService(),
-			premiumStateReconciliationQueueService: getPremiumStateReconciliationQueueService(),
-		});
-		return this.cachedStoreEntitlementService;
-	}
-
-	get donationService(): DonationService | undefined {
-		if (Config.instance.selfHosted) {
-			return undefined;
-		}
-		this.cachedDonationService ??= new DonationService(
-			new DonationMagicLinkService(getDonationRepository(), getEmailService(), getEmailDnsValidationService()),
-			new DonationCheckoutService(
-				this.stripeService.getStripe(),
-				getDonationRepository(),
-				getEmailDnsValidationService(),
-			),
-		);
-		return this.cachedDonationService;
-	}
-
-	get operatorPassEntitlementService(): OperatorPassEntitlementService | undefined {
-		if (Config.instance.selfHosted) {
-			return undefined;
-		}
-		return getOperatorPassEntitlementService();
-	}
-
-	get operatorPassCheckoutService(): OperatorPassCheckoutService | undefined {
-		if (Config.instance.selfHosted) {
-			return undefined;
-		}
-		this.cachedOperatorPassCheckoutService ??= new OperatorPassCheckoutService(
-			this.stripeService.getStripe(),
-			getOperatorPassRepository(),
-			getOperatorPassEntitlementService(),
-		);
-		return this.cachedOperatorPassCheckoutService;
 	}
 
 	get userService(): UserService {
@@ -898,7 +958,6 @@ class RequestServices implements RequestScopedServices {
 			getContactChangeLogService(),
 			getConnectionRepository(),
 			getLimitConfigService(),
-			Config.instance.selfHosted ? null : this.operatorPassServices,
 		);
 		return this.cachedUserService;
 	}
@@ -911,9 +970,6 @@ class RequestServices implements RequestScopedServices {
 				this.userService.channelService,
 				getUserRepository(),
 				getUserCacheService(),
-				getGatewayService(),
-				Config.instance.selfHosted ? null : getOperatorPassEntitlementService(),
-				Config.instance.selfHosted ? null : this.operatorPassServices.roleService,
 			);
 		}
 		return this.cachedUserAccountRequestService;
@@ -985,7 +1041,9 @@ class RequestServices implements RequestScopedServices {
 			getChannelRepository(),
 			getUserCacheService(),
 			this.liveKitWebhookService ?? null,
+			getFluxerVoiceEventService(),
 			getSweegoWebhookService(),
+			getSendGridWebhookService(),
 			this.gatewayService,
 		);
 		return this.cachedWebhookRequestService;
@@ -1012,4 +1070,5 @@ export const ServiceMiddleware = createMiddleware<HonoEnv>(async (ctx, next) => 
 export function resetServiceMiddlewareForTesting(): void {
 	shutdownReportService();
 	_liveKitWebhookService = null;
+	_fluxerVoiceEventService = null;
 }

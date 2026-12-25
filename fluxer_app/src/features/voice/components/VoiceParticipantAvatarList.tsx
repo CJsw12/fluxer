@@ -6,8 +6,9 @@ import {VoiceParticipantContextMenu} from '@app/features/ui/action_menu/VoicePar
 import {AvatarStack} from '@app/features/ui/avatars/AvatarStack';
 import {AvatarWithPresence} from '@app/features/ui/avatars/AvatarWithPresence';
 import * as ContextMenuCommands from '@app/features/ui/commands/ContextMenuCommands';
+import {useAppZoomPx} from '@app/features/ui/hooks/useAppRemScale';
 import {Popout} from '@app/features/ui/popover/PopoverPopout';
-import {getAppRemScale} from '@app/features/ui/utils/AppZoomUtils';
+import {appZoomPx} from '@app/features/ui/utils/AppZoomUtils';
 import {UserProfilePopout} from '@app/features/user/components/popouts/UserProfilePopout';
 import {useUserProfileHoverPreload} from '@app/features/user/hooks/useUserProfileHoverPreload';
 import type {User} from '@app/features/user/models/User';
@@ -22,6 +23,8 @@ import {
 import VoiceRuntime, {useVoiceRuntimeVersion} from '@app/features/voice/engine/VoiceRuntime';
 import {selectVoiceEngineV2AppEffectiveSelfMuteForVoiceStatePayload} from '@app/features/voice/engine/v2/VoiceEngineV2AppSelectors';
 import LocalVoiceState from '@app/features/voice/state/LocalVoiceState';
+import StageOptimisticRoles from '@app/features/voice/state/StageOptimisticRoles';
+import {isStageChannelId} from '@app/features/voice/utils/StageUtils';
 import {isParticipantVoicePermissionMuted} from '@app/features/voice/utils/VoicePermissionUtils';
 import {
 	UNKNOWN_USER_DESCRIPTOR,
@@ -134,7 +137,7 @@ function parseLayoutPixelValue(value: string): number | null {
 }
 
 function useResolvedWrappedAvatarGapPx(containerRef: React.RefObject<HTMLElement | null>): number {
-	const [gapPx, setGapPx] = useState(DEFAULT_WRAPPED_AVATAR_GAP_PX);
+	const [gapPx, setGapPx] = useState(() => appZoomPx(DEFAULT_WRAPPED_AVATAR_GAP_PX));
 	const measureGap = useCallback(() => {
 		const container = containerRef.current;
 		if (!container) return;
@@ -208,6 +211,7 @@ export function useVoiceParticipantAvatarEntries({
 	const localEffectiveSelfMute =
 		voiceEngineV2Model !== null && selectVoiceEngineV2AppEffectiveSelfMuteForVoiceStatePayload(voiceEngineV2Model);
 	const localSelfDeaf = LocalVoiceState.getSelfDeaf();
+	const stageRevision = StageOptimisticRoles.revision;
 	const sortSnapshotRef = useRef(createVoiceParticipantSortSnapshot());
 	return useMemo(() => {
 		if (!channelId) return [];
@@ -216,6 +220,7 @@ export function useVoiceParticipantAvatarEntries({
 			VoiceRuntime.getAllVoiceStatesInChannel(guildId ?? ME, channelId),
 		)) {
 			if (!voiceState.user_id) continue;
+			if (isStageChannelId(channelId) && !StageOptimisticRoles.isSpeaker(voiceState)) continue;
 			const user = Users.getUser(voiceState.user_id);
 			if (!user) continue;
 			const snapshot = VoiceRuntime.getParticipantByUserIdAndConnectionId(voiceState.user_id, connectionId) ?? null;
@@ -253,7 +258,15 @@ export function useVoiceParticipantAvatarEntries({
 			channelId,
 			getTieBreaker: (entry) => entry.connectionId,
 		});
-	}, [channelId, connectionVoiceStates, guildId, localEffectiveSelfMute, localSelfDeaf, participantSnapshots]);
+	}, [
+		channelId,
+		connectionVoiceStates,
+		guildId,
+		localEffectiveSelfMute,
+		localSelfDeaf,
+		participantSnapshots,
+		stageRevision,
+	]);
 }
 
 interface VoiceParticipantPopoutRowProps {
@@ -555,7 +568,7 @@ export const VoiceParticipantWrappedAvatarList: React.FC<VoiceParticipantWrapped
 			shouldAnimateAvatarChanges,
 		);
 		const gapPx = useResolvedWrappedAvatarGapPx(containerRef);
-		const slotSize = avatarSize * getAppRemScale() + gapPx;
+		const slotSize = useAppZoomPx(avatarSize) + gapPx;
 		const handleContextMenu = useCallback(
 			(event: React.MouseEvent<HTMLElement>, entry: VoiceParticipantAvatarEntry) => {
 				event.preventDefault();

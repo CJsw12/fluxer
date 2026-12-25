@@ -10,8 +10,8 @@ import fluxer_gateway/app/supervisor.{
   GuildEtsOwner, GuildHealth, GuildManager, HandoffEngine, HttpListener,
   NatsPool, PeriodicGc, PresenceCache, PresenceFanout, PresenceManager,
   PushOutbox, PushPermit, PushServer, Rollout, RolloutChanges, RpcServer,
-  SessionManager, SessionTransfer, StallMonitor, StartGate, StatusListener,
-  VoiceCounts, VoicePermissionSync, Watchdog,
+  SessionManager, SessionTransfer, StageChannelsConfig, StallMonitor, StartGate,
+  StatusListener, VoiceCounts, VoicePermissionSync, VoiceServerHealth, Watchdog,
 }
 import fluxer_gateway/cluster/wire
 import fluxer_gateway/config/settings
@@ -27,6 +27,8 @@ const common = [
   NatsPool,
   RolloutChanges,
   Rollout,
+  StageChannelsConfig,
+  VoiceServerHealth,
   StartGate,
   VoicePermissionSync,
 ]
@@ -39,6 +41,8 @@ const common_with_permit = [
   NatsPool,
   RolloutChanges,
   Rollout,
+  StageChannelsConfig,
+  VoiceServerHealth,
   StartGate,
   VoicePermissionSync,
 ]
@@ -317,7 +321,7 @@ pub fn call_and_push_buckets_advertise_a_movable_codec_test() {
     )
   }
   assert codec_range.can_move(ranges(node.Calls), ranges(node.Calls), key.call)
-    == Ok(1)
+    == Ok(2)
   assert codec_range.can_move(ranges(node.Push), ranges(node.Push), key.push)
-    == Ok(1)
+    == Ok(2)
 }

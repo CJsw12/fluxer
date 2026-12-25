@@ -25,7 +25,16 @@ import {
 	BOOT_STATE_EXPECTED_VALUE,
 	BOOT_STATE_FORMAT_META_NAME,
 	bootStatePayloadFormat,
-} from '../packages/desktop_ipc/src/BootStateContract.ts';
+} from '../fluxer_common/js/fluxer-desktop-ipc/src/BootStateContract.ts';
+import {
+	DESKTOP_GLOBAL_TABS_PAYLOAD_META_NAME,
+	DESKTOP_GLOBAL_TABS_PAYLOAD_META_VALUE,
+	DESKTOP_SHELL_OVERLAY_DOCUMENT,
+	DESKTOP_TABS_PAYLOAD_META_NAME,
+	DESKTOP_TABS_PAYLOAD_META_VALUE,
+	DESKTOP_TABS_RAIL_DOCUMENT,
+	DESKTOP_TABS_STRIP_DOCUMENT,
+} from '../fluxer_common/js/fluxer-desktop-ipc/src/DesktopTabsContract.ts';
 import {getLinguiSwcPluginConfig} from './scripts/build/rspack/lingui.mjs';
 import {staticFilesPlugin} from './scripts/build/rspack/static-files.mjs';
 import {moduleMapPlugin} from './scripts/module-map/index.ts';
@@ -41,6 +50,13 @@ const MONOREPO_ROOT = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const PKGS_DIR = path.join(ROOT_DIR, 'pkgs');
+const FLUXER_COMMON_JS_DIR = path.join(MONOREPO_ROOT, 'fluxer_common', 'js');
+const FLUXER_COMMON_JS_ALIASES = Object.fromEntries(
+	readdirSync(FLUXER_COMMON_JS_DIR).map((dir) => [
+		`@fluxer/${dir.replace(/^fluxer-/, '').replaceAll('-', '_')}`,
+		path.join(FLUXER_COMMON_JS_DIR, dir),
+	]),
+);
 const PUBLIC_DIR = path.join(ROOT_DIR, 'assets');
 const BROWSER_ASSERT_STRICT_MODULE = path.join(SRC_DIR, 'features', 'platform', 'utils', 'BrowserAssertStrict.ts');
 const DEFAULT_DEV_SERVER_PORT = 3000;
@@ -648,7 +664,12 @@ export default () => {
 	return {
 		mode,
 		entry: isDesktopRenderer
-			? {main: path.join(SRC_DIR, 'index.tsx')}
+			? {
+					main: path.join(SRC_DIR, 'index.tsx'),
+					rail: {import: path.join(SRC_DIR, 'rail', 'index.tsx'), runtime: false},
+					overlay: {import: path.join(SRC_DIR, 'shell_overlay', 'index.tsx'), runtime: false},
+					strip: {import: path.join(SRC_DIR, 'tabstrip', 'index.tsx'), runtime: false},
+				}
 			: {
 					main: path.join(SRC_DIR, 'index.tsx'),
 					sw: {import: path.join(SRC_DIR, 'features', 'platform', 'service_worker', 'Worker.ts'), runtime: false},
@@ -718,7 +739,6 @@ export default () => {
 						'@app/features/channel/components/EmojiPicker$',
 						'@app/features/channel/components/StickersPicker$',
 						'@app/features/channel/components/pickers/gif/GifPicker$',
-						'@app/features/channel/components/pickers/memes/MemesPicker$',
 						'@app/features/expressions/components/modals/ExpressionPickerSheet$',
 						'@app/features/ui/action_menu/UserContextMenu$',
 						'@app/features/ui/action_menu/GuildMemberContextMenu$',
@@ -729,14 +749,13 @@ export default () => {
 				),
 				'@app': SRC_DIR,
 				'@fluxer/voice_engine_v2/bridge': path.join(
-					MONOREPO_ROOT,
-					'packages',
-					'voice_engine_v2',
+					FLUXER_COMMON_JS_DIR,
+					'fluxer-voice-engine-v2',
 					'src',
 					'bridge',
 					'index.ts',
 				),
-				'@fluxer': path.join(MONOREPO_ROOT, 'packages'),
+				...FLUXER_COMMON_JS_ALIASES,
 				'@pkgs': PKGS_DIR,
 				'assert/strict': BROWSER_ASSERT_STRICT_MODULE,
 				'livekit-client$': path.join(PKGS_DIR, 'livekit-client/src/index.ts'),
@@ -808,6 +827,24 @@ export default () => {
 							},
 						},
 					},
+				},
+				{
+					test: /[\\/]i18n[\\/]locales[\\/][^\\/]+[\\/]messages\.mjs$/,
+					issuer: /[\\/]src[\\/]tabstrip[\\/]StripCatalogs\.ts$/,
+					use: [
+						{
+							loader: path.join(ROOT_DIR, 'scripts/build/rspack/strip-catalog-loader.cjs'),
+							options: {
+								messageModules: [
+									path.join(SRC_DIR, 'tabstrip', 'StripMessages.ts'),
+									path.join(SRC_DIR, 'features', 'desktop_tabs', 'components', 'TabGroupMessages.ts'),
+									path.join(SRC_DIR, 'features', 'desktop_tabs', 'components', 'TabStripMessages.ts'),
+									path.join(SRC_DIR, 'features', 'app', 'components', 'layout', 'DownloadsMessages.ts'),
+									path.join(SRC_DIR, 'features', 'desktop_tabs', 'model', 'NamedTabRoutes.ts'),
+								],
+							},
+						},
+					],
 				},
 				{
 					test: /\.module\.css$/,
@@ -940,11 +977,46 @@ export default () => {
 				hash: isDevelopment,
 				inject: 'body',
 				scriptLoading: 'module',
-				excludeChunks: ['sw'],
+				excludeChunks: ['sw', 'rail', 'overlay', 'strip'],
 				...(isDesktopRenderer
-					? {publicPath: '/', meta: {[BOOT_STATE_FORMAT_META_NAME]: bootStatePayloadFormat(SNAPSHOT_SCHEMA_EPOCH)}}
+					? {
+							publicPath: '/',
+							meta: {
+								[BOOT_STATE_FORMAT_META_NAME]: bootStatePayloadFormat(SNAPSHOT_SCHEMA_EPOCH),
+								[DESKTOP_TABS_PAYLOAD_META_NAME]: DESKTOP_TABS_PAYLOAD_META_VALUE,
+								[DESKTOP_GLOBAL_TABS_PAYLOAD_META_NAME]: DESKTOP_GLOBAL_TABS_PAYLOAD_META_VALUE,
+							},
+						}
 					: {meta: {[APP_SHELL_BUILD_META_NAME]: buildInfo.version}}),
 			}),
+			...(isDesktopRenderer
+				? [
+						new HtmlRspackPlugin({
+							template: path.join(ROOT_DIR, DESKTOP_TABS_RAIL_DOCUMENT),
+							filename: DESKTOP_TABS_RAIL_DOCUMENT,
+							inject: 'body',
+							scriptLoading: 'module',
+							chunks: ['rail'],
+							publicPath: '/',
+						}),
+						new HtmlRspackPlugin({
+							template: path.join(ROOT_DIR, DESKTOP_SHELL_OVERLAY_DOCUMENT),
+							filename: DESKTOP_SHELL_OVERLAY_DOCUMENT,
+							inject: 'body',
+							scriptLoading: 'module',
+							chunks: ['overlay'],
+							publicPath: '/',
+						}),
+						new HtmlRspackPlugin({
+							template: path.join(ROOT_DIR, DESKTOP_TABS_STRIP_DOCUMENT),
+							filename: DESKTOP_TABS_STRIP_DOCUMENT,
+							inject: 'body',
+							scriptLoading: 'module',
+							chunks: ['strip'],
+							publicPath: '/',
+						}),
+					]
+				: []),
 			new CopyRspackPlugin({
 				patterns: [
 					{
@@ -964,7 +1036,7 @@ export default () => {
 			}),
 			staticFilesPlugin({
 				staticCdnEndpoint: normalizedStaticCdnEndpoint,
-				fontsDir: path.join(MONOREPO_ROOT, 'packages', 'fonts'),
+				fontsDir: path.join(MONOREPO_ROOT, 'fluxer_common', 'js', 'fluxer-fonts'),
 				wasmCratesDir: path.join(ROOT_DIR, 'rust'),
 			}),
 			new DefinePlugin({

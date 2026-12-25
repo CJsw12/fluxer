@@ -19,7 +19,6 @@ import type {ThreadService} from '@app/api/channel/services/thread/ThreadService
 import type {ConnectionRequestService} from '@app/api/connection/ConnectionRequestService';
 import type {ConnectionService} from '@app/api/connection/ConnectionService';
 import type {OAuthConnectionService} from '@app/api/connection/OAuthConnectionService';
-import type {DonationService} from '@app/api/donation/DonationService';
 import type {NetworkBlock} from '@app/api/enforcement/NetworkBlockError';
 import type {FavoriteMemeRequestService} from '@app/api/favorite_meme/FavoriteMemeRequestService';
 import type {FavoriteMemeService} from '@app/api/favorite_meme/FavoriteMemeService';
@@ -51,18 +50,17 @@ import type {OAuth2ApplicationsRequestService} from '@app/api/oauth/OAuth2Applic
 import type {OAuth2RequestService} from '@app/api/oauth/OAuth2RequestService';
 import type {OAuth2Service} from '@app/api/oauth/OAuth2Service';
 import type {OAuth2TokenRepository} from '@app/api/oauth/repositories/OAuth2TokenRepository';
-import type {OperatorPassCheckoutService} from '@app/api/operator_pass/OperatorPassCheckoutService';
-import type {OperatorPassEntitlementService} from '@app/api/operator_pass/OperatorPassEntitlementService';
 import type {ReadStateRequestService} from '@app/api/read_state/ReadStateRequestService';
 import type {ReadStateService} from '@app/api/read_state/ReadStateService';
 import type {ReportRequestService} from '@app/api/report/ReportRequestService';
 import type {RpcService} from '@app/api/rpc/RpcService';
 import type {SearchService} from '@app/api/search/SearchService';
-import type {StoreEntitlementService} from '@app/api/store_billing/StoreEntitlementService';
+import type {StageService} from '@app/api/stage/StageService';
 import type {StripeService} from '@app/api/stripe/StripeService';
 import type {ThemeService} from '@app/api/theme/ThemeService';
 import type {EntranceSoundPlayService} from '@app/api/user/entrance_sound/EntranceSoundPlayService';
 import type {EntranceSoundService} from '@app/api/user/entrance_sound/EntranceSoundService';
+import type {LegacySoundService} from '@app/api/user/legacy_sound/LegacySoundService';
 import type {UserRepository} from '@app/api/user/repositories/UserRepository';
 import type {EmailChangeService} from '@app/api/user/services/EmailChangeService';
 import type {MfaBackupCodesChallengeService} from '@app/api/user/services/MfaBackupCodesChallengeService';
@@ -76,6 +74,7 @@ import type {UserContentRequestService} from '@app/api/user/services/UserContent
 import type {UserRelationshipRequestService} from '@app/api/user/services/UserRelationshipRequestService';
 import type {UserService} from '@app/api/user/services/UserService';
 import type {ClientIpResolution} from '@app/api/utils/RequestClientIp';
+import type {SoundboardSendService} from '@app/api/voice/soundboard/SoundboardSendService';
 import type {ChannelFollowService} from '@app/api/webhook/ChannelFollowService';
 import type {WebhookRequestService} from '@app/api/webhook/WebhookRequestService';
 import type {WebhookService} from '@app/api/webhook/WebhookService';
@@ -95,6 +94,7 @@ export interface HonoEnv {
 		requestId?: string;
 		clientIpResolution?: ClientIpResolution;
 		blockedNetworkSignIn?: NetworkBlock;
+		pendingNetworkBlock?: NetworkBlock;
 		adminService: AdminService;
 		adminArchiveService: AdminArchiveService;
 		adminApiKeyService: AdminApiKeyService;
@@ -124,9 +124,6 @@ export interface HonoEnv {
 		connectionRequestService: ConnectionRequestService;
 		oauthConnectionService: OAuthConnectionService;
 		blueskyOAuthService: IBlueskyOAuthService | null;
-		donationService: DonationService;
-		operatorPassCheckoutService: OperatorPassCheckoutService;
-		operatorPassEntitlementService: OperatorPassEntitlementService;
 		streamService: StreamService;
 		emailService: IEmailService;
 		emailChangeService: EmailChangeService;
@@ -135,6 +132,8 @@ export interface HonoEnv {
 		entityAssetService: EntityAssetService;
 		entranceSoundService: EntranceSoundService;
 		entranceSoundPlayService: EntranceSoundPlayService;
+		soundboardSendService: SoundboardSendService;
+		legacySoundService: LegacySoundService;
 		favoriteMemeService: FavoriteMemeService;
 		favoriteMemeRequestService: FavoriteMemeRequestService;
 		gatewayService: IGatewayService;
@@ -156,6 +155,7 @@ export interface HonoEnv {
 		requestCache: RequestCache;
 		rpcService: RpcService;
 		searchService: SearchService;
+		stageService: StageService;
 		snowflakeService: ISnowflakeService;
 		storageService: IStorageService;
 		gifService: NatsGifProvider;
@@ -173,7 +173,6 @@ export interface HonoEnv {
 		webhookRequestService: WebhookRequestService;
 		workerService: IWorkerService<WorkerTaskName>;
 		stripeService: StripeService;
-		storeEntitlementService: StoreEntitlementService;
 		applicationService: ApplicationService;
 		oauth2Service: OAuth2Service;
 		oauth2RequestService: OAuth2RequestService;

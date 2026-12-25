@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import fluxer_gateway/core/channel
+import fluxer_gateway/core/clock
 import fluxer_gateway/core/guild.{type GuildRef} as core_guild
 import fluxer_gateway/core/id
 import fluxer_gateway/core/member
 import fluxer_gateway/guild/data.{type Loaded, Loaded}
 import fluxer_gateway/guild/ets_owner
 import fluxer_gateway/guild/inbox.{type Control}
+import fluxer_gateway/guild/list_pacer
 import fluxer_gateway/guild/members
 import fluxer_gateway/guild/presence/row as presence_row
 import fluxer_gateway/guild/push/dispatch as push_dispatch
@@ -59,10 +61,24 @@ pub fn prepare(
   let table = members.new(ets_owner.heir())
   members.put_many(table, loaded.members)
   let voice =
-    option.lazy_unwrap(voice, fn() { guild_handler.new(loaded.data.facts) })
+    option.lazy_unwrap(voice, fn() {
+      guild_handler.restored(
+        loaded.data.facts,
+        loaded.voice_states,
+        data.find_channel(loaded.data, _),
+        clock.system_ms(),
+      )
+    })
   let #(handle, reader) = perms.new(guild, owner)
-  let #(ml_list, counts) =
-    member_list.new(guild, ml_config.default(), owner, handle)
+  let pacer = list_pacer.new(list.length(loaded.members))
+  let #(ml_list, counts) = case list_pacer.is_on(pacer) {
+    True -> {
+      let #(ml_list, counts) =
+        member_list.new(guild, ml_config.large(), owner, handle)
+      #(member_list.share(ml_list), counts)
+    }
+    False -> member_list.new(guild, ml_config.default(), owner, handle)
+  }
   guild_state.new(
     self_ref:,
     control:,
@@ -78,6 +94,7 @@ pub fn prepare(
     thread_inbox: process.new_subject(),
     push: push_info(push_dispatch.new(guild), loaded.data),
     sessions:,
+    pacer:,
   )
 }
 
@@ -85,7 +102,8 @@ pub fn load(
   state: GuildState,
   rows: List(member.Member),
 ) -> Result(GuildState, InitError) {
-  let loaded = Loaded(data: guild_state.guild_data(state), members: rows)
+  let loaded =
+    Loaded(data: guild_state.guild_data(state), members: rows, voice_states: [])
   use _ <- result.try(
     perms.load(
       guild_state.perms_handle(state),
@@ -192,10 +210,13 @@ pub fn reload_snapshot(
   table: members.MembersTable,
   virtual: List(#(id.UserId, List(id.ChannelId))),
 ) -> perm_snapshot.Snapshot {
-  permission_snapshot(data.Loaded(
-    data: guild_data,
-    members: members.to_list(table),
-  ))
+  permission_snapshot(
+    data.Loaded(
+      data: guild_data,
+      members: members.to_list(table),
+      voice_states: [],
+    ),
+  )
   |> with_virtual(virtual)
 }
 

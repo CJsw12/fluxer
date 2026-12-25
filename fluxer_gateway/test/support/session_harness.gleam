@@ -97,7 +97,7 @@ pub fn with_api(responder: Responder, run: fn() -> a) -> a {
       ),
     )
   let outcome = run()
-  let _ = wait.until(15_000, fn() { push_server.is_idle(push_server.name()) })
+  let _ = wait.until(1000, fn() { push_server.is_idle(push_server.name()) })
   let _ = settings.store(previous)
   put_term(responder_key(), empty_ok)
   outcome
@@ -159,7 +159,7 @@ fn serve(
             "HTTP/1.1 "
             <> int.to_string(reply.status)
             <> " X\r\ncontent-type: application/json\r\ncontent-length: "
-            <> int.to_string(string.byte_size(reply.body))
+            <> int.to_string(string.code_unit_size(reply.body))
             <> "\r\n\r\n"
           case
             glisten.send(connection, bytes_tree.from_string(head <> reply.body))
@@ -187,7 +187,7 @@ fn complete_body(buffer: BitArray) -> Result(String, Nil) {
       }
     })
     |> result.unwrap(0)
-  case string.byte_size(body) >= length {
+  case string.code_unit_size(body) >= length {
     True -> Ok(body)
     False -> Error(Nil)
   }
@@ -328,6 +328,7 @@ pub fn identify(token: String) -> Identify {
     mobile: False,
     latitude: None,
     longitude: None,
+    fluxer_voice_capable: False,
   )
 }
 
@@ -434,11 +435,14 @@ pub fn terminate(ref: SessionRef) -> Nil {
     Ok(pid) -> {
       let monitor = process.monitor(pid)
       session.send(ref, session.Terminate(session.TerminatedByManager))
-      let _ =
+      let ended =
         process.new_selector()
         |> process.select_specific_monitor(monitor, fn(_) { Nil })
-        |> process.selector_receive(5000)
-      Nil
+        |> process.selector_receive(1000)
+      case ended {
+        Ok(Nil) -> Nil
+        Error(Nil) -> process.kill(pid)
+      }
     }
     Error(Nil) -> Nil
   }
@@ -521,10 +525,6 @@ pub fn suspend(pid: Pid) -> Nil {
 pub fn resume_process(pid: Pid) -> Nil {
   let _ = sys_resume(pid)
   Nil
-}
-
-pub fn stub_port() -> Int {
-  ensure_stub()
 }
 
 @external(erlang, "ets", "lookup")

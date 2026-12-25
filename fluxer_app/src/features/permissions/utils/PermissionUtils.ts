@@ -12,7 +12,6 @@ import {
 } from '@app/features/permissions/utils/PermissionLabelDescriptors';
 import Users from '@app/features/user/state/Users';
 import {
-	ALL_PERMISSIONS,
 	ChannelTypes,
 	DEFAULT_PERMISSIONS,
 	ElevatedPermissions,
@@ -21,7 +20,7 @@ import {
 import {GuildMFALevel} from '@fluxer/constants/src/GuildConstants';
 import {GUILD_VISITOR_PERMISSIONS_MASK} from '@fluxer/constants/src/GuildVisitConstants';
 import {THREAD_ONLY_CHANNEL_TYPES} from '@fluxer/constants/src/ThreadConstants';
-import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
+import {THREAD_AWARE_ALL_PERMISSIONS, ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
 import type {RoleId, UserId} from '@fluxer/schema/src/branded/WireIds';
 import type {Channel} from '@fluxer/schema/src/domains/channel/ChannelSchemas';
 import type {Guild} from '@fluxer/schema/src/domains/guild/GuildResponseSchemas';
@@ -29,6 +28,8 @@ import type {I18n, MessageDescriptor} from '@lingui/core';
 import {msg} from '@lingui/core/macro';
 
 export const NONE = 0n;
+
+const THREAD_AWARE_ELEVATED_PERMISSIONS = ElevatedPermissions | ThreadPermissionFlags.MANAGE_THREADS;
 
 interface PermissionOverwrite {
 	id: string;
@@ -96,7 +97,7 @@ function calculateElevatedPermissions(permissions: bigint, guild: Guild, userId:
 	) {
 		const currentUser = Users.getCurrentUser();
 		if (currentUser && !currentUser.mfaEnabled) {
-			permissions &= ~ElevatedPermissions;
+			permissions &= ~THREAD_AWARE_ELEVATED_PERMISSIONS;
 		}
 	}
 	return permissions;
@@ -157,47 +158,65 @@ export function computePermissions(
 		return visitorPermissions & GUILD_VISITOR_PERMISSIONS_MASK;
 	}
 	if (guild.owner_id === userId) {
-		return calculateElevatedPermissions(ALL_PERMISSIONS, guild, userId, checkElevated);
+		return calculateElevatedPermissions(THREAD_AWARE_ALL_PERMISSIONS, guild, userId, checkElevated);
 	}
 	const member = GuildMembers.getMember(guild.id, userId);
-	const roleEveryone = roles?.[guild.id as keyof typeof roles];
-	let permissions = roleEveryone != null ? roleEveryone.permissions : DEFAULT_PERMISSIONS;
-	if (member != null && roles) {
-		for (const roleId of member.roles) {
-			const role = roles[roleId as keyof typeof roles];
-			if (role !== undefined) {
-				permissions |= role.permissions;
-			}
-		}
+	const permissions = resolveChannelPermissions({
+		everyoneId: guild.id,
+		userId,
+		roleIds: member?.roles ?? [],
+		roles: roles ?? {},
+		overwrites: overwrites ?? null,
+		includeMemberOverwrites: member != null,
+	});
+	return calculateElevatedPermissions(permissions, guild, userId, checkElevated);
+}
+
+interface ChannelPermissionInputs {
+	readonly everyoneId: string;
+	readonly userId: string | null;
+	readonly roleIds: Iterable<string>;
+	readonly roles: Readonly<Record<string, {readonly permissions: bigint}>>;
+	readonly overwrites: Readonly<Record<string, {readonly allow: bigint; readonly deny: bigint}>> | null;
+	readonly includeMemberOverwrites: boolean;
+}
+
+export function resolveChannelPermissions(inputs: ChannelPermissionInputs): bigint {
+	const {everyoneId, userId, roles, overwrites} = inputs;
+	const roleIds = [...inputs.roleIds];
+	const everyone = roles[everyoneId];
+	let permissions = everyone != null ? everyone.permissions : DEFAULT_PERMISSIONS;
+	for (const roleId of roleIds) {
+		const role = roles[roleId];
+		if (role !== undefined) permissions |= role.permissions;
 	}
 	if ((permissions & Permissions.ADMINISTRATOR) === Permissions.ADMINISTRATOR) {
-		permissions = ALL_PERMISSIONS;
-	} else if (overwrites) {
-		const overwriteEveryone = overwrites[guild.id];
-		if (overwriteEveryone != null) {
-			permissions ^= permissions & overwriteEveryone.deny;
-			permissions |= overwriteEveryone.allow;
-		}
-		if (member != null) {
-			let allow = NONE;
-			let deny = NONE;
-			for (const roleId of member.roles) {
-				const overwriteRole = overwrites[roleId as string];
-				if (overwriteRole != null) {
-					allow |= overwriteRole.allow;
-					deny |= overwriteRole.deny;
-				}
-			}
-			permissions ^= permissions & deny;
-			permissions |= allow;
-			const overwriteMember = overwrites[userId];
-			if (overwriteMember != null) {
-				permissions ^= permissions & overwriteMember.deny;
-				permissions |= overwriteMember.allow;
-			}
+		return THREAD_AWARE_ALL_PERMISSIONS;
+	}
+	if (!overwrites) return permissions;
+	const overwriteEveryone = overwrites[everyoneId];
+	if (overwriteEveryone != null) {
+		permissions ^= permissions & overwriteEveryone.deny;
+		permissions |= overwriteEveryone.allow;
+	}
+	if (!inputs.includeMemberOverwrites) return permissions;
+	let allow = NONE;
+	let deny = NONE;
+	for (const roleId of roleIds) {
+		const overwriteRole = overwrites[roleId];
+		if (overwriteRole != null) {
+			allow |= overwriteRole.allow;
+			deny |= overwriteRole.deny;
 		}
 	}
-	return calculateElevatedPermissions(permissions, guild, userId, checkElevated);
+	permissions ^= permissions & deny;
+	permissions |= allow;
+	const overwriteMember = userId != null ? overwrites[userId] : undefined;
+	if (overwriteMember != null) {
+		permissions ^= permissions & overwriteMember.deny;
+		permissions |= overwriteMember.allow;
+	}
+	return permissions;
 }
 
 export function isRoleHigher(guild: Guild, userId: string, a: Role | null, b: Role | null): boolean {
@@ -312,6 +331,8 @@ function generateGuildTextPermissionSpec(i18n: I18n): PermissionSpec {
 			makePermissionEntry(i18n, Permissions.USE_EXTERNAL_EMOJIS),
 			makePermissionEntry(i18n, Permissions.USE_EXTERNAL_STICKERS),
 			makePermissionEntry(i18n, Permissions.ADD_REACTIONS),
+			makePermissionEntry(i18n, Permissions.SEND_POLLS),
+			makePermissionEntry(i18n, Permissions.SEE_VOTES_ON_ANONYMOUS_POLLS),
 			makePermissionEntry(i18n, Permissions.BYPASS_SLOWMODE),
 		],
 	};
@@ -387,6 +408,8 @@ function generateChannelTextPermissionSpec(i18n: I18n): PermissionSpec {
 			makePermissionEntry(i18n, Permissions.USE_EXTERNAL_EMOJIS, {scope: 'channel'}),
 			makePermissionEntry(i18n, Permissions.USE_EXTERNAL_STICKERS, {scope: 'channel'}),
 			makePermissionEntry(i18n, Permissions.ADD_REACTIONS, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.SEND_POLLS, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.SEE_VOTES_ON_ANONYMOUS_POLLS, {scope: 'channel'}),
 			makePermissionEntry(i18n, Permissions.BYPASS_SLOWMODE, {scope: 'channel'}),
 		],
 	};
@@ -405,6 +428,31 @@ function generateChannelVoicePermissionSpec(i18n: I18n): PermissionSpec {
 			makePermissionEntry(i18n, Permissions.DEAFEN_MEMBERS, {scope: 'channel'}),
 			makePermissionEntry(i18n, Permissions.MOVE_MEMBERS, {scope: 'channel'}),
 			makePermissionEntry(i18n, Permissions.UPDATE_RTC_REGION, {scope: 'channel'}),
+		],
+	};
+}
+
+function generateChannelStagePermissionSpec(i18n: I18n): PermissionSpec {
+	return {
+		title: formatPermissionCategoryLabel(i18n, 'stage'),
+		permissions: [
+			makePermissionEntry(i18n, Permissions.CONNECT, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.STREAM, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.REQUEST_TO_SPEAK, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.MODERATE_STAGE, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.MUTE_MEMBERS, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.MOVE_MEMBERS, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.UPDATE_RTC_REGION, {scope: 'channel'}),
+		],
+	};
+}
+
+function generateStageRequestPermissionSpec(i18n: I18n, scope: PermissionScope): PermissionSpec {
+	return {
+		title: formatPermissionCategoryLabel(i18n, 'stage'),
+		permissions: [
+			makePermissionEntry(i18n, Permissions.REQUEST_TO_SPEAK, {scope}),
+			makePermissionEntry(i18n, Permissions.MODERATE_STAGE, {scope}),
 		],
 	};
 }
@@ -472,17 +520,29 @@ function generateForumPermissionSpec(i18n: I18n): PermissionSpec {
 			makePermissionEntry(i18n, Permissions.USE_EXTERNAL_EMOJIS, {scope: 'channel'}),
 			makePermissionEntry(i18n, Permissions.USE_EXTERNAL_STICKERS, {scope: 'channel'}),
 			makePermissionEntry(i18n, Permissions.ADD_REACTIONS, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.SEND_POLLS, {scope: 'channel'}),
+			makePermissionEntry(i18n, Permissions.SEE_VOTES_ON_ANONYMOUS_POLLS, {scope: 'channel'}),
 			makePermissionEntry(i18n, Permissions.BYPASS_SLOWMODE, {scope: 'channel'}),
 		],
 	};
 }
 
+interface PermissionSpecOptions {
+	threads?: boolean;
+	stages?: boolean;
+}
+
 export function generateChannelPermissionSpecs(
 	i18n: I18n,
 	channelType: number,
-	{threads = false}: {threads?: boolean} = {},
+	{threads = false, stages = false}: PermissionSpecOptions = {},
 ): Array<PermissionSpec> {
 	const specs = [generateChannelAccessPermissionSpec(i18n), generateChannelGeneralPermissionSpec(i18n)];
+	if (channelType === ChannelTypes.GUILD_STAGE_VOICE) {
+		specs.push(generateChannelTextPermissionSpec(i18n));
+		specs.push(generateChannelStagePermissionSpec(i18n));
+		return specs;
+	}
 	if (threads && THREAD_ONLY_CHANNEL_TYPES.has(channelType)) {
 		specs.push(generateForumPermissionSpec(i18n));
 		return specs;
@@ -493,11 +553,17 @@ export function generateChannelPermissionSpecs(
 	if (isVoiceChannel || isCategoryChannel) {
 		specs.push(generateChannelVoicePermissionSpec(i18n));
 	}
+	if (isCategoryChannel && stages) {
+		specs.push(generateStageRequestPermissionSpec(i18n, 'channel'));
+	}
 	return specs;
 }
 
-export function generatePermissionSpec(i18n: I18n, {threads = false}: {threads?: boolean} = {}): Array<PermissionSpec> {
-	return [
+export function generatePermissionSpec(
+	i18n: I18n,
+	{threads = false, stages = false}: PermissionSpecOptions = {},
+): Array<PermissionSpec> {
+	const specs = [
 		generateGuildGeneralPermissionSpec(i18n),
 		generateGuildAccessPermissionSpec(i18n),
 		threads
@@ -506,6 +572,10 @@ export function generatePermissionSpec(i18n: I18n, {threads = false}: {threads?:
 		generateGuildModerationPermissionSpec(i18n),
 		generateGuildVoicePermissionSpec(i18n),
 	];
+	if (stages) {
+		specs.push(generateStageRequestPermissionSpec(i18n, 'guild'));
+	}
+	return specs;
 }
 
 type PermissionKey = keyof typeof Permissions | keyof typeof ThreadPermissionFlags;
@@ -530,7 +600,7 @@ function findPermissionKey(flag: bigint): PermissionKey {
 	return key as PermissionKey;
 }
 
-export function getAllBotPermissions(i18n: I18n, options: {threads?: boolean} = {}): Array<BotPermissionOption> {
+export function getAllBotPermissions(i18n: I18n, options: PermissionSpecOptions = {}): Array<BotPermissionOption> {
 	return generatePermissionSpec(i18n, options).flatMap((spec) =>
 		spec.permissions.map((perm) => ({
 			id: findPermissionKey(perm.flag),

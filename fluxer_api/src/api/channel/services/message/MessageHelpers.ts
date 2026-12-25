@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type {AttachmentDecayPayload} from '@app/api/attachment/AttachmentDecayService';
-import type {AttachmentID, ChannelID, MessageID} from '@app/api/BrandedTypes';
+import type {AttachmentID, ChannelID, MessageID, UserID} from '@app/api/BrandedTypes';
 import {createAttachmentID} from '@app/api/BrandedTypes';
 import {Config} from '@app/api/Config';
 import type {ChannelRepository} from '@app/api/channel/ChannelRepository';
@@ -12,6 +12,7 @@ import type {
 	MessageEmbed,
 	MessageEmbedMedia,
 } from '@app/api/database/types/MessageTypes';
+import {keepOwnFavoritesBeforeDelete, noteFavoriteSourcesGone} from '@app/api/favorites/FavoritesJobs';
 import type {IPurgeQueue} from '@app/api/infrastructure/CachePurgeQueue';
 import type {ISnowflakeService} from '@app/api/infrastructure/ISnowflakeService';
 import {type IStorageService, isStorageObjectMissing} from '@app/api/infrastructure/IStorageService';
@@ -26,7 +27,7 @@ import {MessageSnapshot as MessageSnapshotModel} from '@app/api/models/MessageSn
 import type {User} from '@app/api/models/User';
 import {MessageFlags, SENDABLE_MESSAGE_FLAGS, TEXT_BASED_CHANNEL_TYPES} from '@fluxer/constants/src/ChannelConstants';
 import {ATTACHMENT_MAX_SIZE_NON_PREMIUM} from '@fluxer/constants/src/LimitConstants';
-import {THREAD_CHANNEL_TYPES} from '@fluxer/constants/src/ThreadConstants';
+import {ServerMessageFlags, THREAD_CHANNEL_TYPES} from '@fluxer/constants/src/ThreadConstants';
 import {ValidationErrorCodes} from '@fluxer/constants/src/ValidationErrorCodes';
 import {CannotSendMessageToNonTextChannelError} from '@fluxer/errors/src/domains/channel/CannotSendMessageToNonTextChannelError';
 import {UnknownMessageError} from '@fluxer/errors/src/domains/channel/UnknownMessageError';
@@ -139,6 +140,15 @@ export function makeAttachmentCdnUrl(
 	filename: string,
 ): string {
 	return `${Config.endpoints.media}/${makeAttachmentCdnKey(channelId, attachmentId, filename)}`;
+}
+
+export function embedsKeptOnLinkChange(message: Pick<Message, 'flags' | 'embeds'>): Array<MessageEmbed> {
+	if ((message.flags & ServerMessageFlags.EMBEDS_FROM_LINKS) !== 0) return [];
+	return message.embeds.map((embed) => embed.toMessageEmbed()).filter((embed) => embed.type === 'rich');
+}
+
+export function withEmbedsFromLinks(flags: number, embedsFromLinks: boolean): number {
+	return embedsFromLinks ? flags | ServerMessageFlags.EMBEDS_FROM_LINKS : flags & ~ServerMessageFlags.EMBEDS_FROM_LINKS;
 }
 
 export function isCrosspostCopy(message: Pick<Message, 'flags'>): boolean {
@@ -433,6 +443,7 @@ export async function purgeMessageAttachments(
 	message: Message,
 	storageService: IStorageService,
 	purgeQueue: IPurgeQueue,
+	keepFavoritesOf: UserID | null = null,
 ): Promise<void> {
 	if (isCrosspostCopy(message)) {
 		return;
@@ -454,10 +465,12 @@ export async function purgeMessageAttachments(
 		cdnKeys.add(embedKey);
 		cdnUrls.push(`${Config.endpoints.media}/${embedKey}`);
 	}
+	if (keepFavoritesOf !== null && cdnKeys.size > 0) await keepOwnFavoritesBeforeDelete(keepFavoritesOf, cdnKeys);
 	await Promise.all([...cdnKeys].map((cdnKey) => storageService.deleteObject(Config.s3.buckets.cdn, cdnKey)));
 	if (cdnUrls.length > 0) {
 		await purgeQueue.addUrls(cdnUrls);
 	}
+	await noteFavoriteSourcesGone(cdnKeys);
 }
 
 export function isOperationDisabled(guild: GuildResponse | null, operation: number): boolean {

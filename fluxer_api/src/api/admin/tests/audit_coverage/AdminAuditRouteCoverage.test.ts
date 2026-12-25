@@ -10,7 +10,6 @@ import {AssetAdminAuditCases} from '@app/api/admin/tests/audit_coverage/AssetAdm
 import {AuditLogAdminAuditCases} from '@app/api/admin/tests/audit_coverage/AuditLogAdminAuditCases';
 import {BadgeAdminAuditCases} from '@app/api/admin/tests/audit_coverage/BadgeAdminAuditCases';
 import {BanAdminAuditCases} from '@app/api/admin/tests/audit_coverage/BanAdminAuditCases';
-import {BillingDocumentAdminAuditCases} from '@app/api/admin/tests/audit_coverage/BillingDocumentAdminAuditCases';
 import {BulkAdminAuditCases} from '@app/api/admin/tests/audit_coverage/BulkAdminAuditCases';
 import {CodesAdminAuditCases} from '@app/api/admin/tests/audit_coverage/CodesAdminAuditCases';
 import {DiscoveryAdminAuditCases} from '@app/api/admin/tests/audit_coverage/DiscoveryAdminAuditCases';
@@ -25,7 +24,7 @@ import {PaymentDisputeAdminAuditCases} from '@app/api/admin/tests/audit_coverage
 import {ReportAdminAuditCases} from '@app/api/admin/tests/audit_coverage/ReportAdminAuditCases';
 import {SearchAdminAuditCases} from '@app/api/admin/tests/audit_coverage/SearchAdminAuditCases';
 import {SsoIdentityAdminAuditCases} from '@app/api/admin/tests/audit_coverage/SsoIdentityAdminAuditCases';
-import {StoreBillingAdminAuditCases} from '@app/api/admin/tests/audit_coverage/StoreBillingAdminAuditCases';
+import {SupportResourcesAdminAuditCases} from '@app/api/admin/tests/audit_coverage/SupportResourcesAdminAuditCases';
 import {SystemDmAdminAuditCases} from '@app/api/admin/tests/audit_coverage/SystemDmAdminAuditCases';
 import {ThreadAdminAuditCases} from '@app/api/admin/tests/audit_coverage/ThreadAdminAuditCases';
 import {UserAdminAuditCases} from '@app/api/admin/tests/audit_coverage/UserAdminAuditCases';
@@ -44,7 +43,6 @@ const ALL_CASES = [
 	...AuditLogAdminAuditCases,
 	...BadgeAdminAuditCases,
 	...BanAdminAuditCases,
-	...BillingDocumentAdminAuditCases,
 	...BulkAdminAuditCases,
 	...CodesAdminAuditCases,
 	...DiscoveryAdminAuditCases,
@@ -59,7 +57,7 @@ const ALL_CASES = [
 	...ReportAdminAuditCases,
 	...SearchAdminAuditCases,
 	...SsoIdentityAdminAuditCases,
-	...StoreBillingAdminAuditCases,
+	...SupportResourcesAdminAuditCases,
 	...SystemDmAdminAuditCases,
 	...ThreadAdminAuditCases,
 	...UserAdminAuditCases,
@@ -73,6 +71,11 @@ const EXEMPT_ROUTES = [
 	'GET /admin/jobs/active',
 	'GET /admin/search/index-refreshes/:job_id',
 	'GET /admin/users/@me',
+	'GET /admin/voice/ops/canary',
+	'GET /admin/voice/ops/jobs/:job_id',
+	'GET /admin/voice/ops/nodes',
+	'GET /admin/voice/qos/nodes',
+	'GET /admin/voice/qos/summary',
 ];
 
 function isUncoveredOperatorPassRoute(path: string): boolean {

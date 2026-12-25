@@ -37,6 +37,7 @@ import {
 	isGifvRenderedAsImage,
 	isViewerImageItem,
 } from '@app/features/messaging/utils/MediaViewerItemUtils';
+import {remFromPx} from '@app/features/theme/layout/RemFromPx';
 import {openThread} from '@app/features/threads/commands/ThreadNavigation';
 import {
 	copyMediaLinkToClipboard,
@@ -255,7 +256,6 @@ const MobileMediaOptionsSheet: FC<MobileMediaOptionsSheetProps> = observer(funct
 			originalSrc: currentItem.originalSrc,
 			proxyURL: currentItem.src,
 			type: currentItem.type,
-			contentHash: currentItem.contentHash,
 			attachmentId: currentItem.attachmentId,
 			embedIndex: currentItem.embedIndex,
 			defaultName,
@@ -281,7 +281,7 @@ const MobileMediaOptionsSheet: FC<MobileMediaOptionsSheetProps> = observer(funct
 			id: 'media-view-post',
 			icon: (
 				<ChatCircleIcon
-					size={20}
+					size={remFromPx(20)}
 					weight="bold"
 					data-flx="messaging.media-viewer-modal.mobile-media-options-sheet.chat-circle-icon"
 				/>
@@ -383,6 +383,9 @@ const MediaViewerModalComponent: FC = observer(() => {
 		proxyURL: isCurrentGifFavoriteMedia ? currentItem?.src : undefined,
 		naturalWidth: currentItem?.naturalWidth,
 		naturalHeight: currentItem?.naturalHeight,
+		favoriteKind: currentItem?.type === 'video' || currentItem?.type === 'audio' ? currentItem.type : 'image',
+		favoriteSrc: currentItem?.originalSrc,
+		favoriteProxySrc: currentItem?.src,
 	});
 	const handleFavoriteClick = useCallback(async () => {
 		await toggleCurrentFavorite();
@@ -450,7 +453,6 @@ const MediaViewerModalComponent: FC = observer(() => {
 					originalSrc={item.originalSrc}
 					proxyURL={item.src}
 					type={item.type}
-					contentHash={item.contentHash}
 					attachmentId={item.attachmentId}
 					embedIndex={item.embedIndex}
 					defaultName={defaultName}
@@ -653,7 +655,7 @@ const MediaViewerModalComponent: FC = observer(() => {
 					className={styles.videoPlayerContainer}
 					style={
 						{
-							'--video-natural-width': hasNaturalVideoDimensions ? `${currentItem.naturalWidth}px` : '960px',
+							'--video-natural-width': remFromPx(hasNaturalVideoDimensions ? currentItem.naturalWidth : 960),
 							'--video-aspect-ratio': hasNaturalVideoDimensions
 								? currentItem.naturalWidth / currentItem.naturalHeight
 								: 16 / 9,
@@ -710,10 +712,10 @@ const MediaViewerModalComponent: FC = observer(() => {
 				height={currentItem.naturalHeight}
 				className={styles.image}
 				style={{
-					width: 'auto',
+					width: `min(${remFromPx(currentItem.naturalWidth)}, var(--media-fit-max-width, 100%), calc(var(--media-fit-max-height, 100%) * ${currentItem.naturalWidth / currentItem.naturalHeight}))`,
 					height: 'auto',
-					maxWidth: `min(var(--media-fit-max-width, 100%), ${currentItem.naturalWidth}px)`,
-					maxHeight: `min(var(--media-fit-max-height, 100%), ${currentItem.naturalHeight}px)`,
+					maxWidth: `min(var(--media-fit-max-width, 100%), ${remFromPx(currentItem.naturalWidth)})`,
+					maxHeight: `min(var(--media-fit-max-height, 100%), ${remFromPx(currentItem.naturalHeight)})`,
 					aspectRatio: `${currentItem.naturalWidth}/${currentItem.naturalHeight}`,
 					objectFit: 'contain',
 				}}

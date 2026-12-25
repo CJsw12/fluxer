@@ -42,13 +42,13 @@ import {
 	isTainted,
 	THREAD_FEATURE_CHANNEL_TYPES,
 	type ThreadViewer,
-	viewerActive,
+	userViewerActive,
 } from '@app/api/experiment/ChannelThreadsGate';
 import {resolveExperimentTargeting} from '@app/api/experiment/ExperimentTargeting';
 import type {GuildAuditLogService} from '@app/api/guild/GuildAuditLogService';
 import {mapGuildToGuildResponse} from '@app/api/guild/GuildModel';
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
-import {ChannelHelpers} from '@app/api/guild/services/channel/ChannelHelpers';
+import {assertCategoryCapacity, assertValidParentCategory} from '@app/api/guild/services/channel/ChannelHelpers';
 import {requireGuildPermission} from '@app/api/guild/services/GuildMfaEnforcement';
 import {hasThreadPermissionBits, resolveProtectedBitActor} from '@app/api/guild/services/ThreadPermissionBits';
 import {enqueueEndGuildVisitsForCode} from '@app/api/guild/visits/GuildVisitLifecycle';
@@ -62,15 +62,23 @@ import type {InviteRepository} from '@app/api/invite/InviteRepository';
 import {Logger} from '@app/api/Logger';
 import type {LimitConfigService} from '@app/api/limits/LimitConfigService';
 import type {RequestCache} from '@app/api/middleware/RequestCacheMiddleware';
+import {getWorkerService} from '@app/api/middleware/ServiceRegistry';
 import {getInstanceConfigRepository} from '@app/api/middleware/ServiceSingletons';
 import type {Channel} from '@app/api/models/Channel';
 import {ChannelPermissionOverwrite} from '@app/api/models/ChannelPermissionOverwrite';
 import type {ThreadState} from '@app/api/models/ThreadState';
-import {deleteChannelMessageSearchDocuments} from '@app/api/search/MessageSearchIndexCleanup';
+import {queueChannelMessageSearchDocumentDeletion} from '@app/api/search/MessageSearchIndexCleanup';
+import {voiceLikeChannelConnectionLimit} from '@app/api/stage/StageChannelFields';
+import {endStageForDeletedChannel} from '@app/api/stage/StageChannelLifecycle';
+import {assertGuildHasStageChannels} from '@app/api/stage/StageChannelsGate';
+import {getStageInstanceRepository} from '@app/api/stage/StageSingletons';
 import type {UserRepository} from '@app/api/user/repositories/UserRepository';
 import {serializeChannelForAudit} from '@app/api/utils/AuditSerializationUtils';
 import {applyProtectedOverwriteBits, permissionWriteMask, protectedThreadBits} from '@app/api/utils/featureUtils';
 import {overwriteAppliesToTarget, overwriteGrantedBits} from '@app/api/utils/PermissionUtils';
+import {fluxerVoiceEnabledNow} from '@app/api/voice/FluxerVoiceActivation';
+import {voiceOpsLegacyReplaceReady, voiceOpsRegionChanged} from '@app/api/voice/ops/VoiceOpsHooks';
+import {enqueueVoiceQos} from '@app/api/voice/qos/VoiceQosHooks';
 import {isRegionPickable, type VoiceAvailabilityService} from '@app/api/voice/VoiceAvailabilityService';
 import type {VoiceRegionAvailability} from '@app/api/voice/VoiceModel';
 import type {WebhookRepository} from '@app/api/webhook/WebhookRepository';
@@ -79,10 +87,13 @@ import {
 	ANNOUNCEMENT_CONVERTIBLE_CHANNEL_TYPES,
 	ChannelTypes,
 	GUILD_TEXT_BASED_CHANNEL_TYPES,
+	isGuildVoiceLikeChannelType,
 	Permissions,
 	WebhookTypes,
 } from '@fluxer/constants/src/ChannelConstants';
 import {ContentWarningLevel, clampVoiceChannelBitrate, GuildFeatures} from '@fluxer/constants/src/GuildConstants';
+import {MODERATOR_VOTES_SETTING_CHANNEL_TYPES} from '@fluxer/constants/src/PollConstants';
+import {resolveStageChannelBitrate} from '@fluxer/constants/src/StageConstants';
 import {THREAD_ONLY_CHANNEL_TYPES} from '@fluxer/constants/src/ThreadConstants';
 import {withImplicitThreadBits} from '@fluxer/constants/src/ThreadPermissionUtils';
 import {ValidationErrorCodes} from '@fluxer/constants/src/ValidationErrorCodes';
@@ -97,6 +108,8 @@ import {resolveVoiceP2pAssignment} from '@fluxer/schema/src/domains/admin/VoiceP
 import {ChannelNameType} from '@fluxer/schema/src/primitives/ChannelValidators';
 import type {ICacheService} from '@pkgs/cache/src/ICacheService';
 import type {IRateLimitService} from '@pkgs/rate_limit/src/IRateLimitService';
+
+const PURGE_CHANNEL_MESSAGES_DELAY_MS = 10_000;
 
 export interface ChannelUpdateData {
 	name?: string;
@@ -119,6 +132,7 @@ export interface ChannelUpdateData {
 	}> | null;
 	rtc_region?: string | null;
 	rtc_p2p?: boolean;
+	moderators_see_anonymous_votes?: boolean;
 	icon?: string | null;
 	owner_id?: bigint | null;
 	nicks?: Record<string, string | null> | null;
@@ -126,7 +140,7 @@ export interface ChannelUpdateData {
 
 function assertOverwriteTarget(channel: Channel, viewer: ThreadViewer | undefined): void {
 	if (!THREAD_FEATURE_CHANNEL_TYPES.has(channel.type)) return;
-	const active = viewer !== undefined && channel.guildId !== null && viewerActive(viewer, channel.guildId);
+	const active = viewer !== undefined && channel.guildId !== null && userViewerActive(viewer);
 	if (!active) throw new UnknownChannelError();
 	if (channel.isThread()) throw new InvalidChannelTypeError();
 }
@@ -310,7 +324,13 @@ export class ChannelOperationsService {
 				channelName = ChannelNameType.parse(data.name);
 			}
 		}
-		if (data.rtc_region !== undefined && channel.type === ChannelTypes.GUILD_VOICE) {
+		const voiceLike = isGuildVoiceLikeChannelType(channel.type);
+		const stage = channel.type === ChannelTypes.GUILD_STAGE_VOICE;
+		if (stage) assertGuildHasStageChannels(guild.features ?? []);
+		if (stage && data.rtc_p2p === true) {
+			throw InputValidationError.fromCode('rtc_p2p', ValidationErrorCodes.STAGE_CHANNEL_CANNOT_BE_PEER_TO_PEER);
+		}
+		if (data.rtc_region !== undefined && voiceLike) {
 			await checkPermission(Permissions.UPDATE_RTC_REGION);
 			if (data.rtc_region !== null && data.rtc_region !== channel.rtcRegion) {
 				if (this.voiceAvailabilityService !== null) {
@@ -444,6 +464,8 @@ export class ChannelOperationsService {
 		let nextBitrate = channel.bitrate;
 		if (data.bitrate !== undefined && channel.type === ChannelTypes.GUILD_VOICE) {
 			nextBitrate = data.bitrate === null ? null : clampVoiceChannelBitrate(data.bitrate, guild.features ?? []);
+		} else if (data.bitrate !== undefined && stage) {
+			nextBitrate = resolveStageChannelBitrate(data.bitrate);
 		}
 		const updatedChannelData = {
 			...channel.toRow(),
@@ -453,14 +475,11 @@ export class ChannelOperationsService {
 			url: data.url !== undefined && channel.type === ChannelTypes.GUILD_LINK ? data.url : channel.url,
 			parent_id: requestedParentId,
 			bitrate: nextBitrate,
-			user_limit:
-				data.user_limit !== undefined && channel.type === ChannelTypes.GUILD_VOICE
-					? data.user_limit
-					: channel.userLimit,
-			voice_connection_limit:
-				data.voice_connection_limit !== undefined && channel.type === ChannelTypes.GUILD_VOICE
-					? data.voice_connection_limit
-					: channel.voiceConnectionLimit,
+			user_limit: data.user_limit !== undefined && voiceLike ? data.user_limit : channel.userLimit,
+			voice_connection_limit: voiceLikeChannelConnectionLimit(
+				channel.type,
+				data.voice_connection_limit ?? channel.voiceConnectionLimit,
+			),
 			rate_limit_per_user:
 				data.rate_limit_per_user !== undefined && acceptsRateLimit(channel.type)
 					? data.rate_limit_per_user
@@ -468,11 +487,12 @@ export class ChannelOperationsService {
 			nsfw: resolveNsfwOverrideWrite(channel, data),
 			content_warning_level: resolveContentWarningLevelWrite(channel, data),
 			content_warning_text: resolveContentWarningTextWrite(channel, data),
-			rtc_region:
-				data.rtc_region !== undefined && channel.type === ChannelTypes.GUILD_VOICE
-					? data.rtc_region
-					: channel.rtcRegion,
+			rtc_region: data.rtc_region !== undefined && voiceLike ? data.rtc_region : channel.rtcRegion,
 			rtc_p2p: data.rtc_p2p !== undefined && channel.type === ChannelTypes.GUILD_VOICE ? data.rtc_p2p : channel.rtcP2p,
+			moderators_see_anonymous_votes:
+				data.moderators_see_anonymous_votes !== undefined && MODERATOR_VOTES_SETTING_CHANNEL_TYPES.has(channel.type)
+					? data.moderators_see_anonymous_votes
+					: channel.moderatorsSeeAnonymousVotes,
 			permission_overwrites:
 				permissionOverwrites.size > 0
 					? new Map(
@@ -526,6 +546,14 @@ export class ChannelOperationsService {
 						PARENT_CONVERSION_LOCK_TTL_SECONDS,
 					)
 				: await writeChannel();
+		if (updatedChannel.bitrate !== channel.bitrate) {
+			enqueueVoiceQos({
+				kind: 'channel',
+				channelId: channelId.toString(),
+				guildId: guildIdValue.toString(),
+				channelEdit: true,
+			});
+		}
 		if (channel.type === ChannelTypes.GUILD_ANNOUNCEMENT && nextType !== ChannelTypes.GUILD_ANNOUNCEMENT) {
 			await enqueueChannelFollowerRemoval({sourceChannelId: channelId, reason: 'converted'});
 		}
@@ -566,13 +594,14 @@ export class ChannelOperationsService {
 		}
 		if (
 			data.rtc_region !== undefined &&
-			channel.type === ChannelTypes.GUILD_VOICE &&
+			isGuildVoiceLikeChannelType(channel.type) &&
 			data.rtc_region !== channel.rtcRegion &&
 			this.voiceRoomStore
 		) {
 			await this.handleRtcRegionSwitch({
 				guildId: createGuildID(BigInt(guild.id)),
 				channelId,
+				regionId: data.rtc_region,
 			});
 		}
 		const beforeSnapshot = {
@@ -674,9 +703,17 @@ export class ChannelOperationsService {
 			for (const invite of channelInvites) {
 				if (invite.guildId) await enqueueEndGuildVisitsForCode(invite.guildId, invite.code);
 			}
-			await this.channelUtilsService.purgeChannelAttachments(channel);
-			await this.channelRepository.messages.deleteAllChannelMessages(channelId);
-			await deleteChannelMessageSearchDocuments(channelId, {context: {source: 'channel_delete'}});
+			await getWorkerService().addJob(
+				'purgeChannelMessages',
+				{channelId: channelId.toString()},
+				{jobKey: `purge-channel-messages-${channelId}`, runAt: new Date(Date.now() + PURGE_CHANNEL_MESSAGES_DELAY_MS)},
+			);
+			queueChannelMessageSearchDocumentDeletion(channelId, {context: {source: 'channel_delete'}});
+			await endStageForDeletedChannel({
+				channel,
+				gatewayService: this.gatewayService,
+				repository: getStageInstanceRepository(),
+			});
 			await dispatchChannelDelete({
 				gatewayService: this.gatewayService,
 				userCacheService: this.userCacheService,
@@ -758,7 +795,7 @@ export class ChannelOperationsService {
 			viewer,
 			skipNsfwValidation: true,
 		});
-		if (channel.type !== ChannelTypes.GUILD_VOICE) {
+		if (!isGuildVoiceLikeChannelType(channel.type)) {
 			throw new InvalidChannelTypeError();
 		}
 		if (!guild) {
@@ -834,12 +871,25 @@ export class ChannelOperationsService {
 		return true;
 	}
 
-	private async handleRtcRegionSwitch({guildId, channelId}: {guildId: GuildID; channelId: ChannelID}): Promise<void> {
+	private async handleRtcRegionSwitch({
+		guildId,
+		channelId,
+		regionId,
+	}: {
+		guildId: GuildID;
+		channelId: ChannelID;
+		regionId: string | null;
+	}): Promise<void> {
 		if (!this.voiceRoomStore) {
 			Logger.warn('[ChannelOperationsService] VoiceRoomStore not available, skipping region switch');
 			return;
 		}
 		await this.voiceRoomStore.deleteRoomServer(guildId, channelId);
+		if (fluxerVoiceEnabledNow()) {
+			const moving = await voiceOpsRegionChanged({guildId, channelId, regionId, cause: 'guild_rtc_region'});
+			if (!moving) await this.voiceRoomStore.fluxerVoice.delete(guildId, channelId);
+			if (moving && (await voiceOpsLegacyReplaceReady())) return;
+		}
 		await this.gatewayService.switchVoiceRegion({guildId, channelId});
 	}
 
@@ -856,9 +906,9 @@ export class ChannelOperationsService {
 			throw InputValidationError.fromCode('parent_id', ValidationErrorCodes.CATEGORIES_CANNOT_HAVE_PARENTS);
 		}
 		const guildChannels = await this.channelRepository.channelData.listGuildChannels(params.guildId, 'enrolled');
-		ChannelHelpers.assertValidParentCategory(params.parentId, params.channel.type, guildChannels);
+		assertValidParentCategory(params.parentId, params.channel.type, guildChannels);
 		if (params.validateCapacity) {
-			await ChannelHelpers.assertCategoryCapacity({
+			await assertCategoryCapacity({
 				gatewayService: this.gatewayService,
 				guildRepository: this.guildRepository,
 				limitConfigService: this.limitConfigService,
@@ -1101,6 +1151,7 @@ function isWritableGuildChannel(type: number): boolean {
 		type === ChannelTypes.GUILD_TEXT ||
 		type === ChannelTypes.GUILD_ANNOUNCEMENT ||
 		type === ChannelTypes.GUILD_VOICE ||
+		type === ChannelTypes.GUILD_STAGE_VOICE ||
 		type === ChannelTypes.GUILD_LINK ||
 		type === ChannelTypes.GUILD_CATEGORY ||
 		THREAD_ONLY_CHANNEL_TYPES.has(type)

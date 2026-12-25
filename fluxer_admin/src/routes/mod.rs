@@ -16,17 +16,19 @@ pub mod jobs;
 mod limit_config_actions;
 mod message_actions;
 pub mod messages;
-pub mod operator_pass;
-pub mod payment_disputes;
 pub mod registrations;
+mod report_queue;
 pub mod reports;
 pub mod system;
 mod system_actions;
 mod user_actions;
+mod user_support;
 mod user_tabs;
 pub mod users;
 pub mod voice;
 mod voice_actions;
+pub mod voice_ops;
+pub mod voice_qos;
 
 use crate::{config::AdminConfig, middleware, state::AppState};
 use serde::Deserialize;
@@ -63,13 +65,13 @@ pub fn build_router(config: AdminConfig) -> anyhow::Result<Router> {
     let state = AppState::try_new(config)?;
     let protected = Router::new()
         .merge(users::router())
+        .merge(user_support::router())
         .merge(guilds::router())
         .merge(reports::router())
+        .merge(report_queue::router())
         .merge(bans::router())
         .merge(applications::router())
         .merge(codes::router())
-        .merge(operator_pass::router().route_layer(from_fn_with_state(state.clone(), hosted_only)))
-        .merge(payment_disputes::router())
         .merge(discovery::router())
         .merge(enforcement::router())
         .merge(registrations::router())
@@ -77,6 +79,8 @@ pub fn build_router(config: AdminConfig) -> anyhow::Result<Router> {
         .merge(messages::router())
         .merge(system::router())
         .merge(voice::router())
+        .merge(voice_qos::router())
+        .merge(voice_ops::router())
         .merge(badges::router())
         .merge(admin::router())
         .route("/", get(dashboard))
@@ -238,13 +242,6 @@ async fn dashboard(State(state): State<AppState>) -> impl IntoResponse {
         ],
         "",
     )
-}
-
-async fn hosted_only(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    if state.config().self_hosted {
-        return not_found(State(state)).await.into_response();
-    }
-    next.run(request).await
 }
 
 async fn not_found(State(state): State<AppState>) -> impl IntoResponse {

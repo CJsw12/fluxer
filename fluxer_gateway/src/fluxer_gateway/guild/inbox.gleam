@@ -25,6 +25,7 @@ pub type MentionPage {
     users: List(UserId),
     limit: Int,
     cursor: Option(Int),
+    max_joined_at: Option(Int),
   )
 }
 
@@ -36,6 +37,7 @@ pub type Query {
   ListMembers(limit: Int, offset: Int)
   ListMembersCursor(limit: Int, after: Option(UserId))
   MembersWithRole(role: RoleId)
+  RoleMemberCounts
   CheckTargetMember(user: UserId, target: UserId)
   CanManageRoles(user: UserId, role: RoleId)
   CanManageRole(user: UserId, role: RoleId)
@@ -73,6 +75,8 @@ pub type Control {
   Freeze(owners: List(Pid), reply: Subject(Result(Transfer, Nil)))
   Unfreeze
   Moved(reply: Subject(List(#(String, Dynamic))))
+  Disown
+  ResyncSessions(reply: Subject(Int))
   HealthProbe(token: Int, pong: fn(Int, Int) -> Nil)
   VoiceRpc(request: VoiceRequest)
   FlushMemberList

@@ -1,30 +1,79 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {formatOwnerFields, mapGuildsToAdminResponse} from '@app/api/admin/models/GuildTypes';
-import type {GuildID} from '@app/api/BrandedTypes';
+import type {GuildID, UserID} from '@app/api/BrandedTypes';
 import {createGuildID, createUserID} from '@app/api/BrandedTypes';
 import {Config} from '@app/api/Config';
 import type {ChannelRepository} from '@app/api/channel/ChannelRepository';
 import {mapGuildFeatures} from '@app/api/guild/GuildFeatureUtils';
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import type {IGatewayService} from '@app/api/infrastructure/IGatewayService';
+import {Logger} from '@app/api/Logger';
+import {getStageInstanceRepository} from '@app/api/stage/StageSingletons';
 import type {UserRepository} from '@app/api/user/repositories/UserRepository';
 import {MEDIA_PROXY_ICON_SIZE_DEFAULT} from '@fluxer/constants/src/MediaProxyAssetSizes';
 import type {MediaProxyImageSize} from '@fluxer/constants/src/MediaProxyImageSizes';
+import {STAGE_LIMITS} from '@fluxer/constants/src/StageConstants';
+import {UnknownGuildError} from '@fluxer/errors/src/domains/guild/UnknownGuildError';
 import type {
 	ListGuildMembersRequest,
 	ListUserGuildsRequest,
 	LookupGuildRequest,
 } from '@fluxer/schema/src/domains/admin/AdminGuildSchemas';
-import type {ListGuildEmojisResponse, ListGuildStickersResponse} from '@fluxer/schema/src/domains/admin/AdminSchemas';
+import type {
+	GuildFluxerVoiceReadinessResponse,
+	ListGuildEmojisResponse,
+	ListGuildStickersResponse,
+} from '@fluxer/schema/src/domains/admin/AdminSchemas';
 
 const ADMIN_STICKER_MEDIA_RUNG: MediaProxyImageSize = 320;
+
+const FLUXER_VOICE_READINESS_MEMBER_SCAN_MAX = 50_000;
+
+const BOT_SCAN_PAGE_SIZE = 100;
+
+async function countGuildBotMembers(
+	guildRepository: GuildRepository,
+	userRepository: UserRepository,
+	guildId: GuildID,
+	scanMax: number,
+): Promise<{botMemberCount: number; complete: boolean}> {
+	let botMemberCount = 0;
+	let scanned = 0;
+	let afterUserId: UserID | undefined;
+	while (scanned < scanMax) {
+		const pageSize = Math.min(BOT_SCAN_PAGE_SIZE, scanMax - scanned);
+		const members = await guildRepository.listMembersPaginated(guildId, pageSize, afterUserId);
+		const users = await userRepository.listUsers(members.map((member) => member.userId));
+		botMemberCount += users.filter((user) => user.isBot).length;
+		scanned += members.length;
+		const lastMember = members.at(-1);
+		if (!lastMember || members.length < pageSize) {
+			return {botMemberCount, complete: true};
+		}
+		afterUserId = lastMember.userId;
+	}
+	const remaining = await guildRepository.listMembersPaginated(guildId, 1, afterUserId);
+	return {botMemberCount, complete: remaining.length === 0};
+}
 
 interface AdminGuildLookupServiceDeps {
 	guildRepository: GuildRepository;
 	userRepository: UserRepository;
 	channelRepository: ChannelRepository;
 	gatewayService: IGatewayService;
+}
+
+async function listStageInstancesForAdmin(
+	guildId: GuildID,
+): Promise<Array<{id: string; channel_id: string; topic: string}>> {
+	try {
+		const rows = await getStageInstanceRepository().listByGuild(guildId);
+		return rows.map((row) => ({id: row.id.toString(), channel_id: row.channel_id.toString(), topic: row.topic}));
+	} catch (error) {
+		Logger.warn({error, guildId: guildId.toString()}, 'Failed to load stage instances for the admin guild lookup');
+		return [];
+	}
 }
 
 export class AdminGuildLookupService {
@@ -37,10 +86,11 @@ export class AdminGuildLookupService {
 		if (!guild) {
 			return {guild: null};
 		}
-		const [channels, roles, ownerUser] = await Promise.all([
+		const [channels, roles, ownerUser, stageInstances] = await Promise.all([
 			channelRepository.channelData.listGuildChannels(guildId, 'maintenance'),
 			guildRepository.listRoles(guildId),
 			userRepository.findUnique(guild.ownerId),
+			listStageInstancesForAdmin(guildId),
 		]);
 		return {
 			guild: {
@@ -65,6 +115,8 @@ export class AdminGuildLookupService {
 				default_message_notifications: guild.defaultMessageNotifications,
 				afk_channel_id: guild.afkChannelId?.toString() ?? null,
 				afk_timeout: guild.afkTimeout,
+				max_stage_video_channel_users: guild.maxStageVideoChannelUsers ?? STAGE_LIMITS.DEFAULT_MAX_VIDEO_USERS,
+				stage_instances: stageInstances,
 				system_channel_id: guild.systemChannelId?.toString() ?? null,
 				system_channel_flags: guild.systemChannelFlags,
 				rules_channel_id: guild.rulesChannelId?.toString() ?? null,
@@ -93,6 +145,7 @@ export class AdminGuildLookupService {
 					mentionable: r.isMentionable,
 					icon: r.iconHash,
 					unicode_emoji: r.unicodeEmoji,
+					managed: r.isManaged,
 				})),
 			},
 		};
@@ -164,6 +217,25 @@ export class AdminGuildLookupService {
 			total: result.total,
 			limit,
 			offset,
+		};
+	}
+
+	async getFluxerVoiceReadiness(guildId: GuildID): Promise<GuildFluxerVoiceReadinessResponse> {
+		const {guildRepository, userRepository} = this.deps;
+		const guild = await guildRepository.findUnique(guildId);
+		if (!guild) {
+			throw new UnknownGuildError();
+		}
+		const {botMemberCount, complete} = await countGuildBotMembers(
+			guildRepository,
+			userRepository,
+			guildId,
+			FLUXER_VOICE_READINESS_MEMBER_SCAN_MAX,
+		);
+		return {
+			member_count: guild.memberCount,
+			bot_member_count: botMemberCount,
+			bot_count_complete: complete,
 		};
 	}
 

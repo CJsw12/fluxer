@@ -11,10 +11,10 @@ import type {JumpOptions} from '@app/features/messaging/state/ChannelMessages';
 import {ChannelMessages} from '@app/features/messaging/state/ChannelMessages';
 import MessageReactions from '@app/features/messaging/state/MessageReactions';
 import type {ReactionEmoji} from '@app/features/messaging/utils/ReactionUtils';
+import LocationSplit, {isChannelOnScreen} from '@app/features/navigation/state/LocationSplit';
 import SelectedChannel from '@app/features/navigation/state/SelectedChannel';
 import SelectedGuild from '@app/features/navigation/state/SelectedGuild';
 import {AccountScopedWork} from '@app/features/platform/state/AccountScopedWork';
-import Relationships from '@app/features/relationship/state/Relationships';
 import Dimension from '@app/features/ui/state/Dimension';
 import Users from '@app/features/user/state/Users';
 import {FAVORITES_GUILD_ID, ME} from '@fluxer/constants/src/AppConstants';
@@ -325,14 +325,6 @@ class Messages {
 			return null;
 		}
 		return {messages, older: deferred.older, hasMoreBefore: deferred.hasMoreBefore, tops: deferred.tops};
-	}
-
-	hasBootReconciliation(): boolean {
-		return this.bootRequests.size > 0;
-	}
-
-	async whenBootChannelsReconciled(): Promise<void> {
-		await Promise.all(this.bootRequests.values());
 	}
 
 	refreshBootChannel(channelId: string): Promise<unknown> {
@@ -652,7 +644,8 @@ class Messages {
 				message.isCurrentUserAuthor() &&
 				message.state === MessageStates.SENT &&
 				message.isUserMessage() &&
-				!message.messageSnapshots
+				!message.messageSnapshots &&
+				message.poll === null
 			);
 		});
 	}
@@ -716,22 +709,27 @@ class Messages {
 				return true;
 			}
 		}
+		const splitChannelId = LocationSplit.visibleChannelId === selectedChannelId ? null : LocationSplit.visibleChannelId;
+		let didHydrateSplitChannel = false;
 		ChannelMessages.forEach((messages) => {
+			const isSelected = messages.channelId === selectedChannelId;
+			const isSplit = messages.channelId === splitChannelId;
 			const bootRequest = this.bootRequests.get(messages.channelId);
 			if (bootRequest !== undefined) {
 				this.catchUpBootChannel(messages.channelId, bootRequest);
-				if (messages.channelId === selectedChannelId) didHydrateSelectedChannel = true;
+				if (isSelected) didHydrateSelectedChannel = true;
+				if (isSplit) didHydrateSplitChannel = true;
 				return;
 			}
 			if (this.seededAnchors.has(messages.channelId)) {
-				if (messages.channelId === selectedChannelId) {
-					didHydrateSelectedChannel = this.refetchSeededWindow(messages.channelId);
-				}
+				if (isSelected) didHydrateSelectedChannel = this.refetchSeededWindow(messages.channelId);
+				if (isSplit) didHydrateSplitChannel = this.refetchSeededWindow(messages.channelId);
 				return;
 			}
-			if (messages.channelId === selectedChannelId && Channels.getChannel(messages.channelId) != null) {
+			if ((isSelected || isSplit) && Channels.getChannel(messages.channelId) != null) {
 				this.startChannelHydration(messages.channelId, {forceScrollToBottom: this.pendingFullHydration});
-				didHydrateSelectedChannel = true;
+				if (isSelected) didHydrateSelectedChannel = true;
+				if (isSplit) didHydrateSplitChannel = true;
 			} else {
 				this.commitMessages(messages.withPatch({ready: false, loadingMore: false}));
 			}
@@ -742,16 +740,23 @@ class Messages {
 		}
 		this.pendingFullHydration = false;
 		this.prefetchSeededWindowsBehindChannels(selectedChannelId);
-		if (!didHydrateSelectedChannel && selectedChannelId && Channels.getChannel(selectedChannelId)) {
-			const messages = ChannelMessages.getOrCreate(selectedChannelId);
-			if (!messages.ready && !messages.loadingMore && messages.length === 0) {
-				this.commitMessages(messages.withPatch({loadingMore: true}));
-				MessageCommands.fetchMessages(selectedChannelId, null, null, MAX_MESSAGES_PER_CHANNEL);
-				didHydrateSelectedChannel = true;
-			}
+		if (!didHydrateSelectedChannel && selectedChannelId) {
+			didHydrateSelectedChannel = this.fetchEmptyChannel(selectedChannelId);
+		}
+		if (!didHydrateSplitChannel && splitChannelId) {
+			this.fetchEmptyChannel(splitChannelId);
 		}
 		this.notifyChange();
 		return didHydrateSelectedChannel;
+	}
+
+	private fetchEmptyChannel(channelId: string): boolean {
+		if (!Channels.getChannel(channelId)) return false;
+		const messages = ChannelMessages.getOrCreate(channelId);
+		if (messages.ready || messages.loadingMore || messages.length > 0) return false;
+		this.commitMessages(messages.withPatch({loadingMore: true}));
+		MessageCommands.fetchMessages(channelId, null, null, MAX_MESSAGES_PER_CHANNEL);
+		return true;
 	}
 
 	private startChannelHydration(channelId: string, options: {forceScrollToBottom?: boolean} = {}): void {
@@ -982,7 +987,7 @@ class Messages {
 	}
 
 	private refetchStaleWindow(channelId: string, request: StaleWindowRefetch): boolean {
-		if (!GatewaySessions.foregroundConnection.isConnected || SelectedChannel.currentChannelId !== channelId) {
+		if (!GatewaySessions.foregroundConnection.isConnected || !isChannelOnScreen(channelId)) {
 			return false;
 		}
 		const lastAttemptAt = staleWindowRefetchedAt.get(channelId) ?? 0;
@@ -1117,6 +1122,15 @@ class Messages {
 		return false;
 	}
 
+	handleLocalMessage(action: {channelId: string; message: WireMessage}): boolean {
+		const existing = ChannelMessages.get(action.channelId);
+		if (!existing?.ready || this.seededAnchors.has(action.channelId)) return false;
+		const updated = existing.applyIncomingMessage(action.message, Dimension.channelPinnedToEnd(action.channelId));
+		this.commitMessages(updated);
+		this.notifyChange();
+		return true;
+	}
+
 	handleSendFailed(action: {channelId: string; nonce: string}): boolean {
 		const existing = ChannelMessages.get(action.channelId);
 		if (!existing?.has(action.nonce)) return false;
@@ -1230,7 +1244,7 @@ class Messages {
 	}
 
 	forgetUnfocusedVisitChannel(channelId: string): void {
-		if (SelectedChannel.currentChannelId === channelId) return;
+		if (isChannelOnScreen(channelId)) return;
 		this.clearMessages(channelId);
 		this.notifyChange();
 	}
@@ -1252,22 +1266,6 @@ class Messages {
 			}
 		});
 		this.notifyChange();
-		return false;
-	}
-
-	handleRelationshipUpdate(): boolean {
-		let hasChanges = false;
-		ChannelMessages.forEach((messages) => {
-			const next = messages.patchMatching(
-				(message) => message.blocked !== Relationships.isBlocked(message.author.id),
-				(message) => message.withUpdates({blocked: Relationships.isBlocked(message.author.id)}),
-			);
-			if (next !== null) {
-				this.commitMessages(next);
-				hasChanges = true;
-			}
-		});
-		if (hasChanges) this.notifyChange();
 		return false;
 	}
 
@@ -1306,6 +1304,15 @@ class Messages {
 		const currentUser = Users.getCurrentUser();
 		const isCurrentUser = currentUser?.id === action.userId;
 		if (action.optimistic && !isCurrentUser) return false;
+		const updated = existing.update(action.messageId, (message) => message.withUpdates({}));
+		this.commitMessages(updated);
+		this.notifyChange();
+		return true;
+	}
+
+	handlePollVote(action: {channelId: string; messageId: string}): boolean {
+		const existing = ChannelMessages.get(action.channelId);
+		if (!existing) return false;
 		const updated = existing.update(action.messageId, (message) => message.withUpdates({}));
 		this.commitMessages(updated);
 		this.notifyChange();

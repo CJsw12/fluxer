@@ -29,7 +29,7 @@ TOKEN_SOURCE_FILES = {
     "fluxer_app/scripts/GenerateMessageLayoutCss.ts",
     "fluxer_app/src/features/theme/utils/ColorSystemPalette.ts",
     "fluxer_app/src/app/globals.css",
-    "packages/fonts/css/variables.css",
+    "fluxer_common/js/fluxer-fonts/css/variables.css",
 }
 
 
@@ -49,7 +49,7 @@ def resolve_base(requested: str | None) -> str:
 
 
 def changed_files(from_ref: str, to_ref: str) -> list[tuple[str, str]]:
-    rc, out = git("diff", "--name-status", f"{from_ref}..{to_ref}", "--", "fluxer_app", "packages")
+    rc, out = git("diff", "--name-status", f"{from_ref}..{to_ref}", "--", "fluxer_app", "fluxer_common")
     if rc != 0:
         raise RuntimeError(f"git diff failed for range '{from_ref}..{to_ref}'")
     items: list[tuple[str, str]] = []
@@ -113,10 +113,10 @@ def main(argv: list[str] | None = None) -> int:
         if p.startswith((
             "fluxer_app/src/features/platform/transport/",
             "fluxer_app/src/features/gateway/",
-            "packages/constants/",
-            "packages/schema/",
-            "packages/types/",
-            "packages/instance_bootstrap/",
+            "fluxer_common/js/fluxer-constants/",
+            "fluxer_common/js/fluxer-schema/",
+            "fluxer_common/js/fluxer-types/",
+            "fluxer_common/js/fluxer-instance-bootstrap/",
         ))
     ]
     voice_hits = [(st, p) for st, p in changes if p.startswith("fluxer_app/src/features/voice/")]
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         if p.startswith("fluxer_app/src/features/user/components/modals/tabs/")
     ]
     i18n_hits = [(st, p) for st, p in changes if p.startswith("fluxer_app/src/features/i18n/")]
-    schema_hits = [(st, p) for st, p in changes if p.startswith(("packages/constants/", "packages/schema/"))]
+    schema_hits = [(st, p) for st, p in changes if p.startswith(("fluxer_common/js/fluxer-constants/", "fluxer_common/js/fluxer-schema/"))]
 
     tokens_status = check_codegen_status("codegen_tokens.py")
     css_status = check_codegen_status("codegen_css.py")

@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 # Fluxer's own message markdown parser (same semantics as the web client's WASM build).
-fluxer_markdown_parser = { path = "../../packages/markdown_parser/rust" }
+fluxer_markdown_parser = { package = "fluxer-markdown-parser", path = "../../fluxer_common/js/fluxer-markdown-parser/rust" }
 gpui-kit = "=0.10.0"
 # Only to turn on gpui-component's syntect highlighter (pure Rust, no C
 # grammars): TextView then highlights fenced code blocks by language.

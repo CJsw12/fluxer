@@ -50,6 +50,23 @@ fn reconnect() -> BytesTree {
   bytes_tree.from_bit_array(<<"{\"op\":7}":utf8>>)
 }
 
+pub fn identify_rate_limited(retry_after_ms: Int) -> BytesTree {
+  json.object([
+    #("op", json.int(0)),
+    #("t", json.string("RATE_LIMITED")),
+    #(
+      "d",
+      json.object([
+        #("opcode", json.int(2)),
+        #("retry_after", json.float(int.to_float(retry_after_ms) /. 1000.0)),
+        #("meta", json.object([])),
+      ]),
+    ),
+  ])
+  |> json.to_string_tree
+  |> bytes_tree.from_string_tree
+}
+
 pub fn invalid_session(resumable: Bool) -> BytesTree {
   case resumable {
     True -> <<"{\"d\":true,\"op\":9}":utf8>>
@@ -64,10 +81,18 @@ fn gateway_error(error: GatewayError, payload: RawJson) -> BytesTree {
       json.object([
         #("code", json.string(info.code)),
         #("message", json.string(info.message)),
+        ..fluxer_voice_refusal(error)
       ])
     Error(Nil) -> raw_json.to_json(payload)
   }
   json.object([#("d", data), #("op", json.int(12))])
   |> json.to_string_tree
   |> bytes_tree.from_string_tree
+}
+
+fn fluxer_voice_refusal(error: GatewayError) -> List(#(String, json.Json)) {
+  case error.refuses_fluxer_voice(error) {
+    True -> [#("fluxer_voice", json.bool(True))]
+    False -> []
+  }
 }

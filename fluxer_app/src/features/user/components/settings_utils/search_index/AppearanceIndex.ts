@@ -71,12 +71,8 @@ const FAVORITE_CHANNELS_DESCRIPTOR = msg({
 	message: 'Favorite channels',
 	comment: 'Settings search synonym. Used to match this term when the user types it in the settings search bar.',
 });
-const STARRED_CHANNELS_DESCRIPTOR = msg({
-	message: 'Starred channels',
-	comment: 'Settings search synonym. Used to match this term when the user types it in the settings search bar.',
-});
 const CHOOSE_WHETHER_FAVORITES_ARE_VISIBLE_THROUGHOUT_THE_APP_DESCRIPTOR = msg({
-	message: 'Show favorites throughout the app',
+	message: 'Show Favorite channels in the community list and menus',
 	comment: 'Settings search entry description. One-line summary of what the setting controls.',
 });
 const HELP_BUTTON_DESCRIPTOR = msg({
@@ -92,9 +88,9 @@ const HELP_CENTER_BUTTON_IN_THE_SIDEBAR_DESCRIPTOR = msg({
 	comment: 'Settings search entry description. One-line summary of what the setting controls.',
 });
 const PLUTONIUM_BUTTON_IN_THE_DM_LIST_DESCRIPTOR = msg({
-	message: 'Plutonium button in the direct messages list',
+	message: '{premiumProductName} button in the direct messages list',
 	comment:
-		'Settings search entry description. One-line summary of what the setting controls. Plutonium is the product name.',
+		'Settings search entry description. One-line summary of what the setting controls. Preserve {premiumProductName}; it is inserted by code.',
 });
 const DOWNLOAD_BUTTON_IN_THE_SIDEBAR_DESCRIPTOR = msg({
 	message: 'Download app button in the sidebar',
@@ -136,7 +132,7 @@ export const appearanceIndex: Array<SearchableSettingDescriptor> = [
 		tabType: 'appearance',
 		sectionId: 'channel-list',
 		label: ENABLE_FAVORITES_DESCRIPTOR,
-		keywords: [FAVORITE_CHANNELS_DESCRIPTOR, STARRED_CHANNELS_DESCRIPTOR],
+		keywords: [FAVORITE_CHANNELS_DESCRIPTOR],
 		description: CHOOSE_WHETHER_FAVORITES_ARE_VISIBLE_THROUGHOUT_THE_APP_DESCRIPTOR,
 		audience: 'advanced',
 		tags: ['appearance'],

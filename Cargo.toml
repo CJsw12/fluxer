@@ -2,10 +2,10 @@
 members = [
 	"fluxer_admin",
 	"fluxer_app_proxy",
-	"fluxer_common",
+	"fluxer_common/rs/fluxer-common",
 	"fluxer_media_proxy",
 	"fluxer_gifs",
-	"fluxer_svc",
+	"fluxer_common/rs/fluxer-svc",
 	"fluxer_messages",
 	"fluxer_push",
 	"fluxer_snowflakes",
@@ -14,7 +14,7 @@ members = [
 	"tools/dev",
 	"fluxer_users",
 	"fluxer_unfurl",
-	"packages/markdown_parser/rust",
+	"fluxer_common/js/fluxer-markdown-parser/rust",
 	"fluxer_app/rust/libfluxcore",
 	"fluxer_app/rust/libfluxwebp",
 	"fluxer_desktop/native/app-store",
@@ -41,14 +41,22 @@ members = [
 	"fluxer_desktop/native/win-process-loopback",
 	"fluxer_desktop/native/win-shell",
 	"fluxer_desktop/native/windows-input-hook",
+	"fluxer_voice/server",
+	"fluxer_voice/protocol",
+	"fluxer_voice/dave",
+	"fluxer_voice/client-core",
+	"fluxer_voice/opus-sys",
+	"fluxer_voice/wasm",
+	"fluxer_voice/wasm-playout",
+	"fluxer_voice/desktop",
 ]
 default-members = [
 	"fluxer_admin",
 	"fluxer_app_proxy",
-	"fluxer_common",
+	"fluxer_common/rs/fluxer-common",
 	"fluxer_media_proxy",
 	"fluxer_gifs",
-	"fluxer_svc",
+	"fluxer_common/rs/fluxer-svc",
 	"fluxer_messages",
 	"fluxer_push",
 	"fluxer_snowflakes",
@@ -56,16 +64,60 @@ default-members = [
 	"tools/dev",
 	"fluxer_users",
 	"fluxer_unfurl",
-	"packages/markdown_parser/rust",
+	"fluxer_common/js/fluxer-markdown-parser/rust",
 ]
 exclude = [
-	"packages/markdown_parser/rust/fuzz",
+	"fluxer_common/js/fluxer-markdown-parser/rust/fuzz",
+	"fluxer_voice/third-party/sonora/sonora",
+	"fluxer_voice/third-party/sonora/sonora-aec3",
+	"fluxer_voice/third-party/sonora/sonora-agc2",
+	"fluxer_voice/third-party/nnnoiseless/nnnoiseless",
+	"fluxer_voice/third-party/quinn-udp",
+	"fluxer_voice/third-party/scan_fmt",
+	"fluxer_voice/third-party/cpal",
+	"fluxer_voice/third-party/deep_filter/libDF",
 ]
 resolver = "2"
 
 [workspace.package]
 edition = "2024"
 license = "AGPL-3.0-or-later"
+
+[profile.dev.package.deep_filter]
+opt-level = 3
+
+[profile.dev.package.tract-core]
+opt-level = 3
+
+[profile.dev.package.tract-data]
+opt-level = 3
+
+[profile.dev.package.tract-linalg]
+opt-level = 3
+
+[profile.dev.package.tract-hir]
+opt-level = 3
+
+[profile.dev.package.tract-onnx-opl]
+opt-level = 3
+
+[profile.dev.package.tract-pulse]
+opt-level = 3
+
+[profile.dev.package.tract-pulse-opl]
+opt-level = 3
+
+[profile.dev.package.ndarray]
+opt-level = 3
+
+[profile.dev.package.matrixmultiply]
+opt-level = 3
+
+[profile.dev.package.rustfft]
+opt-level = 3
+
+[profile.dev.package.realfft]
+opt-level = 3
 
 [profile.release]
 lto = "fat"
@@ -90,3 +142,12 @@ strip = true
 inherits = "release"
 lto = "thin"
 codegen-units = 16
+
+[patch.crates-io]
+cpal = { path = "fluxer_voice/third-party/cpal" }
+nnnoiseless = { path = "fluxer_voice/third-party/nnnoiseless/nnnoiseless" }
+quinn-udp = { path = "fluxer_voice/third-party/quinn-udp" }
+scan_fmt = { path = "fluxer_voice/third-party/scan_fmt" }
+sonora = { path = "fluxer_voice/third-party/sonora/sonora" }
+sonora-aec3 = { path = "fluxer_voice/third-party/sonora/sonora-aec3" }
+sonora-agc2 = { path = "fluxer_voice/third-party/sonora/sonora-agc2" }

@@ -11,6 +11,8 @@ import {
 	type AdminAuditLogRow,
 	BANNED_AVATAR_HASH_COLUMNS,
 	BANNED_EMAIL_COLUMNS,
+	BANNED_EMAIL_HASH_COLUMNS,
+	BANNED_EMAIL_HASH_TTL_SECONDS,
 	BANNED_FILE_SHA_COLUMNS,
 	BANNED_IP_COLUMNS,
 	BANNED_PHRASE_COLUMNS,
@@ -18,6 +20,7 @@ import {
 	BANNED_URL_COLUMNS,
 	BANNED_URL_DOMAIN_COLUMNS,
 	type BannedAvatarHashRow,
+	type BannedEmailHashRow,
 	type BannedEmailRow,
 	type BannedFileShaRow,
 	type BannedIpRow,
@@ -25,6 +28,10 @@ import {
 	type BannedProfileSubstringRow,
 	type BannedUrlDomainRow,
 	type BannedUrlRow,
+	BLOCKLIST_ENTRY_COLUMNS,
+	type BlocklistEntryRow,
+	IP_BLOCK_EXEMPT_EMAIL_COLUMNS,
+	type IpBlockExemptEmailRow,
 } from '@app/api/database/types/AdminArchiveTypes';
 import {
 	ADMIN_API_KEY_BY_CREATOR_COLUMNS,
@@ -42,10 +49,8 @@ import {
 	AUTH_SESSION_BY_APP_CHANNEL_COLUMNS,
 	AUTH_SESSION_COLUMNS,
 	AUTH_SESSION_TOMBSTONE_COLUMNS,
-	AUTHORIZED_IP_COLUMNS,
-	AUTHORIZED_IP_TRUST_KEY_COLUMNS,
-	type AuthorizedIpRow,
-	type AuthorizedIpTrustKeyRow,
+	AUTHORIZED_NETWORK_COLUMNS,
+	type AuthorizedNetworkRow,
 	type AuthSessionByAppChannelRow,
 	type AuthSessionRow,
 	type AuthSessionTombstoneRow,
@@ -147,6 +152,28 @@ import {
 	type EnforcementReviewQueueRow,
 } from '@app/api/database/types/EnforcementTypes';
 import {
+	PREMIUM_SOURCE_COLUMNS,
+	type PremiumSourceRow,
+	USER_BADGE_SOURCE_COLUMNS,
+	USER_EXTENSION_DATA_COLUMNS,
+	type UserBadgeSourceRow,
+	type UserExtensionDataRow,
+} from '@app/api/database/types/ExtensionTypes';
+import {
+	FAVORITE_ITEM_COLUMNS,
+	FAVORITES_BUCKET_COLUMNS,
+	FAVORITES_FILE_COLUMNS,
+	FAVORITES_KEY_COLUMNS,
+	FAVORITES_SOURCE_COLUMNS,
+	FAVORITES_STATE_COLUMNS,
+	type FavoriteItemRow,
+	type FavoritesBucketRow,
+	type FavoritesFileRow,
+	type FavoritesKeyRow,
+	type FavoritesSourceRow,
+	type FavoritesStateRow,
+} from '@app/api/database/types/FavoritesTypes';
+import {
 	GUILD_DISCOVERY_BY_STATUS_COLUMNS,
 	GUILD_DISCOVERY_COLUMNS,
 	type GuildDiscoveryByStatusRow,
@@ -154,9 +181,11 @@ import {
 } from '@app/api/database/types/GuildDiscoveryTypes';
 import {
 	GUILD_AUDIT_LOG_COLUMNS,
-	GUILD_BAN_BY_EMAIL_COLUMNS,
+	GUILD_BAN_BY_EMAIL_HASH_COLUMNS,
 	GUILD_BAN_BY_USER_ID_COLUMNS,
 	GUILD_BAN_COLUMNS,
+	GUILD_BAN_IP_COLUMNS,
+	GUILD_BAN_IP_TTL_SECONDS,
 	GUILD_COLUMNS,
 	GUILD_EMOJI_BY_EMOJI_ID_COLUMNS,
 	GUILD_EMOJI_COLUMNS,
@@ -164,11 +193,14 @@ import {
 	GUILD_MEMBER_COLUMNS,
 	GUILD_MEMBERSHIP_METADATA_COLUMNS,
 	GUILD_ROLE_COLUMNS,
+	GUILD_SOUNDBOARD_SOUND_BY_SOUND_ID_COLUMNS,
+	GUILD_SOUNDBOARD_SOUND_COLUMNS,
 	GUILD_STICKER_BY_STICKER_ID_COLUMNS,
 	GUILD_STICKER_COLUMNS,
 	type GuildAuditLogRow,
-	type GuildBanByEmailRow,
+	type GuildBanByEmailHashRow,
 	type GuildBanByUserIdRow,
+	type GuildBanIpRow,
 	type GuildBanRow,
 	type GuildEmojiRow,
 	type GuildMemberByUserIdRow,
@@ -176,6 +208,8 @@ import {
 	type GuildMembershipMetadataRow,
 	type GuildRoleRow,
 	type GuildRow,
+	type GuildSoundboardSoundBySoundIdRow,
+	type GuildSoundboardSoundRow,
 	type GuildStickerRow,
 } from '@app/api/database/types/GuildTypes';
 import {GUILD_VISIT_COLUMNS, type GuildVisitRow} from '@app/api/database/types/GuildVisitTypes';
@@ -204,10 +238,28 @@ import {
 	type ChannelStateRow,
 	MESSAGE_BY_AUTHOR_COLUMNS,
 	MESSAGE_COLUMNS,
+	MESSAGE_POLL_STATE_COLUMNS,
+	MESSAGE_POLL_VOTE_COLUMNS,
+	MESSAGE_POLL_VOTE_COUNT_COLUMNS,
 	MESSAGE_REACTION_COLUMNS,
+	MESSAGE_REACTION_COUNT_COLUMNS,
+	MESSAGE_REACTION_COUNT_STATE_COLUMNS,
+	MESSAGE_REACTION_EMOJI_COLUMNS,
 	type MessageByAuthorRow,
+	type MessagePollStateRow,
+	type MessagePollVoteCountRow,
+	type MessagePollVoteRow,
+	type MessageReactionCountRow,
+	type MessageReactionCountStateRow,
+	type MessageReactionEmojiRow,
 	type MessageReactionRow,
 	type MessageRow,
+	POLL_EXPIRY_COLUMNS,
+	POLL_VOTE_BY_USER_COLUMNS,
+	type PollExpiryRow,
+	type PollVoteByUserRow,
+	REPLY_BY_REFERENCED_MESSAGE_COLUMNS,
+	type ReplyByReferencedMessageRow,
 } from '@app/api/database/types/MessageTypes';
 import {
 	APPLICATION_COLUMNS,
@@ -230,10 +282,12 @@ import {
 } from '@app/api/database/types/PaymentDisputeTypes';
 import {
 	GIFT_CODE_BY_CREATOR_COLUMNS,
+	GIFT_CODE_BY_LINK_CODE_COLUMNS,
 	GIFT_CODE_BY_PAYMENT_INTENT_COLUMNS,
 	GIFT_CODE_BY_REDEEMER_COLUMNS,
 	GIFT_CODE_COLUMNS,
 	type GiftCodeByCreatorRow,
+	type GiftCodeByLinkCodeRow,
 	type GiftCodeByPaymentIntentRow,
 	type GiftCodeByRedeemerRow,
 	type GiftCodeRow,
@@ -245,8 +299,6 @@ import {
 	type PaymentBySubscriptionRow,
 	type PaymentByUserRow,
 	type PaymentRow,
-	VISIONARY_SLOT_COLUMNS,
-	type VisionarySlotRow,
 } from '@app/api/database/types/PaymentTypes';
 import {
 	DSA_REPORT_EMAIL_VERIFICATION_COLUMNS,
@@ -265,15 +317,14 @@ import {
 	type UserReportSubmissionByReporterRow,
 } from '@app/api/database/types/ReportTypes';
 import {
-	STORE_ACCOUNT_TOKEN_BY_USER_COLUMNS,
-	STORE_ACCOUNT_TOKEN_COLUMNS,
-	STORE_PURCHASE_BY_USER_COLUMNS,
-	STORE_PURCHASE_COLUMNS,
-	type StoreAccountTokenByUserRow,
-	type StoreAccountTokenRow,
-	type StorePurchaseByUserRow,
-	type StorePurchaseRow,
-} from '@app/api/database/types/StoreBillingTypes';
+	SAVED_MESSAGE_ITEM_BUCKET_COLUMNS,
+	SAVED_MESSAGE_ITEM_COLUMNS,
+	SAVED_MESSAGE_SNAPSHOT_COLUMNS,
+	type SavedMessageItemBucketRow,
+	type SavedMessageItemRow,
+	type SavedMessageSnapshotRow,
+} from '@app/api/database/types/SavedMessageItemTypes';
+import {STAGE_INSTANCE_COLUMNS, type StageInstanceRow} from '@app/api/database/types/StageTypes';
 import {
 	ACTIVE_THREADS_BY_GUILD_COLUMNS,
 	type ActiveThreadsByGuildRow,
@@ -301,6 +352,10 @@ import {
 import {
 	FAVORITE_MEME_COLUMNS,
 	type FavoriteMemeRow,
+	LEGACY_SOUND_COLUMNS,
+	LEGACY_SOUND_SELECTION_COLUMNS,
+	type LegacySoundRow,
+	type LegacySoundSelectionRow,
 	NOTE_COLUMNS,
 	type NoteRow,
 	PUSH_SUBSCRIPTION_COLUMNS,
@@ -322,8 +377,6 @@ import {
 	USER_CONTACT_CHANGE_LOG_COLUMNS,
 	USER_DM_HISTORY_COLUMNS,
 	USER_EMAIL_OWNER_COLUMNS,
-	USER_ENTRANCE_SOUND_COLUMNS,
-	USER_ENTRANCE_SOUND_SELECTION_COLUMNS,
 	USER_GUILD_SETTINGS_COLUMNS,
 	USER_HARVEST_COLUMNS,
 	USER_SETTINGS_COLUMNS,
@@ -337,16 +390,30 @@ import {
 	type UserContactChangeLogRow,
 	type UserDmHistoryRow,
 	type UserEmailOwnerRow,
-	type UserEntranceSoundRow,
-	type UserEntranceSoundSelectionRow,
 	type UserGuildSettingsRow,
 	type UserHarvestRow,
 	type UserRow,
 	type UserSettingsRow,
 } from '@app/api/database/types/UserTypes';
 import {
-	VOICE_P2P_CONNECTION_REPORT_COLUMNS,
-	type VoiceP2pConnectionReportRow,
+	VOICE_IDENTITY_KEY_COLUMNS,
+	VOICE_OPS_DRAIN_BY_NODE_COLUMNS,
+	VOICE_OPS_JOB_ACTION_COLUMNS,
+	VOICE_OPS_JOB_COLUMNS,
+	VOICE_OPS_JOB_ROOM_COLUMNS,
+	VOICE_PLACEMENT_RULE_COLUMNS,
+	VOICE_QOS_EVENT_BY_SCOPE_COLUMNS,
+	VOICE_QOS_EVENT_BY_USER_COLUMNS,
+	VOICE_QOS_RULE_COLUMNS,
+	type VoiceIdentityKeyRow,
+	type VoiceOpsDrainByNodeRow,
+	type VoiceOpsJobActionRow,
+	type VoiceOpsJobRoomRow,
+	type VoiceOpsJobRow,
+	type VoicePlacementRuleRow,
+	type VoiceQosEventByScopeRow,
+	type VoiceQosEventByUserRow,
+	type VoiceQosRuleRow,
 } from '@app/api/database/types/VoiceTypes';
 import {ATTACHMENT_DECAY_COLUMNS, type AttachmentDecayRow} from '@app/api/types/AttachmentDecayTypes';
 import {GUILD_VISIT_TTL_SECONDS} from '@fluxer/constants/src/GuildVisitConstants';
@@ -431,14 +498,14 @@ export const UserSettings = defineTable<UserSettingsRow, 'user_id'>({
 	columns: USER_SETTINGS_COLUMNS,
 	primaryKey: ['user_id'],
 });
-export const UserEntranceSounds = defineTable<UserEntranceSoundRow, 'user_id' | 'sound_id'>({
+export const LegacySounds = defineTable<LegacySoundRow, 'user_id' | 'sound_id'>({
 	name: 'user_entrance_sound',
-	columns: USER_ENTRANCE_SOUND_COLUMNS,
+	columns: LEGACY_SOUND_COLUMNS,
 	primaryKey: ['user_id', 'sound_id'],
 });
-export const UserEntranceSoundSelections = defineTable<UserEntranceSoundSelectionRow, 'user_id' | 'scope_id'>({
+export const LegacySoundSelections = defineTable<LegacySoundSelectionRow, 'user_id' | 'scope_id'>({
 	name: 'user_entrance_sound_selection',
-	columns: USER_ENTRANCE_SOUND_SELECTION_COLUMNS,
+	columns: LEGACY_SOUND_SELECTION_COLUMNS,
 	primaryKey: ['user_id', 'scope_id'],
 });
 export const UserGuildSettings = defineTable<UserGuildSettingsRow, 'user_id' | 'guild_id'>({
@@ -450,6 +517,7 @@ export const UserContactChangeLogs = defineTable<UserContactChangeLogRow, 'user_
 	name: 'user_contact_change_logs',
 	columns: USER_CONTACT_CHANGE_LOG_COLUMNS,
 	primaryKey: ['user_id', 'event_id'],
+	defaultTtlSeconds: seconds('90 days'),
 });
 export const UserConnections = defineTable<UserConnectionStorageRow, 'user_id' | 'connection_type' | 'connection_id'>({
 	name: 'user_connections',
@@ -502,11 +570,18 @@ export const GuildBans = defineTable<GuildBanRow, 'guild_id' | 'user_id'>({
 	columns: GUILD_BAN_COLUMNS,
 	primaryKey: ['guild_id', 'user_id'],
 });
-export const GuildBansByEmail = defineTable<GuildBanByEmailRow, 'guild_id' | 'email'>({
-	name: 'guild_bans_by_email',
-	columns: GUILD_BAN_BY_EMAIL_COLUMNS,
-	primaryKey: ['guild_id', 'email'],
-	partitionKey: ['guild_id', 'email'],
+export const GuildBansByEmailHash = defineTable<GuildBanByEmailHashRow, 'guild_id' | 'email_hash'>({
+	name: 'guild_bans_by_email_hash',
+	columns: GUILD_BAN_BY_EMAIL_HASH_COLUMNS,
+	primaryKey: ['guild_id', 'email_hash'],
+	partitionKey: ['guild_id', 'email_hash'],
+});
+export const GuildBanIps = defineTable<GuildBanIpRow, 'guild_id' | 'user_id', 'guild_id'>({
+	name: 'guild_ban_ips',
+	columns: GUILD_BAN_IP_COLUMNS,
+	primaryKey: ['guild_id', 'user_id'],
+	partitionKey: ['guild_id'],
+	defaultTtlSeconds: GUILD_BAN_IP_TTL_SECONDS,
 });
 export const GuildBansByUserId = defineTable<GuildBanByUserIdRow, 'user_id' | 'guild_id'>({
 	name: 'guild_bans_by_user_id',
@@ -584,6 +659,16 @@ export const GuildStickersByStickerId = defineTable<GuildStickerRow, 'sticker_id
 	name: 'guild_stickers_by_sticker_id',
 	columns: GUILD_STICKER_BY_STICKER_ID_COLUMNS,
 	primaryKey: ['sticker_id'],
+});
+export const GuildSoundboardSounds = defineTable<GuildSoundboardSoundRow, 'guild_id' | 'sound_id'>({
+	name: 'guild_soundboard_sounds',
+	columns: GUILD_SOUNDBOARD_SOUND_COLUMNS,
+	primaryKey: ['guild_id', 'sound_id'],
+});
+export const GuildSoundboardSoundsBySoundId = defineTable<GuildSoundboardSoundBySoundIdRow, 'sound_id'>({
+	name: 'guild_soundboard_sounds_by_sound_id',
+	columns: GUILD_SOUNDBOARD_SOUND_BY_SOUND_ID_COLUMNS,
+	primaryKey: ['sound_id'],
 });
 export const GuildRoles = defineTable<GuildRoleRow, 'guild_id' | 'role_id'>({
 	name: 'guild_roles',
@@ -745,6 +830,16 @@ export const MessagesByAuthorV2 = defineTable<MessageByAuthorRow, 'author_id' | 
 	columns: MESSAGE_BY_AUTHOR_COLUMNS,
 	primaryKey: ['author_id', 'message_id'],
 });
+export const RepliesByReferencedMessage = defineTable<
+	ReplyByReferencedMessageRow,
+	'channel_id' | 'referenced_message_id' | 'reply_id',
+	'channel_id' | 'referenced_message_id'
+>({
+	name: 'replies_by_referenced_message',
+	columns: REPLY_BY_REFERENCED_MESSAGE_COLUMNS,
+	primaryKey: ['channel_id', 'referenced_message_id', 'reply_id'],
+	partitionKey: ['channel_id', 'referenced_message_id'],
+});
 export const MessageReactions = defineTable<
 	MessageReactionRow,
 	'channel_id' | 'bucket' | 'message_id' | 'emoji_id' | 'emoji_name' | 'user_id',
@@ -754,6 +849,78 @@ export const MessageReactions = defineTable<
 	columns: MESSAGE_REACTION_COLUMNS,
 	primaryKey: ['channel_id', 'bucket', 'message_id', 'emoji_id', 'emoji_name', 'user_id'],
 	partitionKey: ['channel_id', 'bucket'],
+});
+export const MessageReactionCounts = defineTable<
+	MessageReactionCountRow,
+	'channel_id' | 'bucket' | 'message_id' | 'cutoff' | 'emoji_id' | 'emoji_name',
+	'channel_id' | 'bucket'
+>({
+	name: 'message_reaction_counts',
+	columns: MESSAGE_REACTION_COUNT_COLUMNS,
+	primaryKey: ['channel_id', 'bucket', 'message_id', 'cutoff', 'emoji_id', 'emoji_name'],
+	partitionKey: ['channel_id', 'bucket'],
+});
+export const MessageReactionCountState = defineTable<
+	MessageReactionCountStateRow,
+	'channel_id' | 'bucket' | 'message_id',
+	'channel_id' | 'bucket'
+>({
+	name: 'message_reaction_count_state',
+	columns: MESSAGE_REACTION_COUNT_STATE_COLUMNS,
+	primaryKey: ['channel_id', 'bucket', 'message_id'],
+	partitionKey: ['channel_id', 'bucket'],
+});
+export const MessageReactionEmojis = defineTable<
+	MessageReactionEmojiRow,
+	'channel_id' | 'bucket' | 'message_id' | 'emoji_id' | 'emoji_name',
+	'channel_id' | 'bucket'
+>({
+	name: 'message_reaction_emojis',
+	columns: MESSAGE_REACTION_EMOJI_COLUMNS,
+	primaryKey: ['channel_id', 'bucket', 'message_id', 'emoji_id', 'emoji_name'],
+	partitionKey: ['channel_id', 'bucket'],
+});
+export const MessagePollVotes = defineTable<
+	MessagePollVoteRow,
+	'channel_id' | 'bucket' | 'message_id' | 'answer_id' | 'user_id',
+	'channel_id' | 'bucket'
+>({
+	name: 'message_poll_votes',
+	columns: MESSAGE_POLL_VOTE_COLUMNS,
+	primaryKey: ['channel_id', 'bucket', 'message_id', 'answer_id', 'user_id'],
+	partitionKey: ['channel_id', 'bucket'],
+});
+export const MessagePollVoteCounts = defineTable<
+	MessagePollVoteCountRow,
+	'channel_id' | 'bucket' | 'message_id' | 'cutoff' | 'answer_id',
+	'channel_id' | 'bucket'
+>({
+	name: 'message_poll_vote_counts',
+	columns: MESSAGE_POLL_VOTE_COUNT_COLUMNS,
+	primaryKey: ['channel_id', 'bucket', 'message_id', 'cutoff', 'answer_id'],
+	partitionKey: ['channel_id', 'bucket'],
+});
+export const MessagePollState = defineTable<
+	MessagePollStateRow,
+	'channel_id' | 'bucket' | 'message_id',
+	'channel_id' | 'bucket'
+>({
+	name: 'message_poll_state',
+	columns: MESSAGE_POLL_STATE_COLUMNS,
+	primaryKey: ['channel_id', 'bucket', 'message_id'],
+	partitionKey: ['channel_id', 'bucket'],
+});
+export const PollVotesByUser = defineTable<PollVoteByUserRow, 'user_id' | 'channel_id' | 'message_id', 'user_id'>({
+	name: 'poll_votes_by_user',
+	columns: POLL_VOTE_BY_USER_COLUMNS,
+	primaryKey: ['user_id', 'channel_id', 'message_id'],
+	partitionKey: ['user_id'],
+});
+export const PollExpiries = defineTable<PollExpiryRow, 'minute_bucket' | 'expires_at' | 'message_id', 'minute_bucket'>({
+	name: 'poll_expiries',
+	columns: POLL_EXPIRY_COLUMNS,
+	primaryKey: ['minute_bucket', 'expires_at', 'message_id'],
+	partitionKey: ['minute_bucket'],
 });
 export const AttachmentLookup = defineTable<AttachmentLookupRow, 'channel_id' | 'attachment_id' | 'filename'>({
 	name: 'attachment_lookup',
@@ -767,33 +934,122 @@ export const RecentMentions = defineTable<RecentMentionRow, 'user_id' | 'message
 	defaultTtlSeconds: seconds('7 days'),
 });
 
-interface RecentMentionsByGuildRow {
-	user_id: bigint;
-	guild_id: bigint;
+export interface MentionFanoutRow {
+	guild_id: GuildID;
 	message_id: bigint;
-	channel_id: bigint;
-	is_everyone: boolean;
-	is_role: boolean;
+	channel_id: ChannelID | null;
+	author_id: UserID | null;
+	mention_everyone: boolean | null;
+	mention_here: boolean | null;
+	role_ids: Set<bigint> | null;
+	user_ids: Set<bigint> | null;
+	status: string | null;
+	seq: bigint | null;
+	start_cursor: bigint | null;
+	wrapped: boolean | null;
+	audience: number | null;
+	chunk_ends: Array<bigint> | null;
+	snapshot_cursor: bigint | null;
+	rows_written: bigint | null;
+	ring_cursor: bigint | null;
+	live_from: bigint | null;
+	created_at: Date | null;
+	updated_at: Date | null;
 }
 
-const RECENT_MENTIONS_BY_GUILD_COLUMNS = [
-	'user_id',
+const MENTION_FANOUT_COLUMNS = [
 	'guild_id',
 	'message_id',
 	'channel_id',
-	'is_everyone',
-	'is_role',
-] as const satisfies ReadonlyArray<keyof RecentMentionsByGuildRow>;
-export const RecentMentionsByGuild = defineTable<RecentMentionsByGuildRow, 'user_id' | 'guild_id' | 'message_id'>({
-	name: 'recent_mentions_by_guild',
-	columns: RECENT_MENTIONS_BY_GUILD_COLUMNS,
-	primaryKey: ['user_id', 'guild_id', 'message_id'],
-	defaultTtlSeconds: seconds('7 days'),
+	'author_id',
+	'mention_everyone',
+	'mention_here',
+	'role_ids',
+	'user_ids',
+	'status',
+	'seq',
+	'start_cursor',
+	'wrapped',
+	'audience',
+	'chunk_ends',
+	'snapshot_cursor',
+	'rows_written',
+	'ring_cursor',
+	'live_from',
+	'created_at',
+	'updated_at',
+] as const satisfies ReadonlyArray<keyof MentionFanoutRow>;
+export const MentionFanouts = defineTable<MentionFanoutRow, 'guild_id' | 'message_id', 'guild_id'>({
+	name: 'mention_fanouts',
+	columns: MENTION_FANOUT_COLUMNS,
+	primaryKey: ['guild_id', 'message_id'],
+	partitionKey: ['guild_id'],
+	defaultTtlSeconds: seconds('8 days'),
+});
+
+export interface MentionFanoutAudienceRow {
+	guild_id: GuildID;
+	message_id: bigint;
+	chunk: number;
+	packed: Buffer | null;
+}
+
+const MENTION_FANOUT_AUDIENCE_COLUMNS = ['guild_id', 'message_id', 'chunk', 'packed'] as const satisfies ReadonlyArray<
+	keyof MentionFanoutAudienceRow
+>;
+export const MentionFanoutAudience = defineTable<
+	MentionFanoutAudienceRow,
+	'guild_id' | 'message_id' | 'chunk',
+	'guild_id' | 'message_id' | 'chunk'
+>({
+	name: 'mention_fanout_audience',
+	columns: MENTION_FANOUT_AUDIENCE_COLUMNS,
+	primaryKey: ['guild_id', 'message_id', 'chunk'],
+	partitionKey: ['guild_id', 'message_id', 'chunk'],
+	defaultTtlSeconds: seconds('8 days'),
+});
+
+export interface MentionFanoutGuildRow {
+	bucket: number;
+	guild_id: GuildID;
+	updated_at: Date | null;
+}
+
+const MENTION_FANOUT_GUILD_COLUMNS = ['bucket', 'guild_id', 'updated_at'] as const satisfies ReadonlyArray<
+	keyof MentionFanoutGuildRow
+>;
+export const MentionFanoutGuilds = defineTable<MentionFanoutGuildRow, 'bucket' | 'guild_id', 'bucket'>({
+	name: 'mention_fanout_guilds',
+	columns: MENTION_FANOUT_GUILD_COLUMNS,
+	primaryKey: ['bucket', 'guild_id'],
+	partitionKey: ['bucket'],
+	defaultTtlSeconds: seconds('3 days'),
 });
 export const SavedMessages = defineTable<SavedMessageRow, 'user_id' | 'message_id'>({
 	name: 'saved_messages',
 	columns: SAVED_MESSAGE_COLUMNS,
 	primaryKey: ['user_id', 'message_id'],
+});
+export const SavedMessageItems = defineTable<
+	SavedMessageItemRow,
+	'user_id' | 'bucket' | 'item_id',
+	'user_id' | 'bucket'
+>({
+	name: 'saved_message_items',
+	columns: SAVED_MESSAGE_ITEM_COLUMNS,
+	primaryKey: ['user_id', 'bucket', 'item_id'],
+	partitionKey: ['user_id', 'bucket'],
+});
+export const SavedMessageItemBuckets = defineTable<SavedMessageItemBucketRow, 'user_id' | 'bucket', 'user_id'>({
+	name: 'saved_message_item_buckets',
+	columns: SAVED_MESSAGE_ITEM_BUCKET_COLUMNS,
+	primaryKey: ['user_id', 'bucket'],
+	partitionKey: ['user_id'],
+});
+export const SavedMessageSnapshots = defineTable<SavedMessageSnapshotRow, 'user_id' | 'item_id'>({
+	name: 'saved_message_snapshots',
+	columns: SAVED_MESSAGE_SNAPSHOT_COLUMNS,
+	primaryKey: ['user_id', 'item_id'],
 });
 export const PushSubscriptions = defineTable<PushSubscriptionRow, 'user_id' | 'subscription_id'>({
 	name: 'push_subscriptions',
@@ -821,11 +1077,6 @@ export const PaymentsByUser = defineTable<PaymentByUserRow, 'user_id' | 'created
 	columns: PAYMENT_BY_USER_COLUMNS,
 	primaryKey: ['user_id', 'created_at'],
 });
-export const VisionarySlots = defineTable<VisionarySlotRow, 'slot_index'>({
-	name: 'visionary_slots',
-	columns: VISIONARY_SLOT_COLUMNS,
-	primaryKey: ['slot_index'],
-});
 export const GiftCodes = defineTable<GiftCodeRow, 'code'>({
 	name: 'gift_codes',
 	columns: GIFT_CODE_COLUMNS,
@@ -846,31 +1097,15 @@ export const GiftCodesByPaymentIntent = defineTable<
 	primaryKey: ['stripe_payment_intent_id', 'code'],
 	partitionKey: ['stripe_payment_intent_id'],
 });
+export const GiftCodesByLinkCode = defineTable<GiftCodeByLinkCodeRow, 'link_code'>({
+	name: 'gift_codes_by_link_code',
+	columns: GIFT_CODE_BY_LINK_CODE_COLUMNS,
+	primaryKey: ['link_code'],
+});
 export const GiftCodesByRedeemer = defineTable<GiftCodeByRedeemerRow, 'redeemed_by_user_id' | 'code'>({
 	name: 'gift_codes_by_redeemer',
 	columns: GIFT_CODE_BY_REDEEMER_COLUMNS,
 	primaryKey: ['redeemed_by_user_id', 'code'],
-});
-export const StorePurchases = defineTable<StorePurchaseRow, 'store_key'>({
-	name: 'store_purchases',
-	columns: STORE_PURCHASE_COLUMNS,
-	primaryKey: ['store_key'],
-});
-export const StorePurchasesByUser = defineTable<StorePurchaseByUserRow, 'user_id' | 'store_key', 'user_id'>({
-	name: 'store_purchases_by_user',
-	columns: STORE_PURCHASE_BY_USER_COLUMNS,
-	primaryKey: ['user_id', 'store_key'],
-	partitionKey: ['user_id'],
-});
-export const StoreAccountTokens = defineTable<StoreAccountTokenRow, 'token_'>({
-	name: 'store_account_tokens',
-	columns: STORE_ACCOUNT_TOKEN_COLUMNS,
-	primaryKey: ['token_'],
-});
-export const StoreAccountTokensByUser = defineTable<StoreAccountTokenByUserRow, 'user_id'>({
-	name: 'store_account_tokens_by_user',
-	columns: STORE_ACCOUNT_TOKEN_BY_USER_COLUMNS,
-	primaryKey: ['user_id'],
 });
 export const AdminArchivesBySubject = defineTable<AdminArchiveRow, 'subject_type' | 'subject_id' | 'archive_id'>({
 	name: 'admin_archives_by_subject',
@@ -949,6 +1184,23 @@ export const BannedIps = defineTable<BannedIpRow, 'ip'>({
 export const BannedEmails = defineTable<BannedEmailRow, 'email_lower'>({
 	name: 'banned_emails',
 	columns: BANNED_EMAIL_COLUMNS,
+	primaryKey: ['email_lower'],
+});
+export const BannedEmailHashes = defineTable<BannedEmailHashRow, 'email_hash'>({
+	name: 'banned_email_hashes',
+	columns: BANNED_EMAIL_HASH_COLUMNS,
+	primaryKey: ['email_hash'],
+	defaultTtlSeconds: BANNED_EMAIL_HASH_TTL_SECONDS,
+});
+export const BlocklistEntries = defineTable<BlocklistEntryRow, 'list_type' | 'value' | 'source', 'list_type'>({
+	name: 'blocklist_entries',
+	columns: BLOCKLIST_ENTRY_COLUMNS,
+	primaryKey: ['list_type', 'value', 'source'],
+	partitionKey: ['list_type'],
+});
+export const IpBlockExemptEmails = defineTable<IpBlockExemptEmailRow, 'email_lower'>({
+	name: 'ip_block_exempt_emails',
+	columns: IP_BLOCK_EXEMPT_EMAIL_COLUMNS,
 	primaryKey: ['email_lower'],
 });
 export const BannedPhrases = defineTable<BannedPhraseRow, 'phrase'>({
@@ -1125,49 +1377,18 @@ export const WebAuthnCredentialLookup = defineTable<
 	columns: ['credential_id', 'user_id'],
 	primaryKey: ['credential_id'],
 });
-export const AppAttestKeys = defineTable<
-	{
-		user_id: UserID;
-		key_id: string;
-		public_key: Buffer;
-		environment: string;
-		app_id: string;
-		counter: bigint;
-		created_at: Date;
-		last_used_at: Date | null;
-	},
-	'user_id' | 'key_id'
->({
-	name: 'app_attest_keys',
-	columns: ['user_id', 'key_id', 'public_key', 'environment', 'app_id', 'counter', 'created_at', 'last_used_at'],
-	primaryKey: ['user_id', 'key_id'],
-});
-export const AppAttestKeyLookup = defineTable<
-	{
-		key_id: string;
-		user_id: UserID;
-	},
-	'key_id'
->({
-	name: 'app_attest_key_lookup',
-	columns: ['key_id', 'user_id'],
-	primaryKey: ['key_id'],
-});
 export const IpAuthorizationTokens = defineTable<IpAuthorizationTokenRow, 'token_' | 'user_id'>({
 	name: 'ip_authorization_tokens',
 	columns: IP_AUTHORIZATION_TOKEN_COLUMNS,
 	primaryKey: ['token_', 'user_id'],
 	defaultTtlSeconds: seconds('30 minutes'),
 });
-export const AuthorizedIps = defineTable<AuthorizedIpRow, 'user_id' | 'ip'>({
-	name: 'authorized_ips_v2',
-	columns: AUTHORIZED_IP_COLUMNS,
-	primaryKey: ['user_id', 'ip'],
-});
-export const AuthorizedIpTrustKeys = defineTable<AuthorizedIpTrustKeyRow, 'user_id' | 'trust_key'>({
-	name: 'authorized_ip_trust_keys_v1',
-	columns: AUTHORIZED_IP_TRUST_KEY_COLUMNS,
-	primaryKey: ['user_id', 'trust_key'],
+export const AuthorizedNetworks = defineTable<AuthorizedNetworkRow, 'user_id' | 'network_hash', 'user_id'>({
+	name: 'authorized_networks_v1',
+	columns: AUTHORIZED_NETWORK_COLUMNS,
+	primaryKey: ['user_id', 'network_hash'],
+	partitionKey: ['user_id'],
+	defaultTtlSeconds: seconds('90 days'),
 });
 export const PasswordChangeTickets = defineTable<PasswordChangeTicketRow, 'ticket'>({
 	name: 'password_change_tickets',
@@ -1226,6 +1447,43 @@ export const FavoriteMemes = defineTable<FavoriteMemeRow, 'user_id' | 'meme_id'>
 	name: 'favorite_memes',
 	columns: FAVORITE_MEME_COLUMNS,
 	primaryKey: ['user_id', 'meme_id'],
+});
+export const FavoriteItems = defineTable<FavoriteItemRow, 'user_id' | 'bucket' | 'item_id', 'user_id' | 'bucket'>({
+	name: 'favorite_items',
+	columns: FAVORITE_ITEM_COLUMNS,
+	primaryKey: ['user_id', 'bucket', 'item_id'],
+	partitionKey: ['user_id', 'bucket'],
+});
+export const FavoritesBuckets = defineTable<FavoritesBucketRow, 'user_id' | 'bucket', 'user_id'>({
+	name: 'favorites_buckets',
+	columns: FAVORITES_BUCKET_COLUMNS,
+	primaryKey: ['user_id', 'bucket'],
+	partitionKey: ['user_id'],
+});
+export const FavoritesKeys = defineTable<FavoritesKeyRow, 'user_id' | 'dedupe_key'>({
+	name: 'favorites_keys',
+	columns: FAVORITES_KEY_COLUMNS,
+	primaryKey: ['user_id', 'dedupe_key'],
+});
+export const FavoritesFiles = defineTable<FavoritesFileRow, 'user_id' | 'attachment_id'>({
+	name: 'favorites_files',
+	columns: FAVORITES_FILE_COLUMNS,
+	primaryKey: ['user_id', 'attachment_id'],
+});
+export const FavoritesSources = defineTable<
+	FavoritesSourceRow,
+	'attachment_id' | 'user_id' | 'item_id',
+	'attachment_id'
+>({
+	name: 'favorites_sources',
+	columns: FAVORITES_SOURCE_COLUMNS,
+	primaryKey: ['attachment_id', 'user_id', 'item_id'],
+	partitionKey: ['attachment_id'],
+});
+export const FavoritesState = defineTable<FavoritesStateRow, 'user_id'>({
+	name: 'favorites_state',
+	columns: FAVORITES_STATE_COLUMNS,
+	primaryKey: ['user_id'],
 });
 export const FavoriteMemesByMemeId = defineTable<FavoriteMemesByMemeIdRow, 'meme_id' | 'user_id'>({
 	name: 'favorite_memes_by_meme_id',
@@ -1373,6 +1631,24 @@ export const InstanceConfiguration = defineTable<InstanceConfigurationRow, 'key'
 	name: 'instance_configuration',
 	columns: INSTANCE_CONFIGURATION_COLUMNS,
 	primaryKey: ['key'],
+});
+export const PremiumSources = defineTable<PremiumSourceRow, 'user_id' | 'source', 'user_id'>({
+	name: 'premium_sources',
+	columns: PREMIUM_SOURCE_COLUMNS,
+	primaryKey: ['user_id', 'source'],
+	partitionKey: ['user_id'],
+});
+export const UserBadgeSources = defineTable<UserBadgeSourceRow, 'user_id' | 'source' | 'badge_id', 'user_id'>({
+	name: 'user_badge_sources',
+	columns: USER_BADGE_SOURCE_COLUMNS,
+	primaryKey: ['user_id', 'source', 'badge_id'],
+	partitionKey: ['user_id'],
+});
+export const UserExtensionData = defineTable<UserExtensionDataRow, 'user_id' | 'extension', 'user_id'>({
+	name: 'user_extension_data',
+	columns: USER_EXTENSION_DATA_COLUMNS,
+	primaryKey: ['user_id', 'extension'],
+	partitionKey: ['user_id'],
 });
 export const CustomBadges = defineTable<CustomBadgeRow, 'badge_id'>({
 	name: 'custom_badges',
@@ -1551,9 +1827,72 @@ export const PaymentDisputeReviewsByPurchaser = defineTable<
 	primaryKey: ['purchaser_id', 'dispute_id'],
 	partitionKey: ['purchaser_id'],
 });
-export const VoiceP2pConnectionReports = defineTable<VoiceP2pConnectionReportRow, 'user_id' | 'report_id'>({
-	name: 'voice_p2p_connection_reports',
-	columns: VOICE_P2P_CONNECTION_REPORT_COLUMNS,
-	primaryKey: ['user_id', 'report_id'],
-	defaultTtlSeconds: seconds('180 days'),
+export const StageInstances = defineTable<StageInstanceRow, 'guild_id' | 'channel_id', 'guild_id'>({
+	name: 'stage_instances',
+	columns: STAGE_INSTANCE_COLUMNS,
+	primaryKey: ['guild_id', 'channel_id'],
+	partitionKey: ['guild_id'],
+});
+export const VoiceIdentityKeys = defineTable<VoiceIdentityKeyRow, 'user_id' | 'slot', 'user_id'>({
+	name: 'voice_identity_keys',
+	columns: VOICE_IDENTITY_KEY_COLUMNS,
+	primaryKey: ['user_id', 'slot'],
+	partitionKey: ['user_id'],
+});
+export const VoiceQosRules = defineTable<VoiceQosRuleRow, 'bucket' | 'rule_id', 'bucket'>({
+	name: 'voice_qos_rules',
+	columns: VOICE_QOS_RULE_COLUMNS,
+	primaryKey: ['bucket', 'rule_id'],
+	partitionKey: ['bucket'],
+});
+export const VoiceOpsJobs = defineTable<VoiceOpsJobRow, 'bucket' | 'job_id', 'bucket'>({
+	name: 'voice_ops_jobs',
+	columns: VOICE_OPS_JOB_COLUMNS,
+	primaryKey: ['bucket', 'job_id'],
+	partitionKey: ['bucket'],
+});
+export const VoiceOpsJobRooms = defineTable<VoiceOpsJobRoomRow, 'job_id' | 'room', 'job_id'>({
+	name: 'voice_ops_job_rooms',
+	columns: VOICE_OPS_JOB_ROOM_COLUMNS,
+	primaryKey: ['job_id', 'room'],
+	partitionKey: ['job_id'],
+});
+export const VoiceOpsJobActions = defineTable<VoiceOpsJobActionRow, 'action_id'>({
+	name: 'voice_ops_job_actions',
+	columns: VOICE_OPS_JOB_ACTION_COLUMNS,
+	primaryKey: ['action_id'],
+});
+export const VoiceOpsDrainsByNode = defineTable<VoiceOpsDrainByNodeRow, 'server_id' | 'job_id', 'server_id'>({
+	name: 'voice_ops_drains_by_node',
+	columns: VOICE_OPS_DRAIN_BY_NODE_COLUMNS,
+	primaryKey: ['server_id', 'job_id'],
+	partitionKey: ['server_id'],
+});
+export const VoicePlacementRules = defineTable<VoicePlacementRuleRow, 'bucket' | 'rule_id', 'bucket'>({
+	name: 'voice_placement_rules',
+	columns: VOICE_PLACEMENT_RULE_COLUMNS,
+	primaryKey: ['bucket', 'rule_id'],
+	partitionKey: ['bucket'],
+});
+export const VoiceQosEventsByUser = defineTable<
+	VoiceQosEventByUserRow,
+	'user_id' | 'day' | 'at' | 'server_id' | 'seq',
+	'user_id' | 'day'
+>({
+	name: 'voice_qos_events_by_user',
+	columns: VOICE_QOS_EVENT_BY_USER_COLUMNS,
+	primaryKey: ['user_id', 'day', 'at', 'server_id', 'seq'],
+	partitionKey: ['user_id', 'day'],
+	defaultTtlSeconds: seconds('30 days'),
+});
+export const VoiceQosEventsByScope = defineTable<
+	VoiceQosEventByScopeRow,
+	'scope_id' | 'day' | 'at' | 'server_id' | 'seq',
+	'scope_id' | 'day'
+>({
+	name: 'voice_qos_events_by_scope',
+	columns: VOICE_QOS_EVENT_BY_SCOPE_COLUMNS,
+	primaryKey: ['scope_id', 'day', 'at', 'server_id', 'seq'],
+	partitionKey: ['scope_id', 'day'],
+	defaultTtlSeconds: seconds('30 days'),
 });

@@ -3,8 +3,25 @@
 import type {Channel} from '@app/api/models/Channel';
 import type {Guild} from '@app/api/models/Guild';
 import type {GuildEmoji} from '@app/api/models/GuildEmoji';
+import type {GuildSelfAssignableRoleSection} from '@app/api/models/GuildSelfAssignableRoleSection';
+import type {GuildSoundboardSound} from '@app/api/models/GuildSoundboardSound';
 import type {GuildSticker} from '@app/api/models/GuildSticker';
 import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
+import type {SelfAssignableRoleSectionAuditKey} from '@fluxer/constants/src/GuildConstants';
+
+function serializeSelfAssignableRoleSectionsForAudit(
+	sections: ReadonlyArray<GuildSelfAssignableRoleSection>,
+): Record<SelfAssignableRoleSectionAuditKey, unknown> {
+	return {
+		self_assignable_role_ids: sections.flatMap((section) => section.roles.map((role) => role.roleId.toString())),
+		self_assignable_role_descriptions: sections.flatMap((section) => section.roles.map((role) => role.description)),
+		self_assignable_role_section_contents: sections.map((section) => section.content),
+		self_assignable_role_section_max_roles: sections.map((section) => section.maxRoles ?? 0),
+		self_assignable_required_role_ids: sections.flatMap((section) =>
+			section.requiredRoleIds.map((roleId) => roleId.toString()),
+		),
+	};
+}
 
 export function serializeGuildForAudit(guild: Guild): Record<string, unknown> {
 	return {
@@ -40,6 +57,7 @@ export function serializeGuildForAudit(guild: Guild): Record<string, unknown> {
 		disabled_operations: guild.disabledOperations,
 		member_count: guild.memberCount,
 		message_history_cutoff: guild.messageHistoryCutoff ? guild.messageHistoryCutoff.toISOString() : null,
+		...serializeSelfAssignableRoleSectionsForAudit(guild.selfAssignableRoleSections),
 	};
 }
 
@@ -61,6 +79,7 @@ export function serializeChannelForAudit(channel: Channel): Record<string, unkno
 		bitrate: channel.bitrate,
 		rtc_region: channel.rtcRegion ?? null,
 		rtc_p2p: channel.rtcP2p,
+		moderators_see_anonymous_votes: channel.moderatorsSeeAnonymousVotes,
 	};
 }
 
@@ -80,5 +99,16 @@ export function serializeStickerForAudit(sticker: GuildSticker): Record<string, 
 		description: sticker.description,
 		animated: sticker.animated,
 		creator_id: sticker.creatorId.toString(),
+	};
+}
+
+export function serializeSoundboardSoundForAudit(sound: GuildSoundboardSound): Record<string, unknown> {
+	return {
+		sound_id: sound.id.toString(),
+		name: sound.name,
+		volume: sound.volume,
+		emoji_id: sound.emojiId?.toString() ?? null,
+		emoji_name: sound.emojiName,
+		user_id: sound.creatorId.toString(),
 	};
 }

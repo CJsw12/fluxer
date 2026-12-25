@@ -6,6 +6,7 @@ import type {
 	GuildID,
 	InviteCode,
 	RoleID,
+	SoundboardSoundID,
 	StickerID,
 	UserID,
 	VanityURLCode,
@@ -13,6 +14,19 @@ import type {
 import type {AuditLogActionType} from '@fluxer/constants/src/AuditLogActionType';
 import type {GuildSplashCardAlignmentValue} from '@fluxer/constants/src/GuildConstants';
 import type {MentionReplyPreference} from '@fluxer/constants/src/UserConstants';
+
+interface GuildSelfAssignableRoleUdt {
+	role_id: RoleID;
+	description: string | null;
+}
+
+export interface GuildSelfAssignableRoleSectionUdt {
+	section_id: bigint;
+	content: string | null;
+	roles: Array<GuildSelfAssignableRoleUdt> | null;
+	max_roles?: number | null;
+	required_role_ids?: Array<RoleID> | null;
+}
 
 export interface GuildRow {
 	guild_id: GuildID;
@@ -45,6 +59,7 @@ export interface GuildRow {
 	rules_channel_id: ChannelID | null;
 	afk_channel_id: ChannelID | null;
 	afk_timeout: number;
+	max_stage_video_channel_users?: number | null;
 	disabled_operations: number;
 	member_count: number;
 	audit_logs_indexed_at: Date | null;
@@ -52,6 +67,7 @@ export interface GuildRow {
 	message_history_cutoff: Date | null;
 	invites_paused_until: Date | null;
 	planned_join_waves_until: Date | null;
+	self_assignable_role_sections?: Array<GuildSelfAssignableRoleSectionUdt> | null;
 	version: number;
 }
 
@@ -86,6 +102,7 @@ export const GUILD_COLUMNS = [
 	'rules_channel_id',
 	'afk_channel_id',
 	'afk_timeout',
+	'max_stage_video_channel_users',
 	'disabled_operations',
 	'member_count',
 	'audit_logs_indexed_at',
@@ -93,6 +110,7 @@ export const GUILD_COLUMNS = [
 	'message_history_cutoff',
 	'invites_paused_until',
 	'planned_join_waves_until',
+	'self_assignable_role_sections',
 	'version',
 ] as const satisfies ReadonlyArray<keyof GuildRow>;
 
@@ -178,6 +196,7 @@ export interface GuildRoleRow {
 	unicode_emoji: string | null;
 	hoist: boolean;
 	mentionable: boolean;
+	managed_bot_id: UserID | null;
 	version: number;
 }
 
@@ -193,6 +212,7 @@ export const GUILD_ROLE_COLUMNS = [
 	'unicode_emoji',
 	'hoist',
 	'mentionable',
+	'managed_bot_id',
 	'version',
 ] as const satisfies ReadonlyArray<keyof GuildRoleRow>;
 
@@ -203,8 +223,7 @@ export interface GuildBanRow {
 	banned_at: Date;
 	expires_at: Date | null;
 	reason: string | null;
-	ip: string | null;
-	email: string | null;
+	email_hash: string | null;
 }
 
 export const GUILD_BAN_COLUMNS = [
@@ -214,28 +233,40 @@ export const GUILD_BAN_COLUMNS = [
 	'banned_at',
 	'expires_at',
 	'reason',
-	'ip',
-	'email',
+	'email_hash',
 ] as const satisfies ReadonlyArray<keyof GuildBanRow>;
 
-export interface GuildBanByEmailRow {
+export interface GuildBanByEmailHashRow {
 	guild_id: GuildID;
-	email: string;
+	email_hash: string;
 	user_id: UserID;
 }
 
-export const GUILD_BAN_BY_EMAIL_COLUMNS = ['guild_id', 'email', 'user_id'] as const satisfies ReadonlyArray<
-	keyof GuildBanByEmailRow
+export const GUILD_BAN_BY_EMAIL_HASH_COLUMNS = ['guild_id', 'email_hash', 'user_id'] as const satisfies ReadonlyArray<
+	keyof GuildBanByEmailHashRow
 >;
 
 export interface GuildBanByUserIdRow {
 	user_id: UserID;
 	guild_id: GuildID;
-	email: string | null;
+	email_hash: string | null;
 }
 
-export const GUILD_BAN_BY_USER_ID_COLUMNS = ['user_id', 'guild_id', 'email'] as const satisfies ReadonlyArray<
+export const GUILD_BAN_BY_USER_ID_COLUMNS = ['user_id', 'guild_id', 'email_hash'] as const satisfies ReadonlyArray<
 	keyof GuildBanByUserIdRow
+>;
+
+export const GUILD_BAN_IP_TTL_SECONDS = 90 * 86_400;
+
+export interface GuildBanIpRow {
+	guild_id: GuildID;
+	user_id: UserID;
+	ip_hash: string;
+	expires_at: Date | null;
+}
+
+export const GUILD_BAN_IP_COLUMNS = ['guild_id', 'user_id', 'ip_hash', 'expires_at'] as const satisfies ReadonlyArray<
+	keyof GuildBanIpRow
 >;
 
 export interface GuildEmojiRow {
@@ -293,6 +324,43 @@ export const GUILD_STICKER_BY_STICKER_ID_COLUMNS = [
 	'tags',
 	'creator_id',
 ] as const satisfies ReadonlyArray<keyof GuildStickerRow>;
+
+export interface GuildSoundboardSoundRow {
+	guild_id: GuildID;
+	sound_id: SoundboardSoundID;
+	name: string;
+	volume: number;
+	emoji_id: EmojiID | null;
+	emoji_name: string | null;
+	creator_id: UserID;
+	content_type: string;
+	size_bytes: number;
+	duration_ms: number;
+	version: number;
+}
+
+export const GUILD_SOUNDBOARD_SOUND_COLUMNS = [
+	'guild_id',
+	'sound_id',
+	'name',
+	'volume',
+	'emoji_id',
+	'emoji_name',
+	'creator_id',
+	'content_type',
+	'size_bytes',
+	'duration_ms',
+	'version',
+] as const satisfies ReadonlyArray<keyof GuildSoundboardSoundRow>;
+
+export interface GuildSoundboardSoundBySoundIdRow {
+	sound_id: SoundboardSoundID;
+	guild_id: GuildID;
+}
+
+export const GUILD_SOUNDBOARD_SOUND_BY_SOUND_ID_COLUMNS = ['sound_id', 'guild_id'] as const satisfies ReadonlyArray<
+	keyof GuildSoundboardSoundBySoundIdRow
+>;
 
 export interface GuildMembershipMetadataRow {
 	guild_id: GuildID;

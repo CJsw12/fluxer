@@ -54,6 +54,7 @@ pub type GatewayError {
   VoiceModeratorMissingConnect
   VoiceUnclaimedAccount
   VoiceAccountVerificationRequired
+  VoiceAgeRestricted
   VoiceUpdateRateLimited
   VoiceNonceMismatch
   VoicePendingExpired
@@ -61,6 +62,14 @@ pub type GatewayError {
   VoiceE2eeRequired
   VoiceP2pConsentRequired
   VoiceP2pUnavailable
+  VoiceStageFull
+  VoiceStageClientUnsupported
+  VoiceStageUnavailable
+  VoiceEngineUnsupported
+  VoiceEngineUnsupportedBot
+  VoiceEngineUnavailable
+  VoiceNotConfigured
+  VoiceMoveEngineRefused
   DmChannelNotFound
   DmNotRecipient
   DmInvalidChannelType
@@ -79,6 +88,13 @@ pub type GatewayError {
 
 pub type VoiceErrorInfo {
   VoiceErrorInfo(code: String, message: String)
+}
+
+pub fn refuses_fluxer_voice(error: GatewayError) -> Bool {
+  case error {
+    VoiceEngineUnsupported | VoiceEngineUnsupportedBot -> True
+    _ -> False
+  }
 }
 
 pub fn voice_info(error: GatewayError) -> Result(VoiceErrorInfo, Nil) {
@@ -128,6 +144,11 @@ pub fn voice_info(error: GatewayError) -> Result(VoiceErrorInfo, Nil) {
         "VOICE_ACCOUNT_VERIFICATION_REQUIRED",
         "Confirm an email address to join voice",
       )
+    VoiceAgeRestricted ->
+      info(
+        "VOICE_AGE_RESTRICTED",
+        "You must be 18 or older to join this channel",
+      )
     VoiceCameraUserLimit ->
       info(
         "VOICE_CAMERA_USER_LIMIT",
@@ -148,6 +169,31 @@ pub fn voice_info(error: GatewayError) -> Result(VoiceErrorInfo, Nil) {
         "VOICE_P2P_UNAVAILABLE",
         "Peer-to-peer voice is unavailable for this join",
       )
+    VoiceStageFull -> info("STAGE_FULL", "This stage is full")
+    VoiceStageClientUnsupported ->
+      info("STAGE_CLIENT_UNSUPPORTED", "Update the app to join stage channels")
+    VoiceStageUnavailable ->
+      info(
+        "STAGE_CHANNELS_UNAVAILABLE",
+        "Stage channels are not available in this community",
+      )
+    VoiceEngineUnsupported ->
+      info(
+        "VOICE_E2EE_REQUIRED",
+        "This call uses Fluxer's new voice system, which this app can't join yet.",
+      )
+    VoiceEngineUnsupportedBot ->
+      info(
+        "VOICE_E2EE_REQUIRED",
+        "Bots can't join voice channels on Fluxer's new voice system yet.",
+      )
+    VoiceEngineUnavailable ->
+      info(
+        "VOICE_ENGINE_UNAVAILABLE",
+        "The new voice system is unavailable right now. Try again shortly.",
+      )
+    VoiceNotConfigured ->
+      info("VOICE_NOT_CONFIGURED", "Voice isn't set up on this instance yet.")
     _ -> Error(Nil)
   }
 }

@@ -132,7 +132,7 @@ fn role_channel_and_special_mentions() {
     assert_eq!(command.label, "/ban user");
     assert_eq!(command.target, MentionTarget::Command { id: "42".to_owned(), name: "ban".to_owned() });
     assert_eq!(mention("</mod user ban:42>").label, "/mod user ban");
-    assert_eq!(mention("<id:customize>").label, "<id:customize>");
+    assert_eq!(mention("<id:roles>").label, "<id:roles>");
 }
 
 #[test]
@@ -145,18 +145,12 @@ fn guild_navigation_labels() {
         time: &time,
         disable_animated_emoji: false,
     };
-    let node = |navigation_type, id: Option<&str>| Node::Mention {
-        kind: MentionKind::GuildNavigation { navigation_type, id: id.map(str::to_owned) },
+    let node = |navigation_type| Node::Mention {
+        kind: MentionKind::GuildNavigation { navigation_type },
+        span: None,
     };
-    let d = lower(
-        &[
-            node(GuildNavigationType::LinkedRoles, Some("7")),
-            node(GuildNavigationType::LinkedRoles, None),
-            node(GuildNavigationType::Browse, None),
-        ],
-        &options,
-    );
-    assert_eq!(d.plain_text(), "<id:linked-roles:7><id:linked-roles><id:browse>");
+    let d = lower(&[node(GuildNavigationType::Roles)], &options);
+    assert_eq!(d.plain_text(), "<id:roles>");
 }
 
 #[test]
@@ -196,6 +190,18 @@ fn custom_emoji_get_media_urls_and_copy_text() {
         other => panic!("{other:?}"),
     }
     assert_eq!(custom_emoji_url("https://m", "1", false, true), "https://m/emojis/1.webp?size=240");
+}
+
+#[test]
+fn standard_emoji_get_twemoji_svg_urls() {
+    assert_eq!(
+        twemoji_svg_url("😀", DEFAULT_STATIC_CDN).as_deref(),
+        Some("https://fluxerstatic.com/emoji/1f600.svg?v=2")
+    );
+    assert_eq!(
+        twemoji_svg_url("❤️", DEFAULT_STATIC_CDN).as_deref(),
+        Some("https://fluxerstatic.com/emoji/2764.svg?v=2")
+    );
 }
 
 #[test]

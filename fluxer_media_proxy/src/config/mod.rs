@@ -5,7 +5,8 @@ mod parse;
 mod tests;
 
 use crate::constants;
-use fluxer_common::secret::{SecretBytes, SecretString};
+use fluxer_common::media_keys::KeyRing;
+use fluxer_common::secret::SecretBytes;
 use http::HeaderValue;
 use parse::{
     EnvMap, decode_upload_relay_secret, default_native_transform_concurrency,
@@ -13,7 +14,7 @@ use parse::{
     parse_mode_env, parse_policy_mode, parse_storage_backend, parse_u16, parse_u64, parse_usize,
     validate_read_endpoint,
 };
-use std::path::PathBuf;
+use std::{num::NonZeroU64, path::PathBuf};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StorageBackend {
@@ -146,12 +147,14 @@ pub struct UploadRelayConfig {
 pub struct Config {
     pub bind_host: String,
     pub port: u16,
-    pub(crate) secret_key: SecretString,
+    pub metrics_port: Option<u16>,
+    pub(crate) internal_keys: KeyRing,
+    pub(crate) url_signing_keys: KeyRing,
     pub public_endpoint: Option<String>,
     pub mode: DeploymentMode,
     pub read_only: bool,
     pub shutdown_grace_ms: u64,
-    pub socket_io_timeout_ms: u64,
+    pub socket_io_timeout_ms: NonZeroU64,
     pub storage: StorageConfig,
     pub media: MediaServingConfig,
     pub upload_relay: UploadRelayConfig,
@@ -170,31 +173,35 @@ impl Config {
 
         let mode =
             parse_mode_env(env.get("FLUXER_MEDIA_PROXY_MODE"))?.unwrap_or(DeploymentMode::Mp);
-        let secret_key = SecretString::new(
-            env.get("FLUXER_MEDIA_PROXY_SECRET_KEY")
-                .unwrap_or_default()
-                .to_owned(),
-        );
-        anyhow::ensure!(
-            !secret_key.is_empty(),
-            "FLUXER_MEDIA_PROXY_SECRET_KEY is required"
-        );
+        let internal_keys = KeyRing::internal(&env)?;
+        let url_signing_keys = KeyRing::url_signing(&env)?;
         let (public_base_domain, public_port) =
             fluxer_common::config::resolve_public_domain_and_port(|name| {
                 env.get(name).map(ToOwned::to_owned)
             })?;
+        let port = parse_u16(
+            "FLUXER_MEDIA_PROXY_PORT",
+            env.get("FLUXER_MEDIA_PROXY_PORT"),
+            8080,
+        )?;
+        let metrics_port = env
+            .get("FLUXER_MEDIA_PROXY_METRICS_PORT")
+            .map(|raw| parse_u16("FLUXER_MEDIA_PROXY_METRICS_PORT", Some(raw), 0))
+            .transpose()?;
+        anyhow::ensure!(
+            metrics_port.is_none_or(|metrics_port| metrics_port != 0 && metrics_port != port),
+            "FLUXER_MEDIA_PROXY_METRICS_PORT must be a nonzero port that differs from FLUXER_MEDIA_PROXY_PORT"
+        );
 
         Ok(Self {
             bind_host: env
                 .get("FLUXER_MEDIA_PROXY_HOST")
                 .unwrap_or("0.0.0.0")
                 .to_owned(),
-            port: parse_u16(
-                "FLUXER_MEDIA_PROXY_PORT",
-                env.get("FLUXER_MEDIA_PROXY_PORT"),
-                8080,
-            )?,
-            secret_key,
+            port,
+            metrics_port,
+            internal_keys,
+            url_signing_keys,
             public_endpoint: env
                 .get("FLUXER_MEDIA_PROXY_PUBLIC_ENDPOINT")
                 .map(str::trim)
@@ -218,13 +225,13 @@ impl Config {
                 0,
                 5 * 60 * 1000,
             )?,
-            socket_io_timeout_ms: parse_u64(
+            socket_io_timeout_ms: NonZeroU64::try_from(parse_u64(
                 "FLUXER_MEDIA_PROXY_SOCKET_IO_TIMEOUT_MS",
                 env.get("FLUXER_MEDIA_PROXY_SOCKET_IO_TIMEOUT_MS"),
                 30_000,
-                0,
+                1,
                 5 * 60 * 1000,
-            )?,
+            )?)?,
             storage: StorageConfig::load(&env)?,
             media: MediaServingConfig::load(&env)?,
             upload_relay: UploadRelayConfig::load(&env, mode)?,

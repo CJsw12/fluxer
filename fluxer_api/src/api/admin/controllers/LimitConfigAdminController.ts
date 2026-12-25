@@ -3,10 +3,12 @@
 import {AdminAuditReadActions} from '@app/api/admin/AdminAuditActions';
 import {recordAdminRead, recordAdminWrite} from '@app/api/admin/AdminAuditRecorder';
 import {Config} from '@app/api/Config';
+import {queueSoundboardSlotsSweep} from '@app/api/guild/SoundboardSlotsSweep';
 import type {LimitConfigService} from '@app/api/limits/LimitConfigService';
 import {requireAdminACL} from '@app/api/middleware/AdminMiddleware';
 import {RateLimitMiddleware} from '@app/api/middleware/RateLimitMiddleware';
 import {OpenAPI} from '@app/api/middleware/ResponseTypeMiddleware';
+import {getWorkerService} from '@app/api/middleware/ServiceRegistry';
 import {RateLimitConfigs} from '@app/api/RateLimitConfig';
 import type {HonoApp} from '@app/api/types/HonoEnv';
 import {Validator} from '@app/api/Validator';
@@ -52,8 +54,7 @@ export function LimitConfigAdminController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'get_admin_limit_config',
 			summary: 'Get limit configuration',
-			description:
-				'Retrieves rate limit configuration including message limits, upload limits, and request throttles. Shows defaults, metadata, and any modifications from defaults. Requires INSTANCE_LIMIT_CONFIG_VIEW permission.',
+			description: 'Returns the instance limit configuration. Requires the INSTANCE_LIMIT_CONFIG_VIEW permission.',
 			responseSchema: LimitConfigGetResponse,
 			statusCode: 200,
 			security: 'adminApiKey',
@@ -79,8 +80,7 @@ export function LimitConfigAdminController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'replace_admin_limit_config',
 			summary: 'Replace limit configuration',
-			description:
-				'Replaces the stored limit configuration, which covers message throughput, upload sizes, and request throttles, with the supplied document. Changes apply immediately to all new operations. Requires INSTANCE_LIMIT_CONFIG_UPDATE permission.',
+			description: 'Replaces the instance limit configuration. Requires the INSTANCE_LIMIT_CONFIG_UPDATE permission.',
 			responseSchema: LimitConfigGetResponse,
 			statusCode: 200,
 			security: 'adminApiKey',
@@ -95,6 +95,7 @@ export function LimitConfigAdminController(app: HonoApp) {
 			};
 			const previous = limitConfigService.getConfigSnapshot();
 			await limitConfigService.updateConfig(normalized);
+			await queueSoundboardSlotsSweep(getWorkerService(), previous, limitConfigService.getConfigSnapshot());
 			const response = formatConfig(limitConfigService);
 			await recordAdminWrite(ctx, {
 				targetType: 'limit_config',

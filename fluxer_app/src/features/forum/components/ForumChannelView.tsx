@@ -2,6 +2,7 @@
 
 import {SkeletonLine} from '@app/features/app/components/skeleton/SkeletonLine';
 import {ChannelHeader} from '@app/features/channel/components/ChannelHeader';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import type {Channel} from '@app/features/channel/models/Channel';
 import styles from '@app/features/forum/components/Forum.module.css';
 import {ForumPostCard} from '@app/features/forum/components/ForumPostCard';
@@ -17,13 +18,14 @@ import {
 } from '@app/features/i18n/utils/CommonMessageDescriptors';
 import {SafeMarkdown} from '@app/features/messaging/components/markdown';
 import {MarkdownContext} from '@app/features/messaging/components/markdown/renderers/RendererTypes';
+import {remFromPx} from '@app/features/theme/layout/RemFromPx';
 import markupStyles from '@app/features/theme/styles/Markup.module.css';
 import {Button} from '@app/features/ui/button/Button';
 import {Spinner} from '@app/features/ui/components/Spinner';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {ForumLayoutTypes, THREAD_NAME_MAX_LENGTH, THREAD_SEARCH_MAX_LIMIT} from '@fluxer/constants/src/ThreadConstants';
 import {useLingui} from '@lingui/react/macro';
-import {CaretDownIcon, CaretUpIcon, ChatsTeardropIcon, InfoIcon} from '@phosphor-icons/react';
+import {CaretDownIcon, CaretUpIcon, InfoIcon} from '@phosphor-icons/react';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
 import {useCallback, useEffect, useState} from 'react';
@@ -43,7 +45,7 @@ const ForumGuidelines = observer(({forum}: {forum: Channel}) => {
 					aria-label={i18n._(expanded ? D.HIDE_GUIDELINES_DESCRIPTOR : D.SHOW_GUIDELINES_DESCRIPTOR)}
 					data-flx="forum.forum-channel-view.forum-guidelines.guidelines-toggle.set-expanded.button"
 				>
-					<InfoIcon size={18} data-flx="forum.forum-channel-view.forum-guidelines.info-icon" />
+					<InfoIcon size={remFromPx(18)} data-flx="forum.forum-channel-view.forum-guidelines.info-icon" />
 					<span
 						className={styles.guidelinesTitle}
 						data-flx="forum.forum-channel-view.forum-guidelines.guidelines-title"
@@ -51,10 +53,14 @@ const ForumGuidelines = observer(({forum}: {forum: Channel}) => {
 						{i18n._(D.GUIDELINES_DESCRIPTOR)}
 					</span>
 					{expanded ? (
-						<CaretUpIcon size={16} weight="bold" data-flx="forum.forum-channel-view.forum-guidelines.caret-up-icon" />
+						<CaretUpIcon
+							size={remFromPx(16)}
+							weight="bold"
+							data-flx="forum.forum-channel-view.forum-guidelines.caret-up-icon"
+						/>
 					) : (
 						<CaretDownIcon
-							size={16}
+							size={remFromPx(16)}
 							weight="bold"
 							data-flx="forum.forum-channel-view.forum-guidelines.caret-down-icon"
 						/>
@@ -76,12 +82,12 @@ const ForumGuidelines = observer(({forum}: {forum: Channel}) => {
 	);
 });
 
-const ForumEmptyState = ({searching}: {searching: boolean}) => {
+const ForumEmptyState = ({forum, searching}: {forum: Channel; searching: boolean}) => {
 	const {i18n} = useLingui();
 	return (
 		<div className={styles.empty} data-flx="forum.forum-channel-view.forum-empty-state.empty">
-			<ChatsTeardropIcon
-				size={48}
+			<ChannelIcon
+				channel={forum}
 				className={styles.emptyIcon}
 				data-flx="forum.forum-channel-view.forum-empty-state.chats-teardrop-icon"
 			/>
@@ -175,6 +181,7 @@ const ForumPostList = observer(({forum}: {forum: Channel}) => {
 			)}
 			{empty && settled && list.loaded && (
 				<ForumEmptyState
+					forum={forum}
 					searching={view.searching}
 					data-flx="forum.forum-channel-view.forum-post-list.forum-empty-state"
 				/>

@@ -9,7 +9,8 @@ import {RateLimitConfigs} from '@app/api/RateLimitConfig';
 import type {HonoApp} from '@app/api/types/HonoEnv';
 import {requireRequestClientIp} from '@app/api/utils/RequestClientIp';
 import {Validator} from '@app/api/Validator';
-import {STREAM_PREVIEW_CONTENT_TYPE_JPEG} from '@fluxer/constants/src/StreamConstants';
+import {fluxerVoiceEnabledNow} from '@app/api/voice/FluxerVoiceActivation';
+import {STREAM_PREVIEW_CONTENT_TYPE_E2EE} from '@fluxer/constants/src/StreamConstants';
 import {
 	StreamPreviewResponse,
 	StreamPreviewUploadBodySchema,
@@ -30,8 +31,7 @@ export function StreamController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'update_stream_region',
 			summary: 'Update stream region',
-			description:
-				'Changes the media server region for an active stream. Used to optimise bandwidth and latency for streaming.',
+			description: 'Changes the media server region of an active stream.',
 			responseSchema: null,
 			statusCode: 204,
 			security: ['bearerToken', 'sessionToken'],
@@ -57,7 +57,7 @@ export function StreamController(app: HonoApp) {
 			operationId: 'get_stream_preview',
 			summary: 'Get stream preview image',
 			description:
-				'Retrieves the current preview thumbnail for a stream. Returns the image with no-store cache headers to ensure freshness.',
+				"Returns the current preview image of a stream. The preview of an end-to-end encrypted stream is sealed with the call's group keys and is only returned when the Accept header lists application/vnd.fluxer.stream-preview.",
 			responseSchema: StreamPreviewResponse,
 			responseContentType: 'image/*',
 			statusCode: 200,
@@ -67,15 +67,19 @@ export function StreamController(app: HonoApp) {
 		async (ctx) => {
 			const user = ctx.get('user');
 			const streamKey = ctx.req.valid('param').stream_key;
+			const acceptsSealed = (ctx.req.header('accept') ?? '')
+				.split(',')
+				.some((entry) => entry.split(';', 1)[0]?.trim().toLowerCase() === STREAM_PREVIEW_CONTENT_TYPE_E2EE);
 			const preview = await ctx
 				.get('streamService')
-				.getPreview({viewer: viewerFromCtx(ctx), streamKey, userId: user.id});
+				.getPreview({viewer: viewerFromCtx(ctx), streamKey, userId: user.id, acceptsSealed});
 			if (!preview) {
 				return ctx.body(null, 404);
 			}
-			const payload: ArrayBuffer = preview.slice().buffer;
+			const payload: ArrayBuffer = preview.body.slice().buffer;
 			const headers = {
-				'Content-Type': STREAM_PREVIEW_CONTENT_TYPE_JPEG,
+				'Content-Type': preview.contentType,
+				...(fluxerVoiceEnabledNow() && {Vary: 'Accept'}),
 				'Cache-Control': 'no-store, private',
 				Pragma: 'no-cache',
 			};
@@ -92,7 +96,7 @@ export function StreamController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'create_stream_preview_upload_url',
 			summary: 'Create stream preview upload URL',
-			description: 'Creates a reusable PUT upload URL for updating the current thumbnail image for the stream.',
+			description: 'Creates an upload URL for the preview image of a stream.',
 			responseSchema: StreamPreviewUploadUrlResponseSchema,
 			statusCode: 200,
 			security: ['bearerToken', 'sessionToken'],
@@ -124,8 +128,7 @@ export function StreamController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'upload_stream_preview',
 			summary: 'Upload stream preview image',
-			description:
-				'Uploads a custom thumbnail image for the stream. The image is scanned for content policy violations and stored securely.',
+			description: 'Uploads a preview image for a stream.',
 			responseSchema: null,
 			statusCode: 204,
 			security: ['bearerToken', 'sessionToken'],
@@ -155,8 +158,7 @@ export function StreamController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'delete_stream_preview',
 			summary: 'Delete stream preview image',
-			description:
-				'Removes the thumbnail preview for a stream. Used when the owner opts into "hide preview" so viewers no longer see a stale thumbnail.',
+			description: 'Removes the preview image of a stream.',
 			responseSchema: null,
 			statusCode: 204,
 			security: ['bearerToken', 'sessionToken'],

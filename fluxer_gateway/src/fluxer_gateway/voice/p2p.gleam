@@ -119,15 +119,6 @@ pub fn participant_cap(max: Option(Int)) -> Int {
   }
 }
 
-pub fn reports_rejection(reason: GatewayError) -> Bool {
-  case reason {
-    error.VoiceP2pConsentRequired
-    | error.VoiceP2pUnavailable
-    | error.VoiceChannelFull -> True
-    _ -> False
-  }
-}
-
 pub fn token_fields(
   decision: Decision,
   country_code: Option(String),

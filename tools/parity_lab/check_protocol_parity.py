@@ -9,8 +9,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 UPSTREAM_REST = REPO / "fluxer_app/src/features/platform/transport/RestTransport.ts"
-UPSTREAM_CONSTANTS = REPO / "packages/constants/src/AppConstants.ts"
-UPSTREAM_BOOTSTRAP = REPO / "packages/instance_bootstrap/src/Types.ts"
+UPSTREAM_CONSTANTS = REPO / "fluxer_common/js/fluxer-constants/src/AppConstants.ts"
+UPSTREAM_BOOTSTRAP = REPO / "fluxer_common/js/fluxer-instance-bootstrap/src/Types.ts"
 
 RUST_REST = REPO / "fluxer_client/core/src/rest/client.rs"
 RUST_DISCOVERY = REPO / "fluxer_client/core/src/rest/discovery.rs"

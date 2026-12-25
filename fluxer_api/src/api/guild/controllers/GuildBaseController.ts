@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {requireSudoMode, type SudoVerificationBody} from '@app/api/auth/services/SudoVerificationService';
-import {createGuildID, type GuildID} from '@app/api/BrandedTypes';
+import {requireSudoMode} from '@app/api/auth/services/SudoVerificationService';
+import {createGuildID} from '@app/api/BrandedTypes';
 import {Config} from '@app/api/Config';
 import {viewerFromCtx} from '@app/api/experiment/ChannelThreadsGate';
 import {
@@ -11,7 +11,6 @@ import {
 } from '@app/api/guild/services/ThreadPermissionBits';
 import {resolveLimitSafe} from '@app/api/limits/LimitConfigUtils';
 import {createLimitMatchContext} from '@app/api/limits/LimitMatchContextBuilder';
-import {Logger} from '@app/api/Logger';
 import {LoginRequired} from '@app/api/middleware/AuthMiddleware';
 import {requireOAuth2ScopeForBearer} from '@app/api/middleware/OAuth2ScopeMiddleware';
 import {RateLimitMiddleware} from '@app/api/middleware/RateLimitMiddleware';
@@ -19,11 +18,10 @@ import {jsonAssetBodyLimit, RequestBodyLimit} from '@app/api/middleware/RequestB
 import {OpenAPI} from '@app/api/middleware/ResponseTypeMiddleware';
 import {SudoModeMiddleware} from '@app/api/middleware/SudoModeMiddleware';
 import {RateLimitConfigs} from '@app/api/RateLimitConfig';
-import type {HonoApp, HonoEnv} from '@app/api/types/HonoEnv';
+import type {HonoApp} from '@app/api/types/HonoEnv';
 import {assertAccountNotLimited} from '@app/api/user/AccountLimit';
 import {Validator} from '@app/api/Validator';
 import {AdminACLs} from '@fluxer/constants/src/AdminACLs';
-import {FluxerError} from '@fluxer/errors/src/FluxerError';
 import {GuildCreationPermissionRequiredError} from '@fluxer/errors/src/domains/guild/GuildCreationPermissionRequiredError';
 import {SingleCommunityCannotCreateGuildsError} from '@fluxer/errors/src/domains/guild/SingleCommunityCannotCreateGuildsError';
 import {SingleCommunityCannotDeleteError} from '@fluxer/errors/src/domains/guild/SingleCommunityCannotDeleteError';
@@ -44,50 +42,6 @@ import {
 	GuildResponse,
 	GuildVanityURLResponse,
 } from '@fluxer/schema/src/domains/guild/GuildResponseSchemas';
-import type {Context} from 'hono';
-
-async function leaveGuild(
-	ctx: Context<HonoEnv>,
-	options: {
-		guildId: GuildID;
-		body: SudoVerificationBody;
-		deleteMessages: boolean;
-	},
-): Promise<Response> {
-	const {guildId, body, deleteMessages} = options;
-	const deleteBeforeTimestamp = deleteMessages ? Date.now() : undefined;
-	const user = ctx.get('user');
-	const userId = user.id;
-	const policy = await ctx.get('instanceConfigRepository').getInstancePolicyConfig();
-	if (policy.single_community_enabled && policy.single_community_guild_id === guildId.toString()) {
-		throw new SingleCommunityCannotLeaveError();
-	}
-	const auditLogReason = ctx.get('auditLogReason') ?? null;
-	if (deleteMessages) {
-		await ctx.get('guildService').data.operations.getGuild({userId, guildId});
-		await requireSudoMode(ctx, user, body);
-	}
-	await ctx.get('guildService').members.leaveGuild({userId, guildId}, auditLogReason);
-	if (deleteMessages) {
-		try {
-			await ctx.get('channelService').userMessageDeletion.deleteUserMessagesInScope(userId, {
-				guildId,
-				beforeTimestamp: deleteBeforeTimestamp,
-			});
-		} catch (error) {
-			Logger.error(
-				{error, userId: userId.toString(), guildId: guildId.toString()},
-				'Failed to delete user messages after the guild leave succeeded',
-			);
-			throw new FluxerError({
-				code: 'GUILD_LEFT_MESSAGE_CLEANUP_FAILED',
-				status: 500,
-				message: 'Left the guild, but failed to delete your messages.',
-			});
-		}
-	}
-	return ctx.body(null, 204);
-}
 
 export function GuildBaseController(app: HonoApp) {
 	app.post(
@@ -98,8 +52,7 @@ export function GuildBaseController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'create_guild',
 			summary: 'Create guild',
-			description:
-				'Only verified accounts that are not bots can create guilds. A self-hosted instance can restrict creation to admins and users granted the feature_guild_create limit.',
+			description: 'Creates a new guild owned by the current user.',
 			responseSchema: GuildResponse,
 			statusCode: 200,
 			security: ['bearerToken', 'sessionToken'],
@@ -140,7 +93,7 @@ export function GuildBaseController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'list_guilds',
 			summary: 'List current user guilds',
-			description: 'Requires guilds OAuth scope if using bearer token. Returns all guilds the user is a member of.',
+			description: 'Lists the guilds the current user is a member of. Bearer tokens require the guilds scope.',
 			responseSchema: GuildListResponse,
 			statusCode: 200,
 			security: ['botToken', 'bearerToken', 'sessionToken'],
@@ -170,8 +123,7 @@ export function GuildBaseController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'leave_guild',
 			summary: 'Leave guild',
-			description:
-				"Removes the current user from the specified guild membership. When `delete_messages` is true, the caller's authored messages in the guild are deleted only after the guild leave succeeds; that path requires sudo mode verification. If message cleanup fails after the leave has succeeded, the request returns an error even though the caller has already left the guild.",
+			description: 'Removes the current user from a guild.',
 			requestSchema: SudoVerificationSchema,
 			requestBodyRequired: false,
 			responseSchema: null,
@@ -180,39 +132,24 @@ export function GuildBaseController(app: HonoApp) {
 			tags: ['Guilds'],
 		}),
 		async (ctx) => {
+			const user = ctx.get('user');
+			const userId = user.id;
+			const guildId = createGuildID(ctx.req.valid('param').guild_id);
+			const policy = await ctx.get('instanceConfigRepository').getInstancePolicyConfig();
+			if (policy.single_community_enabled && policy.single_community_guild_id === guildId.toString()) {
+				throw new SingleCommunityCannotLeaveError();
+			}
+			const auditLogReason = ctx.get('auditLogReason') ?? null;
 			const {delete_messages} = ctx.req.valid('query');
-			return leaveGuild(ctx, {
-				guildId: createGuildID(ctx.req.valid('param').guild_id),
-				body: ctx.req.valid('json'),
-				deleteMessages: delete_messages === true,
-			});
+			const body = ctx.req.valid('json');
+			if (delete_messages) {
+				await ctx.get('guildService').data.operations.getGuild({userId, guildId});
+				await requireSudoMode(ctx, user, body);
+				await ctx.get('channelService').userMessageDeletion.enqueueDeleteUserMessagesInScope(userId, {guildId});
+			}
+			await ctx.get('guildService').members.leaveGuild({userId, guildId}, auditLogReason);
+			return ctx.body(null, 204);
 		},
-	);
-	app.delete(
-		'/users/@me/guilds/:guild_id/leave-and-delete-messages',
-		RateLimitMiddleware(RateLimitConfigs.GUILD_LEAVE),
-		LoginRequired,
-		Validator('param', GuildIdParam),
-		SudoModeMiddleware,
-		Validator('json', SudoVerificationSchema),
-		OpenAPI({
-			operationId: 'leave_guild_and_delete_messages',
-			summary: 'Leave guild and delete my messages',
-			description:
-				"Removes the current user from the specified guild membership and always deletes the caller's authored messages in the guild only after the guild leave succeeds. Requires sudo mode verification. If message cleanup fails after the leave has succeeded, the request returns an error even though the caller has already left the guild.",
-			requestSchema: SudoVerificationSchema,
-			requestBodyRequired: false,
-			responseSchema: null,
-			statusCode: 204,
-			security: ['botToken', 'bearerToken', 'sessionToken'],
-			tags: ['Guilds'],
-		}),
-		async (ctx) =>
-			leaveGuild(ctx, {
-				guildId: createGuildID(ctx.req.valid('param').guild_id),
-				body: ctx.req.valid('json'),
-				deleteMessages: true,
-			}),
 	);
 	app.post(
 		'/users/@me/guilds/:guild_id/messages/bulk-delete-mine',
@@ -224,8 +161,7 @@ export function GuildBaseController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'bulk_delete_my_messages_in_guild',
 			summary: 'Bulk delete my messages in guild',
-			description:
-				'Deletes every message the caller has authored across all channels of the specified guild. Caller must be a member of the guild and pass sudo mode verification.',
+			description: "Deletes all of the current user's messages in a guild. Requires sudo mode.",
 			responseSchema: null,
 			statusCode: 202,
 			security: ['botToken', 'bearerToken', 'sessionToken'],
@@ -238,7 +174,7 @@ export function GuildBaseController(app: HonoApp) {
 			const body = ctx.req.valid('json');
 			await ctx.get('guildService').data.operations.getGuild({userId, guildId});
 			await requireSudoMode(ctx, user, body);
-			await ctx.get('channelService').userMessageDeletion.deleteUserMessagesInScope(userId, {guildId});
+			await ctx.get('channelService').userMessageDeletion.enqueueDeleteUserMessagesInScope(userId, {guildId});
 			return ctx.body(null, 202);
 		},
 	);
@@ -252,7 +188,7 @@ export function GuildBaseController(app: HonoApp) {
 			operationId: 'get_guild',
 			summary: 'Get guild information',
 			description:
-				'User must be a member of the guild, or visiting it, to access this endpoint. Someone visiting gets channels that @everyone can see, without members, and visiting set to true. Requires guilds OAuth scope if using bearer token.',
+				'Returns a guild the current user is a member of or visiting. Bearer tokens require the guilds scope.',
 			responseSchema: GuildResponse,
 			statusCode: 200,
 			security: ['botToken', 'bearerToken', 'sessionToken'],
@@ -266,7 +202,7 @@ export function GuildBaseController(app: HonoApp) {
 				.get('guildVisitService')
 				.getGuildForVisitor({userId, guildId, viewer, requestCache: ctx.get('requestCache')});
 			const guild = visitorGuild ?? (await ctx.get('guildService').data.operations.getGuild({userId, guildId}));
-			return ctx.json(await maskGuildResponseThreadBits(guildId, viewer, guild));
+			return ctx.json(await maskGuildResponseThreadBits(viewer, guild));
 		},
 	);
 	app.patch(
@@ -280,8 +216,7 @@ export function GuildBaseController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'update_guild',
 			summary: 'Update guild settings',
-			description:
-				'Requires manage_guild permission. Updates guild name, description, icon, banner, and other configuration options.',
+			description: 'Updates the settings of a guild. Requires the MANAGE_GUILD permission.',
 			responseSchema: GuildResponse,
 			statusCode: 200,
 			security: ['botToken', 'bearerToken', 'sessionToken'],
@@ -303,7 +238,7 @@ export function GuildBaseController(app: HonoApp) {
 			const requestCache = ctx.get('requestCache');
 			const auditLogReason = ctx.get('auditLogReason') ?? null;
 			const guild = await ctx.get('guildService').updateGuild({userId, guildId, data, requestCache}, auditLogReason);
-			return ctx.json(await maskGuildResponseThreadBits(guildId, viewerFromCtx(ctx), guild));
+			return ctx.json(await maskGuildResponseThreadBits(viewerFromCtx(ctx), guild));
 		},
 	);
 	app.post(
@@ -316,8 +251,7 @@ export function GuildBaseController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'delete_guild',
 			summary: 'Delete guild',
-			description:
-				'Only guild owner can delete. Requires sudo mode verification (MFA). Permanently deletes the guild and all associated data.',
+			description: 'Permanently deletes a guild. Requires guild ownership and sudo mode.',
 			responseSchema: null,
 			statusCode: 204,
 			security: ['botToken', 'bearerToken', 'sessionToken'],
@@ -345,7 +279,7 @@ export function GuildBaseController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'get_guild_vanity_url',
 			summary: 'Get guild vanity URL',
-			description: 'Returns the custom invite code for the guild if configured.',
+			description: 'Returns the custom invite code of a guild.',
 			responseSchema: GuildVanityURLResponse,
 			statusCode: 200,
 			security: ['botToken', 'bearerToken', 'sessionToken'],
@@ -366,7 +300,7 @@ export function GuildBaseController(app: HonoApp) {
 		OpenAPI({
 			operationId: 'update_guild_vanity_url',
 			summary: 'Update guild vanity URL',
-			description: 'Requires manage_guild permission. Sets or removes a custom invite code.',
+			description: 'Sets or removes the custom invite code of a guild. Requires the MANAGE_GUILD permission.',
 			responseSchema: GuildVanityURLUpdateResponse,
 			statusCode: 200,
 			security: ['botToken', 'bearerToken', 'sessionToken'],

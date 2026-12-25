@@ -2,7 +2,7 @@
 
 .actionBarContainer {
 	position: absolute;
-	bottom: calc(100% - 0.25rem - 12px);
+	bottom: calc(100% - 0.25rem - 0.75rem);
 	inset-inline-end: 0;
 	z-index: var(--z-index-elevated-1);
 	padding-block: 0 0.375rem;
@@ -66,6 +66,17 @@
 }
 
 .button[hidden] {
+	display: none;
+}
+
+.divider {
+	width: 0.0625rem;
+	height: 1.25rem;
+	margin-inline: 0.25rem;
+	background: var(--message-action-bar-border);
+}
+
+.divider[hidden] {
 	display: none;
 }
 

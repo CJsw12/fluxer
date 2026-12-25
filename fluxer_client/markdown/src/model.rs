@@ -382,7 +382,7 @@ impl Lowerer<'_, '_> {
     fn block(&mut self, node: &Node) -> Block {
         match node {
             Node::Blockquote { children, .. } => Block::Quote(self.blocks(children)),
-            Node::Alert { alert_type, children } => Block::Alert {
+            Node::Alert { alert_type, children, .. } => Block::Alert {
                 kind: match alert_type {
                     AlertType::Note => AlertKind::Note,
                     AlertType::Tip => AlertKind::Tip,
@@ -399,7 +399,7 @@ impl Lowerer<'_, '_> {
                 start: items.first().and_then(|item| item.ordinal).unwrap_or(1),
                 items: items.iter().map(|ListItem { children, .. }| self.blocks(children)).collect(),
             },
-            Node::CodeBlock { language, content } => Block::CodeBlock {
+            Node::CodeBlock { language, content, .. } => Block::CodeBlock {
                 language: language.clone().filter(|lang| !lang.is_empty()),
                 code: content.clone(),
             },
@@ -467,19 +467,19 @@ impl Lowerer<'_, '_> {
                 };
                 push_text(out, text, style);
             }
-            Node::Strong { children } => {
+            Node::Strong { children, .. } => {
                 let style = SpanStyle { bold: true, ..style.clone() };
                 self.inline_all(children, &style, out);
             }
-            Node::Emphasis { children } => {
+            Node::Emphasis { children, .. } => {
                 let style = SpanStyle { italic: true, ..style.clone() };
                 self.inline_all(children, &style, out);
             }
-            Node::Underline { children } => {
+            Node::Underline { children, .. } => {
                 let style = SpanStyle { underline: true, ..style.clone() };
                 self.inline_all(children, &style, out);
             }
-            Node::Strikethrough { children } => {
+            Node::Strikethrough { children, .. } => {
                 let style = SpanStyle { strikethrough: true, ..style.clone() };
                 self.inline_all(children, &style, out);
             }
@@ -490,7 +490,7 @@ impl Lowerer<'_, '_> {
                 self.inline_all(children, &style, out);
             }
             Node::Sequence { children } => self.inline_all(children, style, out),
-            Node::InlineCode { content } => {
+            Node::InlineCode { content, .. } => {
                 out.push(Span { content: SpanContent::Code(content.clone()), style: style.clone() })
             }
             Node::Link { text, url, .. } => {
@@ -502,15 +502,15 @@ impl Lowerer<'_, '_> {
                     None => push_text(out, url.clone(), &style),
                 }
             }
-            Node::Mention { kind } => out.push(Span {
+            Node::Mention { kind, .. } => out.push(Span {
                 content: SpanContent::Mention(self.mention(kind)),
                 style: style.clone(),
             }),
-            Node::Emoji { kind } => out.push(Span {
+            Node::Emoji { kind, .. } => out.push(Span {
                 content: SpanContent::Emoji(self.emoji(kind)),
                 style: style.clone(),
             }),
-            Node::Timestamp { timestamp, style: ts_style } => out.push(Span {
+            Node::Timestamp { timestamp, style: ts_style, .. } => out.push(Span {
                 content: SpanContent::Timestamp(Timestamp {
                     unix: *timestamp,
                     style: *ts_style,
@@ -594,13 +594,9 @@ impl Lowerer<'_, '_> {
                     resolved: true,
                 }
             }
-            MentionKind::GuildNavigation { navigation_type, id } => {
-                let label = match (navigation_type, id) {
-                    (GuildNavigationType::Customize, _) => "<id:customize>".to_owned(),
-                    (GuildNavigationType::Browse, _) => "<id:browse>".to_owned(),
-                    (GuildNavigationType::Guide, _) => "<id:guide>".to_owned(),
-                    (GuildNavigationType::LinkedRoles, Some(id)) => format!("<id:linked-roles:{id}>"),
-                    (GuildNavigationType::LinkedRoles, None) => "<id:linked-roles>".to_owned(),
+            MentionKind::GuildNavigation { navigation_type } => {
+                let label = match navigation_type {
+                    GuildNavigationType::Roles => "<id:roles>".to_owned(),
                 };
                 Mention { target: MentionTarget::GuildNavigation, label, color: None, resolved: true }
             }
@@ -612,7 +608,7 @@ impl Lowerer<'_, '_> {
             EmojiKind::Standard { raw, name, .. } => Emoji {
                 name: format!(":{name}:"),
                 id: None,
-                url: None,
+                url: twemoji_svg_url(raw, DEFAULT_STATIC_CDN),
                 text: raw.clone(),
                 copy_text: raw.clone(),
             },
@@ -628,6 +624,27 @@ impl Lowerer<'_, '_> {
             }
         }
     }
+}
+
+/// Default CDN base used for official Twemoji SVGs.
+pub const DEFAULT_STATIC_CDN: &str = "https://fluxerstatic.com";
+
+/// Converts a Unicode emoji string to hyphen-separated hex codepoints (`EmojiCodepointUtils.ts`).
+pub fn unicode_emoji_codepoints(emoji: &str) -> String {
+    const EYE_IN_SPEECH_BUBBLE: &str = "\u{1F441}\u{200D}\u{1F5E8}";
+    let without_fe0f: String = emoji.chars().filter(|&c| c != '\u{FE0F}').collect();
+    let keeps_fe0f = emoji.contains('\u{200D}') && without_fe0f != EYE_IN_SPEECH_BUBBLE;
+    let processed = if keeps_fe0f { emoji } else { without_fe0f.as_str() };
+    processed.chars().map(|c| format!("{:x}", c as u32)).collect::<Vec<_>>().join("-")
+}
+
+/// Official Twemoji SVG URL on `static_cdn` (`EmojiUtils.ts`).
+pub fn twemoji_svg_url(unicode: &str, static_cdn: &str) -> Option<String> {
+    let cp = unicode_emoji_codepoints(unicode);
+    if cp.is_empty() {
+        return None;
+    }
+    Some(format!("{}/emoji/{cp}.svg?v=2", static_cdn.trim_end_matches('/')))
 }
 
 /// `buildCustomEmojiURL`: `{media}/emojis/{id}.webp`, `animated=true` when

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::{ResolveContext, Resolver, ResolverResult};
+use crate::allowed_hosts::ANY_HOST;
 use crate::http_fetch;
 use crate::types::{EmbedMedia, EmbedProvider, MessageEmbed};
 use std::future::Future;
@@ -122,6 +123,7 @@ async fn resolve_media_via_api(
             http_fetch::fetch_url(
                 &ctx.http_client,
                 url.as_str(),
+                &ANY_HOST,
                 KLIPY_API_MAX_BYTES,
                 KLIPY_API_TIMEOUT,
             )
@@ -156,7 +158,7 @@ where
 {
     let mut response = fetch().await?;
     for delay in retry_delays {
-        if !is_transient_status(response.status) || Instant::now() + *delay > deadline {
+        if !http_fetch::is_transient_status(response.status) || Instant::now() + *delay > deadline {
             break;
         }
         tracing::warn!(
@@ -167,10 +169,6 @@ where
         response = fetch().await?;
     }
     Ok(response)
-}
-
-fn is_transient_status(status: u16) -> bool {
-    status == 429 || (500..600).contains(&status)
 }
 
 fn extract_klipy_api_media(item: &serde_json::Value) -> Option<KlipyMediaFormats> {

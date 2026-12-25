@@ -9,14 +9,19 @@ use crate::{
             error_display::error_alert,
             form::{
                 FORM_INPUT_CLASS, csrf_input, danger_button, form_actions, form_field_group,
-                submit_button,
+                secondary_button_link, submit_button,
             },
             message_data::{Message, ordered_messages, value_id},
             message_list::{message_delete_prefill_script, message_list},
             page_container::{card, page_header},
+            support::{SupportOrigin, support_href},
         },
         layout::LayoutOptions,
         layout::admin_layout_ext,
+        pages::{
+            voice_ops::{OpsLinkTarget, voice_operations_link},
+            voice_qos::{QosLinkTarget, voice_quality_links},
+        },
     },
 };
 use maud::{Markup, html};
@@ -195,6 +200,7 @@ pub struct MessagesPageParams<'a> {
     pub can_lookup: bool,
     pub can_delete: bool,
     pub can_take_action: bool,
+    pub can_offer_support: bool,
     pub lookup_result: Option<&'a Value>,
     pub browse_result: Option<&'a Value>,
     pub search_result: Option<&'a Value>,
@@ -251,8 +257,14 @@ pub fn messages_page(
                     params.csrf_token, params.context_limit,
                 ))
             }
+            @if let Some(channel_id) = params.browse_channel_id {
+                (voice_quality_links(config, auth.acls(), QosLinkTarget::Channel(channel_id)))
+                (voice_operations_link(config, auth.acls(), OpsLinkTarget::Channel(channel_id)))
+            }
             @if let Some(result) = params.lookup_result {
-                (lookup_result_card(config, result, actions, params.context_limit))
+                (lookup_result_card(
+                    config, result, actions, params.can_offer_support, params.context_limit,
+                ))
             }
             @if params.can_lookup {
                 (browse_channel_form(config, params.csrf_token, params.prefill_channel_id))
@@ -405,6 +417,7 @@ fn lookup_result_card(
     config: &AdminConfig,
     result: &Value,
     actions: MessageActions,
+    can_offer_support: bool,
     context_limit: u32,
 ) -> Markup {
     let messages = response_messages(result);
@@ -413,11 +426,27 @@ fn lookup_result_card(
         .map(|m| m.channel_id.as_str())
         .unwrap_or("");
     let message_id = result.get("message_id").and_then(Value::as_str);
+    let support_author = messages
+        .iter()
+        .find(|m| Some(m.id.as_str()) == message_id && m.webhook_id.is_none())
+        .filter(|_| can_offer_support);
     card(html! {
         @if channel_id.is_empty() {
             h3 class="mb-4 text-base font-semibold text-neutral-900" { "Lookup Result" }
         } @else {
             (result_heading(config, result, channel_id, "Lookup Result: "))
+        }
+        @if let Some(message) = support_author {
+            div class="mb-4" {
+                (secondary_button_link(
+                    &format!("Offer support to {}", message.author_username),
+                    &support_href(&config.base_path, &SupportOrigin {
+                        user_id: &message.author_id,
+                        report_id: None,
+                        message: Some((&message.channel_id, &message.id)),
+                    }),
+                ))
+            }
         }
         @if messages.is_empty() {
             (empty_state("No messages found for this lookup."))

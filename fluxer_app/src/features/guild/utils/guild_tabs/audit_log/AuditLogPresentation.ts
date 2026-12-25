@@ -16,6 +16,9 @@ import {
 	presentMessageDelete,
 	presentMessagePin,
 	presentMessageUnpin,
+	presentSoundboardSoundCreate,
+	presentSoundboardSoundDelete,
+	presentSoundboardSoundUpdate,
 	presentStickerCreate,
 	presentStickerDelete,
 	presentStickerUpdate,
@@ -53,6 +56,11 @@ import {
 	presentRoleUpdate,
 } from '@app/features/guild/utils/guild_tabs/audit_log/AuditLogRolePresentation';
 import {UNKNOWN_ACTION_SUMMARY} from '@app/features/guild/utils/guild_tabs/audit_log/AuditLogSharedMessages';
+import {
+	presentStageInstanceCreate,
+	presentStageInstanceDelete,
+	presentStageInstanceUpdate,
+} from '@app/features/guild/utils/guild_tabs/audit_log/AuditLogStagePresentation';
 import {
 	presentThreadCreate,
 	presentThreadDelete,
@@ -98,9 +106,15 @@ const PRESENTERS = {
 	[AuditLogActionType.MESSAGE_BULK_DELETE]: presentMessageBulkDelete,
 	[AuditLogActionType.MESSAGE_PIN]: presentMessagePin,
 	[AuditLogActionType.MESSAGE_UNPIN]: presentMessageUnpin,
+	[AuditLogActionType.STAGE_INSTANCE_CREATE]: presentStageInstanceCreate,
+	[AuditLogActionType.STAGE_INSTANCE_UPDATE]: presentStageInstanceUpdate,
+	[AuditLogActionType.STAGE_INSTANCE_DELETE]: presentStageInstanceDelete,
 	[AuditLogActionType.THREAD_CREATE]: presentThreadCreate,
 	[AuditLogActionType.THREAD_UPDATE]: presentThreadUpdate,
 	[AuditLogActionType.THREAD_DELETE]: presentThreadDelete,
+	[AuditLogActionType.SOUNDBOARD_SOUND_CREATE]: presentSoundboardSoundCreate,
+	[AuditLogActionType.SOUNDBOARD_SOUND_UPDATE]: presentSoundboardSoundUpdate,
+	[AuditLogActionType.SOUNDBOARD_SOUND_DELETE]: presentSoundboardSoundDelete,
 } satisfies Record<AuditLogActionType, AuditLogPresenter>;
 
 function presentUnknownAction(entry: GuildAuditLogEntryResponse): AuditLogDomainResult {

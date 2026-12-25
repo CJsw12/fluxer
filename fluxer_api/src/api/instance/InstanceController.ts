@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {createHash} from 'node:crypto';
+import {passkeyMigrationRpIdFor} from '@app/api/auth/services/PasskeyRelyingParty';
 import {Config} from '@app/api/Config';
 import type {AgePolicyConfig} from '@app/api/config/APIConfig';
 import type {NatsGifProvider} from '@app/api/gif/NatsGifProvider';
@@ -14,6 +15,7 @@ import {
 } from '@app/api/instance/DiscoveryValidators';
 import {customBadgeImageUrl} from '@app/api/instance/InstanceAssetReferences';
 import type {BuiltInBadgeImages} from '@app/api/instance/InstanceConfigRepository';
+import {movedWebOrigins} from '@app/api/instance/LegacyWebOrigins';
 import {assertSetupToken} from '@app/api/instance/SetupToken';
 import {getStatusPageDetector} from '@app/api/instance/StatusPageDetector';
 import {RateLimitMiddleware} from '@app/api/middleware/RateLimitMiddleware';
@@ -26,7 +28,7 @@ import type {HonoEnv} from '@app/api/types/HonoEnv';
 import {entityTagMatches} from '@app/api/utils/EntityTag';
 import {requireConfiguredClientIp} from '@app/api/utils/RequestClientIp';
 import {Validator} from '@app/api/Validator';
-import {endpointOrigin} from '@app/api/voice/VoiceServerEndpoints';
+import {listVoiceOrigins} from '@app/api/voice/VoiceOrigins';
 import {
 	type EmailDeliveryState,
 	EmailDeliveryStates,
@@ -35,15 +37,14 @@ import {
 import {
 	type AccountIdentity,
 	AccountIdentityDecisionSources,
-	AccountIdentityModes,
 	TagStyles,
 } from '@fluxer/constants/src/AccountIdentityConstants';
 import {resolveEffectiveVerificationBasis, resolveIdentifierFirst} from '@fluxer/constants/src/AccountTierRules';
 import {API_CODE_VERSION} from '@fluxer/constants/src/AppConstants';
 import {BUILT_IN_GUILD_BADGE_KINDS, type HideableBuiltInBadgeKind} from '@fluxer/constants/src/BadgeConstants';
-import {ValidationErrorCodes} from '@fluxer/constants/src/ValidationErrorCodes';
 import {AccountIdentityLockedError} from '@fluxer/errors/src/domains/auth/AccountIdentityLockedError';
 import {InputValidationError} from '@fluxer/errors/src/domains/core/InputValidationError';
+import {resolveFluxerVersion} from '@fluxer/hono/src/middleware/VersionHeader';
 import {buildDiscoveryResponse, type DiscoveryStaticInput} from '@fluxer/instance_bootstrap/src/BuildDiscovery';
 import type {InstanceAppPublic} from '@fluxer/instance_bootstrap/src/Types';
 import type {AccountsConfig, AuthConfig} from '@fluxer/schema/src/domains/admin/AccountsConfigSchemas';
@@ -64,7 +65,6 @@ import {
 	WellKnownFluxerResponse,
 } from '@fluxer/schema/src/domains/instance/InstanceSchemas';
 import type {Hono} from 'hono';
-import {getDomain} from 'tldts';
 
 let discoveryValidators: DiscoveryValidators | null = null;
 
@@ -84,6 +84,8 @@ function buildDiscoveryStaticInput(
 		auth: AuthConfig;
 		accounts: AccountsConfig;
 		instantAccountAvailability: InstantAccountAvailability;
+		soundboard: boolean;
+		fluxerVoice: boolean;
 	},
 ): DiscoveryStaticInput {
 	const signIn = resolveIdentifierFirst({
@@ -133,9 +135,12 @@ function buildDiscoveryStaticInput(
 			self_hosted: Config.instance.selfHosted,
 			presigned_attachment_uploads: Config.presignedAttachmentUploadsEnabled,
 			...(isApiProxiedAttachments() ? {proxy_attachments_through_api: true} : {}),
+			...(runtime.soundboard ? {soundboard: true} : {}),
+			...(runtime.fluxerVoice ? {fluxer_voice: true} : {}),
 			emails_enabled: runtime.emailDeliveryState === EmailDeliveryStates.ON,
 			phone_verification_enabled: false,
 			discovery_enabled: Config.discovery.enabled,
+			...(Config.discovery.applicationsPaused ? {discovery_applications_paused: true} : {}),
 			account_identity: runtime.accountIdentity.mode,
 			tag_style: runtime.accountIdentity.tagStyle,
 			identifier_first: signIn.identifierFirst,
@@ -163,50 +168,6 @@ function buildDiscoveryStaticInput(
 		appPublic,
 		agePolicy: toAgePolicyDiscovery(Config.instance.agePolicy),
 	};
-}
-
-function listVoiceOrigins(): Array<string> {
-	const topology = getVoiceTopology();
-	if (!topology) return [];
-	const origins = new Set<string>();
-	for (const region of topology.getAllRegions()) {
-		for (const server of topology.getServersForRegion(region.id)) {
-			const origin = endpointOrigin(server.endpoint);
-			if (origin) origins.add(origin);
-		}
-	}
-	return collapseVoiceOrigins(origins);
-}
-
-function collapseVoiceOrigins(origins: Iterable<string>): Array<string> {
-	const groups = new Map<string, Array<URL>>();
-	const out = new Set<string>();
-	for (const origin of origins) {
-		const url = new URL(origin);
-		const domain = getDomain(url.hostname);
-		if (!domain) {
-			out.add(origin);
-			continue;
-		}
-		const key = `${url.protocol}//${domain}:${url.port}`;
-		groups.set(key, [...(groups.get(key) ?? []), url]);
-	}
-	for (const urls of groups.values()) {
-		if (urls.length === 1) {
-			out.add(urls[0].origin);
-			continue;
-		}
-		const labels = urls.map((url) => url.hostname.split('.').reverse());
-		let shared = 0;
-		while (labels.every((host) => shared < host.length && host[shared] === labels[0][shared])) shared++;
-		const parent = labels[0].slice(0, shared).reverse().join('.');
-		const port = urls[0].port ? `:${urls[0].port}` : '';
-		for (const url of urls) {
-			if (url.hostname === parent) out.add(url.origin);
-		}
-		out.add(`${urls[0].protocol}//*.${parent}${port}`);
-	}
-	return Array.from(out).sort();
 }
 
 function mapBuiltInGuildBadgeImagesForDiscovery(images: BuiltInBadgeImages): InstanceBuiltInGuildBadgeImages {
@@ -258,8 +219,7 @@ export function InstanceController(app: Hono<HonoEnv>) {
 			statusCode: 200,
 			security: [],
 			tags: ['Instance'],
-			description:
-				'Returns the instance discovery document including API endpoints, feature flags, and limits. This is the canonical discovery endpoint for all Fluxer clients.',
+			description: 'Returns the instance discovery document with endpoints, features and limits.',
 		}),
 		async (ctx) => {
 			ctx.header('Access-Control-Allow-Origin', '*');
@@ -283,6 +243,7 @@ export function InstanceController(app: Hono<HonoEnv>) {
 				badgeHead,
 				builtInBadgeImages,
 				hiddenBuiltInBadges,
+				fluxerVoiceConfig,
 			] = await Promise.all([
 				instanceConfigRepository.getRegistrationPublicConfig(),
 				instanceConfigRepository.getInstanceCommunityPublicConfig(),
@@ -299,6 +260,7 @@ export function InstanceController(app: Hono<HonoEnv>) {
 				getCustomBadgeCatalog().readDiscoveryHead(),
 				instanceConfigRepository.getBuiltInBadgeImages(),
 				instanceConfigRepository.getHiddenBuiltInBadges(),
+				instanceConfigRepository.getFluxerVoiceConfig(),
 			]);
 			const mediaService = ctx.get('mediaService');
 			const connectionProviders = [...(await instanceConfigRepository.getConnectionProviderIndex()).values()]
@@ -320,6 +282,8 @@ export function InstanceController(app: Hono<HonoEnv>) {
 							account_identity_locked: lockReason !== null,
 							account_identity_lock_reason: lockReason,
 							setup_token_required: await instanceConfigRepository.isSetupTokenRequired(),
+							install_method: Config.instance.setup.installMethod,
+							setup_command: Config.instance.setup.command,
 						};
 			const discovery = buildDiscoveryResponse(
 				buildDiscoveryStaticInput(
@@ -340,6 +304,8 @@ export function InstanceController(app: Hono<HonoEnv>) {
 						auth,
 						accounts,
 						instantAccountAvailability,
+						soundboard: fluxerVoiceConfig.soundboard_enabled,
+						fluxerVoice: fluxerVoiceConfig.enabled,
 					},
 				),
 				{
@@ -352,14 +318,20 @@ export function InstanceController(app: Hono<HonoEnv>) {
 			);
 			const response = {
 				...discovery,
+				version: resolveFluxerVersion(),
 				notice,
-				domain_migration: toDomainMigrationDiscovery(domainMigration),
+				domain_migration: toDomainMigrationDiscovery(
+					domainMigration,
+					movedWebOrigins(),
+					passkeyMigrationRpIdFor(Config.auth.passkeys.rpId),
+					Config.auth.passkeys.rpId,
+				),
 				guild_badges: badgeHead.value.badges.map(mapGuildBadge),
 				guild_badges_partial: badgeHead.value.partial,
 				custom_badges_version: getCustomBadgeCatalog().clientVersion(badgeHead.version),
 				built_in_guild_badge_images: mapBuiltInGuildBadgeImagesForDiscovery(builtInBadgeImages),
 				hidden_built_in_guild_badges: mapHiddenBuiltInGuildBadgesForDiscovery(hiddenBuiltInBadges),
-				voice_origins: listVoiceOrigins(),
+				voice_origins: listVoiceOrigins(getVoiceTopology()),
 			};
 			discoveryValidators = nextDiscoveryValidators(response, discoveryValidators);
 			ctx.header('ETag', discoveryValidators.etag);
@@ -383,8 +355,7 @@ export function InstanceController(app: Hono<HonoEnv>) {
 		OpenAPI({
 			operationId: 'list_instance_badges',
 			summary: 'List community badges',
-			description:
-				'Lists the custom badges that communities on this instance can show, in display order. Send ids to look up the badges listed in badge_ids of a community, or page through every badge with after and limit. Send the custom_badges_version from discovery as version. While that is still the current version, the response can be cached for a day.',
+			description: 'Lists the custom badges that guilds on this instance can show.',
 			responseSchema: InstanceBadgesResponse,
 			statusCode: 200,
 			security: [],
@@ -439,8 +410,7 @@ export function InstanceController(app: Hono<HonoEnv>) {
 			statusCode: 204,
 			security: [],
 			tags: ['Instance'],
-			description:
-				'Checks a setup token before the setup wizard asks for anything else. It returns 204 when the token is correct, and also when the instance no longer needs one. A missing or wrong token fails with the same field codes as registration and counts toward the same allowance of wrong tokens. The check never uses up the token.',
+			description: 'Checks the setup token of a new instance.',
 		}),
 		async (ctx) => {
 			const {setup_token} = ctx.req.valid('json');
@@ -466,8 +436,7 @@ export function InstanceController(app: Hono<HonoEnv>) {
 			statusCode: 200,
 			security: [],
 			tags: ['Instance'],
-			description:
-				'Sets how people sign in on a new self-hosted instance, and for email sign-in whether usernames are unique with no tag. Username sign-in always uses unique usernames. It works only before setup is finished and before the first account exists. After that it fails with ACCOUNT_IDENTITY_LOCKED. While the instance requires a setup token, the request must send it as setup_token.',
+			description: 'Sets how people sign in on a new self-hosted instance.',
 		}),
 		async (ctx) => {
 			const {mode, tag_style, setup_token} = ctx.req.valid('json');
@@ -480,9 +449,6 @@ export function InstanceController(app: Hono<HonoEnv>) {
 				presented: setup_token,
 				clientIp: requireConfiguredClientIp(ctx.req.raw, config.proxy),
 			});
-			if (mode === AccountIdentityModes.USERNAME && tag_style === TagStyles.RANDOM) {
-				throw InputValidationError.fromCode('tag_style', ValidationErrorCodes.TAG_STYLE_REQUIRES_EMAIL_SIGN_IN);
-			}
 			const identity = await withAccountIdentitySetupLock(cache, async () => {
 				if (await instanceConfigRepository.isAccountIdentityLocked()) {
 					throw new AccountIdentityLockedError();

@@ -22,7 +22,7 @@ use crate::{
         instance_branding::CUSTOM_CSS_FIELD,
         instance_config::{
             LOADED_CONFIG_FIELD, REGISTRATION_ALLOWED_EMAIL_DOMAINS_FIELD,
-            SSO_ALLOWED_DOMAINS_FIELD,
+            REGISTRATION_PENDING_APPROVAL_MESSAGE_FIELD, SSO_ALLOWED_DOMAINS_FIELD,
         },
     },
     utils::forms::MultiValueForm,
@@ -184,6 +184,22 @@ pub async fn instance_config_post(
     let action = aq.action.as_deref().unwrap_or("");
     let flash = 'action: {
         match action {
+            "change_tag_style" => {
+                let outcome = accounts::change_tag_style(&client, &form).await;
+                state.forget_instance_settings();
+                return match outcome {
+                    Ok((url, message)) => {
+                        let flash = FlashData::success(message);
+                        let url = format!("{}{url}", config.base_path);
+                        if htmx::is_htmx_request(&headers) {
+                            htmx::navigate_with_flash(&url, &flash, config.secure_cookies())
+                        } else {
+                            flash::redirect_with_flash(&url, flash, config.secure_cookies())
+                        }
+                    }
+                    Err(flash) => instance_config_response(config, &headers, flash),
+                };
+            }
             "update_integrations" => {
                 break 'action integrations::run(&client, &form, integrations::Action::Update)
                     .await;
@@ -222,10 +238,6 @@ pub async fn instance_config_post(
             "update_billing" => {
                 super::billing_actions::build_billing_update(&form).map_err(FlashData::error)
             }
-            "update_distribution_pricing" => {
-                super::billing_actions::build_distribution_pricing_update(&form)
-                    .map_err(FlashData::error)
-            }
             "update_push_relay" => Ok(build_push_relay_update(&form)),
             "update_domain_migration" => {
                 experiments::build_domain_migration_update(&form).map_err(FlashData::error)
@@ -233,13 +245,23 @@ pub async fn instance_config_post(
             "update_voice_p2p" => {
                 experiments::build_voice_p2p_update(&form).map_err(FlashData::error)
             }
+            "update_fluxer_voice" => {
+                experiments::build_fluxer_voice_update(&form).map_err(FlashData::error)
+            }
             "update_captcha" => build_captcha_update(&form).map_err(FlashData::error),
             "update_accounts" => accounts::build_accounts_update(&form).map_err(FlashData::error),
             "update_guild_visits" => {
                 experiments::build_guild_visits_update(&form).map_err(FlashData::error)
             }
+            "update_self_assignable_roles" => {
+                experiments::build_self_assignable_roles_update(&form).map_err(FlashData::error)
+            }
             "update_experiment_delivery" => {
                 experiments::build_experiment_delivery_update(&form).map_err(FlashData::error)
+            }
+            "update_public_stats" => Ok(experiments::build_public_stats_update(&form)),
+            "update_stage_channels" => {
+                experiments::build_stage_channels_update(&form).map_err(FlashData::error)
             }
             "disable_single_community" => Ok(policy::build_single_community_update(
                 &form,
@@ -260,6 +282,11 @@ pub async fn instance_config_post(
             Ok(update) => update,
             Err(flash) => break 'action flash,
         };
+        if action == "update_fluxer_voice"
+            && let Err(flash) = experiments::check_forced_guild_bots(&client, &form, &update).await
+        {
+            break 'action flash;
+        }
         if let Some(loaded) = form
             .first(LOADED_CONFIG_FIELD)
             .filter(|loaded| !loaded.is_empty())
@@ -498,6 +525,9 @@ fn build_registration_update(form: &MultiValueForm) -> InstanceConfigUpdateReque
             admin_registration_urls_enabled: Some(
                 form.bool_value("admin_registration_urls_enabled"),
             ),
+            pending_approval_message: form
+                .contains_key(REGISTRATION_PENDING_APPROVAL_MESSAGE_FIELD)
+                .then(|| form.clean(REGISTRATION_PENDING_APPROVAL_MESSAGE_FIELD)),
             allowed_email_domains: form
                 .contains_key(REGISTRATION_ALLOWED_EMAIL_DOMAINS_FIELD)
                 .then(|| form.list_values(REGISTRATION_ALLOWED_EMAIL_DOMAINS_FIELD)),

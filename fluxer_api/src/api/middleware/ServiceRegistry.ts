@@ -5,6 +5,7 @@ import type {IBlueskyOAuthService} from '@app/api/bluesky/IBlueskyOAuthService';
 import {Config} from '@app/api/Config';
 import type {BlueskyOAuthConfig} from '@app/api/config/APIConfig';
 import {DisabledLiveKitService} from '@app/api/infrastructure/DisabledLiveKitService';
+import {FluxerVoiceService} from '@app/api/infrastructure/FluxerVoiceService';
 import {GatewayService as ProdGatewayService} from '@app/api/infrastructure/GatewayService';
 import type {IGatewayService} from '@app/api/infrastructure/IGatewayService';
 import type {ILiveKitService} from '@app/api/infrastructure/ILiveKitService';
@@ -16,19 +17,31 @@ import type {IVoiceRoomStore} from '@app/api/infrastructure/IVoiceRoomStore';
 import {LiveKitService} from '@app/api/infrastructure/LiveKitService';
 import {MediaService as ProdMediaService} from '@app/api/infrastructure/MediaService';
 import {SnowflakeService} from '@app/api/infrastructure/SnowflakeService';
+import {VoiceBackendRouter} from '@app/api/infrastructure/VoiceBackendRouter';
 import {VoiceRoomStore} from '@app/api/infrastructure/VoiceRoomStore';
 import type {InstanceConfigRepository} from '@app/api/instance/InstanceConfigRepository';
+import {NatsConfigPublisher} from '@app/api/instance/NatsConfigPublisher';
 import {Logger} from '@app/api/Logger';
 import {singleton} from '@app/api/middleware/Singleton';
 import {readOptionalEnv, readOptionalIntegerEnv} from '@app/api/utils/IntegerOptions';
+import {registerFluxerVoiceServerUp} from '@app/api/voice/FluxerVoiceMetrics';
+import {FluxerVoiceNodeLoad} from '@app/api/voice/FluxerVoiceNodeLoad';
+import {FluxerVoicePlacement} from '@app/api/voice/FluxerVoicePlacement';
+import {FluxerVoiceRemovalOutbox} from '@app/api/voice/FluxerVoiceRemovalOutbox';
+import {voiceOpsPlacementHooks} from '@app/api/voice/ops/VoiceOpsHooks';
+import {voiceQosRoomClass} from '@app/api/voice/qos/VoiceQosHooks';
 import {VoiceAvailabilityService} from '@app/api/voice/VoiceAvailabilityService';
+import {VOICE_CONFIGURATION_CHANNEL} from '@app/api/voice/VoiceConstants';
+import type {VoiceServerRecord} from '@app/api/voice/VoiceModel';
 import {VoiceRepository} from '@app/api/voice/VoiceRepository';
-import {VoiceServerHealthMonitor} from '@app/api/voice/VoiceServerHealth';
+import {VoiceBackendHealthSource} from '@app/api/voice/VoiceServerHealth';
 import {VoiceServerLoadTracker} from '@app/api/voice/VoiceServerLoad';
 import {VoiceTopology} from '@app/api/voice/VoiceTopology';
 import type {WorkerTaskName} from '@app/api/worker/WorkerLaneConfig';
+import {registerMetricsSection} from '@fluxer/hono/src/middleware/Metrics';
 import type {IKVProvider} from '@pkgs/kv_client/src/IKVProvider';
 import {KVClient} from '@pkgs/kv_client/src/KVClient';
+import type {KVConnectionStats} from '@pkgs/kv_client/src/KVConnectionPool';
 import {PostgresKVProvider} from '@pkgs/kv_client/src/PostgresKVProvider';
 import {NatsConnectionManager} from '@pkgs/nats/src/NatsConnectionManager';
 import type {IWorkerService} from '@pkgs/worker/src/contracts/IWorkerService';
@@ -49,7 +62,38 @@ export function createSnowflakeService(): SnowflakeService {
 	});
 }
 
+const getVoiceHealthPublisher = singleton(
+	() =>
+		new NatsConfigPublisher(
+			new NatsConnectionManager({
+				url: Config.nats.coreUrl,
+				token: Config.nats.authToken || undefined,
+				name: 'fluxer-api-voice-health',
+			}),
+		),
+);
+
+function publishVoiceServersDown(serverIds: Array<string>): void {
+	void getVoiceHealthPublisher()
+		.publish('voice.servers.down', 'voice_servers_down', {server_ids: serverIds})
+		.catch((error) => Logger.debug({error}, 'Voice server down notice failed'));
+}
+
+function publishVoiceServersUp(serverIds: Array<string>): void {
+	void getVoiceHealthPublisher()
+		.publish('voice.servers.up', 'voice_servers_up', {server_ids: serverIds})
+		.catch((error) => Logger.debug({error}, 'Voice server up notice failed'));
+}
+
+function announceVoiceServerDown(kv: IKVProvider, server: Pick<VoiceServerRecord, 'regionId' | 'serverId'>): void {
+	const message = {type: 'server_updated', regionId: server.regionId, serverId: server.serverId, node: 'down'};
+	void kv
+		.publish(VOICE_CONFIGURATION_CHANNEL, JSON.stringify(message))
+		.catch((error) => Logger.debug({error}, 'Voice server down announcement failed'));
+}
+
 let _kvClient: KVClient | PostgresKVProvider | null = null;
+let _unregisterKVMetrics: (() => void) | null = null;
 let _injectedKVProvider: IKVProvider | undefined;
 
 export function setInjectedKVProvider(provider: IKVProvider | undefined): void {
@@ -82,7 +126,41 @@ function createKVClient(): KVClient | PostgresKVProvider {
 			maxBytes: kv.postgresMaxBytes,
 		});
 	}
-	return new KVClient({url: kv.url, mode: kv.mode});
+	const client = new KVClient({
+		url: kv.url,
+		mode: kv.mode,
+		poolSize: readOptionalIntegerEnv('FLUXER_KV_POOL_SIZE'),
+		commandTimeoutMs: readOptionalIntegerEnv('FLUXER_KV_COMMAND_TIMEOUT_MS'),
+	});
+	_unregisterKVMetrics = registerMetricsSection(() => renderKVConnectionMetrics(client));
+	return client;
+}
+
+function renderKVConnectionMetrics(client: KVClient): string {
+	const stats = client.connectionStats();
+	const gauge = (name: string, help: string, value: (entry: KVConnectionStats) => number): Array<string> => [
+		`# HELP ${name} ${help}`,
+		`# TYPE ${name} gauge`,
+		...stats.map((entry) => `${name}{lane="${entry.lane}",connection="${entry.index}"} ${value(entry)}`),
+	];
+	return [
+		...gauge('fluxer_api_kv_connection_ready', 'Whether each pooled KV connection is ready', (entry) =>
+			entry.ready ? 1 : 0,
+		),
+		...gauge('fluxer_api_kv_connection_stalled', 'Whether each pooled KV connection is skipped as stalled', (entry) =>
+			entry.stalled ? 1 : 0,
+		),
+		...gauge(
+			'fluxer_api_kv_connection_pending_calls',
+			'KV calls waiting on each pooled connection',
+			(entry) => entry.pending,
+		),
+		...gauge(
+			'fluxer_api_kv_connection_oldest_pending_seconds',
+			'Age of the oldest KV call waiting on each pooled connection',
+			(entry) => entry.oldestPendingMs / 1000,
+		),
+	].join('\n');
 }
 
 export function getPostgresKVProvider(): PostgresKVProvider | null {
@@ -96,6 +174,8 @@ export async function closeOwnedKVClient(): Promise<void> {
 		return;
 	}
 	_kvClient = null;
+	_unregisterKVMetrics?.();
+	_unregisterKVMetrics = null;
 	await client.close();
 }
 
@@ -247,7 +327,16 @@ interface VoiceResources {
 	readonly availability: VoiceAvailabilityService | null;
 	readonly liveKit: ILiveKitService;
 	readonly roomStore: IVoiceRoomStore;
-	readonly health: VoiceServerHealthMonitor | null;
+	readonly health: VoiceBackendHealthSource | null;
+	readonly removalOutbox: FluxerVoiceRemovalOutbox | null;
+	readonly fluxerVoice: VoiceFluxerVoiceResources | null;
+}
+
+interface VoiceFluxerVoiceResources {
+	readonly placement: FluxerVoicePlacement;
+	readonly tokens: FluxerVoiceService;
+	readonly nodeLoad: FluxerVoiceNodeLoad;
+	readonly stopMetrics: () => void;
 }
 
 class VoiceResourceSession {
@@ -288,6 +377,7 @@ class VoiceResourceSession {
 
 	shutdown(): Promise<void> {
 		this.current?.health?.stop();
+		this.current?.fluxerVoice?.stopMetrics();
 		this.current = null;
 		this.stopCompletion ??= this.close();
 		return this.stopCompletion;
@@ -310,20 +400,60 @@ function createVoiceSession(): VoiceResourceSession {
 			liveKit: new DisabledLiveKitService(),
 			roomStore: new InMemoryVoiceRoomStore(),
 			health: null,
+			removalOutbox: null,
+			fluxerVoice: null,
 		}));
 	}
 	const kvClient = getKVClient();
 	const gatewayService = getGatewayService();
 	const topology = new VoiceTopology(new VoiceRepository(), kvClient);
 	return new VoiceResourceSession(topology, () => {
-		const health = new VoiceServerHealthMonitor(topology);
+		const nodeLoad = new FluxerVoiceNodeLoad();
+		const fluxerVoice = new FluxerVoiceService(topology, nodeLoad);
+		const health = new VoiceBackendHealthSource(topology, {
+			sampleFluxerVoice: (server) => nodeLoad.sample(fluxerVoice, server),
+			fluxerVoiceBoot: (server) => nodeLoad.boot(server)?.bootId ?? null,
+			onDown: publishVoiceServersDown,
+			onUp: publishVoiceServersUp,
+			announceDown: (server) => announceVoiceServerDown(kvClient, server),
+		});
 		health.start();
+		const removalOutbox = new FluxerVoiceRemovalOutbox(kvClient, fluxerVoice);
+		const availability = new VoiceAvailabilityService(topology, new VoiceServerLoadTracker({gatewayService}), health);
+		const roomStore = new VoiceRoomStore(kvClient);
 		return {
 			topology,
-			availability: new VoiceAvailabilityService(topology, new VoiceServerLoadTracker({gatewayService}), health),
-			liveKit: new LiveKitService(topology),
-			roomStore: new VoiceRoomStore(kvClient),
+			availability,
+			liveKit: new VoiceBackendRouter(
+				new LiveKitService(topology),
+				fluxerVoice,
+				topology,
+				removalOutbox,
+				roomStore.fluxerVoice,
+				gatewayService,
+			),
+			roomStore,
 			health,
+			removalOutbox,
+			fluxerVoice: {
+				placement: new FluxerVoicePlacement(
+					availability,
+					nodeLoad,
+					roomStore,
+					fluxerVoice,
+					voiceQosRoomClass,
+					voiceOpsPlacementHooks,
+				),
+				tokens: fluxerVoice,
+				nodeLoad,
+				stopMetrics: registerFluxerVoiceServerUp(() =>
+					topology.listFluxerVoiceServers().map((server) => ({
+						regionId: server.regionId,
+						serverId: server.serverId,
+						up: health.get(server).status === 'up',
+					})),
+				),
+			},
 		};
 	});
 }
@@ -350,7 +480,7 @@ export function getVoiceTopology(): VoiceTopology | null {
 	return voiceSession?.resources?.topology ?? null;
 }
 
-export function getVoiceServerHealth(): VoiceServerHealthMonitor | null {
+export function getVoiceServerHealth(): VoiceBackendHealthSource | null {
 	return voiceSession?.resources?.health ?? null;
 }
 
@@ -362,8 +492,20 @@ export function getLiveKitServiceInstance(): ILiveKitService | null {
 	return voiceSession?.resources?.liveKit ?? null;
 }
 
+export function getFluxerVoiceQosResources(): Pick<VoiceFluxerVoiceResources, 'tokens' | 'nodeLoad'> | null {
+	return voiceSession?.resources?.fluxerVoice ?? null;
+}
+
+export function getFluxerVoiceResources(): Pick<VoiceFluxerVoiceResources, 'placement' | 'tokens'> | null {
+	return voiceSession?.resources?.fluxerVoice ?? null;
+}
+
 export function getVoiceRoomStoreInstance(): IVoiceRoomStore | null {
 	return voiceSession?.resources?.roomStore ?? null;
+}
+
+export function getFluxerVoiceRemovalOutbox(): FluxerVoiceRemovalOutbox | null {
+	return voiceSession?.resources?.removalOutbox ?? null;
 }
 
 export function resetServiceRegistryForTesting(): void {

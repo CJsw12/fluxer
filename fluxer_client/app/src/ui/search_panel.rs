@@ -1157,6 +1157,10 @@ pub fn render(view: &ClientView, theme: &Theme, window: &Window, cx: &mut Contex
         .flx("channel.channel-search-results.search-results-container")
         .key_context(CONTEXT)
         .capture_action(cx.listener(|v, _: &Escape, window, cx| {
+            if gpui_kit::component::WindowExt::has_active_dialog(window, cx) || v.overlay.is_open() {
+                cx.propagate();
+                return;
+            }
             cx.stop_propagation();
             v.close_search(window, cx);
         }))

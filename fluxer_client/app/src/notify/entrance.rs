@@ -109,7 +109,7 @@ pub fn play_in_background(bytes: Arc<Vec<u8>>, volume_percent: u16) {
     if volume_percent == 0 {
         return;
     }
-    let taken = PLAYING.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_PLAYING).then_some(n + 1));
+    let taken = PLAYING.try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_PLAYING).then_some(n + 1));
     if taken.is_err() {
         tracing::debug!("too many entrance sounds playing; skipped");
         return;

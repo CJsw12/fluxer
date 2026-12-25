@@ -89,13 +89,20 @@ type State {
     limits: Limits,
     ports: Ports,
     movers: Dict(MoveId, InFlight),
-    serial: Int,
   )
 }
 
 type InFlight {
   InFlight(key: Key, inbox: Subject(source.Event))
 }
+
+type UniqueOption {
+  Positive
+  Monotonic
+}
+
+@external(erlang, "erlang", "unique_integer")
+fn unique_integer(options: List(UniqueOption)) -> Int
 
 const entity_timeout_ms = 60_000
 
@@ -111,13 +118,6 @@ pub fn engine_name() -> Name(Command) {
   env.process_name("fluxer_gateway_handoff_engine")
 }
 
-pub fn start(
-  adapters: List(Adapter),
-  limits: Limits,
-) -> Result(Engine, MoveError) {
-  start_with(adapters, limits, ports.unwired())
-}
-
 pub fn start_with(
   adapters: List(Adapter),
   limits: Limits,
@@ -128,14 +128,7 @@ pub fn start_with(
     |> list.map(fn(entry) { #(entry.ns, entry) })
     |> dict.from_list
   actor.new_with_initialiser(1000, fn(self) {
-    State(
-      self:,
-      adapters: table,
-      limits:,
-      ports:,
-      movers: dict.new(),
-      serial: 0,
-    )
+    State(self:, adapters: table, limits:, ports:, movers: dict.new())
     |> actor.initialised
     |> actor.returning(self)
     |> Ok
@@ -173,10 +166,6 @@ pub fn from_home_local(message: ToMover) -> Nil {
 
 pub fn from_home(engine: Engine, message: ToMover) -> Nil {
   process.send(engine.inbox, FromHome(message))
-}
-
-pub fn home_changed(engine: Engine) -> Nil {
-  process.send(engine.inbox, HomeChanged)
 }
 
 pub fn move_bucket(
@@ -361,8 +350,11 @@ fn start_fresh_mover(
           state
         }
         Ok(version) -> {
-          let serial = state.serial + 1
-          let move = MoveId(source: state.ports.me, serial:)
+          let move =
+            MoveId(
+              source: state.ports.me,
+              serial: unique_integer([Positive, Monotonic]),
+            )
           let hooks = case entry.precopy {
             Some(found) if version >= found.from_version -> Some(found)
             _ -> None
@@ -412,7 +404,7 @@ fn start_fresh_mover(
           let inbox = process.receive_forever(ready)
           process.send(inbox, source.Begin)
           with_movers(
-            State(..state, serial:),
+            state,
             dict.insert(state.movers, move, InFlight(key:, inbox:)),
           )
         }
@@ -575,6 +567,8 @@ fn size_class(bytes: Int) -> String {
     _ -> "over_8m"
   }
 }
+
+pub const precopy_duration = "fluxer_gateway_handoff_precopy_duration_ms"
 
 pub fn phase(name: String) -> Nil {
   metrics.counter("fluxer_gateway_handoff_phase_total", [#("phase", name)], 1)
@@ -839,6 +833,17 @@ fn run_precopy(
     )
   let elapsed = mover.ports.now_ms() - started
   let kind = [#("ns", int.to_string(entity.ns))]
+  metrics.observe_ms(
+    precopy_duration,
+    [
+      #("kind", rollout_metrics.kind_of_ns(entity.ns)),
+      #("outcome", case outcome {
+        Ok(_) -> "staged"
+        Error(_) -> "failed"
+      }),
+    ],
+    elapsed,
+  )
   case outcome {
     Ok(copied) -> {
       metrics.observe_ms(

@@ -4,7 +4,7 @@
 > 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
 ## Baseline (2026-12-23)
-- `desktop-rs` · 릴리스 `v0.1.10` · 순수 Rust GPUI + gpui-kit을 유지한다.
+- `desktop-rs` · 릴리스 `v0.1.11` · 순수 Rust GPUI + gpui-kit을 유지한다.
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 - 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다.
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
@@ -22,6 +22,9 @@
   - 전체 테스트 통과(`app` 858, `core` 399, `i18n` 10, `markdown` 38, `theme` 14, `update` 36, `e2e` 3, `voice_worker` 64 PASS) 및 `voice_worker` 내장 Windows 릴리스 포터블 빌드 검증 완료.
 - 로그인 호환 수정(`92cdd42c7`): `ClientIdentity::default()`에 CalVer `PROTOCOL_CLIENT_VERSION` 적용 및 REST 기본 `Origin` 헤더 추가(`core` 399/399 PASS, `v0.1.9` 게시 완료).
 - 실사용 품질/UX 수정(`a7378f64f`, `v0.1.10`): 동영상 포스터/Replay, 그룹 DM `Channel::icon`·`UsersThreeFill` 및 Online/Offline 분리, 좌하단 프로필 카드 틈 차단, Twemoji, 미디어 뷰어 확대 클리핑 해제, 화면공유 H264/120fps/`MaintainResolution` 적용.
+- `upstream/main`(`198fc7ead`) 병합 및 모노레포 전환 대응(`v0.1.11`): `fluxer_common/js/*` 경로 갱신, `fluxer-markdown-parser` AST(`span`/`GuildNavigationType`) 호환, `X-Fluxer-Features`(`stage_channels,polls`)·`X-Fluxer-Capabilities`(`gift_links`) 동기화, 토큰·CSS 재생성, Rust 1.100.1 `try_update` 정리(경고 0건).
+- `v0.1.11` 실사용 결함 6건 및 다이얼로그 포커스 수정: 음성 참가자 발화 링 추가(`channel_list.rs`), 좌하단 프로필 움찔거림 제거(`voice_panel.rs` 고정 `border_2`), 비디오/오디오 설정 단클릭 이동 및 카메라 목록 갱신(`voice_stage.rs`, `settings/mod.rs`), 타 기기 종료 시 활성 음성 세션 유지(`manager.rs`), 프라이버시 리뷰 배지 해제(`privacy_setup_version`), 마크다운 표준 이모지 Twemoji SVG 렌더링(`markdown/src/model.rs`), `header-update-btn` 다이얼로그 포커스/Escape 가드(`header.rs`, `ack_updates.rs`, `search_panel.rs`, `shortcuts.rs`).
+- 전체 검증 통과: `dev.py check` PASS(경고 0건), `app` 862, `core` 399, `i18n` 10, `markdown` 39, `theme` 14, `update` 36, `e2e` 3, `voice_worker` 64 PASS.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로 `PATCH` 대기 중 동일 `prior` 값 원격 복귀는 지연 에코와 구분 불가(원본과 동일 제약).
@@ -35,4 +38,4 @@
 - `share_check.py` `official_to_rust` 방향은 공식 앱 `2026.1221` 화면 공유 모달 DOM 선택자 불일치(`picked: false`)로 미검증 상태다.
 
 ## Next Steps
-1. `upstream/main`(`198fc7ead`) 모노레포 이동(`packages/*`, `markdown_parser/rust`) 대응 및 커뮤니티 설정 정렬 진행.
+1. `v0.1.11` 배포 후 필요 시 커뮤니티 설정 탭 공통 사이드바 리팩터링 및 `stage_channels`/`polls`/`gift_links` 신규 기능 순차 구현.

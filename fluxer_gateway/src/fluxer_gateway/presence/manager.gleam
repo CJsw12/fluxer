@@ -2,6 +2,7 @@
 
 import fluxer_gateway/config/durations
 import fluxer_gateway/config/settings.{type Settings}
+import fluxer_gateway/core/clock
 import fluxer_gateway/core/id
 import fluxer_gateway/presence/cache
 import fluxer_gateway/presence/counters
@@ -80,6 +81,33 @@ pub fn supervised(_settings: Settings) -> ChildSpecification(Nil) {
   |> supervision.map_data(fn(_) { Nil })
 }
 
+fn monitor_entry(
+  acc: Dict(Monitor, #(Int, Inbox)),
+  entry: #(Int, Inbox),
+) -> Dict(Monitor, #(Int, Inbox)) {
+  let #(user, presence_inbox) = entry
+  case process.subject_owner(presence_inbox) {
+    Ok(pid) ->
+      case process.is_alive(pid) {
+        True -> dict.insert(acc, process.monitor(pid), #(user, presence_inbox))
+        False -> {
+          recover_dead(user, pid)
+          acc
+        }
+      }
+    Error(Nil) -> acc
+  }
+}
+
+fn recover_dead(user: Int, pid: Pid) -> Nil {
+  registry.bury(user)
+  pids.delete(user)
+  gate.open_all(user)
+  process_registry.unregister_pid(process_registry.presences, user, pid)
+  server.recover_crashed(user, pid)
+  publish_killed_offline(user)
+}
+
 fn shard_unit(shard: Int) -> ChildSpecification(Nil) {
   supervision.worker(fn() {
     let parent = process.self()
@@ -89,30 +117,7 @@ fn shard_unit(shard: Int) -> ChildSpecification(Nil) {
       route.subscribe_built(built)
       let monitors =
         pids.shard_entries(shard)
-        |> list.fold(dict.new(), fn(acc, entry) {
-          let #(user, presence_inbox) = entry
-          case process.subject_owner(presence_inbox) {
-            Ok(pid) ->
-              case process.is_alive(pid) {
-                True ->
-                  dict.insert(acc, process.monitor(pid), #(user, presence_inbox))
-                False -> {
-                  registry.bury(user)
-                  pids.delete(user)
-                  gate.open_all(user)
-                  process_registry.unregister_pid(
-                    process_registry.presences,
-                    user,
-                    pid,
-                  )
-                  server.recover_crashed(user, pid)
-                  publish_killed_offline(user)
-                  acc
-                }
-              }
-            Error(Nil) -> acc
-          }
-        })
+        |> list.fold(dict.new(), monitor_entry)
       let selector =
         process.new_selector()
         |> process.select(inbox)
@@ -386,9 +391,18 @@ pub fn start_or_lookup(
   first: Input(Monitor),
   timeout_ms: Int,
 ) -> Result(Inbox, remote.CallError) {
-  use target <- result.try(
-    route.owner(request.user) |> result.replace_error(remote.CallUnavailable),
-  )
+  let started = clock.monotonic_ms()
+  let #(outcome, inbox) = start_or_lookup_timed(request, first, timeout_ms)
+  counters.started(outcome, clock.monotonic_ms() - started)
+  inbox
+}
+
+fn start_or_lookup_timed(
+  request: StartRequest,
+  first: Input(Monitor),
+  timeout_ms: Int,
+) -> #(counters.StartOutcome, Result(Inbox, remote.CallError)) {
+  use target <- unavailable_start(route.owner(request.user))
   let found =
     case target == remote.self_atom() {
       True -> live_presence(request.user)
@@ -401,16 +415,40 @@ pub fn start_or_lookup(
   case found {
     Ok(inbox) -> {
       process.send(inbox, first)
-      Ok(inbox)
+      #(counters.StartFound, Ok(inbox))
     }
-    Error(Nil) ->
-      remote.call_from_disposable(
-        target,
-        shard_name(route.shard(request.user)),
-        timeout_ms,
-        fn(reply) { StartOrLookup(request, first, reply) },
-      )
-      |> result.try(result.replace_error(_, remote.CallUnavailable))
+    Error(Nil) -> {
+      let called =
+        remote.call_from_disposable(
+          target,
+          shard_name(route.shard(request.user)),
+          timeout_ms,
+          fn(reply) { StartOrLookup(request, first, reply) },
+        )
+        |> result.try(result.replace_error(_, remote.CallUnavailable))
+      #(start_outcome(called), called)
+    }
+  }
+}
+
+fn unavailable_start(
+  target: Result(Atom, error),
+  next: fn(Atom) -> #(counters.StartOutcome, Result(Inbox, remote.CallError)),
+) -> #(counters.StartOutcome, Result(Inbox, remote.CallError)) {
+  case target {
+    Ok(target) -> next(target)
+    Error(_) -> #(counters.StartUnavailable, Error(remote.CallUnavailable))
+  }
+}
+
+fn start_outcome(
+  called: Result(Inbox, remote.CallError),
+) -> counters.StartOutcome {
+  case called {
+    Ok(_) -> counters.StartCalled
+    Error(remote.CallTimeout) -> counters.StartTimeout
+    Error(remote.CallUnavailable) -> counters.StartUnavailable
+    Error(remote.CallBusy) -> counters.StartBusy
   }
 }
 
@@ -421,6 +459,22 @@ pub type LookupError {
 }
 
 pub fn lookup_all(
+  user: Int,
+  timeout_ms: Int,
+) -> Result(List(Inbox), LookupError) {
+  let started = clock.monotonic_ms()
+  let found = lookup_everywhere(user, timeout_ms)
+  let outcome = case found {
+    Ok(_) -> counters.LookupFound
+    Error(NotFound) -> counters.LookupNotFound
+    Error(OwnerUnavailable) -> counters.LookupOwnerUnavailable
+    Error(LookupFailed(_)) -> counters.LookupFailed
+  }
+  counters.looked_up(outcome, clock.monotonic_ms() - started)
+  found
+}
+
+fn lookup_everywhere(
   user: Int,
   timeout_ms: Int,
 ) -> Result(List(Inbox), LookupError) {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import fluxer_gateway/api/breaker.{type Breaker}
+import fluxer_gateway/api/metrics as api_metrics
 import fluxer_gateway/config/durations
 import fluxer_gateway/config/env
 import fluxer_gateway/config/settings.{type Settings}
 import fluxer_gateway/core/clock
-import fluxer_gateway/telemetry/metrics
 import gleam/dict.{type Dict}
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
@@ -66,6 +66,8 @@ const profile_shards = 8
 
 const worker_grace_ms = 1000
 
+const rpc_path = "/internal/rpc"
+
 pub type HttpFailure {
   CircuitOpen(retry_after_ms: Int)
   Overloaded
@@ -85,10 +87,15 @@ pub opaque type Message {
   HalfOpenNow(until: Int)
   CallerDown(process.Down)
   ResetBreaker(reply: Subject(Nil))
+  AwaitAnswer(caller: Pid, notify: fn() -> Nil)
 }
 
 type Holder {
   Holder(monitor: Monitor, probe: Bool)
+}
+
+type Waiter {
+  Waiter(monitor: Monitor, notify: fn() -> Nil)
 }
 
 type State {
@@ -97,6 +104,7 @@ type State {
     breaker: Breaker,
     cells: Atomics,
     holders: Dict(Pid, Holder),
+    waiters: Dict(Pid, Waiter),
   )
 }
 
@@ -228,7 +236,15 @@ fn start(settings: Settings) -> Result(actor.Started(Nil), actor.StartError) {
         profiles:,
       )),
     )
-    State(self:, breaker: breaker.new(config), cells:, holders: dict.new())
+    api_metrics.breaker_closed()
+    api_metrics.watch_in_flight(in_flight)
+    State(
+      self:,
+      breaker: breaker.new(config),
+      cells:,
+      holders: dict.new(),
+      waiters: dict.new(),
+    )
     |> actor.initialised
     |> actor.selecting(
       process.new_selector()
@@ -307,7 +323,10 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
     Done(caller:, outcome:) ->
       case dict.get(state.holders, caller) {
         Ok(holder) -> {
-          let state = release(state, caller, holder)
+          let state = case outcome {
+            breaker.Success -> wake_waiters(release(state, caller, holder))
+            breaker.Failure -> release(state, caller, holder)
+          }
           case breaker.state(state.breaker), holder.probe {
             breaker.HalfOpen(_), False -> actor.continue(state)
             _, _ -> actor.continue(record(state, outcome, now))
@@ -315,7 +334,8 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
         }
         Error(Nil) -> actor.continue(state)
       }
-    CallerDown(process.ProcessDown(pid:, ..)) ->
+    CallerDown(process.ProcessDown(pid:, ..)) -> {
+      let state = State(..state, waiters: dict.delete(state.waiters, pid))
       case dict.get(state.holders, pid) {
         Ok(holder) -> {
           let state = release(state, pid, holder)
@@ -326,6 +346,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
         }
         Error(Nil) -> actor.continue(state)
       }
+    }
     CallerDown(process.PortDown(..)) -> actor.continue(state)
     HalfOpenNow(until) ->
       case breaker.state(state.breaker) {
@@ -342,7 +363,25 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
       process.send(reply, Nil)
       actor.continue(changed(State(..state, breaker: next), before))
     }
+    AwaitAnswer(caller:, notify:) -> {
+      case dict.get(state.waiters, caller) {
+        Ok(waiter) -> process.demonitor_process(waiter.monitor)
+        Error(Nil) -> Nil
+      }
+      let waiter = Waiter(monitor: process.monitor(caller), notify:)
+      actor.continue(
+        State(..state, waiters: dict.insert(state.waiters, caller, waiter)),
+      )
+    }
   }
+}
+
+fn wake_waiters(state: State) -> State {
+  dict.each(state.waiters, fn(_caller, waiter) {
+    process.demonitor_process(waiter.monitor)
+    waiter.notify()
+  })
+  State(..state, waiters: dict.new())
 }
 
 fn release(state: State, caller: Pid, holder: Holder) -> State {
@@ -369,7 +408,7 @@ fn changed(state: State, before: breaker.State) -> State {
         breaker.Closed -> {
           atomics_put(state.cells, mode_cell, closed_mode)
           logging.log(logging.Info, "API circuit breaker closed")
-          metrics.gauge("fluxer_gateway_api_breaker_state", [], 0)
+          api_metrics.breaker("closed", 0)
         }
         breaker.Open(until) -> {
           atomics_put(state.cells, until_cell, until)
@@ -380,12 +419,12 @@ fn changed(state: State, before: breaker.State) -> State {
             HalfOpenNow(until),
           )
           logging.log(logging.Warning, "API circuit breaker opening")
-          metrics.gauge("fluxer_gateway_api_breaker_state", [], 1)
+          api_metrics.breaker("open", 1)
         }
         breaker.HalfOpen(0) -> {
           atomics_put(state.cells, probes_cell, 0)
           atomics_put(state.cells, mode_cell, half_open_mode)
-          metrics.gauge("fluxer_gateway_api_breaker_state", [], 2)
+          api_metrics.breaker("half_open", 2)
         }
         breaker.HalfOpen(_) -> Nil
       }
@@ -444,6 +483,35 @@ pub fn is_open() -> Bool {
   case get_gate(FluxerGatewayApiGate, None) {
     None -> False
     Some(gate) -> atomics_get(gate.cells, mode_cell) == open_mode
+  }
+}
+
+pub fn await_answer(notify: fn() -> Nil) -> Nil {
+  case process.named(name()) {
+    Ok(_) ->
+      process.send(
+        process.named_subject(name()),
+        AwaitAnswer(caller: process.self(), notify:),
+      )
+    Error(Nil) -> Nil
+  }
+}
+
+pub fn rpc_url(current: Settings) -> String {
+  case current.api_rpc_endpoint {
+    Some(endpoint) ->
+      case string.trim(endpoint) {
+        "" -> trim_trailing_slash(current.api_internal_url) <> rpc_path
+        trimmed -> trim_trailing_slash(trimmed)
+      }
+    None -> trim_trailing_slash(current.api_internal_url) <> rpc_path
+  }
+}
+
+pub fn trim_trailing_slash(url: String) -> String {
+  case string.ends_with(url, "/") {
+    True -> trim_trailing_slash(string.drop_end(url, 1))
+    False -> url
   }
 }
 

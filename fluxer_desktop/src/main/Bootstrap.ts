@@ -25,6 +25,7 @@ import {isDesktopUpdateRequested, shouldDisableModuleUpdatesForLaunch} from '@el
 import {relaunchStableLaunchPath} from '@electron/main/LinuxLaunchPath';
 import {getDesktopLocalAppProtocol} from '@electron/main/LocalAppProtocol';
 import {LocalNetworkSplashHint} from '@electron/main/LocalNetworkSplashHint';
+import {t} from '@electron/main/MainI18n';
 import {MAIN_WINDOW_LIVE_FRAME_WAIT_MS} from '@electron/main/MainWindowReveal';
 import {
 	armOpenUrlForwarding,
@@ -45,11 +46,13 @@ import {createOnDemandModuleInstaller} from '@electron/main/ModuleOnDemand';
 import {getModuleStoreRoot, type ModuleLaunchAttempt, ModuleStore} from '@electron/main/ModuleStore';
 import {
 	ModuleUpdater,
+	ModuleUpdaterDetail,
 	type ModuleUpdaterOutcome,
 	type ModuleUpdaterSplashState,
 	ModuleUpdaterStatus,
 } from '@electron/main/ModuleUpdater';
 import {armNativeProbeCache} from '@electron/main/NativeProbeCache';
+import {confirmPortableUpdate, discardPortableUpdate} from '@electron/main/PortableUpdate';
 import {applyPreReadyChromiumConfiguration} from '@electron/main/PreReadyChromium';
 import {resolveDesktopPackageOrigin} from '@electron/main/ShellDownloadFormats';
 import {resolveShellUpdatePlan, ShellUpdateCapability} from '@electron/main/ShellUpdateCapability';
@@ -70,6 +73,7 @@ import {
 	type SplashStatus,
 	setSplashState,
 } from '@electron/main/SplashWindow';
+import {isTabsModeRequested} from '@electron/main/TabsMode';
 import {UpdateServerRetry} from '@electron/main/UpdateServerRetry';
 import {createWindow, getMainWindow} from '@electron/main/Window';
 import {repairWindowsShortcuts} from '@electron/main/WindowsShortcuts';
@@ -122,9 +126,6 @@ const MODULE_LAUNCH_PERMIT = Symbol('fluxer.desktop.moduleLaunchPermit');
 const IN_PLACE_RELOAD_CONFIRM_TIMEOUT_MS = 45_000;
 const NETWORK_SPLASH_GRACE_MS = 500;
 
-const UPDATE_SERVER_UNREACHABLE_MESSAGE =
-	"Fluxer couldn't reach its update server to download app files. Check your internet connection, proxy or firewall. Fluxer keeps retrying.";
-
 interface ModuleLaunchPermit {
 	readonly [MODULE_LAUNCH_PERMIT]: true;
 	readonly unreachable: boolean;
@@ -157,7 +158,7 @@ function toSplashState(state: ModuleUpdaterSplashState): SplashState {
 		receivedBytes: state.receivedBytes,
 		totalBytes: state.totalBytes,
 		bytesPerSecond: state.bytesPerSecond,
-		message: state.detail,
+		message: state.detail === ModuleUpdaterDetail.STORAGE_FULL ? t('desktop.splash.notEnoughDiskSpace') : null,
 	};
 }
 
@@ -224,10 +225,13 @@ async function runBootstrap(): Promise<void> {
 	const bootStateReady = whenBootStatePrewarmed(null);
 	const localProtocol = getDesktopLocalAppProtocol();
 	const windowCreated = new Promise<void>((resolve) => onMainWindowCreated(() => resolve()));
+	const tabsMode = mainApp.decideStartupTabsMode(moduleReady, storageReady);
 	const frameAdmission = localProtocol
 		.prepareBootFrame(moduleReady, async (format) => {
+			if (await tabsMode) return;
 			await Promise.all([bootStateReady, storageReady, windowCreated]);
-			void mainApp.prepareStartupBootFrame(format, storageReady).catch((error: unknown) => {
+			const accountKey = mainApp.readStartupBootAccountKey(storageReady);
+			void mainApp.prepareStartupBootFrame(format, accountKey).catch((error: unknown) => {
 				if (!hasQuitStarted()) logger.warn('Failed to prepare the native boot frame', {error});
 			});
 		})
@@ -238,6 +242,7 @@ async function runBootstrap(): Promise<void> {
 	await app.whenReady();
 	const whenReadyMs = process.uptime() * 1000;
 	if (hasQuitStarted()) return;
+	if (userDataConfig.portable) confirmPortableUpdate();
 	mainApp.initializeMainWindowStartup();
 	decryptBootStatePrewarm();
 	prewarmSystemCertificateStore();
@@ -281,8 +286,16 @@ async function runBootstrap(): Promise<void> {
 		})
 		.catch(rejectRendererReady);
 	if (hasQuitStarted()) return;
-	initialWindowDispatched = true;
-	createStartupWindow();
+	if (!isTabsModeRequested()) {
+		initialWindowDispatched = true;
+		createStartupWindow();
+	} else {
+		void tabsMode.then((tabs) => {
+			if (tabs || hasQuitStarted()) return;
+			initialWindowDispatched = true;
+			createStartupWindow();
+		});
+	}
 	resolveStorageReady(mainApp.openStartupAppStorage());
 	void mainApp.startMainApp(moduleReady, storageReady, frameAdmission).then(
 		(bootSession) => {
@@ -384,6 +397,9 @@ async function runModuleBootstrap(
 				} catch (error) {
 					logger.warn('Failed to reclaim abandoned AppImage staging directories', error);
 				}
+			}
+			if (shellUpdatePlan.capability === ShellUpdateCapability.SELF_UPDATE && shellUpdatePlan.updater === 'portable') {
+				discardPortableUpdate(shellUpdatePlan.target);
 			}
 		})().catch((error: unknown) => logger.warn('Failed to reclaim abandoned AppImage updates', error));
 	});
@@ -629,7 +645,7 @@ async function runModuleBootstrap(
 						updateServerUnreachable: outcome.updateServerUnreachable,
 					});
 					if (outcome.updateServerUnreachable) {
-						showBlockedSplash('blocked-update-unreachable', UPDATE_SERVER_UNREACHABLE_MESSAGE);
+						showBlockedSplash('blocked-update-unreachable', t('desktop.splash.updateServerUnreachable'));
 						await updateServerRetry.holdUntilNextAttempt();
 						logger.info('Retrying the update server');
 						return null;
@@ -760,7 +776,7 @@ async function runModuleBootstrap(
 		const desktopUpdate = moduleUpdatesForcedOff
 			? null
 			: new DesktopUpdateRun({
-					probe: () => updater.checkForUpdate(),
+					probe: (manual) => updater.checkForUpdate({manual}),
 					stageModules: () => updater.stageModules(),
 					activateStagedModules: () => updater.activateStagedForReload(),
 					shellUpdatePlan,

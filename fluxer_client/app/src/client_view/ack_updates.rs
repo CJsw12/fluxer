@@ -358,21 +358,23 @@ impl ClientView {
             return;
         }
         let handle = cx.weak_entity();
-        window.open_alert_dialog(cx, move |alert, window, _| {
-            let handle = handle.clone();
-            let desc = l10n::tr("Fluxer will restart to finish updating.");
-            alert
-                .confirm()
-                .margin_top(crate::ui::alert_center::alert_margin_top(window, &desc, 0.0))
-                .title(l10n::tr("An update for Fluxer is ready to install."))
-                .description(desc)
-                .ok_text(l10n::tr("Update now"))
-                .cancel_text(l10n::tr("Later"))
-                .ok_variant(ButtonVariant::Primary)
-                .on_ok(move |_, _, cx| {
-                    let _ = handle.update(cx, |view, cx| view.apply_downloaded_update(cx));
-                    true
-                })
+        window.defer(cx, move |window, cx| {
+            window.open_alert_dialog(cx, move |alert, window, _| {
+                let handle = handle.clone();
+                let desc = l10n::tr("Fluxer will restart to finish updating.");
+                alert
+                    .confirm()
+                    .margin_top(crate::ui::alert_center::alert_margin_top(window, &desc, 0.0))
+                    .title(l10n::tr("An update for Fluxer is ready to install."))
+                    .description(desc)
+                    .ok_text(l10n::tr("Update now"))
+                    .cancel_text(l10n::tr("Later"))
+                    .ok_variant(ButtonVariant::Primary)
+                    .on_ok(move |_, _, cx| {
+                        let _ = handle.update(cx, |view, cx| view.apply_downloaded_update(cx));
+                        true
+                    })
+            });
         });
     }
 

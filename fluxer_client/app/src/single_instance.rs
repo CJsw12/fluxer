@@ -211,7 +211,7 @@ impl Drop for ClientSlot {
 
 fn try_acquire_slot(counter: &Arc<AtomicUsize>) -> Option<ClientSlot> {
     counter
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             (n < MAX_ACTIVE_CLIENTS).then_some(n + 1)
         })
         .ok()

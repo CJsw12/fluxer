@@ -17,9 +17,21 @@ import {
 } from '@app/api/guild/GuildModel';
 import {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import type {
+	ClearVoiceStreamsParams,
+	GatewayVoiceStateWire,
+	ReplaceVoiceServerParams,
+	StageInstanceWire,
+	StageVoiceIdentity,
+	UpdateCallRegionOptions,
+	VoiceServerMovedParams,
+	VoiceStageUpdateParams,
+	VoiceStageUpdateResult,
+} from '@app/api/infrastructure/GatewayService';
+import type {
 	CallCaller,
 	CallData,
 	GatewayChannelMention,
+	GatewayFluxerVoiceConnections,
 	GatewayGuildMemoryStats,
 	GatewayMentionSourcesPage,
 	GatewayNodeStats,
@@ -31,7 +43,9 @@ import type {
 import {UserRepository} from '@app/api/user/repositories/UserRepository';
 import {mapUserToPartialResponse} from '@app/api/user/UserMappers';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
+import type {StageInstanceRemoveReason} from '@fluxer/constants/src/StageConstants';
 import {THREAD_AWARE_ALL_PERMISSIONS} from '@fluxer/constants/src/ThreadPermissionUtils';
+import {toLegacyMentionFlags} from '@fluxer/constants/src/UserConstants';
 import {UnknownGuildError} from '@fluxer/errors/src/domains/guild/UnknownGuildError';
 import type {GuildMemberResponse} from '@fluxer/schema/src/domains/guild/GuildMemberSchemas';
 import type {GuildResponse} from '@fluxer/schema/src/domains/guild/GuildResponseSchemas';
@@ -78,6 +92,7 @@ function createDummyGuildResponse(params: {guildId: GuildID; userId: UserID}): G
 		default_message_notifications: 0,
 		disabled_operations: 0,
 		message_history_cutoff: null,
+		self_assignable_role_sections: [],
 	};
 }
 
@@ -150,6 +165,10 @@ export class NoopGatewayService implements IGatewayService {
 
 	async getGuildMemoryStats(_limit: number): Promise<GatewayGuildMemoryStats> {
 		return {guilds: []};
+	}
+
+	async listFluxerVoiceConnections(): Promise<GatewayFluxerVoiceConnections> {
+		return {complete: true, connections: []};
 	}
 
 	async getVoiceStateCounts(): Promise<GatewayVoiceStateCounts> {
@@ -419,6 +438,16 @@ export class NoopGatewayService implements IGatewayService {
 		return [];
 	}
 
+	async getRoleMemberCounts(guildId: GuildID): Promise<Record<string, number>> {
+		const counts: Record<string, number> = {};
+		for (const member of await guildRepository.listMembers(guildId)) {
+			for (const roleId of member.roleIds) {
+				counts[roleId.toString()] = (counts[roleId.toString()] ?? 0) + 1;
+			}
+		}
+		return counts;
+	}
+
 	async getGuildData(params: {
 		guildId: GuildID;
 		userId: UserID;
@@ -542,7 +571,8 @@ export class NoopGatewayService implements IGatewayService {
 				mute: isTimedOut ? true : member.isMute,
 				communication_disabled_until: member.communicationDisabledUntil?.toISOString() ?? null,
 				profile_flags: member.profileFlags || undefined,
-				mention_flags: member.mentionFlags || undefined,
+				mention_flags: toLegacyMentionFlags(member.mentionFlags) || undefined,
+				mention_reply_flags: member.mentionFlags || undefined,
 			},
 		};
 	}
@@ -751,11 +781,16 @@ export class NoopGatewayService implements IGatewayService {
 		channelId: ChannelID;
 		userId: UserID;
 		connectionId?: string;
+		tokenNonce?: string;
 	}): Promise<{
 		success: boolean;
 		ignored?: boolean;
 	}> {
 		return {success: false, ignored: true};
+	}
+
+	async clearVoiceStreams(_params: ClearVoiceStreamsParams): Promise<{success: boolean; cleared: number}> {
+		return {success: false, cleared: 0};
 	}
 
 	async confirmVoiceConnection(_params: {
@@ -773,6 +808,7 @@ export class NoopGatewayService implements IGatewayService {
 	async getVoiceStatesForChannel(_params: {
 		guildId?: GuildID;
 		channelId: ChannelID;
+		speakersOnly?: boolean;
 	}): Promise<{voiceStates: Array<GatewayVoiceStateEntry>}> {
 		return {voiceStates: []};
 	}
@@ -781,6 +817,49 @@ export class NoopGatewayService implements IGatewayService {
 		channel_id: string | null;
 	} | null> {
 		return null;
+	}
+
+	async stageInstancePut(_params: {
+		guildId: GuildID;
+		instance: StageInstanceWire;
+		actorId: UserID | null;
+		promoteActor: boolean;
+	}): Promise<{actorPromoted: boolean}> {
+		return {actorPromoted: false};
+	}
+
+	async stageInstanceRemove(_params: {
+		guildId: GuildID;
+		channelId: ChannelID;
+		instanceId: bigint;
+		reason: StageInstanceRemoveReason;
+		disconnectAll: boolean;
+	}): Promise<void> {}
+
+	async voiceStageUpdate(_params: VoiceStageUpdateParams): Promise<VoiceStageUpdateResult> {
+		return {transition: 'none'};
+	}
+
+	async voiceStateGet(_params: {guildId: GuildID; userId: UserID}): Promise<GatewayVoiceStateWire | null> {
+		return null;
+	}
+
+	async voiceConfirmJoins(_params: {
+		guildId: GuildID;
+		confirms: ReadonlyArray<StageVoiceIdentity>;
+	}): Promise<Array<string>> {
+		return [];
+	}
+
+	async voiceLeftBatch(_params: {guildId: GuildID; leaves: ReadonlyArray<StageVoiceIdentity>}): Promise<void> {}
+
+	async voiceStageReissueListeners(_params: {
+		guildId: GuildID;
+		channelId: ChannelID;
+		serverId: string;
+		limit: number;
+	}): Promise<number> {
+		return 0;
 	}
 
 	async moveMember(_params: {
@@ -859,8 +938,24 @@ export class NoopGatewayService implements IGatewayService {
 		};
 	}
 
-	async updateCallRegion(_channelId: ChannelID, _region: string | null): Promise<boolean> {
+	async updateCallRegion(
+		_channelId: ChannelID,
+		_region: string | null,
+		_options?: UpdateCallRegionOptions,
+	): Promise<boolean> {
 		return true;
+	}
+
+	async replaceVoiceServer(_params: ReplaceVoiceServerParams): Promise<{accepted: boolean; reason: string | null}> {
+		return {accepted: false, reason: null};
+	}
+
+	async voiceServerMoved(_params: VoiceServerMovedParams): Promise<{accepted: boolean; reason: string | null}> {
+		return {accepted: false, reason: null};
+	}
+
+	async voiceGatewayFeatures(): Promise<Array<string>> {
+		return [];
 	}
 
 	async ringCallRecipients(_channelId: ChannelID, _recipients: Array<string>, _caller?: CallCaller): Promise<boolean> {

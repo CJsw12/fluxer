@@ -378,9 +378,11 @@ pub(super) fn render_privacy_tab(
                     "user.privacy-safety-tab.connections-tab.privacy-review-alert.button.review",
                     theme,
                     |this, _, _, cx| {
-                        // TODO(backlog): open the official PrivacySetupModal (stored `privacy_setup_version`).
-                        this.settings_set_privacy_notice(
-                            l10n::tr("The privacy review is available in the web client for now."),
+                        this.settings_update_privacy_patch(
+                            UserSettingsPatch {
+                                privacy_setup_version: Some(1),
+                                ..Default::default()
+                            },
                             cx,
                         );
                     },

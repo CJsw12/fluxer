@@ -2366,3 +2366,49 @@ fn entrance_sound_play_payload_becomes_a_ui_event() {
     assert_eq!(parse_entrance_sound_play(&serde_json::json!({"user_id": "11", "channel_id": "22", "url": ""})), None);
     assert_eq!(parse_entrance_sound_play(&serde_json::json!({"channel_id": "22", "url": "u"})), None);
 }
+
+#[test]
+fn voice_state_leave_from_other_session_keeps_active_member() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (backend, mut rx) = test_backend(&rt);
+    let _room = seed_guild_voice_channel_and_connect(
+        &rt,
+        &backend,
+        &mut rx,
+        bits::VIEW_CHANNEL | bits::CONNECT | bits::SPEAK,
+    );
+    let guild_id = Snowflake(42);
+    let ch_id = Snowflake(100);
+    let me = Snowflake(10);
+
+    // Confirm our active session is in channel_members.
+    let join = Dispatch {
+        t: "VOICE_STATE_UPDATE".into(),
+        s: 50,
+        d: serde_json::json!({
+            "guild_id": guild_id.to_string(),
+            "channel_id": ch_id.to_string(),
+            "user_id": me.to_string(),
+            "session_id": "session-a",
+            "connection_id": "conn-a",
+        }),
+    };
+    backend.feed_voice_dispatch_for_test(&join);
+    assert_eq!(backend.voice_snapshot().members_in_channel(ch_id).len(), 1);
+
+    // Another device with a different session_id/connection_id leaves.
+    let other_leave = Dispatch {
+        t: "VOICE_STATE_UPDATE".into(),
+        s: 51,
+        d: serde_json::json!({
+            "guild_id": guild_id.to_string(),
+            "channel_id": serde_json::Value::Null,
+            "user_id": me.to_string(),
+            "session_id": "session-other",
+            "connection_id": "conn-other",
+        }),
+    };
+    backend.feed_voice_dispatch_for_test(&other_leave);
+    assert_eq!(backend.voice_snapshot().members_in_channel(ch_id).len(), 1);
+    assert_eq!(backend.voice_snapshot().channel_id, Some(ch_id));
+}

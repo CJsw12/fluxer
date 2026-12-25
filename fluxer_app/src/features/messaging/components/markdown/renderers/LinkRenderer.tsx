@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as LinkChannelCommands from '@app/features/channel/commands/LinkChannelCommands';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import type {Channel} from '@app/features/channel/models/Channel';
 import Channels from '@app/features/channel/state/Channels';
-import {getDMDisplayName, getIcon, getName} from '@app/features/channel/utils/ChannelUtils';
+import {getDMDisplayName, getName} from '@app/features/channel/utils/ChannelUtils';
+import {openInLocationTabFromEvent} from '@app/features/desktop_tabs/utils/OpenInLocationTab';
 import {joinDiscoveryGuild} from '@app/features/discovery/commands/DiscoveryJoinCommands';
 import DiscoveryChannelPreviews from '@app/features/discovery/state/DiscoveryChannelPreviews';
+import {favoriteLinkFilename} from '@app/features/favorites/utils/FavoriteLink';
 import {GuildAcronym} from '@app/features/guild/components/GuildAcronym';
 import type {Guild} from '@app/features/guild/models/Guild';
 import Guilds from '@app/features/guild/state/Guilds';
@@ -24,6 +27,7 @@ import AttachmentUrlRefresher from '@app/features/messaging/state/AttachmentUrlR
 import {MIDDLE_MOUSE_BUTTON} from '@app/features/messaging/utils/ExternalLinkUtils';
 import {
 	getInAppLinkAction,
+	getInAppLinkRoute,
 	promptForJumpGate,
 	showChannelAccessDeniedModal,
 } from '@app/features/messaging/utils/InAppLinkUtils';
@@ -58,6 +62,7 @@ import {modal} from '@app/features/ui/commands/ModalCommands';
 import * as TextCopyCommands from '@app/features/ui/commands/TextCopyCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {CaretRightIcon} from '@app/features/ui/icons/DirectionalIcons';
+import {Tooltip} from '@app/features/ui/tooltip/Tooltip';
 import {isAppProtocolUrl} from '@app/features/ui/utils/AppProtocol';
 import {openExternalUrl} from '@app/features/ui/utils/NativeUtils';
 import {
@@ -73,7 +78,7 @@ import {isProbablyAValidSnowflake} from '@fluxer/snowflake/src/SnowflakeUtils';
 import type {I18n} from '@lingui/core';
 import {msg} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react';
-import {ChatTeardropIcon, GearIcon, LockIcon} from '@phosphor-icons/react';
+import {ChatTeardropIcon, GearIcon, LockIcon, StarIcon} from '@phosphor-icons/react';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
@@ -126,6 +131,16 @@ const SETTINGS_LINK_DESCRIPTOR = msg({
 	message: 'settings link',
 	comment: 'Type chip suffix in tooltips for inline rendered fluxer://settings/user deep links. Lowercase.',
 });
+const OPEN_FAVORITE_LINK_DESCRIPTOR = msg({
+	message: 'Open {filename}',
+	comment:
+		'Accessible label for an inline pill that shows a link to saved media sent from the favorites picker. filename is the media file name.',
+});
+const FAVORITE_LINK_DESCRIPTOR = msg({
+	message: 'favorite link',
+	comment:
+		'Role description announced for an inline pill that shows a link to saved media sent from the favorites picker. Lowercase.',
+});
 const NO_ACCESS_DESCRIPTOR = msg({
 	message: 'No access',
 	comment: 'Inline text shown inside a custom message link pill when the linked message cannot be accessed.',
@@ -141,6 +156,7 @@ function useJumpLinkAuxClick(url: string, interactive: boolean) {
 		(event: React.MouseEvent<HTMLButtonElement | HTMLSpanElement>) => {
 			if (!interactive) return;
 			if (event.button !== MIDDLE_MOUSE_BUTTON) return;
+			if (openInLocationTabFromEvent(event, getInAppLinkRoute(url))) return;
 			event.preventDefault();
 			event.stopPropagation();
 			if (url) void openExternalUrl(url);
@@ -273,6 +289,7 @@ const JumpLinkMention = observer(function JumpLinkMention({
 	const handleClick = useCallback(
 		(event: React.MouseEvent<HTMLButtonElement | HTMLSpanElement>) => {
 			if (!interactive) return;
+			if (openInLocationTabFromEvent(event, getInAppLinkRoute(url))) return;
 			event.preventDefault();
 			event.stopPropagation();
 			if (promptForJumpGate(channel, guild?.id ?? null, navigateToJumpTarget)) {
@@ -331,7 +348,11 @@ const JumpLinkMention = observer(function JumpLinkMention({
 				className={jumpLinkStyles.part}
 				data-flx="messaging.markdown.renderers.link-renderer.jump-link-mention.part--dm"
 			>
-				{getIcon(channel, {className: jumpLinkStyles.icon})}
+				<ChannelIcon
+					channel={channel}
+					className={jumpLinkStyles.icon}
+					data-flx="messaging.markdown.renderers.link-renderer.jump-link-mention.channel-icon"
+				/>
 				<span
 					className={jumpLinkStyles.name}
 					data-flx="messaging.markdown.renderers.link-renderer.jump-link-mention.dm-name"
@@ -387,7 +408,11 @@ const JumpLinkMention = observer(function JumpLinkMention({
 								className={jumpLinkStyles.part}
 								data-flx="messaging.markdown.renderers.link-renderer.jump-link-mention.part--channel"
 							>
-								{getIcon(channel, {className: jumpLinkStyles.icon})}
+								<ChannelIcon
+									channel={channel}
+									className={jumpLinkStyles.icon}
+									data-flx="messaging.markdown.renderers.link-renderer.jump-link-mention.channel-icon--2"
+								/>
 								<span
 									className={jumpLinkStyles.name}
 									data-flx="messaging.markdown.renderers.link-renderer.jump-link-mention.channel-name"
@@ -552,7 +577,11 @@ const DiscoverableJumpLinkMention = observer(function DiscoverableJumpLinkMentio
 					className={jumpLinkStyles.part}
 					data-flx="messaging.markdown.renderers.link-renderer.discoverable-jump-link-mention.part--channel"
 				>
-					{getIcon({type: channel.type}, {className: jumpLinkStyles.icon})}
+					<ChannelIcon
+						channel={channel}
+						className={jumpLinkStyles.icon}
+						data-flx="messaging.markdown.renderers.link-renderer.discoverable-jump-link-mention.channel-icon"
+					/>
 					<span
 						className={jumpLinkStyles.name}
 						data-flx="messaging.markdown.renderers.link-renderer.discoverable-jump-link-mention.channel-name"
@@ -850,8 +879,30 @@ export const LinkRenderer = observer(function LinkRenderer({
 			</FocusRing>
 		);
 	}
+	const favoriteFilename = text ? null : favoriteLinkFilename(url);
+	const favoritePill = favoriteFilename && (
+		<>
+			<StarIcon
+				className={jumpLinkStyles.icon}
+				weight="fill"
+				aria-hidden="true"
+				data-flx="messaging.markdown.renderers.link-renderer.favorite-star-icon"
+			/>
+			<span className={jumpLinkStyles.name} data-flx="messaging.markdown.renderers.link-renderer.favorite-name">
+				{favoriteFilename}
+			</span>
+		</>
+	);
 	if (shouldDisableInteractions) {
-		return (
+		return favoritePill ? (
+			<span
+				key={id}
+				className={clsx(markupStyles.mention, jumpLinkStyles.jumpLinkButton)}
+				data-flx="messaging.markdown.renderers.link-renderer.span--favorite"
+			>
+				{favoritePill}
+			</span>
+		) : (
 			<span key={id} className={markupStyles.link} data-flx="messaging.markdown.renderers.link-renderer.span">
 				{content}
 			</span>
@@ -864,6 +915,7 @@ export const LinkRenderer = observer(function LinkRenderer({
 		returnChannelId: options.channelId,
 	});
 	const isInternal = openInApp !== null;
+	const tabRoute = isInternal ? getInAppLinkRoute(url) : null;
 	let handleClick: ((e: React.MouseEvent) => void) | undefined;
 	let isUntrustedExternalDestination = false;
 	if (!isInternal) {
@@ -899,6 +951,7 @@ export const LinkRenderer = observer(function LinkRenderer({
 				onFocus={warmAttachmentUrl}
 				onClick={(e) => {
 					e.stopPropagation();
+					if (openInLocationTabFromEvent(e, tabRoute)) return;
 					if (openInApp) {
 						e.preventDefault();
 						openInApp();
@@ -913,14 +966,35 @@ export const LinkRenderer = observer(function LinkRenderer({
 						void openExternalUrl(url);
 					}
 				}}
-				onAuxClick={isInternal ? undefined : openInBrowser.onAuxClick}
-				className={markupStyles.link}
+				onAuxClick={isInternal ? (e) => openInLocationTabFromEvent(e, tabRoute) : openInBrowser.onAuxClick}
+				className={
+					favoritePill
+						? clsx(markupStyles.mention, markupStyles.interactive, jumpLinkStyles.jumpLinkButton)
+						: markupStyles.link
+				}
+				{...(favoriteFilename
+					? {
+							'aria-label': i18n._(OPEN_FAVORITE_LINK_DESCRIPTOR, {filename: favoriteFilename}),
+							'aria-roledescription': i18n._(FAVORITE_LINK_DESCRIPTOR),
+						}
+					: {})}
 				data-flx="messaging.markdown.renderers.link-renderer.a"
 			>
-				{content}
+				{favoritePill || content}
 			</a>
 		</FocusRing>
 	);
+	if (favoriteFilename) {
+		return (
+			<Tooltip
+				text={favoriteFilename}
+				position="top"
+				data-flx="messaging.markdown.renderers.link-renderer.tooltip--favorite"
+			>
+				{linkElement}
+			</Tooltip>
+		);
+	}
 	if (!showDestinationTooltip) {
 		return linkElement;
 	}

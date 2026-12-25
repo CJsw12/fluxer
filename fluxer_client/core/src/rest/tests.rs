@@ -527,7 +527,10 @@ async fn requests_carry_raw_token_and_fluxer_headers() {
     assert_eq!(req.header("x-fluxer-client-installation-id"), Some(client.installation_id()));
     assert_eq!(req.header("x-fluxer-client-properties"), Some(client_properties_header(&ClientIdentity::default()).as_str()));
     assert_eq!(req.header("accept"), Some("application/json"));
-    assert!(req.header("user-agent").unwrap().starts_with("Fluxer Desktop/"));
+    assert_eq!(req.header("origin"), Some(fixture.origin.as_str()));
+    assert_eq!(ClientIdentity::default().client_version, crate::rest::client::PROTOCOL_CLIENT_VERSION);
+    assert_ne!(ClientIdentity::default().client_version, "0.1.0");
+    assert_eq!(req.header("user-agent"), Some(format!("Fluxer Desktop/{}", crate::rest::client::PROTOCOL_CLIENT_VERSION).as_str()));
     assert_eq!(req.header("x-captcha-token"), None);
 }
 

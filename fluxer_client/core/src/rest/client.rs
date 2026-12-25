@@ -62,10 +62,13 @@ pub struct ClientIdentity {
     pub installation_id: Option<String>,
 }
 
+/// CalVer protocol client version reported in `User-Agent` and `X-Fluxer-Client-Properties`.
+pub const PROTOCOL_CLIENT_VERSION: &str = "2026.1224.0";
+
 impl Default for ClientIdentity {
     fn default() -> Self {
         Self {
-            client_version: env!("CARGO_PKG_VERSION").to_owned(),
+            client_version: PROTOCOL_CLIENT_VERSION.to_owned(),
             release_channel: ReleaseChannel::Stable,
             installation_id: None,
         }
@@ -246,6 +249,10 @@ impl RestClient {
         };
         let mut defaults = HeaderMap::new();
         defaults.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        let origin = base_url.origin().ascii_serialization();
+        if let Ok(value) = HeaderValue::from_str(&origin) {
+            defaults.insert(header::ORIGIN, value);
+        }
         defaults.insert("x-fluxer-features", HeaderValue::from_static(FEATURES));
         defaults.insert("x-fluxer-capabilities", HeaderValue::from_static(CAPABILITIES));
         defaults.insert(

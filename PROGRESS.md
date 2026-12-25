@@ -4,7 +4,7 @@
 > 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
 ## Baseline (2026-12-23)
-- `desktop-rs` · 릴리스 `v0.1.8` · 순수 Rust GPUI + gpui-kit을 유지한다.
+- `desktop-rs` · 릴리스 `v0.1.9` · 순수 Rust GPUI + gpui-kit을 유지한다.
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 - 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다.
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
@@ -20,6 +20,7 @@
   - `fluxer://scene/...` 프로덕션 게이트, 다운로드 MotW(`:Zone.Identifier`)·위험 실행파일 차단·BiDi/예약어 방어, `reveal_in_folder` 경로 검증, `reactions_modal` URL 가드 수정.
   - `upstream_diff.py --incoming/--json`, `check_protocol_parity.py` 추가 및 `dev.py check` 연결(3/3 일치, `API_CODE_VERSION=1`).
   - 전체 테스트 통과(`app` 858, `core` 399, `i18n` 10, `markdown` 38, `theme` 14, `update` 36, `e2e` 3, `voice_worker` 64 PASS) 및 `voice_worker` 내장 Windows 릴리스 포터블 빌드 검증 완료.
+- 로그인 호환 수정(`92cdd42c7`): `ClientIdentity::default()`에 CalVer `PROTOCOL_CLIENT_VERSION` 적용 및 REST 기본 `Origin` 헤더 추가(`core` 399/399 PASS, `v0.1.9` 릴리스 준비).
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로 `PATCH` 대기 중 동일 `prior` 값 원격 복귀는 지연 에코와 구분 불가(원본과 동일 제약).
@@ -33,4 +34,4 @@
 - `share_check.py` `official_to_rust` 방향은 공식 앱 `2026.1221` 화면 공유 모달 DOM 선택자 불일치(`picked: false`)로 미검증 상태다.
 
 ## Next Steps
-1. 필요 시 `v0.1.8` 서명 배포(`publish_github_release.ps1`), `official_to_rust` 모달 선택자 갱신 및 T3 선택 기능(웹훅 삭제·즐겨찾기 순서·`PrivacySetupModal`) 검토.
+1. `v0.1.9` 릴리스 게시 후 필요 시 `official_to_rust` 모달 선택자 갱신 및 T3 선택 기능(웹훅 삭제·즐겨찾기 순서·`PrivacySetupModal`) 검토.

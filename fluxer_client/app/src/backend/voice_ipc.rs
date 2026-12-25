@@ -1137,9 +1137,17 @@ async fn run_writer<W>(
 
 async fn record_worker_log(stderr: tokio::process::ChildStderr) {
     let mut reader = BufReader::new(stderr);
+    let forward_share_stats = std::env::var_os("FLUXER_SHARE_STATS").is_some();
     loop {
         match read_line_limited(&mut reader, 4096).await {
             Ok(Some(line)) => {
+                if forward_share_stats
+                    && (line.starts_with("publish_opts_json:")
+                        || line.starts_with("webrtc_stats_json:")
+                        || line.starts_with("share_stats:"))
+                {
+                    eprintln!("{line}");
+                }
                 if let Some(event) = line.strip_prefix("voice_worker: ")
                     && matches!(
                         event,

@@ -188,7 +188,9 @@ fn faded_over(color: Hsla, background: Hsla) -> Hsla {
     .into()
 }
 
-/// Official `FormSwitch` control: the 44×24 track plus the 20×20 thumb with its check / cross icon.
+/// Official `FormSwitch` control: a single self-contained 44×24 track with ONE 20×20 thumb
+/// (check / cross icon). Avoids layering a second thumb over `gpui_kit::Switch`'s animated thumb,
+/// which caused two overlapping circles to flash when toggled.
 pub(super) fn official_switch(
     id: &'static str,
     accessibility_label: String,
@@ -198,28 +200,46 @@ pub(super) fn official_switch(
     on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
-    let (thumb_bg, icon_color) = {
-        let icon_color = if checked { theme.brand } else { theme.switch_off };
-        if disabled {
-            (
-                faded_over(theme.on_fill, theme.background_secondary),
-                faded_over(icon_color, theme.background_secondary),
-            )
-        } else {
-            (theme.on_fill, icon_color)
-        }
+    official_switch_id(id, accessibility_label, checked, disabled, theme, on_change, cx)
+}
+
+/// Same as [`official_switch`] for dynamic element IDs (`SharedString`, etc.).
+pub(super) fn official_switch_id(
+    id: impl Into<gpui_kit::ElementId>,
+    accessibility_label: String,
+    checked: bool,
+    disabled: bool,
+    theme: &Theme,
+    on_change: impl Fn(&mut ClientView, &bool, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let base_track = if checked { theme.brand } else { theme.switch_off };
+    let (track_bg, thumb_bg, icon_color) = if disabled {
+        (
+            faded_over(base_track, theme.background_secondary),
+            faded_over(theme.on_fill, theme.background_secondary),
+            faded_over(base_track, theme.background_secondary),
+        )
+    } else {
+        (base_track, theme.on_fill, base_track)
     };
+    let next = !checked;
     div()
+        .id(id)
+        .role(gpui_kit::Role::Switch)
+        .aria_label(accessibility_label)
+        .aria_selected(checked)
         .relative()
         .flex_none()
-        .child(
-            Switch::new(id)
-                .large()
-                .accessibility_label(accessibility_label)
-                .checked(checked)
-                .disabled(disabled)
-                .on_change(cx.listener(on_change)),
-        )
+        .w(px(44.))
+        .h(px(24.))
+        .rounded_full()
+        .bg(track_bg)
+        .when(!disabled, |d| {
+            d.cursor_pointer().on_click(cx.listener(move |view, _, window, cx| {
+                on_change(view, &next, window, cx);
+            }))
+        })
         .child(crate::ui::primitives::form_switch_thumb(
             checked,
             Some(thumb_bg),
@@ -465,37 +485,12 @@ pub(super) fn settings_radio_option(
         .aria_selected(selected)
         .css(radio_group_css::apply_radio_group_option, theme)
         .rounded(px(6.))
+        .px(px(8.))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
         .flx("ui.radio-group.radio-group.radio-option-item.radio-group-option")
         .on_click(cx.listener(on_click))
-        .child(
-            div()
-                .css(radio_group_css::apply_radio_indicator, theme)
-                .flx("ui.radio-group.radio-group.radio-option-item.radio-indicator")
-                .child(
-                    div()
-                        .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
-                        .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(if selected { theme.brand } else { settings_border(theme) })
-                        .when(selected, |d| d.bg(theme.brand))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flx("ui.radio-group.radio-group.radio-option-item.outer-radio-fill")
-                        .when(selected, |d| {
-                            d.child(
-                                div()
-                                    .size(px(7.2))
-                                    .rounded_full()
-                                    .bg(theme.on_fill)
-                                    .flx("ui.radio-group.radio-group.radio-option-item.inner-dot-radio"),
-                            )
-                        }),
-                ),
-        )
+        .child(crate::ui::radio_group::radio_indicator(selected, theme))
         .child(
             div()
                 .flex_1()
@@ -709,8 +704,9 @@ fn settings_combobox_row_inner(
         .flx("ui.select.trigger")
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Overlay::Settings(m) = &mut this.overlay {
-                m.open_select = if m.open_select == Some(id) { None } else { Some(id) };
+                m.open_select = if open { None } else { Some(id) };
             }
+            cx.stop_propagation();
             cx.notify();
         }))
         .child(
@@ -750,6 +746,14 @@ fn settings_combobox_row_inner(
     let menu = open.then(|| {
         crate::ui::primitives::form_combobox_popup(theme)
             .w(px(width))
+            .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                if let Overlay::Settings(m) = &mut this.overlay
+                    && m.open_select == Some(id)
+                {
+                    m.open_select = None;
+                }
+                cx.notify();
+            }))
             .children(options.into_iter().enumerate().map(|(ix, option)| {
                 let PickOption {
                     label,

@@ -468,7 +468,7 @@ pub fn voice_activity_item(channel_name: Option<&str>, guild_name: Option<&str>)
 mod tests {
     use std::collections::BTreeMap;
 
-    use fluxer_client_core::rest::{MutualGuild, ProfileUser, UserProfileData};
+    use fluxer_client_core::rest::{GuildMemberSummary, MutualGuild, ProfileUser, UserProfileData};
     use fluxer_client_core::state::{
         Guild, Member, Relationship, Role,
     };

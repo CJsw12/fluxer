@@ -364,13 +364,17 @@ pub(super) fn render_custom_keybind_row(
                                     move || format!("settings-keybind-toggle-{id}")
                                 })
                                 .flx("user.keybinds-tab.custom-keybind-row.switch.handle-enabled")
-                                .child(
-                                    Switch::new(SharedString::from(format!("kb-switch-{id_switch}")))
-                                        .checked(entry.enabled)
-                                        .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                                            this.settings_set_custom_keybind_enabled(&id_switch, *checked, cx);
-                                        })),
-                                ),
+                                .child(official_switch_id(
+                                    SharedString::from(format!("kb-switch-{id_switch}")),
+                                    entry.action.clone().unwrap_or_default(),
+                                    entry.enabled,
+                                    false,
+                                    theme,
+                                    move |this, checked: &bool, _, cx| {
+                                        this.settings_set_custom_keybind_enabled(&id_switch, *checked, cx);
+                                    },
+                                    cx,
+                                )),
                         )
                         .child(
                             div()
@@ -944,13 +948,17 @@ pub(super) fn render_keybinds_tab(
                         .text_color(theme.foreground)
                         .child(l10n::tr("Disable built-ins")),
                 )
-                .child(
-                    Switch::new("settings-keybinds-disable-builtins")
-                        .checked(view.prefs.data.disable_builtin_keybinds)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.settings_set_disable_builtin_keybinds(*checked, cx);
-                        })),
-                ),
+                .child(official_switch(
+                    "settings-keybinds-disable-builtins",
+                    l10n::tr("Disable built-ins"),
+                    view.prefs.data.disable_builtin_keybinds,
+                    false,
+                    theme,
+                    |this, checked: &bool, _, cx| {
+                        this.settings_set_disable_builtin_keybinds(*checked, cx);
+                    },
+                    cx,
+                )),
         )
         .child(
             div()
@@ -970,13 +978,17 @@ pub(super) fn render_keybinds_tab(
                         .text_color(theme.foreground)
                         .child(l10n::tr("Sync keybinds")),
                 )
-                .child(
-                    Switch::new("settings-keybinds-sync")
-                        .checked(modal.keybinds_sync_across_devices)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.settings_set_sync_keybinds(*checked, cx);
-                        })),
-                ),
+                .child(official_switch(
+                    "settings-keybinds-sync",
+                    l10n::tr("Sync keybinds"),
+                    modal.keybinds_sync_across_devices,
+                    false,
+                    theme,
+                    |this, checked: &bool, _, cx| {
+                        this.settings_set_sync_keybinds(*checked, cx);
+                    },
+                    cx,
+                )),
         );
 
     let custom_list = div()

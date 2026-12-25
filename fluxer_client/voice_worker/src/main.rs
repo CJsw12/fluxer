@@ -40,13 +40,13 @@ mod window_icon;
 
 use camera::CameraDeviceInfo;
 
-const MAX_VIDEO_WIDTH: u32 = 1280;
-const MAX_VIDEO_HEIGHT: u32 = 720;
+const MAX_VIDEO_WIDTH: u32 = 1920;
+const MAX_VIDEO_HEIGHT: u32 = 1080;
 const MAX_SCREEN_PREVIEW_WIDTH: u32 = 1280;
 const MAX_SCREEN_PREVIEW_HEIGHT: u32 = 720;
 const MAX_CAMERA_PREVIEW_WIDTH: u32 = 640;
 const MAX_CAMERA_PREVIEW_HEIGHT: u32 = 360;
-const VIDEO_FRAME_MIN_INTERVAL: Duration = Duration::from_millis(66);
+const VIDEO_FRAME_MIN_INTERVAL: Duration = Duration::from_millis(16);
 const LOCAL_PREVIEW_INTERVAL: Duration = Duration::from_millis(80);
 /// The self screen preview is RGBA over the stdout pipe and the app repaints for each one, so it
 /// runs at 5 fps; the encoded stream itself is not affected. 720p keeps text readable in the
@@ -835,6 +835,44 @@ fn bgra_to_i420_libyuv(
     Some(i420.scale(i32::try_from(dst_w).ok()?, i32::try_from(dst_h).ok()?))
 }
 
+/// Preferred codec fallback order when the requested codec is unavailable on this host.
+/// `livekit 0.10.1`'s `select_video_codec` jumps straight to VP8 (software `libvpx`) if the
+/// requested codec is missing; preferring H264 -> VP9 -> VP8 matches the official app.
+fn select_supported_video_codec(
+    requested: VideoCodec,
+    producible: &[livekit::webrtc::video_codec::VideoCodec],
+) -> VideoCodec {
+    let to_lk = |c: VideoCodec| -> livekit::webrtc::video_codec::VideoCodec {
+        match c {
+            VideoCodec::VP8 => livekit::webrtc::video_codec::VideoCodec::VP8,
+            VideoCodec::H264 => livekit::webrtc::video_codec::VideoCodec::H264,
+            VideoCodec::VP9 => livekit::webrtc::video_codec::VideoCodec::VP9,
+            VideoCodec::AV1 => livekit::webrtc::video_codec::VideoCodec::AV1,
+            VideoCodec::H265 => livekit::webrtc::video_codec::VideoCodec::H265,
+        }
+    };
+    if producible.is_empty() || producible.contains(&to_lk(requested)) {
+        return requested;
+    }
+    for candidate in [VideoCodec::H264, VideoCodec::VP9, VideoCodec::VP8] {
+        if producible.contains(&to_lk(candidate)) {
+            return candidate;
+        }
+    }
+    VideoCodec::VP8
+}
+
+fn cached_producible_video_codecs() -> &'static [livekit::webrtc::video_codec::VideoCodec] {
+    static CODECS: std::sync::OnceLock<Vec<livekit::webrtc::video_codec::VideoCodec>> =
+        std::sync::OnceLock::new();
+    CODECS
+        .get_or_init(|| {
+            let factory = livekit::webrtc::peer_connection_factory::PeerConnectionFactory::default();
+            factory.video_encoder_codecs(VideoEncoderBackend::Auto)
+        })
+        .as_slice()
+}
+
 fn parse_video_codec(raw: Option<&str>) -> VideoCodec {
     match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
         Some("h264") => VideoCodec::H264,
@@ -873,13 +911,121 @@ fn parse_video_encoder(raw: Option<&str>) -> VideoEncoderBackend {
 }
 
 /// Advanced > Content hint, mapped like the official `resolveScreenShareDegradationPreference`:
-/// text/detail (and default/auto) keep resolution, motion keeps the frame rate.
+/// text/detail keep resolution; motion and default/auto keep the frame rate.
 fn parse_content_hint(raw: Option<&str>) -> Option<DegradationPreference> {
-    match raw {
-        Some("motion") => Some(DegradationPreference::MaintainFramerate),
-        Some("text" | "detail" | "auto") | None => Some(DegradationPreference::MaintainResolution),
-        _ => Some(DegradationPreference::MaintainResolution),
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("text" | "detail") => Some(DegradationPreference::MaintainResolution),
+        Some("motion" | "auto") | None => Some(DegradationPreference::MaintainFramerate),
+        _ => Some(DegradationPreference::MaintainFramerate),
     }
+}
+
+/// Official `resolveScreenShareDegradationPreference`: source-resolution capture preserves
+/// resolution unless the user explicitly requested motion.
+fn resolve_screen_share_degradation(
+    content_hint: Option<&str>,
+    target_w: Option<u32>,
+    target_h: Option<u32>,
+) -> Option<DegradationPreference> {
+    let hint = content_hint.map(|s| s.trim().to_ascii_lowercase());
+    let is_source = target_w.is_none() && target_h.is_none();
+    if is_source && !matches!(hint.as_deref(), Some("motion")) {
+        return Some(DegradationPreference::MaintainResolution);
+    }
+    parse_content_hint(content_hint)
+}
+
+/// Official `resolveScreenShareLayering`: SVC `scalability_mode` only applies to AV1 and VP9.
+fn resolve_scalability_mode(
+    codec: VideoCodec,
+    encoder: VideoEncoderBackend,
+    raw: Option<&str>,
+) -> Option<String> {
+    if !matches!(codec, VideoCodec::AV1 | VideoCodec::VP9) {
+        return None;
+    }
+    if let Some(mode) = raw.map(str::trim).filter(|m| !m.is_empty()) {
+        return Some(mode.to_owned());
+    }
+    let default_mode = if encoder == VideoEncoderBackend::Hardware {
+        "L1T1"
+    } else {
+        "L1T3"
+    };
+    Some(default_mode.to_owned())
+}
+
+fn format_webrtc_stats_json(
+    publisher_stats: &[livekit::webrtc::stats::RtcStats],
+    subscriber_stats: &[livekit::webrtc::stats::RtcStats],
+) -> String {
+    use livekit::webrtc::stats::RtcStats;
+    use std::collections::HashMap;
+
+    fn collect(entries: &[RtcStats]) -> Vec<serde_json::Value> {
+        let mut codecs: HashMap<&str, &str> = HashMap::new();
+        for s in entries {
+            if let RtcStats::Codec(c) = s {
+                codecs.insert(c.rtc.id.as_str(), c.codec.mime_type.as_str());
+            }
+        }
+        let mut out = Vec::new();
+        for s in entries {
+            match s {
+                RtcStats::OutboundRtp(o) if o.stream.kind == "video" => {
+                    out.push(serde_json::json!({
+                        "dir": "outbound",
+                        "ssrc": o.stream.ssrc,
+                        "codec": codecs.get(o.stream.codec_id.as_str()).copied().unwrap_or(""),
+                        "encoder": o.outbound.encoder_implementation,
+                        "power_efficient": o.outbound.power_efficient_encoder,
+                        "width": o.outbound.frame_width,
+                        "height": o.outbound.frame_height,
+                        "fps": o.outbound.frames_per_second,
+                        "target_bitrate_bps": o.outbound.target_bitrate,
+                        "bytes_sent": o.sent.bytes_sent,
+                        "frames_encoded": o.outbound.frames_encoded,
+                        "frames_sent": o.outbound.frames_sent,
+                        "key_frames": o.outbound.key_frames_encoded,
+                        "encode_time_s": o.outbound.total_encode_time,
+                        "quality_limitation": format!("{:?}", o.outbound.quality_limitation_reason),
+                        "scalability_mode": o.outbound.scalibility_mode,
+                        "pli": o.outbound.pli_count,
+                        "nack": o.outbound.nack_count,
+                    }));
+                }
+                RtcStats::InboundRtp(i) if i.stream.kind == "video" => {
+                    out.push(serde_json::json!({
+                        "dir": "inbound",
+                        "ssrc": i.stream.ssrc,
+                        "codec": codecs.get(i.stream.codec_id.as_str()).copied().unwrap_or(""),
+                        "decoder": i.inbound.decoder_implementation,
+                        "power_efficient": i.inbound.power_efficient_decoder,
+                        "width": i.inbound.frame_width,
+                        "height": i.inbound.frame_height,
+                        "fps": i.inbound.frames_per_second,
+                        "bytes_received": i.inbound.bytes_received,
+                        "frames_decoded": i.inbound.frames_decoded,
+                        "frames_rendered": i.inbound.frames_rendered,
+                        "frames_dropped": i.inbound.frames_dropped,
+                        "freeze_count": i.inbound.freeze_count,
+                        "freeze_duration_s": i.inbound.total_freeze_duration,
+                        "decode_time_s": i.inbound.total_decode_time,
+                        "pli": i.inbound.pli_count,
+                        "nack": i.inbound.nack_count,
+                    }));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    let payload = serde_json::json!({
+        "publisher": collect(publisher_stats),
+        "subscriber": collect(subscriber_stats),
+    });
+    payload.to_string()
 }
 
 fn resolve_screen_share_encoding(
@@ -1497,6 +1643,9 @@ async fn run_worker() -> i32 {
     // official analyser tick.
     let mut speaking_tick = tokio::time::interval(Duration::from_millis(50));
     speaking_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let share_stats_enabled = std::env::var_os("FLUXER_SHARE_STATS").is_some();
+    let mut webrtc_stats_tick = tokio::time::interval(Duration::from_secs(3));
+    webrtc_stats_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut livekit_speakers: Vec<SpeakerInfo> = Vec::new();
     let mut emitted_speakers: Vec<String> = Vec::new();
     let mut mic_muted = _initial_mic_muted;
@@ -1849,25 +1998,47 @@ async fn run_worker() -> i32 {
                                         "screen_share",
                                         RtcVideoSource::Native(source.clone()),
                                     );
-                                    let resolved_codec = parse_video_codec(codec.as_deref());
+                                    let requested_codec = parse_video_codec(codec.as_deref());
                                     let resolved_encoder = parse_video_encoder(video_encoder.as_deref());
-                                    let resolved_degradation = parse_content_hint(content_hint.as_deref());
+                                    let producible = cached_producible_video_codecs();
+                                    let resolved_codec =
+                                        select_supported_video_codec(requested_codec, producible);
+                                    let resolved_degradation = resolve_screen_share_degradation(
+                                        content_hint.as_deref(),
+                                        target_w,
+                                        target_h,
+                                    );
+                                    let resolved_scalability = resolve_scalability_mode(
+                                        resolved_codec,
+                                        resolved_encoder,
+                                        scalability_mode.as_deref(),
+                                    );
                                     let publish_opts = TrackPublishOptions {
                                         source: TrackSource::Screenshare,
                                         video_encoding: Some(video_encoding.clone()),
                                         video_codec: resolved_codec,
                                         video_encoder: resolved_encoder,
-                                        scalability_mode: scalability_mode.clone().filter(|m| !m.is_empty()),
+                                        scalability_mode: resolved_scalability.clone(),
                                         degradation_preference: resolved_degradation,
                                         // The official app never simulcasts a screen share. LiveKit's extra
                                         // layer is half size at 3 fps and viewers were handed that layer.
                                         simulcast: false,
                                         ..Default::default()
                                     };
-                                    eprintln!(
-                                        "publishing screen share track: codec={resolved_codec:?} encoder={resolved_encoder:?} degradation={resolved_degradation:?} fps={fps_clamped} max_bitrate={} width={target_w:?} height={target_h:?}",
-                                        video_encoding.max_bitrate
-                                    );
+                                    let publish_json = serde_json::json!({
+                                        "requested_codec": format!("{requested_codec:?}"),
+                                        "codec": format!("{resolved_codec:?}"),
+                                        "producible": producible.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
+                                        "encoder": format!("{resolved_encoder:?}"),
+                                        "degradation": resolved_degradation.map(|d| format!("{d:?}")),
+                                        "scalability_mode": resolved_scalability,
+                                        "fps": fps_clamped,
+                                        "max_bitrate": video_encoding.max_bitrate,
+                                        "width": target_w,
+                                        "height": target_h,
+                                        "simulcast": false,
+                                    });
+                                    eprintln!("publish_opts_json: {publish_json}");
                                     let pub_handle = match room
                                         .local_participant()
                                         .publish_track(LocalTrack::Video(track), publish_opts)
@@ -2311,6 +2482,11 @@ async fn run_worker() -> i32 {
                         height,
                         rgba_b64: base64::engine::general_purpose::STANDARD.encode(rgba),
                     }).await;
+                }
+            }
+            _ = webrtc_stats_tick.tick(), if share_stats_enabled && (active_screen_share.is_some() || !watched_video_track_sids.is_empty()) => {
+                if let Ok(stats) = room.get_stats().await {
+                    eprintln!("webrtc_stats_json: {}", format_webrtc_stats_json(&stats.publisher_stats, &stats.subscriber_stats));
                 }
             }
             failure = wait_for_share_failure(&mut active_screen_share) => {
@@ -3114,8 +3290,50 @@ mod tests {
         assert_eq!(parse_video_codec(Some("h265")), VideoCodec::H265);
         assert_eq!(parse_video_codec(Some("auto")), VideoCodec::H264);
         assert_eq!(parse_video_codec(None), VideoCodec::H264);
-        assert_eq!(parse_content_hint(None), Some(DegradationPreference::MaintainResolution));
+        assert_eq!(parse_content_hint(None), Some(DegradationPreference::MaintainFramerate));
+        assert_eq!(parse_content_hint(Some("auto")), Some(DegradationPreference::MaintainFramerate));
         assert_eq!(parse_content_hint(Some("motion")), Some(DegradationPreference::MaintainFramerate));
+        assert_eq!(parse_content_hint(Some("text")), Some(DegradationPreference::MaintainResolution));
+        assert_eq!(parse_content_hint(Some("detail")), Some(DegradationPreference::MaintainResolution));
+        assert_eq!(
+            resolve_screen_share_degradation(Some("auto"), None, None),
+            Some(DegradationPreference::MaintainResolution)
+        );
+        assert_eq!(
+            resolve_screen_share_degradation(Some("motion"), None, None),
+            Some(DegradationPreference::MaintainFramerate)
+        );
+        assert_eq!(
+            resolve_scalability_mode(VideoCodec::H264, VideoEncoderBackend::Auto, Some("L1T3")),
+            None
+        );
+        assert_eq!(
+            resolve_scalability_mode(VideoCodec::VP8, VideoEncoderBackend::Auto, Some("L1T3")),
+            None
+        );
+        assert_eq!(
+            resolve_scalability_mode(VideoCodec::AV1, VideoEncoderBackend::Auto, None).as_deref(),
+            Some("L1T3")
+        );
+        assert_eq!(
+            resolve_scalability_mode(VideoCodec::VP9, VideoEncoderBackend::Hardware, None).as_deref(),
+            Some("L1T1")
+        );
+        use livekit::webrtc::video_codec::VideoCodec as RtcVideoCodec;
+        assert_eq!(
+            select_supported_video_codec(
+                VideoCodec::H265,
+                &[RtcVideoCodec::VP8, RtcVideoCodec::H264, RtcVideoCodec::VP9],
+            ),
+            VideoCodec::H264
+        );
+        assert_eq!(
+            select_supported_video_codec(
+                VideoCodec::AV1,
+                &[RtcVideoCodec::VP8, RtcVideoCodec::VP9],
+            ),
+            VideoCodec::VP9
+        );
 
         let (fps, enc) = resolve_screen_share_encoding(Some(1920), Some(1080), Some(60), None);
         assert_eq!(fps, 60);

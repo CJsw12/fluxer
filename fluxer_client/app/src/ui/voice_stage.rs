@@ -2294,7 +2294,7 @@ fn render_stage(
                 other => other.to_owned(),
             };
             let fps_val = view.prefs.data.video_fps;
-            let codec_label = view.prefs.data.video_codec.to_uppercase();
+            let codec_label = view.prefs.effective_screen_share_codec().to_uppercase();
             let bitrate_label = if view.prefs.data.video_bitrate_kbps == 0 {
                 l10n::tr("Auto bitrate")
             } else {

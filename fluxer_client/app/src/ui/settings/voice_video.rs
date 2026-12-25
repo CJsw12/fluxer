@@ -120,15 +120,21 @@ fn render_camera_device_and_preview(
                         .gap(theme.rem(0.75))
                         .child(
                             div().debug_selector(|| "settings-mirror-camera".to_owned()).child(
-                                Switch::new("settings-mirror-camera")
-                                    .checked(mirror_cam)
-                                    .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                official_switch(
+                                    "settings-mirror-camera",
+                                    l10n::tr("Mirror camera"),
+                                    mirror_cam,
+                                    false,
+                                    theme,
+                                    |this, checked: &bool, window, cx| {
                                         this.apply_settings_effect(
                                             SettingsEffect::MirrorCameraChanged(*checked),
                                             window,
                                             cx,
                                         );
-                                    })),
+                                    },
+                                    cx,
+                                ),
                             ),
                         )
                         .child(
@@ -842,17 +848,21 @@ pub(super) fn render_voice_tab(
             div()
                 .debug_selector(|| "settings-input-mode-ptt".to_owned())
                 .flx("user.voice-tab.render-ptt-controls.switch.set-push-to-talk")
-                .child(
-                    Switch::new("settings-input-mode-ptt")
-                        .checked(ptt_enabled)
-                        .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                            this.apply_settings_effect(
-                                SettingsEffect::VoicePushToTalkChanged(*checked),
-                                window,
-                                cx,
-                            );
-                        })),
-                ),
+                .child(official_switch(
+                    "settings-input-mode-ptt",
+                    l10n::tr("Push to talk"),
+                    ptt_enabled,
+                    false,
+                    theme,
+                    |this, checked: &bool, window, cx| {
+                        this.apply_settings_effect(
+                            SettingsEffect::VoicePushToTalkChanged(*checked),
+                            window,
+                            cx,
+                        );
+                    },
+                    cx,
+                )),
         );
 
     let agc_row = div()
@@ -883,15 +893,21 @@ pub(super) fn render_voice_tab(
         )
         .child(
             div().debug_selector(|| "settings-auto-gain-control".to_owned()).child(
-                Switch::new("settings-auto-gain-control")
-                    .checked(auto_gain)
-                    .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                official_switch(
+                    "settings-auto-gain-control",
+                    l10n::tr("Automatic gain control"),
+                    auto_gain,
+                    false,
+                    theme,
+                    |this, checked: &bool, window, cx| {
                         this.apply_settings_effect(
                             SettingsEffect::VoiceAutoGainControlChanged(*checked),
                             window,
                             cx,
                         );
-                    })),
+                    },
+                    cx,
+                ),
             ),
         );
 
@@ -972,15 +988,21 @@ pub(super) fn render_voice_tab(
                     .child(
                         div().debug_selector(|| "settings-vad-auto-threshold".to_owned())
                             .flx("user.voice-tab.render-custom-profile.switch.update").child(
-                            Switch::new("settings-vad-auto-threshold")
-                                .checked(vad_auto)
-                                .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                            official_switch(
+                                "settings-vad-auto-threshold",
+                                l10n::tr("Automatically determine input sensitivity"),
+                                vad_auto,
+                                false,
+                                theme,
+                                |this, checked: &bool, window, cx| {
                                     this.apply_settings_effect(
                                         SettingsEffect::VoiceVadAutoThresholdChanged(*checked),
                                         window,
                                         cx,
                                     );
-                                })),
+                                },
+                                cx,
+                            ),
                         ),
                     ),
             )
@@ -1107,15 +1129,21 @@ pub(super) fn render_voice_tab(
                     )
                     .child(
                         div().debug_selector(|| "settings-echo-cancellation".to_owned()).child(
-                            Switch::new("settings-echo-cancellation")
-                                .checked(echo_cancel)
-                                .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                            official_switch(
+                                "settings-echo-cancellation",
+                                l10n::tr("Echo cancellation"),
+                                echo_cancel,
+                                false,
+                                theme,
+                                |this, checked: &bool, window, cx| {
                                     this.apply_settings_effect(
                                         SettingsEffect::VoiceEchoCancellationChanged(*checked),
                                         window,
                                         cx,
                                     );
-                                })),
+                                },
+                                cx,
+                            ),
                         ),
                     ),
             )
@@ -1259,15 +1287,19 @@ pub(super) fn render_voice_tab(
                             )),
                     ),
             )
-            .child(
-                Switch::new("settings-show-connection-ids")
-                    .checked(view.voice_show_connection_id)
-                    .on_change(cx.listener(|view, checked: &bool, _, cx| {
-                        view.voice_show_connection_id = *checked;
-                        view.prefs.set_show_voice_connection_id(*checked);
-                        cx.notify();
-                    })),
-            )
+            .child(official_switch(
+                "settings-show-connection-ids",
+                l10n::tr("Show connection IDs"),
+                view.voice_show_connection_id,
+                false,
+                theme,
+                |view, checked: &bool, _, cx| {
+                    view.voice_show_connection_id = *checked;
+                    view.prefs.set_show_voice_connection_id(*checked);
+                    cx.notify();
+                },
+                cx,
+            ))
             .into_any_element(),
         theme,
     );

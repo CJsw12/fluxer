@@ -394,10 +394,11 @@ fn tts_rate_row(open: bool, selected_ix: usize, theme: &Theme, cx: &mut Context<
         .debug_selector(|| TTS_RATE_ID.to_owned())
         .w_full()
         .cursor_pointer()
-        .on_click(cx.listener(|this, _, _, cx| {
+        .on_click(cx.listener(move |this, _, _, cx| {
             if let Overlay::Settings(m) = &mut this.overlay {
-                m.open_select = if m.open_select == Some(TTS_RATE_ID) { None } else { Some(TTS_RATE_ID) };
+                m.open_select = if open { None } else { Some(TTS_RATE_ID) };
             }
+            cx.stop_propagation();
             cx.notify();
         }))
         .child(

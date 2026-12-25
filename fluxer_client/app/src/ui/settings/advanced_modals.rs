@@ -269,8 +269,9 @@ pub(super) fn combobox_with_choice(
         MouseButton::Left,
         cx.listener(move |this, _, _, cx| {
             if let Overlay::Settings(m) = &mut this.overlay {
-                m.open_select = if m.open_select == Some(id) { None } else { Some(id) };
+                m.open_select = if open { None } else { Some(id) };
             }
+            cx.stop_propagation();
             cx.notify();
         }),
     );

@@ -68,21 +68,11 @@ pub(crate) fn radio_group(options: impl IntoIterator<Item = AnyElement>, theme: 
         .into_any_element()
 }
 
-pub(crate) fn radio_option(
-    option: RadioOption,
-    theme: &Theme,
-    on_click: impl Fn(&mut ClientView, &ClickEvent, &mut Window, &mut Context<ClientView>) + 'static,
-    cx: &mut Context<ClientView>,
-) -> AnyElement {
-    let RadioOption {
-        id,
-        title,
-        description,
-        selected,
-        disabled,
-    } = option;
+/// Shared 18x18 radio indicator (`RadioGroup.module.css`): consistent border/fill when unselected
+/// and brand-filled circle with centered 7.2px dot when selected.
+pub(crate) fn radio_indicator(selected: bool, theme: &Theme) -> AnyElement {
     let (unselected_stroke, unselected_fill) = unselected_indicator_colors(theme);
-    let indicator = div()
+    div()
         .css(radio_group_css::apply_radio_indicator, theme)
         .border_2()
         .border_color(if selected { theme.brand } else { unselected_stroke })
@@ -96,15 +86,35 @@ pub(crate) fn radio_option(
                     .flx("ui.radio-group.radio-group.radio-option-item.inner-dot-radio"),
             )
         })
-        .flx("ui.radio-group.radio-group.radio-option-item.radio-indicator");
+        .flx("ui.radio-group.radio-group.radio-option-item.radio-indicator")
+        .into_any_element()
+}
+
+pub(crate) fn radio_option(
+    option: RadioOption,
+    theme: &Theme,
+    on_click: impl Fn(&mut ClientView, &ClickEvent, &mut Window, &mut Context<ClientView>) + 'static,
+    cx: &mut Context<ClientView>,
+) -> AnyElement {
+    let RadioOption {
+        id,
+        title,
+        description,
+        selected,
+        disabled,
+    } = option;
+    let hover_bg = theme.hover_bg;
+    let indicator = radio_indicator(selected, theme);
     div()
         .id(id)
         .role(gpui_kit::Role::Button)
         .aria_label(l10n::tr(title))
         .aria_selected(selected)
         .css(radio_group_css::apply_radio_group_option, theme)
+        .px(px(8.))
+        .rounded(px(6.))
         .css_when(disabled, radio_group_css::apply_radio_group_option_data_disabled, theme)
-        .when(!disabled, |d| d.cursor_pointer().on_click(cx.listener(on_click)))
+        .when(!disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover_bg)).on_click(cx.listener(on_click)))
         .flx("ui.radio-group.radio-group.radio-option-item.radio-group-option")
         .child(indicator)
         .child(

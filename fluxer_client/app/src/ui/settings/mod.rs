@@ -10,7 +10,6 @@ use fluxer_client_core::rest::{
 use fluxer_client_core::state::Status;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, Hsla, ScrollAnchor, ScrollHandle, SharedString, Subscription, Window,
@@ -1200,11 +1199,21 @@ impl ClientView {
             }
             SettingsEffect::VideoResolutionChanged(res) => {
                 self.prefs.set_video_resolution(&res);
-                cx.notify();
+                self.prefs.set_streaming_mode("custom");
+                if self.voice.self_stream {
+                    self.apply_stream_quality_settings(Some(res), None, cx);
+                } else {
+                    cx.notify();
+                }
             }
             SettingsEffect::VideoFpsChanged(fps) => {
                 self.prefs.set_video_fps(fps);
-                cx.notify();
+                self.prefs.set_streaming_mode("custom");
+                if self.voice.self_stream {
+                    self.apply_stream_quality_settings(None, Some(fps), cx);
+                } else {
+                    cx.notify();
+                }
             }
             SettingsEffect::VideoCodecChanged(codec) => {
                 self.prefs.set_video_codec(&codec);
@@ -1212,7 +1221,11 @@ impl ClientView {
             }
             SettingsEffect::VideoBitrateChanged(kbps) => {
                 self.prefs.set_video_bitrate_kbps(kbps);
-                cx.notify();
+                if self.voice.self_stream {
+                    self.apply_stream_quality_settings(None, None, cx);
+                } else {
+                    cx.notify();
+                }
             }
             SettingsEffect::VideoHardwareAccelerationChanged(enabled) => {
                 self.prefs.set_video_hardware_acceleration(enabled);

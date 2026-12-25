@@ -181,18 +181,22 @@ pub(super) fn render_connections_tab(modal: &SettingsModal, theme: &Theme, cx: &
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(
-                                Switch::new(SharedString::from(toggle_id))
-                                    .checked(visible)
-                                    .on_change(cx.listener(move |this, _, _, cx| {
-                                        this.settings_toggle_connection_visibility(
-                                            toggle_kind.clone(),
-                                            toggle_conn_id.clone(),
-                                            visible,
-                                            cx,
-                                        );
-                                    })),
-                            )
+                            .child(official_switch_id(
+                                SharedString::from(toggle_id),
+                                provider_label.to_owned(),
+                                visible,
+                                false,
+                                theme,
+                                move |this, _, _, cx| {
+                                    this.settings_toggle_connection_visibility(
+                                        toggle_kind.clone(),
+                                        toggle_conn_id.clone(),
+                                        visible,
+                                        cx,
+                                    );
+                                },
+                                cx,
+                            ))
                             .child(
                                 Button::new(SharedString::from(remove_id))
                                     .ghost()

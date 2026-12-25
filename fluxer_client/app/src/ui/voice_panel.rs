@@ -114,6 +114,18 @@ impl ClientView {
             self.prefs.set_video_resolution(&res);
             self.prefs.set_video_fps(fps);
             if self.voice.self_stream {
+                let content_hint = match mode {
+                    "gaming" => "Motion",
+                    "screenshare" => "Text",
+                    _ => self.prefs.advanced_choice("advanced-content-hint", "Text"),
+                };
+                self.backend.set_screen_share_encoder(
+                    crate::backend::voice::ScreenShareEncoderPrefs::from_choices(
+                        self.prefs.advanced_choice("advanced-encoder-path", "Automatic"),
+                        self.prefs.advanced_choice("advanced-svc-mode", "Automatic"),
+                        content_hint,
+                    ),
+                );
                 let (width, height) = match res.as_str() {
                     "1440p" => (Some(2560), Some(1440)),
                     "1080p" => (Some(1920), Some(1080)),

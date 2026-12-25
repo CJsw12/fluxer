@@ -171,10 +171,14 @@ fn notif_switch_row(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     crate::ui::primitives::form_switch_row(
-        id, label, description.map(Into::into), disabled,
-        div().flex_none().child(
-            Switch::new(id).checked(checked).disabled(disabled).on_change(cx.listener(on_change)),
-        ).into_any_element(),
+        id,
+        label.clone(),
+        description.map(Into::into),
+        disabled,
+        div()
+            .flex_none()
+            .child(official_switch(id, label, checked, disabled, theme, on_change, cx))
+            .into_any_element(),
         theme,
     )
 }
@@ -207,23 +211,7 @@ fn notif_radio_option(
         .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
         .flx("ui.radio-group.option")
         .on_click(cx.listener(on_click))
-        .child(
-            div()
-                .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
-                .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
-                .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
-                .flex_none()
-                .rounded_full()
-                .border_2()
-                .border_color(if selected { theme.brand } else { settings_border(theme) })
-                .when(selected, |d| {
-                    d.bg(theme.brand)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().size(px(6.)).rounded_full().bg(theme.on_fill))
-                }),
-        )
+        .child(crate::ui::radio_group::radio_indicator(selected, theme))
         .child(
             div()
                 .flex_1()
@@ -394,15 +382,18 @@ fn render_sound_row(
                             ),
                     )
                 })
-                .child(
-                    Switch::new(switch_id)
-                        .checked(if all_disabled { false } else { enabled })
-                        .disabled(all_disabled)
-                        .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                            // The switches live on the notifier so `play_voice` honours them.
-                            this.settings_set_sound_enabled(sound_id, *checked, cx);
-                        })),
-                ),
+                .child(official_switch_id(
+                    switch_id,
+                    l10n::tr(sound_id),
+                    if all_disabled { false } else { enabled },
+                    all_disabled,
+                    theme,
+                    move |this, checked, _, cx| {
+                        // The switches live on the notifier so `play_voice` honours them.
+                        this.settings_set_sound_enabled(sound_id, *checked, cx);
+                    },
+                    cx,
+                )),
         )
         .into_any_element()
 }

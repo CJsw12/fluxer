@@ -373,6 +373,7 @@ pub(super) fn appearance_radio_option(
         .aria_selected(selected)
         .pt(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_TOP))
         .pb(px(radio_group_css::RADIO_GROUP_OPTION_PADDING_BOTTOM))
+        .px(px(8.))
         .rounded(px(6.))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
@@ -381,23 +382,7 @@ pub(super) fn appearance_radio_option(
         .items_start()
         .gap(px(radio_group_css::RADIO_GROUP_OPTION_GAP))
         .on_click(cx.listener(on_click))
-        .child(
-            div()
-                .mt(px(radio_group_css::RADIO_INDICATOR_MARGIN_TOP))
-                .w(px(radio_group_css::RADIO_INDICATOR_WIDTH))
-                .h(px(radio_group_css::RADIO_INDICATOR_HEIGHT))
-                .flex_none()
-                .rounded_full()
-                .border_2()
-                .border_color(if selected { theme.brand } else { settings_border(theme) })
-                .when(selected, |d| {
-                    d.bg(theme.brand)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().size(px(7.2)).rounded_full().bg(theme.on_fill))
-                }),
-        )
+        .child(crate::ui::radio_group::radio_indicator(selected, theme))
         .child(
             div()
                 .flex()
@@ -431,9 +416,14 @@ fn appearance_switch_row(
     cx: &mut Context<ClientView>,
 ) -> AnyElement {
     crate::ui::primitives::form_switch_row(
-        id, l10n::tr(label), description.map(|desc| l10n::tr(desc).into()), false,
-        div().flex_none().flx("ui.switch.toggle")
-            .child(Switch::new(id).checked(checked).on_click(cx.listener(on_click)))
+        id,
+        l10n::tr(label),
+        description.map(|desc| l10n::tr(desc).into()),
+        false,
+        div()
+            .flex_none()
+            .flx("ui.switch.toggle")
+            .child(official_switch(id, l10n::tr(label), checked, false, theme, on_click, cx))
             .into_any_element(),
         theme,
     )

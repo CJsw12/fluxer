@@ -622,7 +622,7 @@ pub(super) fn advanced_sections(view: &ClientView) -> Vec<AdvSection> {
             id: "advanced-settings-media",
             title: "Media",
             rows: vec![
-                // Opt-ins gate the screen share codec selector below; voice worker wiring remains backlog.
+                // Opt-ins gate the screen share codec selector below; effective_screen_share_codec enforces them on publish.
                 AdvRow::switch(
                     "voice-video-screen-share-av1-opt-in",
                     "Allow AV1 for screen sharing",

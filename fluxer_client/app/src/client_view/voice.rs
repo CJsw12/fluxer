@@ -1153,11 +1153,20 @@ impl ClientView {
             ui::screen_share_modal::Selection::Missing | ui::screen_share_modal::Selection::Empty => return,
         }
         let opts = modal.to_options(self.prefs.data.video_bitrate_kbps);
+        // Official `resolveScreenShareContentHintForMode`: Gaming -> Motion, Screen share -> Text,
+        // Custom -> Advanced content hint setting.
+        let content_hint = match modal.mode {
+            ui::screen_share_modal::StreamMode::Gaming => "Motion",
+            ui::screen_share_modal::StreamMode::ScreenShare => "Text",
+            ui::screen_share_modal::StreamMode::Custom => {
+                self.prefs.advanced_choice("advanced-content-hint", "Text")
+            }
+        };
         // Advanced > Encoder path / SVC mode / Content hint apply to new shares.
         self.backend.set_screen_share_encoder(crate::backend::voice::ScreenShareEncoderPrefs::from_choices(
             self.prefs.advanced_choice("advanced-encoder-path", "Automatic"),
             self.prefs.advanced_choice("advanced-svc-mode", "Automatic"),
-            self.prefs.advanced_choice("advanced-content-hint", "Text"),
+            content_hint,
         ));
         match self.backend.start_screen_share_with_options(opts) {
             Ok(()) => {
@@ -1673,7 +1682,7 @@ impl ClientView {
             width,
             height,
             fps: Some(30),
-            codec: Some(self.prefs.data.video_codec.clone()),
+            codec: Some(self.prefs.effective_screen_share_codec().to_owned()),
             max_bitrate: None,
         }
     }

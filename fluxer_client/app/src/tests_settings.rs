@@ -1510,7 +1510,7 @@ fn advanced_configure_modal_opens_and_closes(cx: &mut TestAppContext) {
     assert_eq!(open_kind(&view, cx), None);
     assert!(view.read_with(cx, |v, _| matches!(v.overlay, Overlay::Settings(_))));
 
-    // The Screen share codec popup opens from its trigger and Escape closes just the popup.
+    // The Screen share codec popup opens from its trigger, closes on second click, and Escape closes it.
     let codec = scroll_advanced_row_into_view(&view, cx, "voice-video-screen-share-codec");
     cx.simulate_click(codec.center(), gpui_kit::Modifiers::default());
     cx.run_until_parked();
@@ -1521,6 +1521,14 @@ fn advanced_configure_modal_opens_and_closes(cx: &mut TestAppContext) {
             _ => None,
         })
     };
+    assert_eq!(popup_open(&view, cx), Some("voice-video-screen-share-codec"));
+    cx.simulate_click(codec.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(popup_open(&view, cx), None, "clicking an open dropdown trigger again closes it");
+    cx.simulate_click(codec.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
     assert_eq!(popup_open(&view, cx), Some("voice-video-screen-share-codec"));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();

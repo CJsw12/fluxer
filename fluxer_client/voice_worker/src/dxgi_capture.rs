@@ -76,6 +76,8 @@ pub struct DxgiScreenCapturer {
     cursor_pos: (i32, i32),
     cursor_visible: bool,
     cursor_blend_buf: Vec<u8>,
+    output_dirty: bool,
+    has_output_tex: bool,
     pub width: u32,
     pub height: u32,
     has_frame: bool,
@@ -101,6 +103,8 @@ impl DxgiScreenCapturer {
             cursor_pos: (0, 0),
             cursor_visible: false,
             cursor_blend_buf: Vec::new(),
+            output_dirty: true,
+            has_output_tex: false,
             width,
             height,
             has_frame: false,
@@ -126,6 +130,8 @@ impl DxgiScreenCapturer {
             self.width = w;
             self.height = h;
             self.has_frame = false;
+            self.has_output_tex = false;
+            self.output_dirty = true;
         }
         self.duplication = Some(dupl);
         true
@@ -157,7 +163,13 @@ impl DxgiScreenCapturer {
             || self.cursor_info.Width == 0
             || self.cursor_info.Height == 0
         {
+            self.has_output_tex = false;
+            self.output_dirty = false;
             return Some((self.gpu_copy.clone(), self.width, self.height));
+        }
+
+        if !self.output_dirty && self.has_output_tex {
+            return Some((self.output_tex.clone(), self.width, self.height));
         }
 
         let is_mono = self.cursor_info.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME.0 as u32;
@@ -174,6 +186,8 @@ impl DxgiScreenCapturer {
         let Some((dst_x, dst_y, crop_x, crop_y, copy_w, copy_h)) =
             clip_cursor_rect(self.cursor_pos.0, self.cursor_pos.1, cur_w, cur_h, self.width, self.height)
         else {
+            self.has_output_tex = false;
+            self.output_dirty = false;
             return Some((self.gpu_copy.clone(), self.width, self.height));
         };
 
@@ -244,6 +258,8 @@ impl DxgiScreenCapturer {
                 0,
             );
         }
+        self.has_output_tex = true;
+        self.output_dirty = false;
         Some((self.output_tex.clone(), self.width, self.height))
     }
 
@@ -285,16 +301,23 @@ impl DxgiScreenCapturer {
                     if shape_ok.is_ok() {
                         self.cursor_shape.truncate((required as usize).min(self.cursor_shape.len()));
                         self.cursor_info = shape_info;
+                        self.output_dirty = true;
                     } else {
                         self.cursor_shape.clear();
+                        self.output_dirty = true;
                     }
                 }
                 if frame_info.LastMouseUpdateTime != 0 {
-                    self.cursor_visible = frame_info.PointerPosition.Visible.as_bool();
-                    self.cursor_pos = (
+                    let new_visible = frame_info.PointerPosition.Visible.as_bool();
+                    let new_pos = (
                         frame_info.PointerPosition.Position.x,
                         frame_info.PointerPosition.Position.y,
                     );
+                    if (new_visible, new_pos) != (self.cursor_visible, self.cursor_pos) {
+                        self.cursor_visible = new_visible;
+                        self.cursor_pos = new_pos;
+                        self.output_dirty = true;
+                    }
                 }
                 if (frame_info.LastPresentTime != 0 || !self.has_frame)
                     && let Some(res) = desktop_resource
@@ -304,6 +327,7 @@ impl DxgiScreenCapturer {
                         context.CopyResource(&self.gpu_copy, &tex);
                     }
                     self.has_frame = true;
+                    self.output_dirty = true;
                 }
                 if let Some(duplication) = self.duplication.as_ref() {
                     unsafe {

@@ -45,6 +45,7 @@ pub fn rms_i16(samples: &[i16]) -> f32 {
     (sum / samples.len() as f64).sqrt() as f32
 }
 
+#[cfg(test)]
 pub fn rms_f32(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
@@ -523,6 +524,7 @@ pub struct Mixer {
     output_gain: f32,
     limiter: Limiter,
     /// RMS of the last pulled frame per user (after the user gain), for diagnostics.
+    #[cfg(test)]
     user_levels: HashMap<String, f32>,
     /// Highest per-user frame RMS since the last `take_peaks` (diagnostics).
     peaks: HashMap<String, f32>,
@@ -536,6 +538,7 @@ impl Default for Mixer {
             user_gains: HashMap::new(),
             output_gain: 1.0,
             limiter: Limiter::default(),
+            #[cfg(test)]
             user_levels: HashMap::new(),
             peaks: HashMap::new(),
             pushed: 0,
@@ -564,9 +567,13 @@ impl Mixer {
     }
 
     pub fn remove_track(&mut self, sid: &str) {
-        if let Some(track) = self.tracks.remove(sid) {
+        let removed = self.tracks.remove(sid);
+        #[cfg(test)]
+        if let Some(track) = removed {
             self.user_levels.remove(&track.user_id);
         }
+        #[cfg(not(test))]
+        let _ = removed;
     }
 
     pub fn set_user_volume(&mut self, user_id: &str, percent: u16) {
@@ -577,6 +584,7 @@ impl Mixer {
         }
     }
 
+    #[cfg(test)]
     pub fn user_gain(&self, user_id: &str) -> f32 {
         self.user_gains.get(user_id).copied().unwrap_or(1.0)
     }
@@ -608,6 +616,7 @@ impl Mixer {
             let level = track.mix_into(&mut mix, gain);
             let peak = self.peaks.entry(track.user_id.clone()).or_insert(0.0);
             *peak = peak.max(level);
+            #[cfg(test)]
             self.user_levels.insert(track.user_id.clone(), level);
         }
         for s in mix.iter_mut() {
@@ -640,6 +649,7 @@ impl Mixer {
         std::mem::take(&mut self.peaks)
     }
 
+    #[cfg(test)]
     pub fn user_levels(&self) -> &HashMap<String, f32> {
         &self.user_levels
     }

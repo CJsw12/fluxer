@@ -1295,6 +1295,9 @@ impl Render for ClientView {
         for img in self.pending_drop_video_images.drain(..) {
             cx.drop_image(img, Some(window));
         }
+        if self.pending_drop_video_images.capacity() > 32 {
+            self.pending_drop_video_images.shrink_to(16);
+        }
         self.sync_voice_focus_state(window, cx);
         self.arm_stream_ended_timer(cx);
         self.sync_vad_meter(cx);

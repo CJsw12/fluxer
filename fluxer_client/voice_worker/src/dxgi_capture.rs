@@ -61,7 +61,7 @@ pub fn find_output_adapter(display_index: usize) -> Option<(IDXGIAdapter1, u32, 
 pub struct DxgiScreenCapturer {
     device: ID3D11Device,
     display_index: usize,
-    duplication: IDXGIOutputDuplication,
+    duplication: Option<IDXGIOutputDuplication>,
     gpu_copy: ID3D11Texture2D,
     pub width: u32,
     pub height: u32,
@@ -77,12 +77,32 @@ impl DxgiScreenCapturer {
         Ok(Self {
             device: device.clone(),
             display_index,
-            duplication,
+            duplication: Some(duplication),
             gpu_copy,
             width,
             height,
             has_frame: false,
         })
+    }
+
+    fn ensure_duplication(&mut self) -> bool {
+        if self.duplication.is_some() {
+            return true;
+        }
+        let Ok((dupl, w, h)) = open_duplication(&self.device, self.display_index) else {
+            return false;
+        };
+        if w != self.width || h != self.height {
+            let Ok(tex) = create_gpu_copy_tex(&self.device, w, h) else {
+                return false;
+            };
+            self.gpu_copy = tex;
+            self.width = w;
+            self.height = h;
+            self.has_frame = false;
+        }
+        self.duplication = Some(dupl);
+        true
     }
 
     /// Acquire the latest desktop frame directly into VRAM.
@@ -92,11 +112,16 @@ impl DxgiScreenCapturer {
         context: &ID3D11DeviceContext,
         timeout_ms: u32,
     ) -> Result<Option<(ID3D11Texture2D, u32, u32)>, String> {
+        if !self.ensure_duplication() {
+            return Ok(self.has_frame.then(|| (self.gpu_copy.clone(), self.width, self.height)));
+        }
         let mut frame_info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut desktop_resource: Option<IDXGIResource> = None;
         let hr = unsafe {
-            self.duplication
-                .AcquireNextFrame(timeout_ms, &mut frame_info, &mut desktop_resource)
+            let Some(duplication) = self.duplication.as_ref() else {
+                return Ok(self.has_frame.then(|| (self.gpu_copy.clone(), self.width, self.height)));
+            };
+            duplication.AcquireNextFrame(timeout_ms, &mut frame_info, &mut desktop_resource)
         };
         match hr {
             Ok(()) => {
@@ -108,8 +133,10 @@ impl DxgiScreenCapturer {
                         self.has_frame = true;
                     }
                 }
-                unsafe {
-                    let _ = self.duplication.ReleaseFrame();
+                if let Some(duplication) = self.duplication.as_ref() {
+                    unsafe {
+                        let _ = duplication.ReleaseFrame();
+                    }
                 }
                 Ok(self.has_frame.then(|| (self.gpu_copy.clone(), self.width, self.height)))
             }
@@ -117,14 +144,9 @@ impl DxgiScreenCapturer {
                 Ok(self.has_frame.then(|| (self.gpu_copy.clone(), self.width, self.height)))
             }
             Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
-                let (dupl, w, h) = open_duplication(&self.device, self.display_index)?;
-                if w != self.width || h != self.height {
-                    self.gpu_copy = create_gpu_copy_tex(&self.device, w, h)?;
-                    self.width = w;
-                    self.height = h;
-                    self.has_frame = false;
-                }
-                self.duplication = dupl;
+                // Windows requires releasing the old duplication before reopening.
+                self.duplication = None;
+                let _ = self.ensure_duplication();
                 Ok(self.has_frame.then(|| (self.gpu_copy.clone(), self.width, self.height)))
             }
             Err(e) => Err(format!("AcquireNextFrame failed: {e}")),

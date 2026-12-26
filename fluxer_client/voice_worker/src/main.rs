@@ -1630,6 +1630,9 @@ fn spawn_video_decode_task(
             else {
                 continue;
             };
+            let Ok(permit) = video_frame_tx.try_reserve() else {
+                continue;
+            };
             rgba.resize(byte_len, 0);
             frame.buffer.to_argb(
                 RGBA_MEMORY_ORDER,
@@ -1640,7 +1643,7 @@ fn spawn_video_decode_task(
             );
             let rgba_b64 = base64::engine::general_purpose::STANDARD.encode(&rgba);
             last_emitted = Some(now);
-            let _ = video_frame_tx.try_send(WorkerEvent::VideoFrame {
+            permit.send(WorkerEvent::VideoFrame {
                 track_sid: track_sid.clone(),
                 width: dst_w,
                 height: dst_h,

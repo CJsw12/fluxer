@@ -4,18 +4,15 @@
 > 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
 ## Baseline (2026-12-23)
-- `desktop-rs` · 릴리스 `v0.1.16` · 순수 Rust GPUI + gpui-kit을 유지한다.
+- `desktop-rs` · 릴리스 `v0.1.17` · 순수 Rust GPUI + gpui-kit을 유지한다.
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 - 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다.
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
 
 ## Done (최근 핵심)
 - Waves 9–21 완료: 리액션 역검색/Twemoji URL, 저장 미디어 단축키, 서버 탈퇴 sudo/세대 가드, AV1/H.265 코덱 설정, 임베드 저장, 길드 기능 토글/스티커 벌크/드래그 업로드, DM 통화 E2EE 표시, Vanity URL, 감사 로그, 웹훅 CRUD/이름 변경, 모더레이션 설정, `fluxer_client_core` 경고 0건.
-- 실기 스모크·미디어 검증(`v0.1.7`, `967cedc36`): `rust_probe.py` 캡처 복구(`1ab0ddc38`), `fluxer_client_app` 경고 0건 및 임베드 `×` 버튼 호버·배치 정렬(`4fee4bcc6`), `share_check.py` `probe IPC`·`undefined--4` 선택자·연결 대기 수정(`a635155aa`).
-  - `dev.py smoke` **3/3 PASS**, `share_check.py` `rust_to_official`(1920×1080, 120프레임/2초)·송출 중지·`voice_audio` **PASS**, Batch A(7/7)·B(11/11)·C(12/12, 2 expected SKIP)·`ptt-gate`(1/1) **PASS**.
-- 음성·비디오 설정 원본 정렬 및 자동 검증(`a5e77bf6d`):
-  - `voice_video.rs`: 카메라 화질·화면 공유 화질·FPS·비트레이트·Release delay·Noise suppression을 `CompactComboboxRow` 드롭다운으로 교체하고, `Push to talk` 스위치 단일화, 카메라 미리보기 기본 숨김, `Open advanced media settings` 이동 버튼 추가.
-  - `check_settings_parity.py`를 `dev.py check`에 연결해 원본 TSX `CompactComboboxRow` **16/16 일치**를 자동 검사한다(`tests_settings` 47/47 PASS).
+- `v0.1.7` 실기 스모크·미디어(`967cedc36`): `rust_probe.py` 캡처·임베드 `×` 호버·`share_check.py` 수정, `smoke` 3/3·`rust_to_official` 1920×1080·Batch A/B/C·`ptt-gate` PASS.
+- `v0.1.8` 음성·비디오 설정 정렬(`a5e77bf6d`): `voice_video.rs` `CompactComboboxRow` 16/16 일치, `dev.py check` 자동 검사 연결(`tests_settings` 47/47 PASS).
 - 보안 하드닝 및 원본 업데이트 대응 강화(2026-12-24):
   - `fluxer://scene/...` 프로덕션 게이트, 다운로드 MotW(`:Zone.Identifier`)·위험 실행파일 차단·BiDi/예약어 방어, `reveal_in_folder` 경로 검증, `reactions_modal` URL 가드 수정.
   - `upstream_diff.py --incoming/--json`, `check_protocol_parity.py` 추가 및 `dev.py check` 연결(3/3 일치, `API_CODE_VERSION=1`).
@@ -30,6 +27,7 @@
 - `v0.1.14` Windows GPU 하드웨어 가속 화면공유 파이프라인: `hw_encode.rs`(`ID3D11VideoProcessor` GPU BGRA→NV12/스케일, `MfHardwareEncoder` AMD AMF/NVENC/QSV `H.264`/`H.265`/`AV1`), `dxgi_capture.rs`, LiveKit `PreEncoded` 패스스루(CPU 인코드 `0.0s`).
 - `v0.1.15` 제로카피 DXGI 완성 및 AMD AMF 저지연 튜닝: `SetThreadDpiAwarenessContext(PER_MONITOR_AWARE_V2)` + `IDXGIOutput5::DuplicateOutput1` + `ICodecAPI` 이중 적용·`MaxNumRefFrame=1`·단조 타임스탬프·원격 비디오 `RenderImage` `drop_image` 해제.
 - `v0.1.16` 초저지연 GPU·수신 최적화: 논블로킹 DXGI(`AcquireNextFrame(0)`), `GpuColorScaler` 입력 뷰·rect 캐싱(`convert_ms_avg` `3.37ms → 0.10ms`, `frame_ms_max` `25.31ms → 9.28ms`, 첫 틱부터 **`60.0 FPS` 고정**, 928프레임/15s, CPU 인코드 `0.0s`), `yield_now` 서브밀리초 MFT 대기, 원격 비디오 `decoded_frame_into_render_image` 제로클론 R/B 스왑.
+- `v0.1.17` RAM·VRAM·안정성·경고 최적화: `voice_ipc` `read_line_limited_into` 버퍼 재사용 및 유휴 축소(60fps 13MB 재할당 제거), `extra_video_frames` 제거·만료 시 `pending_drop_video_images` `cx.drop_image` 해제 및 버퍼 축소, DXGI `ACCESS_LOST` 복구 시 기존 duplication 명시 해제 후 재시도, `spawn_video_decode_task` `try_reserve()` 백프레셔, `voice_worker` dead-code 경고 제거.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로 `PATCH` 대기 중 동일 `prior` 값 원격 복귀는 지연 에코와 구분 불가(원본과 동일 제약).
@@ -43,4 +41,4 @@
 - `share_check.py` `official_to_rust` 방향은 공식 앱 `2026.1221` 화면 공유 모달 DOM 선택자 불일치(`picked: false`)로 미검증 상태다.
 
 ## Next Steps
-1. `v0.1.16` 배포 후 커뮤니티 설정 탭 공통 사이드바 리팩터링 및 `stage_channels`/`polls`/`gift_links` 신규 기능 순차 구현.
+1. `v0.1.17` 배포 후 커뮤니티 설정 탭 공통 사이드바 리팩터링 및 `stage_channels`/`polls`/`gift_links` 신규 기능 순차 구현.

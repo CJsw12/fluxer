@@ -1166,14 +1166,15 @@ async fn record_worker_log(stderr: tokio::process::ChildStderr) {
     }
 }
 
-async fn read_line_limited<R>(
+async fn read_line_limited_into<'a, R>(
     reader: &mut BufReader<R>,
+    buf: &'a mut Vec<u8>,
     max_bytes: usize,
-) -> std::io::Result<Option<String>>
+) -> std::io::Result<Option<&'a str>>
 where
     R: AsyncRead + Unpin,
 {
-    let mut buf = Vec::new();
+    buf.clear();
     loop {
         let available = reader.fill_buf().await?;
         if available.is_empty() {
@@ -1186,6 +1187,7 @@ where
             let needed = buf.len().saturating_add(newline_pos);
             if needed > max_bytes {
                 reader.consume(newline_pos + 1);
+                buf.clear();
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     "ipc line exceeds maximum length",
@@ -1199,6 +1201,7 @@ where
         if needed > max_bytes {
             let len = available.len();
             reader.consume(len);
+            buf.clear();
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "ipc line exceeds maximum length",
@@ -1211,12 +1214,38 @@ where
     if buf.last() == Some(&b'\r') {
         buf.pop();
     }
-    String::from_utf8(buf).map(Some).map_err(|_| {
+    std::str::from_utf8(buf).map(Some).map_err(|_| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "ipc line is not valid utf-8",
         )
     })
+}
+
+async fn read_line_limited<R>(
+    reader: &mut BufReader<R>,
+    max_bytes: usize,
+) -> std::io::Result<Option<String>>
+where
+    R: AsyncRead + Unpin,
+{
+    let mut buf = Vec::new();
+    read_line_limited_into(reader, &mut buf, max_bytes)
+        .await
+        .map(|opt| opt.map(str::to_owned))
+}
+
+fn maybe_shrink_line_buf(buf: &mut Vec<u8>, small_lines: &mut u32) {
+    if buf.len() < 4096 {
+        *small_lines = small_lines.saturating_add(1);
+        if *small_lines >= 8 && buf.capacity() > 256 * 1024 {
+            buf.clear();
+            buf.shrink_to(64 * 1024);
+            *small_lines = 0;
+        }
+    } else {
+        *small_lines = 0;
+    }
 }
 
 async fn run_event_reader<R>(
@@ -1231,8 +1260,13 @@ async fn run_event_reader<R>(
     R: AsyncRead + Unpin + Send + 'static,
 {
     let mut received_disconnect = false;
-    while let Ok(Some(line)) = read_line_limited(&mut reader, MAX_WORKER_EVENT_LINE_BYTES).await {
-        let Ok(event) = serde_json::from_str::<WorkerEvent>(&line) else {
+    let mut line_buf = Vec::new();
+    let mut small_lines: u32 = 0;
+    while let Ok(Some(line)) =
+        read_line_limited_into(&mut reader, &mut line_buf, MAX_WORKER_EVENT_LINE_BYTES).await
+    {
+        let Ok(event) = serde_json::from_str::<WorkerEvent>(line) else {
+            maybe_shrink_line_buf(&mut line_buf, &mut small_lines);
             continue;
         };
         match event {
@@ -1340,6 +1374,7 @@ async fn run_event_reader<R>(
                 }
             }
         }
+        maybe_shrink_line_buf(&mut line_buf, &mut small_lines);
     }
     if let Ok(mut guard) = subscribed_tracks.lock() {
         guard.clear();
@@ -1507,16 +1542,19 @@ impl StandaloneCameraPreview {
                 return;
             };
             let mut reader = BufReader::new(stdout);
+            let mut line_buf = Vec::new();
+            let mut small_lines: u32 = 0;
             loop {
                 tokio::select! {
                     _ = &mut stop_rx => {
                         let _ = child.kill().await;
                         break;
                     }
-                    line_res = read_line_limited(&mut reader, MAX_WORKER_EVENT_LINE_BYTES) => {
+                    line_res = read_line_limited_into(&mut reader, &mut line_buf, MAX_WORKER_EVENT_LINE_BYTES) => {
                         match line_res {
                             Ok(Some(line)) => {
-                                let Ok(ev) = serde_json::from_str::<WorkerEvent>(&line) else {
+                                let Ok(ev) = serde_json::from_str::<WorkerEvent>(line) else {
+                                    maybe_shrink_line_buf(&mut line_buf, &mut small_lines);
                                     continue;
                                 };
                                 match ev {
@@ -1537,6 +1575,7 @@ impl StandaloneCameraPreview {
                                     }
                                     _ => {}
                                 }
+                                maybe_shrink_line_buf(&mut line_buf, &mut small_lines);
                             }
                             Ok(None) | Err(_) => break,
                         }
@@ -2363,6 +2402,38 @@ mod tests {
                 Some("ok")
             );
             let err = read_line_limited(&mut reader, 4)
+                .await
+                .expect_err("oversized line must fail");
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        });
+    }
+
+    #[test]
+    fn read_line_limited_into_reuses_buffer_and_rejects_oversized() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let data = b"hello\nworld\r\ntoo_long_line\n";
+            let mut reader = BufReader::new(&data[..]);
+            let mut buf = Vec::with_capacity(64);
+            let cap = buf.capacity();
+            let ptr = buf.as_ptr();
+            assert_eq!(
+                read_line_limited_into(&mut reader, &mut buf, 8)
+                    .await
+                    .unwrap(),
+                Some("hello")
+            );
+            assert_eq!(buf.capacity(), cap);
+            assert_eq!(buf.as_ptr(), ptr);
+            assert_eq!(
+                read_line_limited_into(&mut reader, &mut buf, 8)
+                    .await
+                    .unwrap(),
+                Some("world")
+            );
+            assert_eq!(buf.capacity(), cap);
+            assert_eq!(buf.as_ptr(), ptr);
+            let err = read_line_limited_into(&mut reader, &mut buf, 8)
                 .await
                 .expect_err("oversized line must fail");
             assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);

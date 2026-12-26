@@ -1387,7 +1387,9 @@ impl ClientView {
             .iter()
             .any(|t| t.track_sid == track.track_sid);
         self.backend.remove_watched_video_track(&track.track_sid);
-        self.extra_video_frames.remove(&track.track_sid);
+        if let Some((_, _, old)) = self.extra_video_frames.remove(&track.track_sid) {
+            self.pending_drop_video_images.push(old);
+        }
         if was_watched {
             self.play_watch_sound(crate::notify::Sound::ViewerLeave);
         }
@@ -1409,7 +1411,9 @@ impl ClientView {
                 .collect();
             for sid in matching_sids {
                 self.backend.remove_watched_video_track(&sid);
-                self.extra_video_frames.remove(&sid);
+                if let Some((_, _, old)) = self.extra_video_frames.remove(&sid) {
+                    self.pending_drop_video_images.push(old);
+                }
             }
             if let Some(watched) = self.voice.watched_video_track.clone()
                 && crate::backend::voice::parse_participant_user_id(&watched.participant_identity) == Some(user_id)
@@ -1813,7 +1817,17 @@ impl ClientView {
             .iter()
             .map(|t| t.track_sid.as_str())
             .collect();
-        self.extra_video_frames.retain(|sid, _| active_sids.contains(sid.as_str()));
+        let stale_sids: Vec<String> = self
+            .extra_video_frames
+            .keys()
+            .filter(|sid| !active_sids.contains(sid.as_str()))
+            .cloned()
+            .collect();
+        for sid in stale_sids {
+            if let Some((_, _, old)) = self.extra_video_frames.remove(&sid) {
+                self.pending_drop_video_images.push(old);
+            }
+        }
         for (sid, frame) in self.backend.take_extra_video_frames() {
             let (fw, fh) = (frame.width, frame.height);
             if active_sids.contains(sid.as_str())

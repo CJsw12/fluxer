@@ -1144,7 +1144,8 @@ async fn record_worker_log(stderr: tokio::process::ChildStderr) {
                 if forward_share_stats
                     && (line.starts_with("publish_opts_json:")
                         || line.starts_with("webrtc_stats_json:")
-                        || line.starts_with("share_stats:"))
+                        || line.starts_with("share_stats:")
+                        || line.starts_with("hw_encode:"))
                 {
                     eprintln!("{line}");
                 }

@@ -4,7 +4,7 @@
 > 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
 ## Baseline (2026-12-23)
-- `desktop-rs` · 릴리스 `v0.1.13` · 순수 Rust GPUI + gpui-kit을 유지한다.
+- `desktop-rs` · 릴리스 `v0.1.14` · 순수 Rust GPUI + gpui-kit을 유지한다.
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 - 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다.
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
@@ -26,7 +26,8 @@
 - `v0.1.11` 실사용 결함 6건 및 다이얼로그 포커스 수정: 음성 참가자 발화 링 추가(`channel_list.rs`), 좌하단 프로필 움찔거림 제거(`voice_panel.rs` 고정 `border_2`), 비디오/오디오 설정 단클릭 이동 및 카메라 목록 갱신(`voice_stage.rs`, `settings/mod.rs`), 타 기기 종료 시 활성 음성 세션 유지(`manager.rs`), 프라이버시 리뷰 배지 해제(`privacy_setup_version`), 마크다운 표준 이모지 Twemoji SVG 렌더링(`markdown/src/model.rs`), `header-update-btn` 다이얼로그 포커스/Escape 가드(`header.rs`, `ack_updates.rs`, `search_panel.rs`, `shortcuts.rs`).
 - 전체 검증 통과: `dev.py check` PASS(경고 0건), `app` 862, `core` 399, `i18n` 10, `markdown` 39, `theme` 14, `update` 36, `e2e` 3, `voice_worker` 64 PASS.
 - `v0.1.12` 실사용 결함·미디어·최적화 수정: 서버별 아바타/프로필 카드 폴백, 헤더 검색 상자 너비, 좌하단 툴팁 정렬, 멤버 목록 이름 잘림, 그룹 DM 멤버 목록·클릭 프로필, 노이즈 억제 공식 7종, 프라이버시 리뷰 배지 해제, 채팅 유니코드 이모지 Twemoji 분할, 동영상 90도 회전·직접 스트리밍·UI 개선, 이미지·프로필 캐시 축소.
-- `v0.1.13` 화면공유·설정 패리티 및 UI 컨트롤 정리: 수신 캡 `1920×1080`/`16ms`(약 60fps), `parse_content_hint`/`resolve_screen_share_degradation`·`resolve_scalability_mode`(AV1/VP9 한정)·`select_supported_video_codec`(`H264→VP9→VP8` 폴백, `H265` 미지원 시 VP8 직행 방지), `FLUXER_SHARE_STATS=1` WebRTC 통계 JSON 출력, 비디오 설정 변경 시 `custom` 전환 및 라이브 재적용, 설정 토글 단일 썸 통일(`official_switch`), 라디오 인디케이터 통일(`radio_indicator`), 드롭다운 재클릭 닫힘 수정(`open` 캡처 + `stop_propagation`).
+- `v0.1.13` 화면공유·설정 패리티 및 UI 컨트롤 정리: 수신 캡 `1920×1080`/`16ms`, `content_hint`/`degradation`/`SVC` 및 `H264→VP9→VP8` 코덱 폴백, `FLUXER_SHARE_STATS=1` 통계 JSON, 라이브 비디오 설정 재적용, 설정 토글 단일 썸·라디오 인디케이터 통일, 드롭다운 재클릭 닫힘.
+- `v0.1.14` Windows GPU 하드웨어 가속 화면공유 파이프라인: `hw_encode.rs`(`GpuDevice`, `ID3D11VideoProcessor` GPU BGRA→NV12/스케일, `MfHardwareEncoder` AMD AMF/NVENC/QSV `H.264`/`H.265`/`AV1` 저지연 CBR + `AnnexBCache` + 동적 비트레이트/키프레임), `dxgi_capture.rs`(DXGI 어댑터 매칭 및 `DuplicateOutput`), `main.rs` LiveKit `PreEncoded` 패스스루 통합(CPU 인코드 `0.0s`, GPU 변환 `0.81ms`·인코드 `5.89ms`, RX 9070 XT 실기 `rust_to_official` PASS).
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로 `PATCH` 대기 중 동일 `prior` 값 원격 복귀는 지연 에코와 구분 불가(원본과 동일 제약).
@@ -40,4 +41,4 @@
 - `share_check.py` `official_to_rust` 방향은 공식 앱 `2026.1221` 화면 공유 모달 DOM 선택자 불일치(`picked: false`)로 미검증 상태다.
 
 ## Next Steps
-1. `v0.1.13` 배포 후 필요 시 커뮤니티 설정 탭 공통 사이드바 리팩터링 및 `stage_channels`/`polls`/`gift_links` 신규 기능 순차 구현.
+1. `v0.1.14` 배포 후 필요 시 `DuplicateOutput` `E_INVALIDARG` 원인 분석(가상 모니터·DPI 컨텍스트) 및 커뮤니티 설정 탭 리팩터링/`stage_channels`/`polls`/`gift_links` 순차 구현.

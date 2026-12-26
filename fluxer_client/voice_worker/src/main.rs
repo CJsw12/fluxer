@@ -17,7 +17,7 @@ use livekit::webrtc::desktop_capturer::{
     CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
 };
 use livekit::webrtc::native::yuv_helper;
-use livekit::webrtc::video_frame::{I420Buffer, VideoFormatType, VideoFrame, VideoRotation};
+use livekit::webrtc::video_frame::{EncodedVideoFrame, I420Buffer, VideoFormatType, VideoFrame, VideoRotation};
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use livekit::webrtc::video_source::{RtcVideoSource, VideoResolution};
 use livekit::webrtc::video_stream::native::{NativeVideoStream, NativeVideoStreamOptions};
@@ -30,6 +30,10 @@ use url::Url;
 mod audio_engine;
 mod camera;
 mod capture_pacing;
+#[cfg(windows)]
+mod dxgi_capture;
+#[cfg(windows)]
+mod hw_encode;
 #[cfg(windows)]
 mod process_loopback;
 mod screen_audio;
@@ -953,6 +957,412 @@ fn resolve_scalability_mode(
         "L1T3"
     };
     Some(default_mode.to_owned())
+}
+
+#[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
+async fn try_start_hw_screen_share(
+    room: &Room,
+    video_options: WorkerCommand,
+    screen_share_request: u64,
+    local_preview_tx: &mpsc::Sender<(u64, u32, u32, Vec<u8>)>,
+    want_window: bool,
+    display_index: usize,
+    capturer: Option<DesktopCapturer>,
+    selected_source: Option<livekit::webrtc::desktop_capturer::CaptureSource>,
+    target_w: Option<u32>,
+    target_h: Option<u32>,
+    fps_clamped: u32,
+    video_encoding: &VideoEncoding,
+    requested_codec: VideoCodec,
+    resolved_encoder: VideoEncoderBackend,
+    resolved_degradation: Option<DegradationPreference>,
+) -> Result<ActiveScreenShare, String> {
+    if resolved_encoder == VideoEncoderBackend::Software {
+        return Err("software encoder requested".to_owned());
+    }
+    // LiveKit SFU & Electron/browser viewers universally negotiate H.264. Prefer AMD/NVENC/QSV
+    // hardware H.264 for PreEncoded streaming so WebRTC never falls back to a mismatched VP8 SDP.
+    let candidates: Vec<hw_encode::HwCodec> = match requested_codec {
+        VideoCodec::H264 | VideoCodec::H265 => vec![hw_encode::HwCodec::H264],
+        VideoCodec::AV1 => vec![hw_encode::HwCodec::Av1, hw_encode::HwCodec::H264],
+        VideoCodec::VP8 | VideoCodec::VP9 => return Err("codec not supported by MF HW MFT".to_owned()),
+    };
+    let adapter_match = if !want_window {
+        dxgi_capture::find_output_adapter(display_index)
+    } else {
+        None
+    };
+    let (gpu, dxgi_out_idx, adapter_label) = match &adapter_match {
+        Some((adapter, out_idx, name, w, h)) => {
+            eprintln!("hw_encode: selected DXGI adapter '{name}' output {out_idx} ({w}x{h})");
+            (hw_encode::GpuDevice::new_with_adapter(Some(adapter))?, *out_idx as usize, name.clone())
+        }
+        None => (hw_encode::GpuDevice::new()?, display_index, "default".to_owned()),
+    };
+    let dxgi_opt = if !want_window {
+        match dxgi_capture::DxgiScreenCapturer::new(&gpu.device, dxgi_out_idx) {
+            Ok(d) => {
+                eprintln!(
+                    "hw_encode: DXGI duplication active on '{adapter_label}' {}x{}",
+                    d.width, d.height
+                );
+                Some(d)
+            }
+            Err(e) => {
+                eprintln!("hw_encode: DXGI duplication unavailable ({e}), falling back to DesktopCapturer GPU upload");
+                None
+            }
+        }
+    } else {
+        eprintln!("hw_encode: window source selected, using DesktopCapturer GPU upload");
+        None
+    };
+    if dxgi_opt.is_none() && capturer.is_none() {
+        return Err("DXGI unavailable and no DesktopCapturer provided".to_owned());
+    }
+    let (src_w, src_h) = if let Some(d) = &dxgi_opt {
+        (d.width, d.height)
+    } else {
+        (target_w.unwrap_or(1920), target_h.unwrap_or(1080))
+    };
+    let (dst_w, dst_h) = match (target_w, target_h) {
+        (Some(tw), Some(th)) => compute_scaled_dimensions(src_w, src_h, tw, th)
+            .map(|(sw, sh)| ((sw & !1).max(2), (sh & !1).max(2)))
+            .unwrap_or((src_w, src_h)),
+        _ => (src_w, src_h),
+    };
+    let mut enc_opt = None;
+    let mut last_err = String::new();
+    for cand in candidates {
+        match hw_encode::MfHardwareEncoder::new(&gpu, cand, dst_w, dst_h, fps_clamped, video_encoding.max_bitrate) {
+            Ok(e) => {
+                enc_opt = Some(e);
+                break;
+            }
+            Err(err) => {
+                last_err = err;
+            }
+        }
+    }
+    let mut encoder = enc_opt.ok_or_else(|| {
+        if last_err.is_empty() {
+            "no MF hardware encoder available".to_owned()
+        } else {
+            last_err
+        }
+    })?;
+    let hw_codec = encoder.codec();
+    let capture_backend = if dxgi_opt.is_some() {
+        "dxgi_duplication"
+    } else {
+        "desktop_capturer_gpu_upload"
+    };
+    let source = NativeVideoSource::new_encoded(VideoResolution {
+        width: dst_w,
+        height: dst_h,
+    });
+    let track = LocalVideoTrack::create_video_track(
+        "screen_share",
+        RtcVideoSource::Native(source.clone()),
+    );
+    let publish_opts = TrackPublishOptions {
+        source: TrackSource::Screenshare,
+        video_encoding: Some(video_encoding.clone()),
+        video_codec: hw_codec.to_video_codec(),
+        video_encoder: VideoEncoderBackend::PreEncoded,
+        degradation_preference: resolved_degradation,
+        simulcast: false,
+        ..Default::default()
+    };
+    let publish_json = serde_json::json!({
+        "pipeline": "windows_mf_hw_preencoded",
+        "capture_backend": capture_backend,
+        "hw_encoder_name": encoder.name,
+        "requested_codec": format!("{requested_codec:?}"),
+        "codec": format!("{:?}", hw_codec.to_video_codec()),
+        "encoder": "PreEncoded",
+        "degradation": resolved_degradation.map(|d| format!("{d:?}")),
+        "fps": fps_clamped,
+        "max_bitrate": video_encoding.max_bitrate,
+        "src_width": src_w,
+        "src_height": src_h,
+        "width": dst_w,
+        "height": dst_h,
+        "simulcast": false,
+    });
+    eprintln!("publish_opts_json: {publish_json}");
+    let pub_handle = room
+        .local_participant()
+        .publish_track(LocalTrack::Video(track), publish_opts)
+        .await
+        .map_err(|e| format!("publish_track(PreEncoded) failed: {e}"))?;
+    let pub_sid = pub_handle.sid();
+    let preview_request = Arc::new(AtomicU64::new(screen_share_request));
+    let thread_preview_request = Arc::clone(&preview_request);
+    let preview_tx = local_preview_tx.clone();
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let thread_stop_flag = Arc::clone(&stop_flag);
+    let stopped = Arc::new(tokio::sync::Notify::new());
+    let thread_stopped = stopped.clone();
+    let capture_interval = Duration::from_nanos(1_000_000_000 / u64::from(fps_clamped));
+    capture_pacing::set_share_process_priority(true);
+
+    let capture_thread = std::thread::spawn(move || {
+        hw_encode::ensure_com_and_mf();
+        capture_pacing::raise_capture_thread_priority();
+        let mut clock = capture_pacing::FrameClock::new(capture_interval);
+        let mut stats = capture_pacing::CaptureStats::new();
+        let start_instant = Instant::now();
+        let mut last_preview = None::<Instant>;
+        let mut scaler_opt: Option<hw_encode::GpuColorScaler> = None;
+
+        if let Some(mut dxgi) = dxgi_opt {
+            let mut frame_idx = 0u64;
+            while !thread_stop_flag.load(Ordering::Acquire) {
+                let t0 = Instant::now();
+                let force_key = source.take_keyframe_request() || frame_idx == 0;
+                if let Some(rc) = source.take_rate_control_request() {
+                    encoder.set_bitrate(rc.target_bitrate_bps);
+                }
+                let timeout_ms = (capture_interval.as_millis() as u32).clamp(1, 33);
+                match dxgi.capture_gpu_frame(&gpu.context, timeout_ms) {
+                    Ok(Some((bgra_tex, cw, ch))) => {
+                        let need_new = scaler_opt
+                            .as_ref()
+                            .is_none_or(|s| s.dims() != (cw, ch, dst_w, dst_h));
+                        if need_new {
+                            scaler_opt = hw_encode::GpuColorScaler::new(
+                                &gpu.device,
+                                &gpu.context,
+                                cw,
+                                ch,
+                                dst_w,
+                                dst_h,
+                                fps_clamped,
+                            )
+                            .ok();
+                        }
+                        if let Some(scaler) = scaler_opt.as_mut() {
+                            if let Ok(nv12_tex) = scaler.convert_to_nv12(&bgra_tex) {
+                                let ts_us = i64::try_from(start_instant.elapsed().as_micros())
+                                    .unwrap_or(i64::MAX);
+                                let conv_took = t0.elapsed();
+                                let enc_start = Instant::now();
+                                match encoder.encode_nv12(nv12_tex, ts_us, force_key) {
+                                    Ok(units) => {
+                                        for au in units {
+                                            let frame = EncodedVideoFrame {
+                                                codec: hw_codec.to_encoded_codec(),
+                                                payload: &au.payload,
+                                                timestamp_us: au.timestamp_us,
+                                                frame_type: au.frame_type,
+                                                resolution: VideoResolution {
+                                                    width: dst_w,
+                                                    height: dst_h,
+                                                },
+                                                frame_metadata: None,
+                                            };
+                                            let _ = source.capture_encoded_frame(&frame);
+                                        }
+                                        frame_idx = frame_idx.wrapping_add(1);
+                                        if stats.enabled() {
+                                            stats.record_frame(conv_took, enc_start.elapsed());
+                                            stats.flush_if_due();
+                                        }
+                                    }
+                                    Err(err) => {
+                                        eprintln!("hw_encode: encode_nv12 error: {err}");
+                                        stats.record_skip();
+                                    }
+                                }
+                                let now = Instant::now();
+                                if last_preview
+                                    .is_none_or(|last| now.duration_since(last) >= SCREEN_PREVIEW_INTERVAL)
+                                    && let Ok(slot) = preview_tx.try_reserve()
+                                    && let Some((pw, ph, rgba)) = scaler.readback_preview_rgba(
+                                        &gpu.device,
+                                        &gpu.context,
+                                        &bgra_tex,
+                                        MAX_SCREEN_PREVIEW_WIDTH,
+                                        MAX_SCREEN_PREVIEW_HEIGHT,
+                                    )
+                                {
+                                    last_preview = Some(now);
+                                    slot.send((
+                                        thread_preview_request.load(Ordering::Acquire),
+                                        pw,
+                                        ph,
+                                        rgba,
+                                    ));
+                                }
+                            } else {
+                                stats.record_skip();
+                            }
+                        } else {
+                            stats.record_skip();
+                        }
+                    }
+                    Ok(None) => {
+                        stats.record_skip();
+                    }
+                    Err(err) => {
+                        eprintln!("hw_encode: DXGI capture error: {err}");
+                        stats.record_skip();
+                    }
+                }
+                if thread_stop_flag.load(Ordering::Acquire) {
+                    break;
+                }
+                clock.wait_next();
+            }
+        } else if let Some(mut capturer) = capturer {
+            let cb_stop = Arc::clone(&thread_stop_flag);
+            let mut encoder = encoder;
+            let mut frame_idx = 0u64;
+            let cb_source = source;
+            let cb_gpu = gpu;
+            let mut cb_stats = capture_pacing::CaptureStats::new();
+            let cb_preview_tx = preview_tx;
+            let cb_preview_req = thread_preview_request;
+            capturer.start_capture(selected_source, move |result| match result {
+                Ok(frame) => {
+                    if cb_stop.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let t0 = Instant::now();
+                    let raw_w = frame.width();
+                    let raw_h = frame.height();
+                    if raw_w <= 0 || raw_h <= 0 {
+                        return;
+                    }
+                    let cw = (raw_w as u32) & !1;
+                    let ch = (raw_h as u32) & !1;
+                    if cw < 2 || ch < 2 {
+                        return;
+                    }
+                    let need_new = scaler_opt
+                        .as_ref()
+                        .is_none_or(|s| s.dims() != (cw, ch, dst_w, dst_h));
+                    if need_new {
+                        scaler_opt = hw_encode::GpuColorScaler::new(
+                            &cb_gpu.device,
+                            &cb_gpu.context,
+                            cw,
+                            ch,
+                            dst_w,
+                            dst_h,
+                            fps_clamped,
+                        )
+                        .ok();
+                    }
+                    let Some(scaler) = scaler_opt.as_mut() else {
+                        cb_stats.record_skip();
+                        return;
+                    };
+                    let stride = frame.stride() as usize;
+                    let src_data = frame.data();
+                    let bgra_tex = match scaler.upload_bgra(&cb_gpu.device, &cb_gpu.context, src_data, stride, cw, ch) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            if frame_idx == 0 {
+                                eprintln!("hw_encode: upload_bgra failed: {e}");
+                            }
+                            cb_stats.record_skip();
+                            return;
+                        }
+                    };
+                    let nv12_tex = match scaler.convert_to_nv12(&bgra_tex) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            if frame_idx == 0 {
+                                eprintln!("hw_encode: convert_to_nv12 failed: {e}");
+                            }
+                            cb_stats.record_skip();
+                            return;
+                        }
+                    };
+                    let conv_took = t0.elapsed();
+                    let force_key = cb_source.take_keyframe_request() || frame_idx == 0;
+                    if let Some(rc) = cb_source.take_rate_control_request() {
+                        encoder.set_bitrate(rc.target_bitrate_bps);
+                    }
+                    let ts_us = i64::try_from(start_instant.elapsed().as_micros()).unwrap_or(i64::MAX);
+                    let enc_start = Instant::now();
+                    match encoder.encode_nv12(nv12_tex, ts_us, force_key) {
+                        Ok(units) => {
+                            if frame_idx == 0 {
+                                eprintln!(
+                                    "hw_encode: first {:?} frame encoded ({} units, {} bytes)",
+                                    hw_codec,
+                                    units.len(),
+                                    units.first().map_or(0, |u| u.payload.len())
+                                );
+                            }
+                            for au in units {
+                                let ef = EncodedVideoFrame {
+                                    codec: hw_codec.to_encoded_codec(),
+                                    payload: &au.payload,
+                                    timestamp_us: au.timestamp_us,
+                                    frame_type: au.frame_type,
+                                    resolution: VideoResolution {
+                                        width: dst_w,
+                                        height: dst_h,
+                                    },
+                                    frame_metadata: None,
+                                };
+                                let _ = cb_source.capture_encoded_frame(&ef);
+                            }
+                            frame_idx = frame_idx.wrapping_add(1);
+                            if cb_stats.enabled() {
+                                cb_stats.record_frame(conv_took, enc_start.elapsed());
+                                cb_stats.flush_if_due();
+                            }
+                        }
+                        Err(err) => {
+                            eprintln!("hw_encode: encode_nv12(window/desktop) error: {err}");
+                            cb_stats.record_skip();
+                        }
+                    }
+                    let now = Instant::now();
+                    if last_preview.is_none_or(|last| now.duration_since(last) >= SCREEN_PREVIEW_INTERVAL)
+                        && let Ok(slot) = cb_preview_tx.try_reserve()
+                        && let Some((pw, ph, rgba)) = scaled_preview_rgba(
+                            src_data,
+                            stride,
+                            cw,
+                            ch,
+                            MAX_SCREEN_PREVIEW_WIDTH,
+                            MAX_SCREEN_PREVIEW_HEIGHT,
+                        )
+                    {
+                        last_preview = Some(now);
+                        slot.send((cb_preview_req.load(Ordering::Acquire), pw, ph, rgba));
+                    }
+                }
+                Err(CaptureError::Temporary) => cb_stats.record_skip(),
+                Err(CaptureError::Permanent) => cb_stop.store(true, Ordering::Release),
+            });
+            while !thread_stop_flag.load(Ordering::Acquire) {
+                capturer.capture_frame();
+                if thread_stop_flag.load(Ordering::Acquire) {
+                    break;
+                }
+                clock.wait_next();
+            }
+        }
+        thread_stopped.notify_one();
+    });
+
+    Ok(ActiveScreenShare {
+        video_options,
+        pub_sid,
+        preview_request,
+        stop_flag,
+        stopped,
+        capture_thread: Some(capture_thread),
+        audio: None,
+    })
 }
 
 fn format_webrtc_stats_json(
@@ -1948,7 +2358,7 @@ async fn run_worker() -> i32 {
                                         sopts.set_include_cursor(true);
                                         capturer_opt = DesktopCapturer::new(sopts);
                                     }
-                                    let Some(mut capturer) = capturer_opt else {
+                                    let Some(capturer) = capturer_opt else {
                                         if with_audio {
                                             emit_event(&mut stdout, &WorkerEvent::ScreenShareAudio {
                                                 request: screen_share_request, active: false,
@@ -1965,6 +2375,13 @@ async fn run_worker() -> i32 {
                                         continue;
                                     };
                                     let mut source_list = capturer.get_source_list();
+                                    let display_index = if !want_window {
+                                        source_id
+                                            .and_then(|req_id| source_list.iter().position(|s| s.id() == req_id))
+                                            .unwrap_or(0)
+                                    } else {
+                                        0
+                                    };
                                     let selected_source = if let Some(req_id) = source_id {
                                         if let Some(pos) =
                                             source_list.iter().position(|s| s.id() == req_id)
@@ -1987,6 +2404,76 @@ async fn run_worker() -> i32 {
                                         );
                                     let capture_interval =
                                         Duration::from_nanos(1_000_000_000 / u64::from(fps_clamped));
+                                    let requested_codec = parse_video_codec(codec.as_deref());
+                                    let resolved_encoder = parse_video_encoder(video_encoder.as_deref());
+                                    let resolved_degradation = resolve_screen_share_degradation(
+                                        content_hint.as_deref(),
+                                        target_w,
+                                        target_h,
+                                    );
+                                    #[cfg(windows)]
+                                    let (mut capturer, selected_source) = if resolved_encoder
+                                        != VideoEncoderBackend::Software
+                                        && matches!(
+                                            requested_codec,
+                                            VideoCodec::H264 | VideoCodec::H265 | VideoCodec::AV1
+                                        )
+                                    {
+                                        match try_start_hw_screen_share(
+                                            &room,
+                                            video_options.clone(),
+                                            screen_share_request,
+                                            &local_preview_tx,
+                                            want_window,
+                                            display_index,
+                                            Some(capturer),
+                                            selected_source,
+                                            target_w,
+                                            target_h,
+                                            fps_clamped,
+                                            &video_encoding,
+                                            requested_codec,
+                                            resolved_encoder,
+                                            resolved_degradation,
+                                        )
+                                        .await
+                                        {
+                                            Ok(mut share) => {
+                                                update_screen_share_audio_and_emit(
+                                                    &mut share,
+                                                    with_audio,
+                                                    &room,
+                                                    screen_share_request,
+                                                    &mut stdout,
+                                                )
+                                                .await;
+                                                active_screen_share = Some(share);
+                                                continue;
+                                            }
+                                            Err(err) => {
+                                                eprintln!("hw_encode: unavailable ({err}), falling back to software libwebrtc pipeline");
+                                                let stype = if want_window {
+                                                    DesktopCaptureSourceType::Window
+                                                } else {
+                                                    DesktopCaptureSourceType::Screen
+                                                };
+                                                let mut opts = DesktopCapturerOptions::new(stype);
+                                                opts.set_include_cursor(true);
+                                                if let Some(c) = DesktopCapturer::new(opts) {
+                                                    let mut sl = c.get_source_list();
+                                                    let s = source_id
+                                                        .and_then(|req_id| sl.iter().position(|s| s.id() == req_id))
+                                                        .map(|pos| sl.swap_remove(pos))
+                                                        .or_else(|| sl.into_iter().next());
+                                                    (c, s)
+                                                } else {
+                                                    continue;
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        (capturer, selected_source)
+                                    };
                                     let source = NativeVideoSource::new(
                                         VideoResolution {
                                             width: target_w.unwrap_or(1920),
@@ -1998,16 +2485,9 @@ async fn run_worker() -> i32 {
                                         "screen_share",
                                         RtcVideoSource::Native(source.clone()),
                                     );
-                                    let requested_codec = parse_video_codec(codec.as_deref());
-                                    let resolved_encoder = parse_video_encoder(video_encoder.as_deref());
                                     let producible = cached_producible_video_codecs();
                                     let resolved_codec =
                                         select_supported_video_codec(requested_codec, producible);
-                                    let resolved_degradation = resolve_screen_share_degradation(
-                                        content_hint.as_deref(),
-                                        target_w,
-                                        target_h,
-                                    );
                                     let resolved_scalability = resolve_scalability_mode(
                                         resolved_codec,
                                         resolved_encoder,

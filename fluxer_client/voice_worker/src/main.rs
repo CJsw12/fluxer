@@ -1000,23 +1000,28 @@ async fn try_start_hw_screen_share(
         }
         None => (hw_encode::GpuDevice::new()?, display_index, "default".to_owned()),
     };
-    let dxgi_opt = if !want_window {
+    let (dxgi_opt, capturer) = if !want_window {
+        // Drop any pre-created Screen DesktopCapturer before calling DXGI DuplicateOutput so
+        // libwebrtc's internal duplicator never collides with our zero-copy duplicator.
+        drop(capturer);
         match dxgi_capture::DxgiScreenCapturer::new(&gpu.device, dxgi_out_idx) {
             Ok(d) => {
                 eprintln!(
                     "hw_encode: DXGI duplication active on '{adapter_label}' {}x{}",
                     d.width, d.height
                 );
-                Some(d)
+                (Some(d), None)
             }
             Err(e) => {
                 eprintln!("hw_encode: DXGI duplication unavailable ({e}), falling back to DesktopCapturer GPU upload");
-                None
+                let mut sopts = DesktopCapturerOptions::new(DesktopCaptureSourceType::Screen);
+                sopts.set_include_cursor(true);
+                (None, DesktopCapturer::new(sopts))
             }
         }
     } else {
         eprintln!("hw_encode: window source selected, using DesktopCapturer GPU upload");
-        None
+        (None, capturer)
     };
     if dxgi_opt.is_none() && capturer.is_none() {
         return Err("DXGI unavailable and no DesktopCapturer provided".to_owned());

@@ -1817,8 +1817,9 @@ impl ClientView {
         for (sid, frame) in self.backend.take_extra_video_frames() {
             if active_sids.contains(sid.as_str())
                 && let Some(img) = ui::video_viewer::decoded_frame_to_render_image(&frame)
+                && let Some((_, _, old)) = self.extra_video_frames.insert(sid, (frame.width, frame.height, img))
             {
-                self.extra_video_frames.insert(sid, (frame.width, frame.height, img));
+                self.pending_drop_video_images.push(old);
             }
         }
         let Some(track) = self.voice.watched_video_track.as_ref() else {
@@ -1832,7 +1833,9 @@ impl ClientView {
             }
             self.watched_video_track_sid = None;
             self.watched_video_frame_seq = 0;
-            self.watched_video_frame = None;
+            if let Some((_, _, old)) = self.watched_video_frame.take() {
+                self.pending_drop_video_images.push(old);
+            }
             self.watched_video_frame_times.clear();
             self.watched_video_fps = 0;
             return;
@@ -1842,7 +1845,9 @@ impl ClientView {
             self.watched_video_owner = crate::backend::voice::parse_participant_user_id(&track.participant_identity);
             self.stream_ended = None;
             self.watched_video_frame_seq = 0;
-            self.watched_video_frame = None;
+            if let Some((_, _, old)) = self.watched_video_frame.take() {
+                self.pending_drop_video_images.push(old);
+            }
             self.watched_video_frame_times.clear();
             self.watched_video_fps = 0;
         }
@@ -1869,8 +1874,11 @@ impl ClientView {
                     self.watched_video_fps = (fps as u32).clamp(1, 120);
                 }
             }
-            self.watched_video_frame =
-                ui::video_viewer::decoded_frame_to_render_image(&frame).map(|img| (frame.width, frame.height, img));
+            let next = ui::video_viewer::decoded_frame_to_render_image(&frame)
+                .map(|img| (frame.width, frame.height, img));
+            if let Some((_, _, old)) = std::mem::replace(&mut self.watched_video_frame, next) {
+                self.pending_drop_video_images.push(old);
+            }
         }
     }
 

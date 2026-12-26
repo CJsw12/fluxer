@@ -522,6 +522,8 @@ pub struct ClientView {
     pub(crate) standalone_camera_preview: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     /// Latest decoded remote video frame `(width, height, RenderImage)`.
     pub(crate) watched_video_frame: Option<(u32, u32, Arc<RenderImage>)>,
+    /// Replaced remote video textures drained with `cx.drop_image` on the next render pass.
+    pub(crate) pending_drop_video_images: Vec<Arc<RenderImage>>,
     /// Recent frame arrival timestamps (2s sliding window) for live FPS calculation.
     pub(crate) watched_video_frame_times: std::collections::VecDeque<std::time::Instant>,
     /// Computed live FPS of the currently watched remote video stream.
@@ -896,6 +898,7 @@ impl ClientView {
             local_camera_preview: None,
             standalone_camera_preview: None,
             watched_video_frame: None,
+            pending_drop_video_images: Vec::new(),
             watched_video_frame_times: std::collections::VecDeque::new(),
             watched_video_fps: 0,
             pending_deep_link: None,
@@ -1289,6 +1292,9 @@ impl Render for ClientView {
         self.shift_held = window.modifiers().shift;
         self.clear_stale_session_error();
         self.sync_watched_video_frame();
+        for img in self.pending_drop_video_images.drain(..) {
+            cx.drop_image(img, Some(window));
+        }
         self.sync_voice_focus_state(window, cx);
         self.arm_stream_ended_timer(cx);
         self.sync_vad_meter(cx);

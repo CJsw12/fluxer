@@ -723,6 +723,7 @@ pub struct MfHardwareEncoder {
     cache: AnnexBCache,
     seen_keyframe: bool,
     pending_need_inputs: u32,
+    last_emitted_ts_us: i64,
 }
 
 unsafe impl Send for MfHardwareEncoder {}
@@ -845,17 +846,28 @@ impl MfHardwareEncoder {
             let _ = transform.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, mgr_raw);
         }
 
-        // Configure low-latency CBR zero-B-frame settings before setting media types.
-        let codec_api: Option<ICodecAPI> = transform.cast().ok();
-        if let Some(api) = &codec_api {
+        // Configure low-latency CBR zero-B-frame settings both before and after media types
+        // (some AMD AMF / NVENC MFT versions ignore values set only before SetInputType).
+        let apply_codec_api = |api: &ICodecAPI| {
             set_codec_api_bool(api, &CODECAPI_AVLowLatencyMode, true);
-            set_codec_api_u32(api, &CODECAPI_AVEncCommonRateControlMode, 0); // eAVEncCommonRateControlMode_CBR
-            set_codec_api_u32(api, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps.min(u32::MAX as u64) as u32);
+            set_codec_api_u32(api, &CODECAPI_AVEncCommonRateControlMode, 0); // CBR
+            set_codec_api_u32(
+                api,
+                &CODECAPI_AVEncCommonMeanBitRate,
+                bitrate_bps.min(u32::MAX as u64) as u32,
+            );
             set_codec_api_u32(api, &CODECAPI_AVEncMPVDefaultBPictureCount, 0);
             set_codec_api_u32(api, &CODECAPI_AVEncMPVGOPSize, fps * 2);
+            // CODECAPI_AVEncVideoMaxNumRefFrame = 1 (zero multi-ref reordering jitter)
+            const MAX_NUM_REF_FRAME: GUID = GUID::from_u128(0x96421581_3f27_47a7_980a_7b12232c191a);
+            set_codec_api_u32(api, &MAX_NUM_REF_FRAME, 1);
             if codec == HwCodec::H264 {
                 set_codec_api_bool(api, &CODECAPI_AVEncH264CABACEnable, true);
             }
+        };
+        let codec_api: Option<ICodecAPI> = transform.cast().ok();
+        if let Some(api) = &codec_api {
+            apply_codec_api(api);
         }
 
         // Output type MUST be set before input type on MF encoders.
@@ -905,6 +917,9 @@ impl MfHardwareEncoder {
                 .SetInputType(0, &in_type, 0)
                 .map_err(|e| format!("{name}: SetInputType(NV12) failed: {e}"))?;
         }
+        if let Some(api) = &codec_api {
+            apply_codec_api(api);
+        }
 
         let (provides_samples, output_buf_size) = unsafe {
             let info = transform
@@ -944,13 +959,14 @@ impl MfHardwareEncoder {
             cache: AnnexBCache::default(),
             seen_keyframe: false,
             pending_need_inputs: 0,
+            last_emitted_ts_us: -1,
         })
     }
 
     pub fn set_bitrate(&mut self, new_bitrate_bps: u64) {
         let clamped = new_bitrate_bps.clamp(300_000, 30_000_000);
         let diff = clamped.abs_diff(self.bitrate_bps);
-        if diff * 10 < self.bitrate_bps {
+        if diff * 20 < self.bitrate_bps {
             return;
         }
         self.bitrate_bps = clamped;
@@ -1100,12 +1116,18 @@ impl MfHardwareEncoder {
             return Ok(None);
         };
         let clean_point = unsafe { sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0 };
-        let ts_us = unsafe {
+        let raw_ts_us = unsafe {
             sample
                 .GetSampleTime()
                 .map(|hns| hns / 10)
                 .unwrap_or(fallback_timestamp_us)
         };
+        let ts_us = if self.last_emitted_ts_us >= 0 {
+            raw_ts_us.max(self.last_emitted_ts_us + 1)
+        } else {
+            raw_ts_us.max(0)
+        };
+        self.last_emitted_ts_us = ts_us;
         let buf = unsafe { sample.ConvertToContiguousBuffer().map_err(|e| e.to_string())? };
         let mut raw_bytes = Vec::new();
         unsafe {
@@ -1242,13 +1264,25 @@ mod tests {
         let nv12_tex = scaler.convert_to_nv12(&bgra_tex).unwrap();
         let t0 = std::time::Instant::now();
         let mut total_units = 0usize;
-        for i in 0..8i64 {
+        let mut prev_ts = -1i64;
+        for i in 0..30i64 {
             let units = enc.encode_nv12(nv12_tex, i * 16_666, i == 0).unwrap();
-            eprintln!("H264 frame {i}: {} units (bytes={}, key={})", units.len(), units.first().map_or(0, |u| u.payload.len()), units.first().is_some_and(|u| u.frame_type == EncodedFrameType::Key));
+            for u in &units {
+                assert!(
+                    u.timestamp_us > prev_ts,
+                    "timestamps must be strictly monotonic: {} <= {}",
+                    u.timestamp_us,
+                    prev_ts
+                );
+                prev_ts = u.timestamp_us;
+            }
             total_units += units.len();
         }
-        eprintln!("H264 8 frames encoded on GPU in {:.2} ms", t0.elapsed().as_secs_f64() * 1000.0);
-        assert!(total_units >= 8, "HW H264 encoder should emit all 8 access units, got {total_units}");
+        eprintln!(
+            "H264 30 frames ({total_units} units) encoded on GPU in {:.2} ms (monotonic ts ok)",
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
+        assert!(total_units >= 30, "HW H264 encoder should emit all 30 access units, got {total_units}");
 
         // Also probe H.265 and AV1 hardware MFT availability on this GPU.
         for codec in [HwCodec::H265, HwCodec::Av1] {

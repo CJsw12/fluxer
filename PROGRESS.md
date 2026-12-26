@@ -4,7 +4,7 @@
 > 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
 ## Baseline (2026-12-23)
-- `desktop-rs` · 릴리스 `v0.1.14` · 순수 Rust GPUI + gpui-kit을 유지한다.
+- `desktop-rs` · 릴리스 `v0.1.15` · 순수 Rust GPUI + gpui-kit을 유지한다.
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 - 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다.
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
@@ -27,7 +27,8 @@
 - 전체 검증 통과: `dev.py check` PASS(경고 0건), `app` 862, `core` 399, `i18n` 10, `markdown` 39, `theme` 14, `update` 36, `e2e` 3, `voice_worker` 64 PASS.
 - `v0.1.12` 실사용 결함·미디어·최적화 수정: 서버별 아바타/프로필 카드 폴백, 헤더 검색 상자 너비, 좌하단 툴팁 정렬, 멤버 목록 이름 잘림, 그룹 DM 멤버 목록·클릭 프로필, 노이즈 억제 공식 7종, 프라이버시 리뷰 배지 해제, 채팅 유니코드 이모지 Twemoji 분할, 동영상 90도 회전·직접 스트리밍·UI 개선, 이미지·프로필 캐시 축소.
 - `v0.1.13` 화면공유·설정 패리티 및 UI 컨트롤 정리: 수신 캡 `1920×1080`/`16ms`, `content_hint`/`degradation`/`SVC` 및 `H264→VP9→VP8` 코덱 폴백, `FLUXER_SHARE_STATS=1` 통계 JSON, 라이브 비디오 설정 재적용, 설정 토글 단일 썸·라디오 인디케이터 통일, 드롭다운 재클릭 닫힘.
-- `v0.1.14` Windows GPU 하드웨어 가속 화면공유 파이프라인: `hw_encode.rs`(`GpuDevice`, `ID3D11VideoProcessor` GPU BGRA→NV12/스케일, `MfHardwareEncoder` AMD AMF/NVENC/QSV `H.264`/`H.265`/`AV1` 저지연 CBR + `AnnexBCache` + 동적 비트레이트/키프레임), `dxgi_capture.rs`(DXGI 어댑터 매칭 및 `DuplicateOutput`), `main.rs` LiveKit `PreEncoded` 패스스루 통합(CPU 인코드 `0.0s`, GPU 변환 `0.81ms`·인코드 `5.89ms`, RX 9070 XT 실기 `rust_to_official` PASS).
+- `v0.1.14` Windows GPU 하드웨어 가속 화면공유 파이프라인: `hw_encode.rs`(`ID3D11VideoProcessor` GPU BGRA→NV12/스케일, `MfHardwareEncoder` AMD AMF/NVENC/QSV `H.264`/`H.265`/`AV1`), `dxgi_capture.rs`, LiveKit `PreEncoded` 패스스루(CPU 인코드 `0.0s`).
+- `v0.1.15` 제로카피 DXGI 완성 및 AMD AMF 저지연 튜닝: `SetThreadDpiAwarenessContext(PER_MONITOR_AWARE_V2)` + `IDXGIOutput5::DuplicateOutput1` + 사전 `DesktopCapturer` 해제로 `E_INVALIDARG` 완전 해결(`dxgi_duplication` 1920×1080 59.0 FPS, 공식 앱 수신 `119프레임/2초` = 59.5 FPS, GPU 변환 `3.37ms`·인코드 `6.10ms`, CPU 인코드 `0.0s`), `ICodecAPI` 이중 적용·`MaxNumRefFrame=1`·단조 타임스탬프·원격 비디오 `RenderImage` `drop_image` 해제.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로 `PATCH` 대기 중 동일 `prior` 값 원격 복귀는 지연 에코와 구분 불가(원본과 동일 제약).
@@ -41,4 +42,4 @@
 - `share_check.py` `official_to_rust` 방향은 공식 앱 `2026.1221` 화면 공유 모달 DOM 선택자 불일치(`picked: false`)로 미검증 상태다.
 
 ## Next Steps
-1. `v0.1.14` 배포 후 필요 시 `DuplicateOutput` `E_INVALIDARG` 원인 분석(가상 모니터·DPI 컨텍스트) 및 커뮤니티 설정 탭 리팩터링/`stage_channels`/`polls`/`gift_links` 순차 구현.
+1. `v0.1.15` 배포 후 커뮤니티 설정 탭 공통 사이드바 리팩터링 및 `stage_channels`/`polls`/`gift_links` 신규 기능 순차 구현.

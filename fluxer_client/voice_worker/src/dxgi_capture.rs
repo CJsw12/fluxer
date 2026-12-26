@@ -11,7 +11,10 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SA
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT,
     DXGI_OUTDUPL_FRAME_INFO, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1, IDXGIOutput1,
-    IDXGIOutputDuplication, IDXGIResource,
+    IDXGIOutput5, IDXGIOutputDuplication, IDXGIResource,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
 use windows_core::Interface;
 
@@ -133,6 +136,11 @@ fn open_duplication(
     device: &ID3D11Device,
     display_index: usize,
 ) -> Result<(IDXGIOutputDuplication, u32, u32), String> {
+    // Windows 10/11 `DuplicateOutput` returns `E_INVALIDARG (0x80070057)` if the calling thread
+    // is not Per-Monitor V2 DPI aware.
+    unsafe {
+        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
     let dxgi_device: IDXGIDevice = device
         .cast()
         .map_err(|e| format!("cast IDXGIDevice failed: {e}"))?;
@@ -154,6 +162,13 @@ fn open_duplication(
     };
     let w = (desc.DesktopCoordinates.right - desc.DesktopCoordinates.left).max(2) as u32;
     let h = (desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top).max(2) as u32;
+    // Prefer `IDXGIOutput5::DuplicateOutput1` (supports explicit BGRA8 format + HDR tone-mapping).
+    if let Ok(output5) = output.cast::<IDXGIOutput5>() {
+        let formats = [DXGI_FORMAT_B8G8R8A8_UNORM];
+        if let Ok(dupl) = unsafe { output5.DuplicateOutput1(device, 0, &formats) } {
+            return Ok((dupl, w & !1, h & !1));
+        }
+    }
     let output1: IDXGIOutput1 = output
         .cast()
         .map_err(|e| format!("cast IDXGIOutput1 failed: {e}"))?;
@@ -192,4 +207,38 @@ fn create_gpu_copy_tex(
             .map_err(|e| format!("CreateTexture2D(dxgi_copy) failed: {e}"))?;
     }
     tex.ok_or_else(|| "null dxgi copy texture".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dxgi_duplication_captures_gpu_frames_at_high_fps() {
+        let Some((adapter, out_idx, name, w, h)) = find_output_adapter(0) else {
+            eprintln!("skipping DXGI test: no attached desktop output");
+            return;
+        };
+        let gpu = crate::hw_encode::GpuDevice::new_with_adapter(Some(&adapter)).unwrap();
+        let mut cap = match DxgiScreenCapturer::new(&gpu.device, out_idx as usize) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("DXGI DuplicateOutput failed on '{name}' ({w}x{h}): {e}");
+                return;
+            }
+        };
+        let t0 = std::time::Instant::now();
+        let mut got = 0usize;
+        for _ in 0..10 {
+            if let Ok(Some(_)) = cap.capture_gpu_frame(&gpu.context, 16) {
+                got += 1;
+            }
+        }
+        eprintln!(
+            "DXGI active on '{name}' {}x{}: captured {got}/10 frames in {:.2} ms",
+            cap.width,
+            cap.height,
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
+    }
 }

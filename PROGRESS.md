@@ -4,7 +4,7 @@
 > 이 문서는 항상 **45줄 이내**로 최신 상태만 유지한다(오래된 완료 기록은 Git 이력 참조).
 
 ## Baseline (2026-12-23)
-- `desktop-rs` · 릴리스 `v0.1.17` · 순수 Rust GPUI + gpui-kit을 유지한다.
+- `desktop-rs` · 릴리스 `v0.1.18` · 순수 Rust GPUI + gpui-kit을 유지한다.
 - **워크트리:** 기본 저장소 + 배포 전용 `fluxer-release-wt`만 유지
 - 불필요한 기능을 제외하고 원본 Fluxer와 중요 기능·디자인에서 각각 90% 이상 일치를 목표로 한다.
 - 음성 채널과 화면 공유의 세부 동작·화면을 원본과 최우선으로 비교한다.
@@ -27,7 +27,8 @@
 - `v0.1.14` Windows GPU 하드웨어 가속 화면공유 파이프라인: `hw_encode.rs`(`ID3D11VideoProcessor` GPU BGRA→NV12/스케일, `MfHardwareEncoder` AMD AMF/NVENC/QSV `H.264`/`H.265`/`AV1`), `dxgi_capture.rs`, LiveKit `PreEncoded` 패스스루(CPU 인코드 `0.0s`).
 - `v0.1.15` 제로카피 DXGI 완성 및 AMD AMF 저지연 튜닝: `SetThreadDpiAwarenessContext(PER_MONITOR_AWARE_V2)` + `IDXGIOutput5::DuplicateOutput1` + `ICodecAPI` 이중 적용·`MaxNumRefFrame=1`·단조 타임스탬프·원격 비디오 `RenderImage` `drop_image` 해제.
 - `v0.1.16` 초저지연 GPU·수신 최적화: 논블로킹 DXGI(`AcquireNextFrame(0)`), `GpuColorScaler` 입력 뷰·rect 캐싱(`convert_ms_avg` `3.37ms → 0.10ms`, `frame_ms_max` `25.31ms → 9.28ms`, 첫 틱부터 **`60.0 FPS` 고정**, 928프레임/15s, CPU 인코드 `0.0s`), `yield_now` 서브밀리초 MFT 대기, 원격 비디오 `decoded_frame_into_render_image` 제로클론 R/B 스왑.
-- `v0.1.17` RAM·VRAM·안정성·경고 최적화: `voice_ipc` `read_line_limited_into` 버퍼 재사용 및 유휴 축소(60fps 13MB 재할당 제거), `extra_video_frames` 제거·만료 시 `pending_drop_video_images` `cx.drop_image` 해제 및 버퍼 축소, DXGI `ACCESS_LOST` 복구 시 기존 duplication 명시 해제 후 재시도, `spawn_video_decode_task` `try_reserve()` 백프레셔, `voice_worker` dead-code 경고 제거.
+- `v0.1.17` RAM·VRAM·안정성·경고 최적화: `voice_ipc` `read_line_limited_into` 버퍼 재사용·유휴 축소, `extra_video_frames` 제거·만료 시 `cx.drop_image` 해제, DXGI `ACCESS_LOST` 명시 해제 후 재시도, `spawn_video_decode_task` `try_reserve()` 백프레셔, `voice_worker` 경고 0건.
+- `v0.1.18` DXGI 하드웨어 마우스 커서 합성 및 테스트 경고 정리: `dxgi_capture.rs`에 3종 커서(`COLOR`/`MONOCHROME`/`MASKED_COLOR`) 소형 패치 GPU 합성 추가(전체 프레임 readback 없음, 단위 테스트 3건), `probe_app.rs`·`tests_settings.rs` 미사용 변수 경고 제거.
 
 ## Decisions
 - `USER_SETTINGS_UPDATE`에 서버 버전/출처 ID가 없으므로 `PATCH` 대기 중 동일 `prior` 값 원격 복귀는 지연 에코와 구분 불가(원본과 동일 제약).
@@ -41,4 +42,4 @@
 - `share_check.py` `official_to_rust` 방향은 공식 앱 `2026.1221` 화면 공유 모달 DOM 선택자 불일치(`picked: false`)로 미검증 상태다.
 
 ## Next Steps
-1. `v0.1.17` 배포 후 커뮤니티 설정 탭 공통 사이드바 리팩터링 및 `stage_channels`/`polls`/`gift_links` 신규 기능 순차 구현.
+1. `v0.1.18` 배포 후 커뮤니티 설정 탭 공통 사이드바 리팩터링 및 `stage_channels`/`polls`/`gift_links` 신규 기능 순차 구현.

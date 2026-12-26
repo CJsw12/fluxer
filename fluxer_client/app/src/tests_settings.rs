@@ -1944,7 +1944,7 @@ fn advanced_strip_tracking_switch_persists_restores_and_handles_failed_save(cx: 
     }
 
     // 5. Restoration on a fresh session via READY carrying user_settings.synced_preferences.
-    let (backend2, events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    let (backend2, _events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
     backend2.state().apply(&Dispatch {
         t: "READY".to_owned(),
         s: 1,
@@ -1973,7 +1973,7 @@ fn advanced_strip_tracking_switch_persists_restores_and_handles_failed_save(cx: 
 }
 
 #[gpui_kit::test]
-fn outgoing_messages_strip_tracking_urls_when_enabled(cx: &mut TestAppContext) {
+fn outgoing_messages_strip_tracking_urls_when_enabled(_cx: &mut TestAppContext) {
     use fluxer_client_core::Dispatch;
     use fluxer_client_core::rest::UserSettingsPatch;
     use serde_json::json;
@@ -2168,7 +2168,7 @@ fn advanced_save_gif_favorites_switch_persists_bundle_restores_and_handles_faile
     }
 
     // Restoration on a fresh session via READY, then account isolation on another account.
-    let (backend2, events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
+    let (backend2, _events2) = crate::backend::Backend::new(rt.handle().clone(), crate::tests::offline_rest(), None);
     backend2.state().apply(&Dispatch {
         t: "READY".to_owned(),
         s: 1,

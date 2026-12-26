@@ -1013,7 +1013,9 @@ impl ClientView {
 
 /// A notification record plus the OS `show()` outcome (`os_ok`: `null` until the toast thread ran).
 fn with_os_result(mut record: Value) -> Value {
+    #[cfg(not(test))]
     let title = record.get("title").and_then(Value::as_str).unwrap_or_default().to_owned();
+    #[cfg(not(test))]
     let body = record.get("body").and_then(Value::as_str).unwrap_or_default().to_owned();
     #[cfg(not(test))]
     let result = crate::notify::os::toast_result(&title, &body);

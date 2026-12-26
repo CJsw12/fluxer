@@ -224,6 +224,8 @@ pub struct GpuColorScaler {
     preview_staging: Option<ID3D11Texture2D>,
     preview_w: u32,
     preview_h: u32,
+    cached_input_view: Option<(usize, ID3D11VideoProcessorInputView)>,
+    rects_dirty: bool,
 }
 
 unsafe impl Send for GpuColorScaler {}
@@ -330,6 +332,8 @@ impl GpuColorScaler {
             preview_staging: None,
             preview_w: 0,
             preview_h: 0,
+            cached_input_view: None,
+            rects_dirty: true,
         })
     }
 
@@ -394,41 +398,37 @@ impl GpuColorScaler {
 
     /// Convert `src_bgra` texture to NV12 and scale to `(dst_w, dst_h)` entirely on the GPU.
     pub fn convert_to_nv12(&mut self, src_bgra: &ID3D11Texture2D) -> Result<&ID3D11Texture2D, String> {
-        let in_view_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
-            FourCC: 0,
-            ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
-            Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
-                Texture2D: D3D11_TEX2D_VPIV {
-                    MipSlice: 0,
-                    ArraySlice: 0,
-                },
-            },
+        let tex_key = src_bgra.as_raw() as usize;
+        let input_view = match &self.cached_input_view {
+            Some((k, view)) if *k == tex_key => view.clone(),
+            _ => {
+                let in_view_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                    FourCC: 0,
+                    ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+                    Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
+                        Texture2D: D3D11_TEX2D_VPIV {
+                            MipSlice: 0,
+                            ArraySlice: 0,
+                        },
+                    },
+                };
+                let mut view_opt: Option<ID3D11VideoProcessorInputView> = None;
+                unsafe {
+                    self.video_device
+                        .CreateVideoProcessorInputView(
+                            src_bgra,
+                            &self.enumerator,
+                            &in_view_desc,
+                            Some(&mut view_opt),
+                        )
+                        .map_err(|e| format!("CreateVideoProcessorInputView failed: {e}"))?;
+                }
+                let view = view_opt.ok_or_else(|| "null input view".to_owned())?;
+                self.cached_input_view = Some((tex_key, view.clone()));
+                view
+            }
         };
-        let mut input_view: Option<ID3D11VideoProcessorInputView> = None;
-        unsafe {
-            self.video_device
-                .CreateVideoProcessorInputView(
-                    src_bgra,
-                    &self.enumerator,
-                    &in_view_desc,
-                    Some(&mut input_view),
-                )
-                .map_err(|e| format!("CreateVideoProcessorInputView failed: {e}"))?;
-        }
-        let input_view = input_view.ok_or_else(|| "null input view".to_owned())?;
 
-        let src_rect = RECT {
-            left: 0,
-            top: 0,
-            right: self.src_w as i32,
-            bottom: self.src_h as i32,
-        };
-        let dst_rect = RECT {
-            left: 0,
-            top: 0,
-            right: self.dst_w as i32,
-            bottom: self.dst_h as i32,
-        };
         let stream = D3D11_VIDEO_PROCESSOR_STREAM {
             Enable: true.into(),
             OutputIndex: 0,
@@ -436,19 +436,34 @@ impl GpuColorScaler {
             PastFrames: 0,
             FutureFrames: 0,
             ppPastSurfaces: std::ptr::null_mut(),
-            pInputSurface: std::mem::ManuallyDrop::new(Some(input_view.clone())),
+            pInputSurface: std::mem::ManuallyDrop::new(Some(input_view)),
             ppFutureSurfaces: std::ptr::null_mut(),
             ppPastSurfacesRight: std::ptr::null_mut(),
             pInputSurfaceRight: std::mem::ManuallyDrop::new(None),
             ppFutureSurfacesRight: std::ptr::null_mut(),
         };
         unsafe {
-            self.video_context
-                .VideoProcessorSetStreamSourceRect(&self.processor, 0, true, Some(&src_rect));
-            self.video_context
-                .VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(&dst_rect));
-            self.video_context
-                .VideoProcessorSetOutputTargetRect(&self.processor, true, Some(&dst_rect));
+            if self.rects_dirty {
+                let src_rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: self.src_w as i32,
+                    bottom: self.src_h as i32,
+                };
+                let dst_rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: self.dst_w as i32,
+                    bottom: self.dst_h as i32,
+                };
+                self.video_context
+                    .VideoProcessorSetStreamSourceRect(&self.processor, 0, true, Some(&src_rect));
+                self.video_context
+                    .VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(&dst_rect));
+                self.video_context
+                    .VideoProcessorSetOutputTargetRect(&self.processor, true, Some(&dst_rect));
+                self.rects_dirty = false;
+            }
             self.video_context
                 .VideoProcessorBlt(&self.processor, &self.output_view, 0, &[stream])
                 .map_err(|e| format!("VideoProcessorBlt failed: {e}"))?;
@@ -528,6 +543,7 @@ impl GpuColorScaler {
         let out_view = out_view?;
         let src_rect = RECT { left: 0, top: 0, right: self.src_w as i32, bottom: self.src_h as i32 };
         let dst_rect = RECT { left: 0, top: 0, right: pw as i32, bottom: ph as i32 };
+        self.rects_dirty = true;
         let stream = D3D11_VIDEO_PROCESSOR_STREAM {
             Enable: true.into(),
             OutputIndex: 0,
@@ -1016,7 +1032,8 @@ impl MfHardwareEncoder {
         let mut out_units = Vec::new();
         if let Some(event_gen) = self.event_gen.clone() {
             let mut fed = false;
-            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+            let wait_start = std::time::Instant::now();
+            let deadline = wait_start + std::time::Duration::from_millis(250);
             while std::time::Instant::now() < deadline {
                 if !fed && self.pending_need_inputs > 0 {
                     unsafe {
@@ -1052,7 +1069,11 @@ impl MfHardwareEncoder {
                             eprintln!("hw_encode({:?}): GetEvent err={e}", self.codec);
                             break;
                         }
-                        std::thread::sleep(std::time::Duration::from_micros(200));
+                        if wait_start.elapsed() < std::time::Duration::from_micros(3000) {
+                            std::thread::yield_now();
+                        } else {
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                        }
                     }
                 }
             }

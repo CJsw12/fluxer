@@ -28,10 +28,9 @@ use crate::icons::AppIcon;
 use crate::parity_probe::FlxExt as _;
 use crate::theme::{CssStyleExt as _, Theme};
 
-/// Converts a decoded RGBA `DecodedVideoFrame` into a GPUI `RenderImage` (BGRA).
-/// Returns `None` without panicking if dimensions are zero or the buffer length
-/// does not match `width * height * 4`.
-pub(crate) fn decoded_frame_to_render_image(frame: &DecodedVideoFrame) -> Option<Arc<RenderImage>> {
+/// Converts a decoded RGBA `DecodedVideoFrame` into a GPUI `RenderImage` (BGRA)
+/// by swapping R/B in-place and taking ownership of `frame.data` (zero extra clone).
+pub(crate) fn decoded_frame_into_render_image(mut frame: DecodedVideoFrame) -> Option<Arc<RenderImage>> {
     if frame.width == 0 || frame.height == 0 {
         return None;
     }
@@ -42,13 +41,19 @@ pub(crate) fn decoded_frame_to_render_image(frame: &DecodedVideoFrame) -> Option
         return None;
     }
 
-    let mut bgra = frame.data.clone();
-    for pixel in bgra.chunks_exact_mut(4) {
+    for pixel in frame.data.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }
 
-    let buf = image::RgbaImage::from_raw(frame.width, frame.height, bgra)?;
+    let buf = image::RgbaImage::from_raw(frame.width, frame.height, frame.data)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
+/// Converts a borrowed decoded RGBA `DecodedVideoFrame` into a GPUI `RenderImage` (BGRA).
+/// Returns `None` without panicking if dimensions are zero or the buffer length
+/// does not match `width * height * 4`.
+pub(crate) fn decoded_frame_to_render_image(frame: &DecodedVideoFrame) -> Option<Arc<RenderImage>> {
+    decoded_frame_into_render_image(frame.clone())
 }
 
 /// Everything needed to fetch and show a member's stream preview.

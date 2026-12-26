@@ -1815,9 +1815,10 @@ impl ClientView {
             .collect();
         self.extra_video_frames.retain(|sid, _| active_sids.contains(sid.as_str()));
         for (sid, frame) in self.backend.take_extra_video_frames() {
+            let (fw, fh) = (frame.width, frame.height);
             if active_sids.contains(sid.as_str())
-                && let Some(img) = ui::video_viewer::decoded_frame_to_render_image(&frame)
-                && let Some((_, _, old)) = self.extra_video_frames.insert(sid, (frame.width, frame.height, img))
+                && let Some(img) = ui::video_viewer::decoded_frame_into_render_image(frame)
+                && let Some((_, _, old)) = self.extra_video_frames.insert(sid, (fw, fh, img))
             {
                 self.pending_drop_video_images.push(old);
             }
@@ -1874,8 +1875,9 @@ impl ClientView {
                     self.watched_video_fps = (fps as u32).clamp(1, 120);
                 }
             }
-            let next = ui::video_viewer::decoded_frame_to_render_image(&frame)
-                .map(|img| (frame.width, frame.height, img));
+            let (fw, fh) = (frame.width, frame.height);
+            let next = ui::video_viewer::decoded_frame_into_render_image(frame)
+                .map(|img| (fw, fh, img));
             if let Some((_, _, old)) = std::mem::replace(&mut self.watched_video_frame, next) {
                 self.pending_drop_video_images.push(old);
             }

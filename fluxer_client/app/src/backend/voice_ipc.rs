@@ -1261,8 +1261,8 @@ async fn run_event_reader<R>(
                     && height <= 360
                     && let Some((_, width, height, data)) =
                         decode_worker_video_frame(String::new(), width, height, &rgba_b64)
-                    && let Some(image) = crate::ui::video_viewer::decoded_frame_to_render_image(
-                        &fluxer_client_core::voice::DecodedVideoFrame {
+                    && let Some(image) = crate::ui::video_viewer::decoded_frame_into_render_image(
+                        fluxer_client_core::voice::DecodedVideoFrame {
                             width,
                             height,
                             data,

@@ -1130,7 +1130,9 @@ async fn try_start_hw_screen_share(
                 if let Some(rc) = source.take_rate_control_request() {
                     encoder.set_bitrate(rc.target_bitrate_bps);
                 }
-                let timeout_ms = (capture_interval.as_millis() as u32).clamp(1, 33);
+                // Non-blocking after the first frame so FrameClock owns 100% of frame pacing
+                // (avoids double-waiting AcquireNextFrame(16) + FrameClock::wait_next()).
+                let timeout_ms = if frame_idx == 0 { 16 } else { 0 };
                 match dxgi.capture_gpu_frame(&gpu.context, timeout_ms) {
                     Ok(Some((bgra_tex, cw, ch))) => {
                         let need_new = scaler_opt
